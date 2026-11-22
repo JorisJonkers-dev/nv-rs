@@ -140,8 +140,10 @@ pub const VANITY_OFF_SECONDS: f32 = 1_000_000.0;
 /// stood over the world and ended the soak (the sweep, nv-rs#479).
 pub const XP_SETTINGS: [&str; 2] = ["iXPRewardDiscoverMapMarker", "iXPRewardDiscoverSecretArea"];
 
+/// How far (units) the player may rest from the height it was asked to stand at and still count as standing there.
+const STANDING_TOLERANCE: f64 = 2.0;
 /// Frames the free camera is held before the picture (or the soak) of a place that has one.
-pub const CAMERA_FRAMES: u32 = 30;
+const CAMERA_FRAMES: u32 = 30;
 
 /// How far (game units) the player's height may move from where the count started and still be standing.
 pub const STAND_TOLERANCE: f64 = 0.25;
@@ -314,6 +316,11 @@ impl Runner {
             if player != 0 {
                 let at = [0, 4, 8].map(|o| engine.mem.u32(player + world::POSITION_OFFSET + o));
                 fork_log::debug!(target: "scenetrace", "t {:08x} {:08x} {:08x}", at[0], at[1], at[2]);
+                {
+                    let main = engine.mem.u32(0x011d_ea0c);
+                    let hold = if main != 0 { engine.mem.u8(main + 7) } else { 255 };
+                    fork_log::debug!(target: "scenetrace", "flags menu_mode {} fader {} console {} frozen {} loading {:#x} start {:#x} timemul {:08x} delta {:.5}", engine.mem.u8(0x011d_ea2b), engine.mem.u8(0x011d_ea2d), engine.mem.u8(0x011d_ea2e), hold, engine.mem.u32(0x011d_a0c0), engine.mem.u32(0x011d_aac0), engine.mem.u32(0x011a_c3a0), engine.mem.f32(0x011f_6394 + 0x0c));
+                }
                 if let Some((x, y, z, flag)) = world::last_good_position(engine) {
                     fork_log::debug!(target: "scenetrace", "lkg {x:.1} {y:.1} {z:.1} return {flag}");
                 }
@@ -336,6 +343,7 @@ impl Runner {
         let step = self.step(&mut EngineWorld { engine, screen }, now);
         if self.just_sent {
             self.just_sent = false;
+            engine.repeatable_realign();
             if self.trace {
                 self.scan = Some((self.prev_bits, 6));
             }
@@ -588,6 +596,13 @@ impl Runner {
                     return Step::Continue;
                 }
                 if place.camera.is_some() {
+                    // The camera hangs over the point the player was asked to stand at, not over where the controller
+                    // came to rest (it creeps for some frames, by different amounts after different routes into the
+                    // place); a player that fell from higher up hangs it over where it landed.
+                    let mut at = at;
+                    if (at.pos[2] - self.target[2]).abs() < STANDING_TOLERANCE {
+                        at.pos[2] = self.target[2];
+                    }
                     match w.camera(place, at.pos) {
                         Ok(t) => {
                             fork_log::info!(target: "scene", "scene: {} free camera at {:.1} {:.1} {:.1}, heading {:.1}, pitch {:.1}", place.name, t.pos[0], t.pos[1], t.pos[2], t.heading, t.pitch);

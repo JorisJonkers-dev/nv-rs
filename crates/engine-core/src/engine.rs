@@ -709,6 +709,15 @@ impl Engine {
         self.repeatable_unpadded_us = now;
     }
 
+    /// With [`Engine::start_repeatable_clock`]: the frames from here on are measured from the clock as it reads now, as
+    /// at the start of a run: where the clock stood in the frame (after a long load, whose last frame ended at an
+    /// arbitrary part of a step) no longer decides how long the next frames' steps are. No effect on the real clock.
+    pub fn repeatable_realign(&mut self) {
+        if self.repeatable {
+            self.repeatable_mark_us = self.clock_peek_us();
+        }
+    }
+
     /// How many frame ends [`Engine::repeatable_frame_end`] has counted (the drawing thread notes it at a post).
     pub fn repeatable_frame_ends(&self) -> u64 {
         self.repeatable_frame_ends
