@@ -35,9 +35,9 @@
 //!
 //! Threads (ADR-0015's real threads, `crate::real_threads`): every guest
 //! load and store takes `&self`. `Mem` is `Send`, not `Sync`: with real
-//! threads no `Mem` is shared; each thread's engine holds its own view
-//! ([`Mem::start_sharing`], [`Mem::view`]) of one shared guest space, with
-//! the rules below.
+//! threads no `Mem` value is shared between threads; each thread's engine
+//! holds its own view ([`Mem::start_sharing`], [`Mem::view`]) of one shared
+//! guest space, with the rules below.
 //! - The table of mapped pages changes only through `&mut self`
 //!   ([`Mem::map`], [`Mem::unmap`], and the heap, which maps), so with
 //!   threads stepped no guest access runs during a change, and the page
@@ -483,11 +483,11 @@ struct Space {
 // thread that owns the `Space` may use and drop it whichever thread made it (the thread host hands
 // the engine from one OS thread to the next). Not `Sync`: guest stores go through `&self` as plain
 // raw-pointer stores, so two threads sharing one `Mem` could race on guest bytes or on the table,
-// undefined behaviour in Rust's model (module documentation, "Threads"); the thread host is where
-// sharing will be allowed, under its rules.
+// undefined behaviour in Rust's model (module documentation, "Threads"); the thread host shares guest
+// memory through views ([`Mem::start_sharing`]), under its rules.
 unsafe impl Send for Space {}
 
-// A `Mem` can move to another thread; sharing one is the thread host's to allow (module
+// A `Mem` can move to another thread; sharing guest memory goes through views (module
 // documentation, "Threads").
 const _: fn() = || {
     fn movable<T: Send>() {}
@@ -535,7 +535,7 @@ impl Drop for Space {
     }
 }
 
-/// Real threads (`crate::real_threads`): the one `Mem` every thread's view shares, with the lock
+/// Real threads (`crate::real_threads`): the one leaked `Mem` record every thread's view shares, with the lock
 /// its heap and page-table changes are made under. Leaked when sharing starts
 /// ([`Mem::start_sharing`]): it lives as long as the process, as the views that point at it may.
 #[derive(Clone, Copy)]
@@ -4599,7 +4599,8 @@ mod tests {
     }
 
     /// `Mem` stays `Send`, as it was with boxed pages (the thread host moves the engine between OS
-    /// threads); not `Sync` until the thread host shares it (module documentation, "Threads").
+    /// threads); not `Sync`: the thread host shares guest memory through views (module documentation,
+    /// "Threads").
     #[test]
     fn mem_is_send() {
         fn send<T: Send>() {}

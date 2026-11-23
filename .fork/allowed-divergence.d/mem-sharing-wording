@@ -1,0 +1,1 @@
+crates/engine-core/src/mem.rs  # the Threads paragraph and four comments describe sharing in the present tense and say what is shared: the guest space and one leaked record, not a Mem value (nv-rs#801)

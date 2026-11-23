@@ -199,3 +199,11 @@ folder beside the native saves. New records: "Machine table off Windows", `game_
 - Decision: drop when upstream regenerates the ledger
 - Reason: the committed counts were far behind the engine crates (nv-rs#787)
 - Evidence: the generator's output line "ledger: wrote docs/LEDGER.md (69488 functions, 102109 cited addresses)"
+
+### The sharing wording in the memory module
+- Files: `crates/engine-core/src/mem.rs` (comments only: the "Threads" paragraph of the module documentation, the comment before `unsafe impl Send for Space`, the comment before the `Send` check, the doc comment of `Shared`, and the doc comment of the `mem_is_send` test)
+- Upstream approach: the module says "with real threads no `Mem` is shared" while `Shared` is "the one `Mem` every thread's view shares"; two comments say sharing "will be allowed" and that `Mem` is not `Sync` "until the thread host shares it"
+- Fork approach: one description: no `Mem` value is shared between threads (it is `Send`, not `Sync`); each thread's engine holds its own view of one shared guest space (`Mem::start_sharing`, `Mem::view`); the thing every view shares is one leaked record; the future-tense comments say sharing goes through views
+- Decision: keep; drop when upstream corrects the wording
+- Reason: the two statements contradicted each other and the engine-crate record names the contradiction as tracked separately (nv-rs#783, nv-rs#801); the code already shares memory through views
+- Evidence: `crates/engine-core/src/mem.rs` `Mem::start_sharing` (its doc comment: "becomes a view of itself, shared ... a `Mem` that lives for good") and `Shared`; no code changed
