@@ -2,8 +2,9 @@
 
 > A fork decision record kept under docs/fork/adr/ because docs/adr/ is upstream-owned. It supersedes ADR-0016's rule that no plugin DLL ever loads; the rest of ADR-0016 (the command table in guest memory, the wrap chain, the built-in crates) stands.
 
-**Status:** Proposed (design for the maintainer's decision; the maintainer said on 2026-11-22 that loading DLLs is essential)
+**Status:** Accepted on 2026-11-23, on the terms below (the maintainer said on 2026-11-22 that loading DLLs is essential)
 **Date:** 2026-11-22
+**Accepted on these terms (maintainer, 2026-11-23, nv-rs#815):** the plugin host stays opt-in; a plugin DLL is on by default only after it passes on real users' copies, with a test of what it does, plugin by plugin; every other plugin stays opt-in, with a report of its state; a built-in always wins, so a DLL for an extender the engine builds in is not loaded (section 2, item 3, and section 8, rule 2).
 **Supersedes:** [ADR-0016](../../adr/0016-script-extenders-built-in.md), "no plugin DLL ever loads" only.
 
 ## 1. What ADR-0016 decided, and why
@@ -137,4 +138,4 @@ When `NV_PLUGIN_VERDICTS` names a file, the host writes one verdict per plugin D
 1. Which of the patch sites JohnnyGuitar and ShowOff write (the preflight list) already have a seam, and how many need a new one.
 2. How many typed families are stage 2 (host memory) today, and which hold objects a plugin reads?
 3. Route for the Visual C++ runtime: decided (the user's copy, else fetch on request; nv-rs #574, Toolbox #551).
-4. Whether JIP LN keeps the built-in after the gate (it is complete and tested: recommended yes).
+4. Whether JIP LN keeps the built-in after the gate: yes, by the rule that a built-in always wins.
