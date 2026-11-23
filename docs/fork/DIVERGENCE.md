@@ -38,6 +38,14 @@ The older table below stays and counts as a reason only ("table row only" in the
 - Reason: the maintainer's graphics modules (nv-rs#591, nv-rs#592) need an overlay that switches and tunes them in the game
 - Evidence: `crates/d3d9-wgpu/tests/gfx_overlay.rs` (the panel's picture, the keys, the file written), `text_is_laid_out_in_whole_cells`, `the_keyboard_turns_a_setting_on`; the standard views with the overlay closed against the build before, mean 0.000 (pull request)
 
+### The graphics settings' layers by place while playing
+- Files: `viewer/src/main.rs` (one call between two of main's frames: `host::fork_graphics::frame`)
+- Upstream approach: upstream has no graphics settings by place; its main loop calls nothing of the kind; checked at the base
+- Fork approach: `fork_graphics::frame` reads the player's parent cell (two words of guest memory); when it changed, the settings are resolved at the new place and live values set for the next frame; about once a second it looks at the profile's file and reads it again when another program changed it
+- Decision: keep; offer nothing (fork-only settings)
+- Reason: the maintainer's decision on nv-rs#592: layers by world space, interior and cell, the nearest winning, while playing
+- Evidence: `the_layers_follow_the_player_from_place_to_place` (`crates/d3d9-wgpu/tests/gfx_overlay.rs`), `a_place_holds_its_own_values_while_the_tool_is_there` (`host::fork_graphics`); the picture pair in the pull request
+
 ### Graphics settings for the port's own effects
 - Files: `crates/d3d9-wgpu/src/scene_light.rs` (`Quality`, `set_quality`, `shader_at`, `set_live_strength`), `crates/d3d9-wgpu/src/sun_shadow.rs` (`MAP_SIZE`, `set_map_size`, `map_size`), `crates/d3d9-wgpu/src/device.rs` (the step takes the live strength and is made again at another quality), `crates/host/src/lib.rs` (`fork_graphics::start` before the rows are installed), `crates/host/Cargo.toml` (`fork-gfx`)
 - Upstream approach: upstream switches ambient occlusion and sun shadows once at start (`bAmbientOcclusion`, `fAmbientOcclusionStrength`, `bSunShadows`) and fixes their quality by constants (`SLICES`, `STEPS`, `SIZE`); checked in the files above at the base
