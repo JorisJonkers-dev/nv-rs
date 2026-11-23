@@ -579,6 +579,44 @@ mod tests {
     }
 
     #[test]
+    fn a_place_layer_sets_the_light_balance_of_that_place() {
+        let file = SettingsFile::parse(
+            "preset = \"modern\"\n[interior.light]\nambient_interior = 0.5\n[cell.GSDocMitchellHouse.light]\nambient_interior = 0.3\n",
+        );
+        let read = Read {
+            file: Some((PathBuf::from("nv-rs-graphics.toml"), file)),
+            override_preset: None,
+            overrides: None,
+        };
+        let at = |place: &Place| {
+            apply(Choice::vanilla(), &resolve_at(&read, place))
+                .1
+                .ambient
+        };
+        let outdoors = at(&Place::default());
+        assert_eq!((outdoors.exterior, outdoors.interior), (0.25, 0.9));
+        let interior = Place {
+            interior: true,
+            ..Place::default()
+        };
+        assert_eq!(at(&interior).interior, 0.5);
+        let docs = Place {
+            interior: true,
+            cell: Some(fork_gfx::PlaceName {
+                editor_id: Some("GSDocMitchellHouse".into()),
+                form_id: None,
+            }),
+            ..Place::default()
+        };
+        assert_eq!(at(&docs).interior, 0.3);
+        assert_eq!(
+            at(&docs).exterior,
+            0.25,
+            "the other share stays the preset's"
+        );
+    }
+
+    #[test]
     fn every_built_in_module_is_applied() {
         // A module added to fork_gfx::builtin needs its switches here: this list is the check.
         let ids: Vec<&str> = builtin::specs().iter().map(|s| s.id).collect();
