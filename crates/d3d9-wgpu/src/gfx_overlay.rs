@@ -66,7 +66,7 @@ impl Session {
     /// One frame of the panel in `ctx` (inside the painter's frame), and what the player changed
     /// applied. Returns whether the settings changed.
     pub fn show(&mut self, ctx: &egui::Context) -> bool {
-        let _ = self.live.update(&self.place);
+        self.refresh();
         let Some(resolved) = self.live.resolved().cloned() else {
             return false;
         };
@@ -107,11 +107,41 @@ impl Session {
             },
             _ => "Not saved: this run reads no settings file".to_owned(),
         });
+        self.refresh();
+        true
+    }
+
+    /// The player is at `place` now: the layers by place are resolved again, and new values are
+    /// handed on. Nothing happens for the same place.
+    pub fn set_place(&mut self, place: Place) {
+        if place != self.place {
+            self.place = place;
+            self.refresh();
+        }
+    }
+
+    /// The profile's file as another program (raul) wrote it: read again, new values handed on.
+    pub fn set_file(&mut self, file: Option<fork_gfx::SettingsFile>) {
+        self.live.set_file(file);
+        self.refresh();
+    }
+
+    /// A scripted run's preset and values (`NV_GFX_PRESET`, `NV_GFX` and a place's `gfx`).
+    pub fn set_overrides(
+        &mut self,
+        preset: Option<String>,
+        values: Option<fork_gfx::SettingsFile>,
+    ) {
+        self.live.set_overrides(preset, values);
+        self.refresh();
+    }
+
+    /// Resolves again when an input or the place changed, and hands new values on.
+    fn refresh(&mut self) {
         if let Some(r) = self.live.update(&self.place) {
             let r = r.clone();
             (self.on_change)(&r);
         }
-        true
     }
 
     /// The panel's last status line (tests).
@@ -149,7 +179,7 @@ pub fn with_session<R>(f: impl FnOnce(&mut Session) -> R) -> Option<R> {
 
 /// Sets where the player is, for the layers by place.
 pub fn set_place(place: Place) {
-    with_session(|s| s.place = place);
+    with_session(|s| s.set_place(place));
 }
 
 /// Whether the overlay is open.

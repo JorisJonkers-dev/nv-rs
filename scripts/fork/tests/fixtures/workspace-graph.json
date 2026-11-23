@@ -1977,6 +1977,11 @@
     {
      "kind": null,
      "name": "flate2"
+    },
+    {
+     "features": [],
+     "kind": null,
+     "name": "fork-gfx"
     }
    ],
    "features": [],

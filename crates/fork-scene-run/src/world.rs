@@ -478,6 +478,10 @@ pub struct EngineWorld<'a> {
 static TARGET_CELL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 impl World for EngineWorld<'_> {
+    fn place_graphics(&mut self, values: Option<&str>) -> Result<(), String> {
+        host::fork_graphics::set_place_values(values)
+    }
+
     fn loaded_cells(&mut self) -> Option<String> {
         let e = &mut *self.engine;
         let tes = e.mem.u32(TES_SINGLETON);

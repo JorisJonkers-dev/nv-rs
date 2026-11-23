@@ -30,7 +30,9 @@ enabled = false
 A value is taken, weakest first, from: the original, the preset, the file's `global`, `worldspace`, `interior` and
 `cell` tables, then `NV_GFX`. Keys the engine does not know, comments and lines it cannot read are kept when the file is
 written; what it cannot use is named once in the log (`nv-rs: graphics settings ...`). The world space, interior and
-cell layers take effect while playing in the next slice; until then the start and the overlay use the global layer.
+cell layers follow the player: when the player's cell changes, the values are taken again at the new place, and a live
+setting changes from the next frame (one that applies at the next start keeps its start value until then). The engine
+also reads the file again within about a second when another program (raul) changed it.
 
 ## Presets
 
@@ -51,8 +53,8 @@ and, for a setting that takes effect only at the next start, "next start" once i
 - The keyboard works it: Tab and Shift+Tab move between the controls, Space and Enter switch or open one, the arrows
   move a slider or a list. While it is open, keys pressed go to the overlay and not to the game; keys let go still
   reach the game, so nothing you held when you opened it stays held. The mouse is not used yet.
-- "Changes go to" chooses the layer a change is written to: everywhere (the default); once the layers by place are live,
-  also outdoors in the current world space, every interior, or the current cell.
+- "Changes go to" chooses the layer a change is written to: everywhere (the default), outdoors in the current world
+  space, every interior, or the current cell.
 - A change applies in the next frame where the setting is live, and is written to the profile's `nv-rs-graphics.toml`
   at once (keys and comments the engine does not know are kept). A scripted run that reads no file applies the change
   and keeps nothing.
@@ -127,7 +129,8 @@ the picture; sunlit its brightest 40%, shade its darkest 20%) and exits 1 when t
 - `NV_GFX_PRESET=modern`: a preset for the run (wins over the file's).
 - `NV_GFX=ao.enabled=true,ao.quality=high,shadows.enabled=true`: values for the run, over everything; a layer may lead
   (`cell.GSDocMitchellHouse.ao.enabled=false`).
-- `NV_GFX_FILE=PATH`: a settings file for the run.
+- `NV_GFX_FILE=PATH`: a settings file for the run; its layers by place follow the player as in play.
+- A scene place file's `gfx = "..."` (the form of `NV_GFX`): values for that place only (docs/fork/SCENE.md).
 
 A misspelt preset or a malformed `NV_GFX` stops the start with one line. With the scene tool, one invocation draws the
 same places with several settings: `--variant NAME` with `--variant-env NAME:NV_GFX_PRESET=modern` (the variant's own

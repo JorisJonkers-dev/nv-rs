@@ -129,6 +129,9 @@ pub struct Place {
     /// The weather the frozen world holds at this place: an editor id or a form id in hex (`weather = "000FFC88"`);
     /// `None`: the run's (`NV_SCENE_WEATHER`, the clear weather).
     pub weather: Option<String>,
+    /// Graphics settings while the tool is at this place (`gfx = "ao.strength=0.3,cell.X.ao.enabled=false"`, the
+    /// form of `NV_GFX`), added after the run's `NV_GFX`; `None`: the run's alone (docs/fork/GRAPHICS.md).
+    pub gfx: Option<String>,
 }
 
 /// Where the free camera is.
@@ -330,6 +333,7 @@ fn place_of(n: usize, t: &[(String, Value)]) -> Result<Place, String> {
             "fog",
             "hour",
             "weather",
+            "gfx",
         ]
         .contains(&k.as_str())
         {
@@ -532,6 +536,19 @@ fn place_of(n: usize, t: &[(String, Value)]) -> Result<Place, String> {
             ))
         }
     };
+    let gfx = match get("gfx") {
+        None => None,
+        Some(Value::Str(v)) if !v.trim().is_empty() => {
+            fork_gfx::SettingsFile::parse_overrides(v)
+                .map_err(|why| format!("line {n}: `gfx`: {why}"))?;
+            Some(v.clone())
+        }
+        Some(_) => {
+            return Err(format!(
+                "line {n}: `gfx` is graphics settings in quotes, as NV_GFX takes them"
+            ))
+        }
+    };
     let heading = num("heading", Some(0.0))?;
     let pitch = num("pitch", Some(0.0))?;
     if !(-360.0..=360.0).contains(&heading) || !(-89.0..=89.0).contains(&pitch) {
@@ -564,6 +581,7 @@ fn place_of(n: usize, t: &[(String, Value)]) -> Result<Place, String> {
         fog,
         hour,
         weather,
+        gfx,
     })
 }
 
@@ -677,6 +695,24 @@ path = [[0, 0, 0], [10.5, 0, 0]]
         assert_eq!(f.places[1].weather, None);
         let bad = text.replace("hour = 22.5", "hour = 24");
         assert!(PlaceFile::parse(&bad).unwrap_err().contains("`hour`"));
+    }
+
+    #[test]
+    fn a_place_may_hold_its_own_graphics_settings() {
+        let text = "version = 1\n[[place]]\nname = \"a\"\nworld = \"WastelandNV\"\nx = 1\ny = 2\nz = 3\ngfx = \"ao.strength=0.3,interior.ao.quality=high\"\n[[place]]\nname = \"b\"\nworld = \"WastelandNV\"\nx = 1\ny = 2\nz = 3\n";
+        let f = PlaceFile::parse(text).unwrap();
+        assert_eq!(
+            f.places[0].gfx.as_deref(),
+            Some("ao.strength=0.3,interior.ao.quality=high")
+        );
+        assert_eq!(f.places[1].gfx, None);
+        let bad = text.replace("ao.strength=0.3", "ao.strength");
+        assert!(PlaceFile::parse(&bad).unwrap_err().contains("`gfx`"));
+        let bad = text.replace(
+            "gfx = \"ao.strength=0.3,interior.ao.quality=high\"",
+            "gfx = 3",
+        );
+        assert!(PlaceFile::parse(&bad).unwrap_err().contains("`gfx`"));
     }
 
     #[test]

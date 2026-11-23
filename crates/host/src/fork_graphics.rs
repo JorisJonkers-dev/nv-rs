@@ -279,6 +279,142 @@ pub fn session(
     )
 }
 
+/// `PlayerCharacter` (the pointer) and its parent cell; a cell's flags (bit 0: interior), world space,
+/// form id and `GetEditorID` (a virtual call): the offsets `report_place` reads.
+const PLAYER: u32 = 0x011d_ea3c;
+const PARENT_CELL: u32 = 0x40;
+const CELL_FLAGS: u32 = 0x24;
+const CELL_WORLD_SPACE: u32 = 0xc0;
+const FORM_ID: u32 = 0x0c;
+const GET_EDITOR_ID: u32 = 0x130;
+
+/// How often the profile's file is looked at for a change another program made.
+const FILE_CHECK: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// What [`frame`] keeps between frames.
+struct Frames {
+    cell: u32,
+    checked: Option<std::time::Instant>,
+    modified: Option<std::time::SystemTime>,
+    place_values: Option<String>,
+}
+
+static FRAMES: std::sync::Mutex<Frames> = std::sync::Mutex::new(Frames {
+    cell: 0,
+    checked: None,
+    modified: None,
+    place_values: None,
+});
+
+/// A form's editor id (empty without one) and form id, for a layer's name.
+fn place_name(e: &mut engine::Engine, form: u32) -> Option<fork_gfx::PlaceName> {
+    if form == 0 {
+        return None;
+    }
+    let text = e.vcall(form, GET_EDITOR_ID, &[]).u32();
+    let mut id = String::new();
+    if text != 0 {
+        for i in 0..256 {
+            match e.mem.u8(text + i) {
+                0 => break,
+                b => id.push(char::from(b)),
+            }
+        }
+    }
+    Some(fork_gfx::PlaceName {
+        editor_id: (!id.is_empty()).then_some(id),
+        form_id: Some(e.mem.u32(form + FORM_ID)),
+    })
+}
+
+/// The player's place for the layers: the cell at `cell` (0: none yet).
+pub fn place_at(e: &mut engine::Engine, cell: u32) -> Place {
+    if cell == 0 {
+        return Place::default();
+    }
+    let interior = e.mem.u8(cell + CELL_FLAGS) & 1 != 0;
+    let world = if interior {
+        0
+    } else {
+        e.mem.u32(cell + CELL_WORLD_SPACE)
+    };
+    Place {
+        worldspace: place_name(e, world),
+        interior,
+        cell: place_name(e, cell),
+    }
+}
+
+/// Between two of main's frames: when the player's cell changed, the settings are resolved again at
+/// the new place (the layers by place, live); about once a second the profile's file is read again
+/// when another program changed it. With no session (the real Direct3D 9) nothing is done; a frame
+/// in the same cell reads two words of guest memory.
+pub fn frame(e: &mut engine::Engine) {
+    let Ok(mut f) = FRAMES.lock() else { return };
+    let player = e.mem.u32(PLAYER);
+    let cell = if player == 0 {
+        0
+    } else {
+        e.mem.u32(player + PARENT_CELL)
+    };
+    if cell != f.cell {
+        f.cell = cell;
+        let place = place_at(e, cell);
+        d3d9_wgpu::gfx_overlay::set_place(place);
+    }
+    let due = f.checked.is_none_or(|t| t.elapsed() >= FILE_CHECK);
+    if due {
+        f.checked = Some(std::time::Instant::now());
+        let path = d3d9_wgpu::gfx_overlay::with_session(|s| s.path.clone()).flatten();
+        if let Some(path) = path {
+            let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+            if modified != f.modified {
+                f.modified = modified;
+                if let Ok(text) = std::fs::read_to_string(&path) {
+                    d3d9_wgpu::gfx_overlay::with_session(|s| {
+                        if s.live.file().map(SettingsFile::to_text).as_deref() != Some(&text) {
+                            s.set_file(Some(SettingsFile::parse(&text)));
+                            fork_log::info!(target: "host", "nv-rs: graphics settings read again: {}", path.display());
+                        }
+                    });
+                }
+            }
+        }
+    }
+}
+
+/// A scene place's own values (`gfx` in a place file, `NV_GFX`'s form): added after the run's
+/// `NV_GFX` while the scene tool is at that place; `None` takes them away. Nothing is done for the
+/// same values. An error names a malformed value.
+pub fn set_place_values(values: Option<&str>) -> Result<(), String> {
+    let Ok(mut f) = FRAMES.lock() else {
+        return Ok(());
+    };
+    if f.place_values.as_deref() == values {
+        return Ok(());
+    }
+    let run = std::env::var(VALUES_ENV)
+        .ok()
+        .filter(|v| !v.trim().is_empty());
+    let text = [run.as_deref(), values]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(",");
+    let parsed = if text.is_empty() {
+        None
+    } else {
+        Some(SettingsFile::parse_overrides(&text)?)
+    };
+    f.place_values = values.map(str::to_owned);
+    let preset = std::env::var(PRESET_ENV)
+        .ok()
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty());
+    d3d9_wgpu::gfx_overlay::with_session(|s| s.set_overrides(preset, parsed));
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -447,5 +583,33 @@ mod tests {
         // A module added to fork_gfx::builtin needs its switches here: this list is the check.
         let ids: Vec<&str> = builtin::specs().iter().map(|s| s.id).collect();
         assert_eq!(ids, ["ao", "shadows", "light"]);
+    }
+
+    /// A scene place's own values go over the run's while the tool is there and are taken away
+    /// after it; a malformed value is refused with its reason. (The only test that installs the
+    /// overlay's session in this binary.)
+    #[test]
+    fn a_place_holds_its_own_values_while_the_tool_is_there() {
+        use std::sync::{Arc, Mutex};
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let s2 = seen.clone();
+        let live = fork_gfx::Live::new(builtin::specs(), builtin::presets());
+        d3d9_wgpu::gfx_overlay::install(Some(d3d9_wgpu::gfx_overlay::Session::new(
+            live,
+            None,
+            Box::new(move |r: &Resolved| {
+                s2.lock()
+                    .unwrap()
+                    .push(r.module("ao").unwrap().slider("strength"))
+            }),
+        )));
+        set_place_values(Some("ao.strength=0.25")).unwrap();
+        set_place_values(Some("ao.strength=0.25")).unwrap();
+        set_place_values(None).unwrap();
+        assert!(set_place_values(Some("ao.strength")).is_err());
+        // Refused, the values are not kept: the place's good values apply again.
+        set_place_values(Some("ao.strength=0.25")).unwrap();
+        d3d9_wgpu::gfx_overlay::install(None);
+        assert_eq!(*seen.lock().unwrap(), vec![0.25, 0.7, 0.25]);
     }
 }

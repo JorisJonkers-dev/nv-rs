@@ -35,6 +35,11 @@ pub trait World {
     /// Holds the world still (idempotent, called every frame once the player has been sent): the
     /// game hour and a stopped clock, the weather, no AI processing, the interface hidden.
     fn freeze(&mut self, _hour: f32, _weather: u32) {}
+    /// The graphics settings of the current place (`gfx`, the form of `NV_GFX`), over the run's; `None`:
+    /// the run's alone. Called every frame of a place; only a change does anything.
+    fn place_graphics(&mut self, _values: Option<&str>) -> Result<(), String> {
+        Ok(())
+    }
     /// The form id of the weather `name` (an editor id or a form id in hex).
     fn weather_form(&mut self, name: &str) -> Result<u32, String> {
         u32::from_str_radix(name.trim_start_matches("0x"), 16)
@@ -404,6 +409,10 @@ impl Runner {
                 self.xp_off = true;
                 fork_log::info!(target: "scene", "scene: no experience for finding places");
             }
+        }
+        // A place may hold its own graphics settings (`gfx`).
+        if let Err(e) = w.place_graphics(place.gfx.as_deref()) {
+            return Step::Failed(format!("scene: {}: {e}", place.name));
         }
         if let Some((mut hour, mut weather)) = self.request.freeze {
             // A place may hold its own hour and weather.

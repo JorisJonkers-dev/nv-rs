@@ -8,4 +8,6 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+# A place's `gfx` key is checked as the graphics settings read it (pure, no engine).
+fork-gfx = { path = "../fork-gfx" }
 flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }

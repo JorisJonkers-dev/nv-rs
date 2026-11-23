@@ -387,6 +387,14 @@ the lit windows of the Prospector Saloon and a neon sign. Lights switched by the
 come on in the frozen world: the game's lighting reads the hour from the calendar when it draws and updates, which the
 runner holds, and no script or timer is involved. Lights that a script switches on at dusk (a quest's, a mod's) would not.
 
+## Graphics settings per place: `gfx`
+
+A place may hold graphics settings while the tool is at it: `gfx = "ao.strength=0.3,interior.ao.quality=high"`, the
+form `NV_GFX` takes (docs/fork/GRAPHICS.md), added after the run's `NV_GFX` and taken away at the next place. A malformed
+value is refused when the place file is read. The layers by place of a settings file (`NV_GFX_FILE`) work in a scene run
+as in play: an `[interior.ao]` table is used at the interior places of the file and the global one outside, so one run
+shows both.
+
 ## The lens: field of view, far plane, fog
 
 Any place (the player's eyes or the free camera) may set the lens:

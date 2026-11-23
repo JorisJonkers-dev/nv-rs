@@ -447,3 +447,55 @@ fn the_panel_scale_follows_the_height() {
         [1.0, 1.0, 1.0, 2.0, 3.0]
     );
 }
+
+/// The layers by place while playing: a value of the `interior` layer is used inside and the global
+/// one outside, a cell's over both; the same place again hands nothing on; another program's file
+/// is taken up at once; a scripted place's values win over all of them.
+#[test]
+fn the_layers_follow_the_player_from_place_to_place() {
+    use d3d9_wgpu::gfx_overlay::Session;
+    use std::sync::{Arc, Mutex};
+    let text = "version = 1\n[global.ao]\nstrength = 0.3\n[interior.ao]\nstrength = 0.9\n[cell.GSDocMitchellHouse.ao]\nstrength = 0.5\n";
+    let mut live = fork_gfx::Live::new(builtin::specs(), builtin::presets());
+    live.set_file(Some(SettingsFile::parse(text)));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let s2 = seen.clone();
+    let mut s = Session::new(
+        live,
+        None,
+        Box::new(move |r: &fork_gfx::Resolved| {
+            s2.lock()
+                .unwrap()
+                .push(r.module("ao").unwrap().slider("strength"))
+        }),
+    );
+    let outside = Place {
+        worldspace: Some(PlaceName::editor_id("WastelandNV")),
+        interior: false,
+        cell: Some(PlaceName {
+            editor_id: None,
+            form_id: Some(0x0001_0c0d),
+        }),
+    };
+    let inside = |cell: &str| Place {
+        worldspace: None,
+        interior: true,
+        cell: Some(PlaceName::editor_id(cell)),
+    };
+    s.set_place(outside.clone());
+    s.set_place(outside.clone());
+    s.set_place(inside("GoodspringsSaloon"));
+    s.set_place(inside("GSDocMitchellHouse"));
+    s.set_place(outside.clone());
+    assert_eq!(*seen.lock().unwrap(), vec![0.3, 0.9, 0.5, 0.3]);
+    s.set_file(Some(SettingsFile::parse(&text.replace("0.3", "0.4"))));
+    s.set_overrides(
+        None,
+        Some(SettingsFile::parse_overrides("ao.strength=0.2").unwrap()),
+    );
+    s.set_place(inside("GoodspringsSaloon"));
+    assert_eq!(
+        *seen.lock().unwrap(),
+        vec![0.3, 0.9, 0.5, 0.3, 0.4, 0.2, 0.2]
+    );
+}
