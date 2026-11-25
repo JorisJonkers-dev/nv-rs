@@ -16,6 +16,13 @@ name: Progress pictures
 on:
   push:
     branches: [fork]
+  # The extender and feature bars draw their tested part from the coverage catalogue's report, which the Pipeline's job
+  # "Catalogue reports" commits after the tests ran (fork-ci.yml), with the skip-ci marker. Counting again when the
+  # Pipeline of a fork push ends picks that report up. fork is the default branch, so such a run counts the branch head.
+  workflow_run:
+    workflows: [Pipeline]
+    types: [completed]
+    branches: [fork]
   workflow_dispatch:
 
 # One run at a time; a newer push makes the older run's result stale, so it is cancelled.
@@ -45,6 +52,8 @@ env:
 jobs:
   count:
     name: Count
+    # A pull request's Pipeline changes nothing on fork.
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.event != 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:

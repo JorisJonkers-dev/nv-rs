@@ -15,6 +15,7 @@ pub mod json;
 pub mod pins;
 pub mod sha256;
 pub mod svg;
+pub mod tally;
 
 use json::{obj, Value};
 use std::collections::BTreeSet;
@@ -47,6 +48,9 @@ pub struct Progress {
     pub d3d9: D3d9,
     pub extenders: Vec<extenders::Extender>,
     pub features: features::Features,
+    /// The coverage catalogue's groups the extender and feature bars draw from ([`tally::REPORT`]):
+    /// one per shown extender, in that order, then the graphics plan's.
+    pub catalogue: Vec<tally::Group>,
 }
 
 pub struct D3d9 {
@@ -133,12 +137,19 @@ pub fn measure(inp: &Inputs) -> Result<Progress, String> {
     let decls = features::read_declarations(&read(inp.root, "crates/fork-gfx/src/atlas.rs")?);
     let tests = extenders::test_texts(inp.root, "crates");
     let features = features::classify(&list, &decls, &tests)?;
+    let groups = tally::read(&read(inp.root, tally::REPORT)?)?;
+    let mut catalogue = Vec::new();
+    for e in &extenders {
+        catalogue.push(tally::group(&groups, &tally::extender_group(&e.id))?.clone());
+    }
+    catalogue.push(tally::group(&groups, tally::FEATURES_GROUP)?.clone());
     Ok(Progress {
         port,
         families,
         d3d9: d3d9(inp.root, inp.sources)?,
         extenders,
         features,
+        catalogue,
     })
 }
 
@@ -180,6 +191,9 @@ pub fn counts(p: &Progress) -> Vec<(String, usize)> {
             format!("extenders.{}.built", e.id),
             e.tested.len() + e.untested.len(),
         ));
+    }
+    for g in &p.catalogue {
+        c.push((format!("catalogue.{}.covered", g.id), g.covered));
     }
     c.sort();
     c
@@ -296,6 +310,29 @@ fn summary(p: &Progress) -> Value {
                 ("done", pairs(&f.done)),
                 ("declared_untested", pairs(&f.declared)),
                 ("open", Value::strs(&f.open)),
+            ]),
+        ),
+        (
+            "catalogue",
+            obj([
+                ("report", Value::str(tally::REPORT)),
+                (
+                    "groups",
+                    Value::Arr(
+                        p.catalogue
+                            .iter()
+                            .map(|g| {
+                                obj([
+                                    ("id", Value::str(&g.id)),
+                                    ("total", Value::num(g.total as u64)),
+                                    ("implemented", Value::num(g.implemented as u64)),
+                                    ("passing", Value::num(g.passing as u64)),
+                                    ("covered", Value::num(g.covered as u64)),
+                                ])
+                            })
+                            .collect(),
+                    ),
+                ),
             ]),
         ),
     ])

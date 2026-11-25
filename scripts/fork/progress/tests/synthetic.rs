@@ -150,6 +150,23 @@ fn tree(base: &Path, jip_tested: bool) -> (PathBuf, PathBuf) {
         "d3d9-headers/mingw-w64-headers/include/d3d9types.h",
         "typedef enum _D3DRENDERSTATETYPE {\n    D3DRS_ZENABLE = 7,\n    D3DRS_FOGENABLE = 28,\n    D3DRS_DITHERENABLE = 26,\n    D3DRS_FORCE_DWORD = 0x7fffffff\n} D3DRENDERSTATETYPE;\n",
     );
+    // The coverage catalogue's report as tally writes it on fork: JIP's FileExists passed on all three
+    // systems, its GetLNVersion on two; one graphics capability built, none tested yet.
+    put(
+        &root,
+        "docs/fork/coverage/tally-report.json",
+        r#"{"schema": "tally-report.v1", "areas": [
+  {"id": "extenders", "groups": [
+    {"id": "extenders.jip_ln", "counts": {"total": 2, "implemented": 2, "passing": 2, "covered": 1}},
+    {"id": "extenders.johnnyguitar", "counts": {"total": 2, "implemented": 1, "passing": 0, "covered": 0}},
+    {"id": "extenders.knvse", "counts": {"total": 2, "implemented": 0, "passing": 0, "covered": 0}},
+    {"id": "extenders.showoff", "counts": {"total": 1, "implemented": 0, "passing": 0, "covered": 0}},
+    {"id": "extenders.stewie_tweaks", "counts": {"total": 8, "implemented": 0, "passing": 0, "covered": 0}},
+    {"id": "extenders.ttw_nvse", "counts": {"total": 1, "implemented": 1, "passing": 1, "covered": 1}},
+    {"id": "extenders.xnvse", "counts": {"total": 3, "implemented": 2, "passing": 0, "covered": 0}}]},
+  {"id": "gfx", "groups": [
+    {"id": "gfx.features", "counts": {"total": 3, "implemented": 2, "passing": 0, "covered": 0}}]}]}"#,
+    );
     (root, src)
 }
 
@@ -208,6 +225,55 @@ fn every_count_of_the_synthetic_tree() {
         .unwrap();
     assert_eq!((s.total, s.missing.len()), (8, 8));
     assert_eq!(get("extenders.ttw-nvse.tested"), 1);
+    // The bars' tested part: tally's covered, by group.
+    assert_eq!(get("catalogue.extenders.jip_ln.covered"), 1);
+    assert_eq!(get("catalogue.extenders.ttw_nvse.covered"), 1);
+    assert_eq!(get("catalogue.gfx.features.covered"), 0);
+    assert_eq!(p.catalogue.len(), p.extenders.len() + 1);
+}
+
+#[test]
+fn the_extender_and_feature_bars_draw_the_catalogue_numbers() {
+    let (root, src) = tree(&base("bars"), true);
+    let files = render(
+        &measure(&Inputs {
+            root: &root,
+            sources: &src,
+            ledger_tsv: LEDGER,
+        })
+        .unwrap(),
+    );
+    let svg = |name: &str| &files.iter().find(|(p, _)| p.ends_with(name)).unwrap().1;
+    let ext = svg("fork-progress-extenders.svg");
+    assert!(ext.contains("2 of 2 built · 1 tested"), "{ext}");
+    assert!(ext.contains("1 tested on 3 systems (50.0%)"), "{ext}");
+    assert!(ext.contains("1 on 1-2 systems (50.0%)"), "{ext}");
+    let feat = svg("fork-progress-features.svg");
+    assert!(feat.contains("0 of 3 done"), "{feat}");
+    assert!(feat.contains("2 setting, untested"), "{feat}");
+}
+
+#[test]
+fn a_missing_catalogue_report_or_group_stops_the_count() {
+    let (root, src) = tree(&base("no-report"), true);
+    let inp = Inputs {
+        root: &root,
+        sources: &src,
+        ledger_tsv: LEDGER,
+    };
+    let report = root.join("docs/fork/coverage/tally-report.json");
+    let text = std::fs::read_to_string(&report).unwrap();
+    std::fs::write(
+        &report,
+        text.replace("extenders.ttw_nvse", "extenders.other"),
+    )
+    .unwrap();
+    assert!(measure(&inp)
+        .err()
+        .unwrap()
+        .contains("no group extenders.ttw_nvse"));
+    std::fs::remove_file(&report).unwrap();
+    assert!(measure(&inp).err().unwrap().contains("tally-report.json"));
 }
 
 #[test]

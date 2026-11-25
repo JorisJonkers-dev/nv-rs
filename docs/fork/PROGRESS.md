@@ -7,14 +7,15 @@ The fork's progress bars, in the look of upstream's `docs/media/progress.svg`:
 | `docs/media/fork-progress-engine.svg` | The engine port: FalloutNV.exe 1.4.0.525's game functions, split as upstream's bar splits them |
 | `docs/media/fork-progress-native.svg` | Native 64-bit code: typed functions (ADR-0014 stage 1) and typed families with a stage-2 store |
 | `docs/media/fork-progress-d3d9.svg` | Direct3D 9 on wgpu (Vulkan on Linux and Windows, Metal on macOS): device methods and render states |
-| `docs/media/fork-progress-extenders.svg` | The built-in script extenders' commands: tested, built without a test, not built |
-| `docs/media/fork-progress-features.svg` | Engine features: the graphics plan's capabilities, done, declared without a test, open |
+| `docs/media/fork-progress-extenders.svg` | The built-in script extenders' commands: tested on all three systems, tested on one or two, built without a passing test, not built |
+| `docs/media/fork-progress-features.svg` | Engine features: the graphics plan's capabilities, done (tested on all three systems), tested on one or two, declared without a passing test, open |
 
 Every number comes from the code and from reference lists read from pinned outside sources. No file holds a count kept
 by hand. The pictures are drawn from the summary `docs/media/fork-progress.json` alone. The summary also lists every
 name behind a count, such as the commands that are missing or untested, and the device methods that are not answered.
 
-**Nobody edits these files.** After every push to `fork`, the workflow `Progress pictures` (`.github/workflows/fork-progress.yml`)
+**Nobody edits these files.** After every push to `fork`, and again when that push's Pipeline has finished (so the
+coverage catalogue's new report is read), the workflow `Progress pictures` (`.github/workflows/fork-progress.yml`)
 counts again, with no token. When a file changed, a second job makes a fresh checkout and runs none of the repository's
 code. It copies exactly those six files, a fixed list in the workflow, and commits and pushes them with the App's token,
 as `chore(progress): ... [skip ci]`.
@@ -58,7 +59,12 @@ as `chore(progress): ... [skip ci]`.
 - *Built*: the command is in the real command table (`.fork/capabilities.json`, written from the tables by
   `scripts/fork/release-files`; its test fails while the file is stale). Names are compared without case, as the game
   compares them.
-- *Tested*: a test file of the crate that builds the command names it, by its exact name as a word or by its opcode as a
+- *Tested on three systems* (the bar): the coverage catalogue's *covered* (docs/fork/CATALOGUE.md). A test tagged with
+  the command passed on Linux, Windows and macOS in the last run on `fork`. The numbers are read from
+  `docs/fork/coverage/tally-report.json`, the report the Pipeline's job "Catalogue reports" commits. *On one or two
+  systems* is tally's passing minus covered. *Built, untested* is the rest of tally's implemented.
+- *Named by a test* (the summary's `tested` and the counts `extenders.<id>.tested`): a test file of the crate that
+  builds the command names it, by its exact name as a word or by its opcode as a
   hexadecimal literal, comments left out. A test file is a `*_tests.rs`, `tests.rs` or `tests/` file, or the inline
   `#[cfg(test)] mod`.
   A file that names more than 200 of one extender's commands counts as a list and tests none of them. The tests must
@@ -69,7 +75,9 @@ as `chore(progress): ... [skip ci]`.
   only when the plan changes.
 - What is built is declared in code: `crates/fork-gfx/src/atlas.rs` maps each built-in setting (`module.setting`) to the
   capability ids it implements. Its tests refuse a key that is not a setting and an id the plan does not list.
-- *Done*: a setting declares the capability, and a test names that setting, either as `module.setting` or as the
+- *Done* (the bar): the coverage catalogue's *covered* for `gfx.features`, read from the same report as the
+  extenders' bar.
+- *Named by a test* (the summary's `done`): a setting declares the capability, and a test names that setting, either as `module.setting` or as the
   setting's quoted name in a test that also names its module.
 - A new setting that implements a capability adds its row to `atlas.rs` in the same pull request.
 

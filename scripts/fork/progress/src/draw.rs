@@ -129,23 +129,55 @@ fn d3d9(s: &Value) -> Result<String, String> {
     ))
 }
 
+/// The coverage catalogue's counts of a group (summary `catalogue.groups`): total, built,
+/// passing, covered.
+fn group(s: &Value, id: &str) -> Result<(usize, usize, usize, usize), String> {
+    let g = s
+        .get("catalogue")
+        .and_then(|c| c.get("groups"))
+        .map(Value::as_arr)
+        .unwrap_or(&[])
+        .iter()
+        .find(|g| g.get("id").and_then(Value::as_str) == Some(id))
+        .ok_or_else(|| format!("summary: no catalogue group {id}"))?;
+    Ok((
+        n(g, &["total"])?,
+        n(g, &["implemented"])?,
+        n(g, &["passing"])?,
+        n(g, &["covered"])?,
+    ))
+}
+
+/// The segments of a catalogue bar: tested on all three systems, tested on fewer, built only.
+fn tested_segs(built: usize, passing: usize, covered: usize, built_label: &str) -> Vec<svg::Seg> {
+    vec![
+        seg(covered, "tested on 3 systems"),
+        seg(passing.saturating_sub(covered), "on 1-2 systems"),
+        seg(built.saturating_sub(passing), built_label),
+    ]
+}
+
 fn extenders(s: &Value) -> Result<String, String> {
     let mut rows = Vec::new();
     let mut aria = Vec::new();
     for e in s.get("extenders").map(Value::as_arr).unwrap_or(&[]) {
         let name = e.get("name").and_then(Value::as_str).unwrap_or("?");
-        let (total, tested, untested) =
-            (n(e, &["total"])?, n(e, &["tested"])?, n(e, &["untested"])?);
-        let built = tested + untested;
+        let id = e.get("id").and_then(Value::as_str).unwrap_or("?");
+        let (total, built, passing, covered) = group(s, &crate::tally::extender_group(id))?;
         rows.push(Row {
             label: name.to_string(),
-            right: format!("{} of {} built", thousands(built), thousands(total)),
-            segs: vec![seg(tested, "tested"), seg(untested, "built, no test")],
+            right: format!(
+                "{} of {} built · {} tested",
+                thousands(built),
+                thousands(total),
+                thousands(covered)
+            ),
+            segs: tested_segs(built, passing, covered, "built, untested"),
             total,
             rest: "not built".into(),
         });
         aria.push(format!(
-            "{name} {built} of {total} commands built, {tested} tested"
+            "{name} {built} of {total} commands built, {covered} tested on Linux, Windows and macOS"
         ));
     }
     if rows.is_empty() {
@@ -159,22 +191,18 @@ fn extenders(s: &Value) -> Result<String, String> {
 }
 
 fn features(s: &Value) -> Result<String, String> {
-    let f = |k: &str| n(s, &["engine_features", k]);
-    let (total, done, declared) = (f("capabilities")?, f("done")?, f("declared_untested")?);
+    let (total, built, passing, covered) = group(s, crate::tally::FEATURES_GROUP)?;
     let row = Row {
         label: "Graphics plan capabilities (docs/fork/graphics-features.tsv)".into(),
-        right: format!("{done} of {total} done"),
-        segs: vec![
-            seg(done, "done (setting and test)"),
-            seg(declared, "setting, no test"),
-        ],
+        right: format!("{covered} of {total} done"),
+        segs: tested_segs(built, passing, covered, "setting, untested"),
         total,
         rest: "open".into(),
     };
     Ok(svg::panel(
         "ENGINE FEATURES",
         &format!(
-            "Engine features: {done} of {total} graphics plan capabilities done, {declared} more declared by a setting without a test"
+            "Engine features: {covered} of {total} graphics plan capabilities done (tested on Linux, Windows and macOS), {built} declared by a setting"
         ),
         &[row],
     ))
