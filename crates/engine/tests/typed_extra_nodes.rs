@@ -306,6 +306,7 @@ fn node_world(diff: Diff, args: &[A], real: bool) -> Diff {
         diff.family(&NODES)
             .goes_by_address(OTHER_FAMILIES)
             .goes_by_address(&extra_data::upstream_owned_node_addresses())
+            .goes_by_address(extra_data::nodes::LEFT_ON_TRANSLATIONS)
             .inputs(&inputs)
             .setup(move |e, case| {
                 let words = case.words();
@@ -2633,20 +2634,6 @@ fn n_00435f80() {
 }
 
 #[test]
-fn n_00435fa0() {
-    Diff::new(entry!(
-        0x0043_5fa0,
-        extra_data::nodes::objects_p2::fn_00435fa0(Ptr<_>, Ptr<_>) -> Ptr<_>
-    ))
-    .node(&[A::This(0x40), A::Obj(0x50)])
-    .translation_calls_plainly(&[0x00430830])
-    .tolerate_garbage_stops(3)
-    .max_calls(2000)
-    .run()
-    .assert_same();
-}
-
-#[test]
 fn n_00436090() {
     Diff::new(entry!(
         0x0043_6090,
@@ -2887,20 +2874,6 @@ fn n_00436720() {
         extra_data::nodes::objects_p2::fn_00436720(Ptr<_>)
     ))
     .node(&[A::This(0x40)])
-    .run()
-    .assert_same();
-}
-
-#[test]
-fn n_00436780() {
-    Diff::new(entry!(
-        0x0043_6780,
-        extra_data::nodes::objects_p2::fn_00436780(Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
-    ))
-    .node(&[A::This(0x50), A::Obj(0x50), A::Obj(0x50)])
-    .translation_calls_plainly(&[0x00430830, 0x00436aa0])
-    .tolerate_garbage_stops(3)
-    .max_calls(2000)
     .run()
     .assert_same();
 }

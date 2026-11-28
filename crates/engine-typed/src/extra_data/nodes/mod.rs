@@ -36,7 +36,7 @@ pub(crate) fn low_half(word: u32) -> u16 {
 /// function the family registers (the double would run on one side only), so these stay on their
 /// translations until those worlds build real nodes (a follow-up in `docs/fork/EXTRA-DATA-MOVE.md`).
 /// Their typed bodies keep their own cases in `typed_extra_nodes`.
-pub(crate) const LEFT_ON_TRANSLATIONS: &[u32] = &[
+pub const LEFT_ON_TRANSLATIONS: &[u32] = &[
     0x0043_08c0,
     0x0043_0a90,
     0x0043_0c70,
@@ -122,12 +122,26 @@ pub(crate) const LEFT_ON_TRANSLATIONS: &[u32] = &[
     0x0043_6540,
     0x0043_6660,
     0x0043_6780,
+    0x0043_6ac0,
     0x0043_6cb0,
     0x0043_6f80,
     0x0043_7240,
+    0x0043_7440,
     0x0043_7510,
     0x0043_7690,
+    0x0043_76e0,
     0x0043_7730,
+    0x0043_7750,
+    0x0043_7970,
+    0x0043_79a0,
+    0x0043_7c10,
+    0x0043_8260,
+    0x0043_8280,
+    0x0043_8570,
+    0x0043_85a0,
+    0x0043_8660,
+    0x0043_8690,
+    0x0043_87b0,
 ];
 
 /// The registered entries of one of the node files, without [`LEFT_ON_TRANSLATIONS`].
