@@ -172,6 +172,11 @@ class Scans(unittest.TestCase):
         write(self.root, "crates/engine-typed/src/facegen/mod.rs", FACEGEN + "fn g(e: &mut E) { facegen::empty_name(e); }\n")
         self.assertEqual(len(port_check.scan_typed_calls(self.root)), 1)
 
+    def test_a_macro_parameter_stands_for_the_literal_it_is_given(self):
+        write(self.root, "crates/engine-typed/src/caller.rs",
+              "fn f(e: &mut E) {\n    macro_rules! m { ($addr:literal) => { typed_call!(FAMILY, $addr, a::b(e)) }; }\n}\n")
+        self.assertEqual(port_check.scan_typed_calls(self.root), [])
+
     def test_a_typed_call_needs_a_literal_address(self):
         write(self.root, "crates/engine-typed/src/caller.rs",
               "fn f(e: &mut E) {\n    typed_call!(FAMILY, HOOKED, a::b(e));\n    typed_call![F, 0x12, a::b(e)];\n"
