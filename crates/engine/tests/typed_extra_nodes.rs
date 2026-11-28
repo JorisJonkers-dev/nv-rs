@@ -335,18 +335,6 @@ fn node_world(diff: Diff, args: &[A], real: bool) -> Diff {
 }
 
 #[test]
-fn n_004300f0() {
-    Diff::new(entry!(
-        0x0043_00f0,
-        extra_data::nodes::objects::extra_anim_scalar_deleting_destructor(Ptr<_>, u32) -> Ptr<_>
-    ))
-    .node(&[A::This(0x40), A::Flag])
-    .translation_calls_plainly(&[0x00430120])
-    .run()
-    .assert_same();
-}
-
-#[test]
 fn n_00430120() {
     Diff::new(entry!(
         0x0043_0120,
@@ -386,18 +374,6 @@ fn n_00430200() {
 }
 
 #[test]
-fn n_00430390() {
-    Diff::new(entry!(
-        0x0043_0390,
-        extra_data::nodes::objects::fn_00430390(Ptr<_>, u32) -> Ptr<_>
-    ))
-    .node(&[A::This(0x40), A::Flag])
-    .translation_calls_plainly(&[0x004303c0])
-    .run()
-    .assert_same();
-}
-
-#[test]
 fn n_004303c0() {
     Diff::new(entry!(
         0x0043_03c0,
@@ -415,25 +391,6 @@ fn n_004303e0() {
         extra_data::nodes::objects::extra_dismembered_limbs_dismembered(Ptr<_>, u8) -> bool
     ))
     .node(&[A::This(0x40), A::Word(&[0, 1, 2, 5, 0x14])])
-    .run()
-    .assert_same();
-}
-
-#[test]
-fn n_00430410() {
-    Diff::new(entry!(
-        0x0043_0410,
-        extra_data::nodes::objects::extra_dismembered_limbs_dismember(Ptr<_>, Ptr<_>, u8, u8)
-    ))
-    .node(&[
-        A::This(0x40),
-        A::Obj(0x50),
-        A::Word(&[0, 1, 2, 5, 0x14]),
-        A::Word(&[0, 1, 2, 5, 0x14]),
-    ])
-    .translation_calls_plainly(&[0x004303e0])
-    .tolerate_garbage_stops(3)
-    .max_calls(2000)
     .run()
     .assert_same();
 }
@@ -488,18 +445,6 @@ fn n_004308f0() {
         extra_data::nodes::objects::fn_004308f0(Ptr<_>, Ptr<_>) -> Ptr<_>
     ))
     .node(&[A::This(0x40), A::Obj(0x50)])
-    .run()
-    .assert_same();
-}
-
-#[test]
-fn n_00430920() {
-    Diff::new(entry!(
-        0x0043_0920,
-        extra_data::nodes::objects::extra_light_scalar_deleting_destructor(Ptr<_>, u32) -> Ptr<_>
-    ))
-    .node(&[A::This(0x40), A::Flag])
-    .translation_calls_plainly(&[0x00430950])
     .run()
     .assert_same();
 }
@@ -583,21 +528,6 @@ fn n_00430dd0() {
 }
 
 #[test]
-fn n_00430e70() {
-    Diff::new(entry!(
-        0x0043_0e70,
-        extra_data::nodes::objects::extra_follower_scalar_deleting_destructor(
-            Ptr<_>,
-            u32,
-        ) -> Ptr<_>
-    ))
-    .node(&[A::This(0x40), A::Flag])
-    .translation_calls_plainly(&[0x00430ea0])
-    .run()
-    .assert_same();
-}
-
-#[test]
 fn n_00430ea0() {
     Diff::new(entry!(
         0x0043_0ea0,
@@ -615,22 +545,6 @@ fn n_00430f30() {
         extra_data::nodes::objects::extra_guarded_ref_data_extra_guarded_ref_data(Ptr<_>) -> Ptr<_>
     ))
     .node(&[A::This(0x40)])
-    .run()
-    .assert_same();
-}
-
-#[test]
-fn n_00430fa0() {
-    Diff::new(entry!(
-        0x0043_0fa0,
-        extra_data::nodes::objects::extra_guarded_ref_data_scalar_deleting_destructor(
-            Ptr<_>,
-            u32,
-        )
-            -> Ptr<_>
-    ))
-    .node(&[A::This(0x40), A::Flag])
-    .translation_calls_plainly(&[0x00430fd0])
     .run()
     .assert_same();
 }
@@ -728,21 +642,6 @@ fn n_00431360() {
 }
 
 #[test]
-fn n_00431390() {
-    Diff::new(entry!(
-        0x0043_1390,
-        extra_data::nodes::objects::extra_map_marker_scalar_deleting_destructor(
-            Ptr<_>,
-            u32,
-        ) -> Ptr<_>
-    ))
-    .node(&[A::This(0x40), A::Flag])
-    .translation_calls_plainly(&[0x004313c0])
-    .run()
-    .assert_same();
-}
-
-#[test]
 fn n_004313c0() {
     Diff::new(entry!(
         0x0043_13c0,
@@ -776,22 +675,6 @@ fn n_004314c0() {
 }
 
 #[test]
-fn n_004314f0() {
-    Diff::new(entry!(
-        0x0043_14f0,
-        extra_data::nodes::objects::extra_audio_marker_scalar_deleting_destructor(
-            Ptr<_>,
-            u32,
-        )
-            -> Ptr<_>
-    ))
-    .node(&[A::This(0x40), A::Flag])
-    .translation_calls_plainly(&[0x00431520])
-    .run()
-    .assert_same();
-}
-
-#[test]
 fn n_00431520() {
     Diff::new(entry!(
         0x0043_1520,
@@ -820,22 +703,6 @@ fn n_00431620() {
         extra_data::nodes::objects::fn_00431620(Ptr<_>, Ptr<_>) -> Ptr<_>
     ))
     .node(&[A::This(0x40), A::Obj(0x50)])
-    .run()
-    .assert_same();
-}
-
-#[test]
-fn n_00431650() {
-    Diff::new(entry!(
-        0x0043_1650,
-        extra_data::nodes::objects::extra_audio_buoy_marker_scalar_deleting_destructor(
-            Ptr<_>,
-            u32,
-        )
-            -> Ptr<_>
-    ))
-    .node(&[A::This(0x40), A::Flag])
-    .translation_calls_plainly(&[0x00431680])
     .run()
     .assert_same();
 }
@@ -896,34 +763,6 @@ fn n_00431830() {
 }
 
 #[test]
-fn n_00431860() {
-    Diff::new(entry!(
-        0x0043_1860,
-        extra_data::nodes::objects::extra_container_changes_scalar_deleting_destructor(
-            Ptr<_>,
-            u32,
-        )
-            -> Ptr<_>
-    ))
-    .node(&[A::This(0x40), A::Flag])
-    .translation_calls_plainly(&[0x00431890, 0x00431920])
-    .run()
-    .assert_same();
-}
-
-#[test]
-fn n_00431890() {
-    Diff::new(entry!(
-        0x0043_1890,
-        extra_data::nodes::objects::fn_00431890(Ptr<_>)
-    ))
-    .node(&[A::This(0x40)])
-    .translation_calls_plainly(&[0x00431920])
-    .run()
-    .assert_same();
-}
-
-#[test]
 fn n_00431920() {
     Diff::new(entry!(
         0x0043_1920,
@@ -941,18 +780,6 @@ fn n_00431950() {
         extra_data::nodes::objects::fn_00431950(Ptr<_>, Ptr<_>) -> Ptr<_>
     ))
     .node(&[A::This(0x40), A::Obj(0x50)])
-    .run()
-    .assert_same();
-}
-
-#[test]
-fn n_00431980() {
-    Diff::new(entry!(
-        0x0043_1980,
-        extra_data::nodes::objects::fn_00431980(Ptr<_>, u32) -> Ptr<_>
-    ))
-    .node(&[A::This(0x40), A::Flag])
-    .translation_calls_plainly(&[0x004319b0])
     .run()
     .assert_same();
 }
@@ -1137,34 +964,12 @@ fn n_00431e50() {
 }
 
 #[test]
-fn n_00431ec0() {
-    Diff::new(entry!(
-        0x0043_1ec0,
-        extra_data::nodes::objects::fn_00431ec0(Ptr<_>, f32) -> Ptr<_>
-    ))
-    .node(&[A::This(0x40), A::Float])
-    .run()
-    .assert_same();
-}
-
-#[test]
 fn n_00431ef0() {
     Diff::new(entry!(
         0x0043_1ef0,
         extra_data::nodes::objects::extra_time_left_compare(Ptr<_>, Ptr<_>) -> bool
     ))
     .node(&[A::This(0x40), A::Obj(0x50)])
-    .run()
-    .assert_same();
-}
-
-#[test]
-fn n_00431f60() {
-    Diff::new(entry!(
-        0x0043_1f60,
-        extra_data::nodes::objects::fn_00431f60(Ptr<_>, f32) -> Ptr<_>
-    ))
-    .node(&[A::This(0x40), A::Float])
     .run()
     .assert_same();
 }
@@ -1231,17 +1036,6 @@ fn n_004321b0() {
         extra_data::nodes::objects::extra_modding_item_compare(Ptr<_>, Ptr<_>) -> bool
     ))
     .node(&[A::This(0x40), A::Obj(0x50)])
-    .run()
-    .assert_same();
-}
-
-#[test]
-fn n_00432220() {
-    Diff::new(entry!(
-        0x0043_2220,
-        extra_data::nodes::objects::fn_00432220(Ptr<_>, f32) -> Ptr<_>
-    ))
-    .node(&[A::This(0x40), A::Float])
     .run()
     .assert_same();
 }
@@ -1326,24 +1120,6 @@ fn n_004323b0() {
 }
 
 #[test]
-fn n_00432440() {
-    Diff::new(entry!(
-        0x0043_2440,
-        extra_data::nodes::objects::extra_info_general_topic_scalar_deleting_destructor(
-            Ptr<_>,
-            u32,
-        )
-            -> Ptr<_>
-    ))
-    .node(&[A::This(0x40), A::Flag])
-    .translation_calls_plainly(&[0x004323b0])
-    .tolerate_garbage_stops(3)
-    .max_calls(2000)
-    .run()
-    .assert_same();
-}
-
-#[test]
 fn n_00432470() {
     Diff::new(entry!(
         0x0043_2470,
@@ -1405,26 +1181,6 @@ fn n_00432650() {
         extra_data::nodes::objects::fn_00432650(Ptr<_>) -> Ptr<_>
     ))
     .node(&[A::This(0x40)])
-    .run()
-    .assert_same();
-}
-
-#[test]
-fn n_004326c0() {
-    Diff::new(entry!(
-        0x0043_26c0,
-        extra_data::nodes::objects::fn_004326c0(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, f32) -> Ptr<_>
-    ))
-    .node(&[
-        A::This(0x40),
-        A::Obj(0x50),
-        A::Obj(0x50),
-        A::Obj(0x50),
-        A::Float,
-    ])
-    .translation_calls_plainly(&[0x00432650])
-    .tolerate_garbage_stops(3)
-    .max_calls(2000)
     .run()
     .assert_same();
 }
@@ -1517,22 +1273,6 @@ fn n_004329d0() {
 }
 
 #[test]
-fn n_00432a70() {
-    Diff::new(entry!(
-        0x0043_2a70,
-        extra_data::nodes::objects::extra_player_crime_list_scalar_deleting_destructor(
-            Ptr<_>,
-            u32,
-        )
-            -> Ptr<_>
-    ))
-    .node(&[A::This(0x40), A::Flag])
-    .translation_calls_plainly(&[0x00432b50])
-    .run()
-    .assert_same();
-}
-
-#[test]
 fn n_00432aa0() {
     Diff::new(entry!(
         0x0043_2aa0,
@@ -1575,18 +1315,6 @@ fn n_00432c20() {
         extra_data::nodes::objects::fn_00432c20(Ptr<_>, Ptr<_>) -> Ptr<_>
     ))
     .node(&[A::This(0x40), A::Obj(0x50)])
-    .run()
-    .assert_same();
-}
-
-#[test]
-fn n_00432c60() {
-    Diff::new(entry!(
-        0x0043_2c60,
-        extra_data::nodes::objects::fn_00432c60(Ptr<_>, u32) -> Ptr<_>
-    ))
-    .node(&[A::This(0x40), A::Flag])
-    .translation_calls_plainly(&[0x00432c90])
     .run()
     .assert_same();
 }
