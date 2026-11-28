@@ -57,6 +57,8 @@ class Braces(unittest.TestCase):
         self.assertEqual(bw.braces('let s = "}{"; // }'), 0)
         self.assertEqual(bw.braces("let c = '{';"), 0)
         self.assertEqual(bw.braces("let c = '\\'';  if x {"), 1)
+        self.assertEqual(bw.braces('let s = b"}";'), 0)  # a byte string's quotes are a string's
+        self.assertEqual(bw.braces("let c = b'{';"), 0)
 
     def test_block_comments_and_raw_strings_are_refused_not_misread(self) -> None:
         for line in ("let x = 1; /* } */", "    /* a comment", 'let s = r#"}"#;', 'let s = r"a}";', 'let s = br#"a"}"#;'):
@@ -89,6 +91,12 @@ class Stubbing(unittest.TestCase):
         text, head = bw.stub(SOURCE, "00404000")
         self.assertEqual(head, "fn indented()")
         self.assertIn("        todo!(\"port 00404000\")\n    }", text)
+
+    def test_an_async_function_is_the_one_stubbed(self) -> None:
+        text = "// Typed from 00401000\npub async fn f() {\n    1\n}\npub fn g() {\n    2\n}\n"
+        new, signature = bw.stub(text, "00401000")
+        self.assertEqual(signature, "pub async fn f()")
+        self.assertIn("pub fn g() {\n    2\n}", new)
 
     def test_text_without_a_final_newline_keeps_none(self) -> None:
         text, _ = bw.stub("// Typed from 00401000\nfn a() {}", "00401000")

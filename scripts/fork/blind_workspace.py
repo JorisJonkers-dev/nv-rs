@@ -37,7 +37,7 @@ sys.path.insert(0, str(FORK))
 import port_benchmark as pb
 
 ENV = "NV_BENCH_HIDDEN"
-FN = re.compile(r"^\s*(?:pub(?:\([a-z]+\))?\s+)?(?:const\s+)?(?:unsafe\s+)?(?:extern\s+\"[^\"]*\"\s+)?fn\s+\w+")
+FN = re.compile(r"^\s*(?:pub(?:\([a-z]+\))?\s+)?(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?(?:extern\s+\"[^\"]*\"\s+)?fn\s+\w+")
 STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
 CHAR = re.compile(r"'(?:[^'\\]|\\.)'")
 RAW = re.compile(r'\bb?r#*"')
