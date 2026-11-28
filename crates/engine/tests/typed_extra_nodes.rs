@@ -15,6 +15,8 @@
 use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
+use engine_core::typed::Family;
+use engine_core::AbiFn;
 use engine_typed::extra_data::{self, EXTRA_DATA};
 
 /// The world's pages.
@@ -50,6 +52,27 @@ const CALLEES: [u32; 112] = [
     0x00913fe0, 0x0092c950, 0x0092eb50, 0x00931850, 0x00935ae0, 0x0096a2d0, 0x0096d450, 0x009a3830,
     0x009a4320, 0x00a59d30, 0x00a5b690, 0x00aa1070, 0x00aa10f0, 0x00ec4835, 0x00ec61c0, 0x00ec62c0,
 ];
+
+/// The family without the functions upstream's `objects` file types at an address of a fork node body, and
+/// without the addresses this world doubles: the fork's bodies are compared with the translations as they
+/// were before upstream typed the same functions, and a double may not sit on a registered member
+/// (docs/fork/divergence.d/extra-data-nodes.md). Every other function is the family's.
+static NODES: Family = Family {
+    name: EXTRA_DATA.name,
+    id: EXTRA_DATA.id,
+    past_gate: EXTRA_DATA.past_gate,
+    threads: EXTRA_DATA.threads,
+    stage2: EXTRA_DATA.stage2,
+    funcs: nodes_funcs,
+};
+
+fn nodes_funcs() -> Vec<(u32, AbiFn)> {
+    let owned = extra_data::upstream_owned_node_addresses();
+    (EXTRA_DATA.funcs)()
+        .into_iter()
+        .filter(|(addr, _)| !CALLEES.contains(addr) && !owned.contains(addr))
+        .collect()
+}
 
 /// The list and array primitives the cases that `node_real` leave to their translations.
 const REAL_CONTAINERS: [u32; 11] = [
@@ -280,8 +303,9 @@ fn node_world(diff: Diff, args: &[A], real: bool) -> Diff {
             })
             .collect();
         let args = args.to_vec();
-        diff.family(&EXTRA_DATA)
+        diff.family(&NODES)
             .goes_by_address(OTHER_FAMILIES)
+            .goes_by_address(&extra_data::upstream_owned_node_addresses())
             .inputs(&inputs)
             .setup(move |e, case| {
                 let words = case.words();
