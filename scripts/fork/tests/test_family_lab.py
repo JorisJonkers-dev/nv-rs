@@ -183,6 +183,19 @@ class FamilyLab(unittest.TestCase):
                     (out / "tests" / name).read_text(encoding="utf-8"),
                 )
 
+    def test_a_helper_module_beside_the_suite_reaches_the_generated_crate(self):
+        source = TESTS / "typed_lights.rs"
+        names = family_lab.MODULE_PATH.findall(source.read_text(encoding="utf-8"))
+        self.assertTrue(names)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "lab"
+            family_lab.generate(source, out)
+            for name in names:
+                self.assertEqual(
+                    (source.parent / name).read_text(encoding="utf-8"),
+                    (out / "tests" / name).read_text(encoding="utf-8"),
+                )
+
     def test_the_go_task_separator_is_removed_before_the_family_name(self):
         self.assertEqual(
             family_lab.parse_run_args(["--", "fade", "culling_fade_on_visible"]),
