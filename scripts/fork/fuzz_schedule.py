@@ -23,6 +23,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -100,9 +101,12 @@ def next_family(candidates: list[str], state: dict[str, Any]) -> str | None:
 
 
 def crash_files(crate: Path, family: str) -> list[Path]:
-    """The crash inputs libFuzzer left for the family, oldest name first."""
-    return sorted(path for path in (crate / "artifacts" / family).glob("*") if path.is_file()
-                  and not path.name.startswith("minimized-"))
+    """The crash inputs libFuzzer left for the family (`crash-*`), oldest name first.
+
+    Its other artifacts are not mismatches: a `slow-unit-*` input is written by a run that goes on and passes, and an
+    `oom-*`, `timeout-*` or `leak-*` one ends the run with a failing status, which reports the run as failed.
+    """
+    return sorted(path for path in (crate / "artifacts" / family).glob("crash-*") if path.is_file())
 
 
 def container_command(family: str, seconds: int, crate: Path) -> list[str]:
@@ -112,10 +116,11 @@ def container_command(family: str, seconds: int, crate: Path) -> list[str]:
     everything again. The run's own exit status is the command's.
     """
     nightly = f"+{fuzz_gate.FUZZ_NIGHTLY}"
-    script = (f"cd {crate} && timeout {seconds + BUILD_ALLOWANCE} cargo {nightly} fuzz run {BUILD_FLAGS} --fuzz-dir {crate} {family} -- "
+    where = shlex.quote(str(crate))
+    script = (f"cd {where} && timeout {seconds + BUILD_ALLOWANCE} cargo {nightly} fuzz run {BUILD_FLAGS} --fuzz-dir {where} {family} -- "
               f"-max_total_time={seconds} -rss_limit_mb=4096; status=$?; "
               f"f=$(ls artifacts/{family}/crash-* 2>/dev/null | head -n 1); "
-              f"[ -n \"$f\" ] && timeout 900 cargo {nightly} fuzz tmin {BUILD_FLAGS} --fuzz-dir {crate} {family} \"$f\"; "
+              f"[ -n \"$f\" ] && timeout 900 cargo {nightly} fuzz tmin {BUILD_FLAGS} --fuzz-dir {where} {family} \"$f\"; "
               "exit $status")
     return ["bash", "-c", script]
 

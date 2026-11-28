@@ -118,7 +118,7 @@ class Pieces(unittest.TestCase):
     @unittest.skipUnless(shutil.which("bash"), "needs bash")
     def test_the_command_minimises_each_crash_and_keeps_the_runs_status(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            crate = Path(tmp) / "crate"
+            crate = Path(tmp) / "the crate; $(x)"  # a path the shell must not split or run
             (crate / "artifacts" / "fx").mkdir(parents=True)
             (crate / "artifacts" / "fx" / "crash-1").write_bytes(b"1")
             (crate / "artifacts" / "fx" / "crash-2").write_bytes(b"2")
@@ -155,6 +155,8 @@ class Pieces(unittest.TestCase):
             (folder / "crash-b").write_bytes(b"b")
             (folder / "crash-a").write_bytes(b"a")
             (folder / "minimized-from-a").write_bytes(b"m")
+            for other in ("slow-unit-c", "oom-d", "timeout-e", "leak-f"):  # not mismatches (see crash_files)
+                (folder / other).write_bytes(b"x")
             self.assertEqual([p.name for p in fs.crash_files(Path(tmp), "fx")], ["crash-a", "crash-b"])
             self.assertEqual(fs.crash_files(Path(tmp), "none"), [])
 
