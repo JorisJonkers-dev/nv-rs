@@ -14,9 +14,9 @@ A crash is minimised (`cargo fuzz tmin`) and the report holds it as a byte-liter
 would append to the suite, so the finding is a permanent case and the corpus is never committed.
 
 The result is one JSON report on stdout and in the state file, and the exit status says it: 0 clean, 1 a finding, 3 the
-run itself failed (the image, the build or the container: nothing was learned about the family). With `--repo` a finding
-opens an issue with the test in its body, and a failed run opens an issue of its own, so a scheduled run that cannot run
-is reported and not silent (an open issue with the same title is not opened twice). Without `--repo` nothing is sent.
+run itself failed (the image, the build, the container or an error of this script: nothing was learned about the
+family). With `--repo` a finding opens an issue with the test in its body, and a failed run opens an issue of its own,
+so a scheduled run that cannot run is reported and not silent (an open issue with the same title is not opened twice). Without `--repo` nothing is sent.
 """
 import argparse
 import hashlib
@@ -250,6 +250,9 @@ def main(argv: list[str] | None = None, root: Path = REPO, out: TextIO = sys.std
     except (ValueError, OSError) as exc:
         print(f"fuzz_schedule: {exc}", file=sys.stderr)
         return 2
+    except Exception as exc:  # noqa: BLE001 - Python's own status for it, 1, is a finding's, which the unit counts as success
+        print(f"fuzz_schedule: the run failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 3
 
 
 if __name__ == "__main__":  # pragma: no cover - exercised by the subprocess test

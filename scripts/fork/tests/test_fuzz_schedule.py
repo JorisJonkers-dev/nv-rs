@@ -321,6 +321,21 @@ class Command(Repo):
         self.assertEqual(code, 3)
         self.assertEqual(json.loads((self.work / "t.json").read_text(encoding="utf-8"))["fx"]["status"], "failed")
 
+    def test_an_unexpected_error_exits_three_not_the_status_of_a_finding(self) -> None:
+        # Python's own status for an uncaught exception is 1, the status of a finding, which the unit counts as success.
+        def broken(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+            raise RuntimeError("a bug in the run")
+
+        err = io.StringIO()
+        real = sys.stderr
+        sys.stderr = err
+        try:
+            code, _ = self.main("run", "fx", "--state", str(self.work / "u.json"), container=broken)
+        finally:
+            sys.stderr = real
+        self.assertEqual(code, 3)
+        self.assertIn("a bug in the run", err.getvalue())
+
     def test_a_family_that_cannot_be_fuzzed_or_a_bad_length_exits_two(self) -> None:
         err = io.StringIO()
         real = sys.stderr
