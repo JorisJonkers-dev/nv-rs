@@ -58,6 +58,12 @@ class Braces(unittest.TestCase):
         self.assertEqual(bw.braces("let c = '{';"), 0)
         self.assertEqual(bw.braces("let c = '\\'';  if x {"), 1)
 
+    def test_block_comments_and_raw_strings_are_refused_not_misread(self) -> None:
+        for line in ("let x = 1; /* } */", "    /* a comment", 'let s = r#"}"#;', 'let s = r"a}";', 'let s = br#"a"}"#;'):
+            with self.assertRaisesRegex(ValueError, "does not read"):
+                bw.braces(line)
+        self.assertEqual(bw.braces('let s = "r"; // /* not code'), 0)  # a quoted r, and a comment after code, are fine
+
 
 class Stubbing(unittest.TestCase):
     def test_a_function_with_docs_and_attributes(self) -> None:
@@ -187,6 +193,18 @@ class Splitting(unittest.TestCase):
         self.assertNotIn("fn other()", hidden)  # the hidden suite holds the items and only the tests of the function
         self.assertNotIn("unrelated_f0x", hidden)
         self.assertEqual(kept.count("#[test]"), 2)
+
+    def test_a_test_attribute_on_the_line_of_its_function_is_a_test(self) -> None:
+        text = "#[test] fn same_line() { let _ = 0x0040_0000; }\n#[test] fn other() {}\n"
+        kept, hidden, names = bw.split_suite(text, "00400000", "f0")
+        self.assertEqual(names, ["same_line"])
+        self.assertNotIn("same_line", kept)
+        self.assertIn("same_line", hidden)
+
+    def test_a_suite_with_a_block_comment_or_raw_string_is_refused(self) -> None:
+        for text in ("/* } */\n#[test]\nfn a() { f0(); }\n", '#[test]\nfn a() { let s = r#"}"#; f0(); }\n'):
+            with self.assertRaisesRegex(ValueError, "does not read"):
+                bw.split_suite(text, "00400000", "f0")
 
     def test_a_test_with_no_function_name_is_listed_by_a_question_mark(self) -> None:
         _, _, names = bw.split_suite("#[test]\nconst X: u32 = 0x0040_0000;\n", "00400000", "f0")

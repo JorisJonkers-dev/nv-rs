@@ -352,7 +352,7 @@ over the entries. `check` fails when the set no longer matches its hash: that is
   helpers with the cut-out tests, and is outside any repository the attempt can read.
   `factory_queue.py verify --hidden $NV_BENCH_HIDDEN/ADDRESS` scores the attempt on it. The manifest (printed, and kept
   beside the hidden file) lists the tests cut out, how many times the suite still names the address (a table row, say) and how many times the
-  function's name is still used in it (a nested test or a helper would show here). Tests in more than one suite are refused: the queue scores one hidden suite per family. The workspace also gets
+  function's name is still used in it (a nested test or a helper would show here). The source and the suite are read line by line, so a block comment or a raw string in either is refused rather than miscounted. Tests in more than one suite are refused: the queue scores one hidden suite per family. The workspace also gets
   `.fork/allowed-divergence.d/bench-ADDRESS` for the source and the suite: a re-port is never byte-equal to upstream's text,
   and verify-sync would otherwise fail every attempt on that rule alone.
 - `record` appends one line to a versioned, append-only log: correct rate with a 95% Wilson interval, functions per hour,

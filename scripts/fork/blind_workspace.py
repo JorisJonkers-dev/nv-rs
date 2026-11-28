@@ -40,8 +40,9 @@ ENV = "NV_BENCH_HIDDEN"
 FN = re.compile(r"^\s*(?:pub(?:\([a-z]+\))?\s+)?(?:const\s+)?(?:unsafe\s+)?(?:extern\s+\"[^\"]*\"\s+)?fn\s+\w+")
 STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
 CHAR = re.compile(r"'(?:[^'\\]|\\.)'")
+RAW = re.compile(r'\bb?r#*"')
 
-TEST = re.compile(r"^\s*#\[test\]\s*$")
+TEST = re.compile(r"^\s*#\[test\]")
 NAME = re.compile(r"\bfn\s+(\w+)")
 ENDS = ("}", ";")
 
@@ -57,8 +58,15 @@ def hidden_root(env: dict[str, str] | None = None) -> Path:
 
 
 def code_of(line: str) -> str:
-    """A line's code: no strings, characters or trailing comment."""
-    return CHAR.sub("", STRING.sub('""', line)).split("//", 1)[0]
+    """A line's code: no strings, characters or trailing comment.
+
+    ValueError on a block comment or a raw string, which this line reader does not read: a brace or quote in one
+    would be miscounted, so the file is refused rather than cut in the wrong place.
+    """
+    code = CHAR.sub("", STRING.sub('""', line)).split("//", 1)[0]
+    if "/*" in code or RAW.search(code):
+        raise ValueError(f"a block comment or raw string, which this splitter does not read: {line.strip()}")
+    return code
 
 
 def braces(line: str) -> int:
