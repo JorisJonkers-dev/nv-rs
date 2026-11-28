@@ -101,6 +101,7 @@ pub(crate) const LEFT_ON_TRANSLATIONS: &[u32] = &[
     0x0043_4dc0,
     0x0043_4ee0,
     0x0043_4fc0,
+    0x0043_5040,
     0x0043_5100,
     0x0043_5150,
     0x0043_5820,
@@ -114,7 +115,6 @@ pub(crate) const LEFT_ON_TRANSLATIONS: &[u32] = &[
     0x0043_5ec0,
     0x0043_5ef0,
     0x0043_5fa0,
-    0x0043_5fa0,
     0x0043_60c0,
     0x0043_61e0,
     0x0043_6300,
@@ -126,6 +126,7 @@ pub(crate) const LEFT_ON_TRANSLATIONS: &[u32] = &[
     0x0043_6f80,
     0x0043_7240,
     0x0043_7510,
+    0x0043_7690,
     0x0043_7730,
 ];
 
