@@ -2,7 +2,7 @@
 //! The extra data node classes' functions of the extradataobjects unit (nv-rs#952, step 1).
 
 use super::layouts::*;
-use super::{low_half, store, FAMILY};
+use super::{store, FAMILY};
 use engine_core::prelude::*;
 use engine_core::types::*;
 use engine_core::AbiFn;
@@ -124,8 +124,6 @@ pub(crate) const TYPE_RANK: u32 = 0x23;
 pub(crate) const TYPE_COUNT: u32 = 0x24;
 pub(crate) const TYPE_HEALTH: u32 = 0x25;
 pub(crate) const TYPE_USES: u32 = 0x26;
-pub(crate) const TYPE_TIME_LEFT: u32 = 0x27;
-pub(crate) const TYPE_CHARGE: u32 = 0x28;
 
 /// `RTTI Type Descriptor`s of the classes whose `Compare` casts `other`.
 pub(crate) const EXTRA_TELEPORT_TYPE: u32 = 0x0118_4430;
@@ -157,8 +155,6 @@ pub(crate) const EXTRA_RANK_VTABLE: u32 = 0x0101_58cc;
 pub(crate) const EXTRA_COUNT_VTABLE: u32 = 0x0101_58d8;
 pub(crate) const EXTRA_HEALTH_VTABLE: u32 = 0x0101_58e4;
 pub(crate) const EXTRA_USES_VTABLE: u32 = 0x0101_58f0;
-pub(crate) const EXTRA_TIME_LEFT_VTABLE: u32 = 0x0101_58fc;
-pub(crate) const EXTRA_CHARGE_VTABLE: u32 = 0x0101_5908;
 
 /// `DoorTeleportData::Compare` (Xbox PDB; `this` is the data, the argument is
 /// the other data): true when the two differ.
@@ -201,7 +197,6 @@ pub(crate) const EXTRA_PACKAGE_START_LOCATION_TYPE: u32 = 0x0118_448c;
 
 /// The vtables of the classes built by `00432000` to `00432cb0`.
 pub(crate) const EXTRA_SCRIPT_VTABLE: u32 = 0x0101_5914;
-pub(crate) const EXTRA_SCALE_VTABLE: u32 = 0x0101_5920;
 pub(crate) const EXTRA_HOT_KEY_VTABLE: u32 = 0x0101_592c;
 pub(crate) const EXTRA_REFERENCE_POINTER_VTABLE: u32 = 0x0101_5938;
 pub(crate) const EXTRA_TRES_PASS_PACKAGE_VTABLE: u32 = 0x0101_5944;
@@ -220,7 +215,6 @@ pub(crate) const EXTRA_RAG_DOLL_DATA_VTABLE: u32 = 0x0101_5c48;
 
 /// Extra-data type bytes of the second batch.
 pub(crate) const TYPE_SCRIPT: u32 = 0x0d;
-pub(crate) const TYPE_SCALE: u32 = 0x30;
 pub(crate) const TYPE_GHOST: u32 = 0x1f;
 pub(crate) const TYPE_WORN: u32 = 0x16;
 pub(crate) const TYPE_WORN_LEFT: u32 = 0x17;
@@ -365,17 +359,9 @@ pub(crate) const DISMEMBERED_LIMBS_ARRAY_CONSTRUCT: u32 = 0x0043_8570;
 pub(crate) const GUARDS_ARRAY_CONSTRUCT: u32 = 0x0043_8660;
 /// Destructor of the same array. In this unit; not yet translated.
 pub(crate) const GUARDS_ARRAY_DESTRUCT: u32 = 0x0043_8690;
-/// Constructor of a `DismemberedLimb` entry (`this` is the 0x14-byte block).
-pub(crate) const DISMEMBERED_LIMB_CONSTRUCT: u32 = 0x0042_c470;
 /// Destructor body of the `ObjectArray` member of a `DismemberedLimb` (`this`
 /// is the array).
 pub(crate) const DISMEMBERED_LIMB_ARRAY_DESTRUCT: u32 = 0x0042_ff80;
-/// `TESNPC::BuildObjectArray(reference, base, array)` (Xbox PDB name); `this`
-/// is what `004181e0` returns for the reference.
-pub(crate) const TESNPC_BUILD_OBJECT_ARRAY: u32 = 0x0060_5fc0;
-/// Takes a reference and returns the object `TESNPC::BuildObjectArray` is
-/// called on (a 19-byte accessor in `the extradatalist unit`).
-pub(crate) const REFR_NPC_ACCESSOR: u32 = 0x0041_81e0;
 /// Deletes the animation an `ExtraAnim` owns (`this` is the animation, the
 /// argument says whether to free it).
 pub(crate) const ANIMATION_DELETE: u32 = 0x0041_8d20;
@@ -526,19 +512,6 @@ pub(crate) fn destroy_owner(e: &mut Engine, this: Ptr, vtable: u32, deleter: u32
     e.call(BS_EXTRA_DATA_DESTRUCT, &args![this]);
 }
 
-// Typed from 004300f0
-/// `ExtraAnim::_scalar_deleting_destructor_` (Xbox PDB): the destructor, then
-/// `operator delete` when `flags & 1`. Returns `this`.
-pub fn extra_anim_scalar_deleting_destructor(
-    e: &mut Engine,
-    this: Ptr<ExtraAnim>,
-    flags: u32,
-) -> Ptr<ExtraAnim> {
-    typed_call!(FAMILY, 0x0043_0120, fn_00430120(e, this));
-    delete_when_asked(e, this.cast(), flags);
-    this
-}
-
 // Typed from 00430120
 /// `ExtraAnim`'s destructor body (the engine map has no name for it): resets
 /// the vtable, deletes the owned animation if there is one, then runs the
@@ -596,16 +569,6 @@ pub fn extra_dismembered_limbs_extra_dismembered_limbs(
     this
 }
 
-// Typed from 00430390
-/// `DismemberedLimb`'s scalar deleting destructor (the engine map has no
-/// name): the destructor, then `operator delete` when `flags & 1`. Returns
-/// `this`.
-pub fn fn_00430390(e: &mut Engine, this: Ptr<DismemberedLimb>, flags: u32) -> Ptr<DismemberedLimb> {
-    typed_call!(FAMILY, 0x0043_03c0, fn_004303c0(e, this));
-    delete_when_asked(e, this.cast(), flags);
-    this
-}
-
 // Typed from 004303c0
 /// `DismemberedLimb`'s destructor: destroys the `ObjectArray` member.
 pub fn fn_004303c0(e: &mut Engine, this: Ptr<DismemberedLimb>) {
@@ -623,105 +586,6 @@ pub fn extra_dismembered_limbs_dismembered(
 ) -> bool {
     let limbs = e.get(this, ExtraDismemberedLimbs::sLimbs) as u32;
     limbs & (1u32 << (limb & 31)) != 0
-}
-
-// Typed from 00430410
-/// `ExtraDismemberedLimbs::Dismember` (Xbox PDB): records that `limb` of
-/// `actor` (a `TESObjectREFR*`) is dismembered, unless it already is.
-///
-/// A new `DismemberedLimb` (limb, `exploded`, not identical) is appended to
-/// the array. An exploded limb is simply marked identical. Otherwise, for a
-/// non-player actor whose vtable `+0x100` and `+0x218` functions are both
-/// true, the actor's object array is built into the new entry, and if the
-/// most recent earlier entry that is not itself marked identical has the same
-/// object array, the new entry is marked identical and its array cleared
-/// (`008454f0(array, 1)`).
-///
-/// The exception-unwinding frame is not translated.
-pub fn extra_dismembered_limbs_dismember(
-    e: &mut Engine,
-    this: Ptr<ExtraDismemberedLimbs>,
-    actor: Ptr,
-    limb: u8,
-    exploded: u8,
-) {
-    if typed_call!(
-        FAMILY,
-        0x0043_03e0,
-        extra_dismembered_limbs_dismembered(e, this, limb)
-    ) {
-        return;
-    }
-    let limbs = e.get(this, ExtraDismemberedLimbs::sLimbs) as u32;
-    e.set(
-        this,
-        ExtraDismemberedLimbs::sLimbs,
-        low_half(limbs | (1u32 << (limb & 31))),
-    );
-
-    let memory = e.call(OPERATOR_NEW, &args![0x14u32]).u32();
-    let entry: Ptr<DismemberedLimb> = if memory != 0 {
-        e.call(DISMEMBERED_LIMB_CONSTRUCT, &args![memory]).ptr()
-    } else {
-        Ptr::NULL
-    };
-    let array = this.at(ExtraDismemberedLimbs::DismemberedLimbs);
-    // The game appends the pointer held in a stack local and then reads the
-    // local again to fill the entry in.
-    let (entry, previous_count) = e.with_stack(4, |e, local| {
-        e.mem.set_u32(local.addr(), entry.addr());
-        let count = e.call(SIMPLE_ARRAY_ADD, &args![array, local]).u32();
-        (Ptr::<DismemberedLimb>::new(e.mem.u32(local.addr())), count)
-    });
-    e.set(entry, DismemberedLimb::cLimb, limb);
-    e.set(entry, DismemberedLimb::bLimbExploded, exploded);
-    e.set(entry, DismemberedLimb::bObjectArrayIdentical, 0);
-
-    if exploded != 0 {
-        e.set(entry, DismemberedLimb::bObjectArrayIdentical, 1);
-        return;
-    }
-    if !e.vcall(actor.addr(), 0x100, &[]).bool() {
-        return;
-    }
-    if actor.addr() == e.global::<u32>(PLAYER) {
-        return;
-    }
-    if !e.vcall(actor.addr(), 0x218, &[]).bool() {
-        return;
-    }
-    let npc = e.call(REFR_NPC_ACCESSOR, &args![actor]).u32();
-    let object_array = entry.at(DismemberedLimb::ObjectArray);
-    let base = e.vcall(actor.addr(), 0x1e8, &[]).u32();
-    e.call(
-        TESNPC_BUILD_OBJECT_ARRAY,
-        &args![npc, actor, base, object_array],
-    );
-    if previous_count == 0 {
-        return;
-    }
-    // The newest earlier entry that is not itself marked identical.
-    let mut index = previous_count as i32 - 1;
-    let earlier: Ptr<DismemberedLimb> = loop {
-        if index < 0 {
-            return;
-        }
-        let candidate: Ptr<DismemberedLimb> = array_pointer_at(e, array, index as u32);
-        if e.get(candidate, DismemberedLimb::bObjectArrayIdentical) == 0 {
-            break candidate;
-        }
-        index -= 1;
-    };
-    let earlier_array = earlier.at(DismemberedLimb::ObjectArray);
-    if e.call(
-        SIMPLE_ARRAY_COMPARE_BUFFER,
-        &args![earlier_array, object_array],
-    )
-    .bool()
-    {
-        e.set(entry, DismemberedLimb::bObjectArrayIdentical, 1);
-        e.call(SIMPLE_ARRAY_CLEAR, &args![object_array, 1u32]);
-    }
 }
 
 // Typed from 00430660
@@ -830,19 +694,6 @@ pub fn fn_004308f0(e: &mut Engine, this: Ptr<ExtraLight>, light: Ptr) -> Ptr<Ext
     let s = store(e);
     construct_base(e, this.cast(), TYPE_LIGHT, EXTRA_LIGHT_VTABLE);
     s.set(e, this, ExtraLight::pLight, light);
-    this
-}
-
-// Typed from 00430920
-/// `ExtraLight::_scalar_deleting_destructor_` (Xbox PDB): the destructor,
-/// then `operator delete` when `flags & 1`. Returns `this`.
-pub fn extra_light_scalar_deleting_destructor(
-    e: &mut Engine,
-    this: Ptr<ExtraLight>,
-    flags: u32,
-) -> Ptr<ExtraLight> {
-    typed_call!(FAMILY, 0x0043_0950, fn_00430950(e, this));
-    delete_when_asked(e, this.cast(), flags);
     this
 }
 
@@ -962,19 +813,6 @@ pub fn extra_follower_extra_follower(
     this
 }
 
-// Typed from 00430e70
-/// `ExtraFollower::_scalar_deleting_destructor_` (Xbox PDB): the destructor,
-/// then `operator delete` when `flags & 1`. Returns `this`.
-pub fn extra_follower_scalar_deleting_destructor(
-    e: &mut Engine,
-    this: Ptr<ExtraFollower>,
-    flags: u32,
-) -> Ptr<ExtraFollower> {
-    typed_call!(FAMILY, 0x0043_0ea0, fn_00430ea0(e, this));
-    delete_when_asked(e, this.cast(), flags);
-    this
-}
-
 // Typed from 00430ea0
 /// `ExtraFollower`'s destructor body (the engine map has no name for it):
 /// resets the vtable, clears the actor list (called even when the pointer is
@@ -1008,19 +846,6 @@ pub fn extra_guarded_ref_data_extra_guarded_ref_data(
     );
     let guards = this.at(ExtraGuardedRefData::Guards);
     e.call(GUARDS_ARRAY_CONSTRUCT, &args![guards]);
-    this
-}
-
-// Typed from 00430fa0
-/// `ExtraGuardedRefData::_scalar_deleting_destructor_` (Xbox PDB): the
-/// destructor, then `operator delete` when `flags & 1`. Returns `this`.
-pub fn extra_guarded_ref_data_scalar_deleting_destructor(
-    e: &mut Engine,
-    this: Ptr<ExtraGuardedRefData>,
-    flags: u32,
-) -> Ptr<ExtraGuardedRefData> {
-    typed_call!(FAMILY, 0x0043_0fd0, fn_00430fd0(e, this));
-    delete_when_asked(e, this.cast(), flags);
     this
 }
 
@@ -1159,19 +984,6 @@ pub fn fn_00431360(e: &mut Engine, this: Ptr<ExtraMapMarker>, data: Ptr) -> Ptr<
     this
 }
 
-// Typed from 00431390
-/// `ExtraMapMarker::_scalar_deleting_destructor_` (Xbox PDB): the destructor,
-/// then `operator delete` when `flags & 1`. Returns `this`.
-pub fn extra_map_marker_scalar_deleting_destructor(
-    e: &mut Engine,
-    this: Ptr<ExtraMapMarker>,
-    flags: u32,
-) -> Ptr<ExtraMapMarker> {
-    typed_call!(FAMILY, 0x0043_13c0, fn_004313c0(e, this));
-    delete_when_asked(e, this.cast(), flags);
-    this
-}
-
 // Typed from 004313c0
 /// `ExtraMapMarker`'s destructor body (the engine map has no name for it):
 /// resets the vtable, runs the destructor of the owned `MapMarkerData`
@@ -1213,19 +1025,6 @@ pub fn fn_004314c0(
     let s = store(e);
     construct_base(e, this.cast(), TYPE_AUDIO_MARKER, EXTRA_AUDIO_MARKER_VTABLE);
     s.set(e, this, ExtraAudioMarker::pAudioData, data);
-    this
-}
-
-// Typed from 004314f0
-/// `ExtraAudioMarker::_scalar_deleting_destructor_` (Xbox PDB): the
-/// destructor, then `operator delete` when `flags & 1`. Returns `this`.
-pub fn extra_audio_marker_scalar_deleting_destructor(
-    e: &mut Engine,
-    this: Ptr<ExtraAudioMarker>,
-    flags: u32,
-) -> Ptr<ExtraAudioMarker> {
-    typed_call!(FAMILY, 0x0043_1520, fn_00431520(e, this));
-    delete_when_asked(e, this.cast(), flags);
     this
 }
 
@@ -1277,19 +1076,6 @@ pub fn fn_00431620(
         EXTRA_AUDIO_BUOY_MARKER_VTABLE,
     );
     s.set(e, this, ExtraAudioBuoyMarker::pAudioBuoyData, data);
-    this
-}
-
-// Typed from 00431650
-/// `ExtraAudioBuoyMarker::_scalar_deleting_destructor_` (Xbox PDB): the
-/// destructor, then `operator delete` when `flags & 1`. Returns `this`.
-pub fn extra_audio_buoy_marker_scalar_deleting_destructor(
-    e: &mut Engine,
-    this: Ptr<ExtraAudioBuoyMarker>,
-    flags: u32,
-) -> Ptr<ExtraAudioBuoyMarker> {
-    typed_call!(FAMILY, 0x0043_1680, fn_00431680(e, this));
-    delete_when_asked(e, this.cast(), flags);
     this
 }
 
@@ -1371,34 +1157,6 @@ pub fn fn_00431830(
     this
 }
 
-// Typed from 00431860
-/// `ExtraContainerChanges::_scalar_deleting_destructor_` (Xbox PDB): the
-/// destructor, then `operator delete` when `flags & 1`. Returns `this`.
-pub fn extra_container_changes_scalar_deleting_destructor(
-    e: &mut Engine,
-    this: Ptr<ExtraContainerChanges>,
-    flags: u32,
-) -> Ptr<ExtraContainerChanges> {
-    typed_call!(FAMILY, 0x0043_1890, fn_00431890(e, this));
-    delete_when_asked(e, this.cast(), flags);
-    this
-}
-
-// Typed from 00431890
-/// `ExtraContainerChanges`'s destructor body (the engine map has no name for
-/// it): resets the vtable, runs the scalar deleting destructor of the owned
-/// `InventoryChanges` (`00431920`, with its flag set to 1) if there is one,
-/// then the base destructor. The exception-unwinding frame is not translated.
-pub fn fn_00431890(e: &mut Engine, this: Ptr<ExtraContainerChanges>) {
-    let s = store(e);
-    e.mem.set_u32(this.addr(), EXTRA_CONTAINER_CHANGES_VTABLE);
-    let changes = s.get(e, this, ExtraContainerChanges::pChanges);
-    if !changes.is_null() {
-        typed_call!(FAMILY, 0x0043_1920, fn_00431920(e, changes, 1));
-    }
-    e.call(BS_EXTRA_DATA_DESTRUCT, &args![this]);
-}
-
 // Typed from 00431920
 /// Scalar deleting destructor of the object `ExtraContainerChanges::pChanges`
 /// points at (an `InventoryChanges` by the Xbox PDB's field type; the engine
@@ -1427,20 +1185,6 @@ pub fn fn_00431950(
         EXTRA_ORIGINAL_REFERENCE_VTABLE,
     );
     s.set(e, this, ExtraOriginalReference::pReference, reference);
-    this
-}
-
-// Typed from 00431980
-/// `ExtraOriginalReference`'s scalar deleting destructor (the engine map has no
-/// name for it): the destructor, then `operator delete` when `flags & 1`.
-/// Returns `this`.
-pub fn fn_00431980(
-    e: &mut Engine,
-    this: Ptr<ExtraOriginalReference>,
-    flags: u32,
-) -> Ptr<ExtraOriginalReference> {
-    typed_call!(FAMILY, 0x0043_19b0, fn_004319b0(e, this));
-    delete_when_asked(e, this.cast(), flags);
     this
 }
 
@@ -1627,16 +1371,6 @@ pub fn extra_uses_compare(e: &mut Engine, this: Ptr<ExtraUses>, other: Ptr) -> b
     e.get(this, ExtraUses::cUses) != e.get(cast, ExtraUses::cUses)
 }
 
-// Typed from 00431ec0
-/// `ExtraTimeLeft`'s constructor (the engine map has no name for it; the class
-/// is the one whose vtable `010158fc` it stores): extra-data type 0x27,
-/// storing `time`. Returns `this`.
-pub fn fn_00431ec0(e: &mut Engine, this: Ptr<ExtraTimeLeft>, time: f32) -> Ptr<ExtraTimeLeft> {
-    construct_base(e, this.cast(), TYPE_TIME_LEFT, EXTRA_TIME_LEFT_VTABLE);
-    e.set(this, ExtraTimeLeft::fTime, time);
-    this
-}
-
 // Typed from 00431ef0
 /// `ExtraTimeLeft::Compare` (Xbox PDB): true when `other` is not an
 /// `ExtraTimeLeft`, when `BSExtraData::Compare` returns true, or when `fTime`
@@ -1647,16 +1381,6 @@ pub fn extra_time_left_compare(e: &mut Engine, this: Ptr<ExtraTimeLeft>, other: 
         return true;
     };
     e.get(this, ExtraTimeLeft::fTime) != e.get(cast, ExtraTimeLeft::fTime)
-}
-
-// Typed from 00431f60
-/// `ExtraCharge`'s constructor (the engine map has no name for it; the class is
-/// the one whose vtable `01015908` it stores): extra-data type 0x28, storing
-/// `charge`. Returns `this`.
-pub fn fn_00431f60(e: &mut Engine, this: Ptr<ExtraCharge>, charge: f32) -> Ptr<ExtraCharge> {
-    construct_base(e, this.cast(), TYPE_CHARGE, EXTRA_CHARGE_VTABLE);
-    e.set(this, ExtraCharge::fCharge, charge);
-    this
 }
 
 // Typed from 00431f90
@@ -1744,16 +1468,6 @@ pub fn extra_modding_item_compare(e: &mut Engine, this: Ptr<ExtraModdingItem>, o
     e.get(this, ExtraModdingItem::bIsModding) != e.get(cast, ExtraModdingItem::bIsModding)
 }
 
-// Typed from 00432220
-/// `ExtraScale`'s constructor (the engine map has no name for it; the class is
-/// the one whose vtable `01015920` it stores): extra-data type 0x30, storing
-/// `scale`. Returns `this`.
-pub fn fn_00432220(e: &mut Engine, this: Ptr<ExtraScale>, scale: f32) -> Ptr<ExtraScale> {
-    construct_base(e, this.cast(), TYPE_SCALE, EXTRA_SCALE_VTABLE);
-    e.set(this, ExtraScale::fScale, scale);
-    this
-}
-
 // Typed from 00432250
 /// `ExtraScale::Compare` (Xbox PDB): true when `other` is not an
 /// `ExtraScale`, when `BSExtraData::Compare` returns true, or when `fScale`
@@ -1828,23 +1542,6 @@ pub fn extra_info_general_topic_destructor(e: &mut Engine, this: Ptr<ExtraInfoGe
         e.call(MENU_TOPIC_DELETE, &args![topic, 1u32]);
     }
     e.call(BS_EXTRA_DATA_DESTRUCT, &args![this]);
-}
-
-// Typed from 00432440
-/// `ExtraInfoGeneralTopic::_scalar_deleting_destructor_` (Xbox PDB): the
-/// destructor, then `operator delete` when `flags & 1`. Returns `this`.
-pub fn extra_info_general_topic_scalar_deleting_destructor(
-    e: &mut Engine,
-    this: Ptr<ExtraInfoGeneralTopic>,
-    flags: u32,
-) -> Ptr<ExtraInfoGeneralTopic> {
-    typed_call!(
-        FAMILY,
-        0x0043_23b0,
-        extra_info_general_topic_destructor(e, this)
-    );
-    delete_when_asked(e, this.cast(), flags);
-    this
 }
 
 // Typed from 00432470
@@ -1938,36 +1635,6 @@ pub fn fn_00432650(
     );
     let location = this.at(ExtraPackageStartLocation::worldLoc);
     e.call(WORLD_LOCATION_CONSTRUCT, &args![location]);
-    this
-}
-
-// Typed from 004326c0
-/// `ExtraPackageStartLocation`'s constructor from a place (the engine map has
-/// no name for it): the default construction, then `pLocationForm` is `form`
-/// (or `fallback_form` when `form` is null), `locPt` is a copy of the
-/// `NiPoint3` at `position` and `fZRot` is `z_rot`. Returns `this`. The
-/// exception-unwinding frame is not translated.
-pub fn fn_004326c0(
-    e: &mut Engine,
-    this: Ptr<ExtraPackageStartLocation>,
-    form: Ptr,
-    fallback_form: Ptr,
-    position: Ptr<NiPoint3>,
-    z_rot: f32,
-) -> Ptr<ExtraPackageStartLocation> {
-    let s = store(e);
-    typed_call!(FAMILY, 0x0043_2650, fn_00432650(e, this));
-    let location = this.at(ExtraPackageStartLocation::worldLoc);
-    let chosen = if form.is_null() { fallback_form } else { form };
-    s.set(e, location, WorldLocation::pLocationForm, chosen);
-    let point = location.at(WorldLocation::locPt);
-    let x = e.get(position, NiPoint3::x);
-    let y = e.get(position, NiPoint3::y);
-    let z = e.get(position, NiPoint3::z);
-    e.set(point, NiPoint3::x, x);
-    e.set(point, NiPoint3::y, y);
-    e.set(point, NiPoint3::z, z);
-    e.set(location, WorldLocation::fZRot, z_rot);
     this
 }
 
@@ -2137,19 +1804,6 @@ pub fn fn_004329d0(e: &mut Engine, this: Ptr<ExtraPlayerCrimeList>) -> Ptr<Extra
     this
 }
 
-// Typed from 00432a70
-/// `ExtraPlayerCrimeList::_scalar_deleting_destructor_` (Xbox PDB): the
-/// destructor, then `operator delete` when `flags & 1`. Returns `this`.
-pub fn extra_player_crime_list_scalar_deleting_destructor(
-    e: &mut Engine,
-    this: Ptr<ExtraPlayerCrimeList>,
-    flags: u32,
-) -> Ptr<ExtraPlayerCrimeList> {
-    typed_call!(FAMILY, 0x0043_2b50, fn_00432b50(e, this));
-    delete_when_asked(e, this.cast(), flags);
-    this
-}
-
 // Typed from 00432aa0
 /// `ExtraPlayerCrimeList`'s constructor taking a crime (the engine map has no
 /// name for it): the default construction, then the crime is added to the new
@@ -2217,20 +1871,6 @@ pub fn fn_00432c20(
         EXTRA_PERSISTENT_CELL_VTABLE,
     );
     s.set(e, this, ExtraPersistentCell::pPersistentCell, cell);
-    this
-}
-
-// Typed from 00432c60
-/// `ExtraPersistentCell`'s scalar deleting destructor (the engine map has no
-/// name for it): the destructor, then `operator delete` when `flags & 1`.
-/// Returns `this`.
-pub fn fn_00432c60(
-    e: &mut Engine,
-    this: Ptr<ExtraPersistentCell>,
-    flags: u32,
-) -> Ptr<ExtraPersistentCell> {
-    typed_call!(FAMILY, 0x0043_2c90, fn_00432c90(e, this));
-    delete_when_asked(e, this.cast(), flags);
     this
 }
 
@@ -3620,9 +3260,6 @@ pub fn fn_00435bb0(e: &mut Engine, this: Ptr) {
 #[rustfmt::skip]
 pub fn entries() -> Vec<(u32, AbiFn)> {
     vec![
-        entry!(0x0043_00f0,
-            extra_anim_scalar_deleting_destructor(Ptr<_>, u32) -> Ptr<_>
-        ),
         entry!(0x0043_0120, fn_00430120(Ptr<_>)),
         entry!(0x0043_01b0, fn_004301b0(Ptr<_>, i32) -> u16),
         entry!(0x0043_0200,
@@ -3631,15 +3268,9 @@ pub fn entries() -> Vec<(u32, AbiFn)> {
             )
                 -> Ptr<_>
         ),
-        entry!(0x0043_0390,
-            fn_00430390(Ptr<_>, u32) -> Ptr<_>
-        ),
         entry!(0x0043_03c0, fn_004303c0(Ptr<_>)),
         entry!(0x0043_03e0,
             extra_dismembered_limbs_dismembered(Ptr<_>, u8) -> bool
-        ),
-        entry!(0x0043_0410,
-            extra_dismembered_limbs_dismember(Ptr<_>, Ptr<_>, u8, u8)
         ),
         entry!(0x0043_0660,
             extra_dismembered_limbs_check_dismembered_limbs_identical(
@@ -3657,9 +3288,6 @@ pub fn entries() -> Vec<(u32, AbiFn)> {
         entry!(0x0043_08f0,
             fn_004308f0(Ptr<_>, Ptr<_>) -> Ptr<_>
         ),
-        entry!(0x0043_0920,
-            extra_light_scalar_deleting_destructor(Ptr<_>, u32) -> Ptr<_>
-        ),
         entry!(0x0043_0950, fn_00430950(Ptr<_>)),
         entry!(0x0043_0a10, refr_lock_get_level(Ptr<_>, Ptr<_>) -> i32),
         entry!(0x0043_0a90, refr_lock_set_locked(Ptr<_>, bool)),
@@ -3671,24 +3299,11 @@ pub fn entries() -> Vec<(u32, AbiFn)> {
         entry!(0x0043_0dd0,
             extra_follower_extra_follower(Ptr<_>) -> Ptr<_>
         ),
-        entry!(0x0043_0e70,
-            extra_follower_scalar_deleting_destructor(
-                Ptr<_>,
-                u32,
-            ) -> Ptr<_>
-        ),
         entry!(0x0043_0ea0, fn_00430ea0(Ptr<_>)),
         entry!(0x0043_0f30,
             extra_guarded_ref_data_extra_guarded_ref_data(
                 Ptr<_>,
             ) -> Ptr<_>
-        ),
-        entry!(0x0043_0fa0,
-            extra_guarded_ref_data_scalar_deleting_destructor(
-                Ptr<_>,
-                u32,
-            )
-                -> Ptr<_>
         ),
         entry!(0x0043_0fd0, fn_00430fd0(Ptr<_>)),
         entry!(0x0043_1030,
@@ -3713,12 +3328,6 @@ pub fn entries() -> Vec<(u32, AbiFn)> {
         entry!(0x0043_1360,
             fn_00431360(Ptr<_>, Ptr<_>) -> Ptr<_>
         ),
-        entry!(0x0043_1390,
-            extra_map_marker_scalar_deleting_destructor(
-                Ptr<_>,
-                u32,
-            ) -> Ptr<_>
-        ),
         entry!(0x0043_13c0, fn_004313c0(Ptr<_>)),
         entry!(0x0043_1450,
             extra_map_marker_compare(Ptr<_>, Ptr<_>) -> bool
@@ -3726,25 +3335,12 @@ pub fn entries() -> Vec<(u32, AbiFn)> {
         entry!(0x0043_14c0,
             fn_004314c0(Ptr<_>, Ptr<_>) -> Ptr<_>
         ),
-        entry!(0x0043_14f0,
-            extra_audio_marker_scalar_deleting_destructor(
-                Ptr<_>,
-                u32,
-            ) -> Ptr<_>
-        ),
         entry!(0x0043_1520, fn_00431520(Ptr<_>)),
         entry!(0x0043_15b0,
             extra_audio_marker_compare(Ptr<_>, Ptr<_>) -> bool
         ),
         entry!(0x0043_1620,
             fn_00431620(Ptr<_>, Ptr<_>) -> Ptr<_>
-        ),
-        entry!(0x0043_1650,
-            extra_audio_buoy_marker_scalar_deleting_destructor(
-                Ptr<_>,
-                u32,
-            )
-                -> Ptr<_>
         ),
         entry!(0x0043_1680, fn_00431680(Ptr<_>)),
         entry!(0x0043_1710,
@@ -3759,20 +3355,9 @@ pub fn entries() -> Vec<(u32, AbiFn)> {
         entry!(0x0043_1830,
             fn_00431830(Ptr<_>, Ptr<_>) -> Ptr<_>
         ),
-        entry!(0x0043_1860,
-            extra_container_changes_scalar_deleting_destructor(
-                Ptr<_>,
-                u32,
-            )
-                -> Ptr<_>
-        ),
-        entry!(0x0043_1890, fn_00431890(Ptr<_>)),
         entry!(0x0043_1920, fn_00431920(Ptr<_>, u32) -> Ptr<_>),
         entry!(0x0043_1950,
             fn_00431950(Ptr<_>, Ptr<_>) -> Ptr<_>
-        ),
-        entry!(0x0043_1980,
-            fn_00431980(Ptr<_>, u32) -> Ptr<_>
         ),
         entry!(0x0043_19b0, fn_004319b0(Ptr<_>)),
         entry!(0x0043_19d0,
@@ -3816,14 +3401,8 @@ pub fn entries() -> Vec<(u32, AbiFn)> {
             fn_00431e20(Ptr<_>, u8) -> Ptr<_>
         ),
         entry!(0x0043_1e50, extra_uses_compare(Ptr<_>, Ptr<_>) -> bool),
-        entry!(0x0043_1ec0,
-            fn_00431ec0(Ptr<_>, f32) -> Ptr<_>
-        ),
         entry!(0x0043_1ef0,
             extra_time_left_compare(Ptr<_>, Ptr<_>) -> bool
-        ),
-        entry!(0x0043_1f60,
-            fn_00431f60(Ptr<_>, f32) -> Ptr<_>
         ),
         entry!(0x0043_1f90,
             extra_charge_compare(Ptr<_>, Ptr<_>) -> bool
@@ -3840,9 +3419,6 @@ pub fn entries() -> Vec<(u32, AbiFn)> {
         ),
         entry!(0x0043_21b0,
             extra_modding_item_compare(Ptr<_>, Ptr<_>) -> bool
-        ),
-        entry!(0x0043_2220,
-            fn_00432220(Ptr<_>, f32) -> Ptr<_>
         ),
         entry!(0x0043_2250,
             extra_scale_compare(Ptr<_>, Ptr<_>) -> bool
@@ -3861,13 +3437,6 @@ pub fn entries() -> Vec<(u32, AbiFn)> {
         entry!(0x0043_23b0,
             extra_info_general_topic_destructor(Ptr<_>)
         ),
-        entry!(0x0043_2440,
-            extra_info_general_topic_scalar_deleting_destructor(
-                Ptr<_>,
-                u32,
-            )
-                -> Ptr<_>
-        ),
         entry!(0x0043_2470,
             fn_00432470(Ptr<_>, Ptr<_>) -> Ptr<_>
         ),
@@ -3883,15 +3452,6 @@ pub fn entries() -> Vec<(u32, AbiFn)> {
         entry!(0x0043_25e0, extra_seed_compare(Ptr<_>, Ptr<_>) -> bool),
         entry!(0x0043_2650,
             fn_00432650(Ptr<_>) -> Ptr<_>
-        ),
-        entry!(0x0043_26c0,
-            fn_004326c0(
-                Ptr<_>,
-                Ptr<_>,
-                Ptr<_>,
-                Ptr<_>,
-                f32,
-            ) -> Ptr<_>
         ),
         entry!(0x0043_2770,
             extra_package_start_location_compare(Ptr<_>, Ptr<_>) -> bool
@@ -3914,13 +3474,6 @@ pub fn entries() -> Vec<(u32, AbiFn)> {
         entry!(0x0043_29d0,
             fn_004329d0(Ptr<_>) -> Ptr<_>
         ),
-        entry!(0x0043_2a70,
-            extra_player_crime_list_scalar_deleting_destructor(
-                Ptr<_>,
-                u32,
-            )
-                -> Ptr<_>
-        ),
         entry!(0x0043_2aa0,
             fn_00432aa0(Ptr<_>, Ptr<_>) -> Ptr<_>
         ),
@@ -3930,9 +3483,6 @@ pub fn entries() -> Vec<(u32, AbiFn)> {
         ),
         entry!(0x0043_2c20,
             fn_00432c20(Ptr<_>, Ptr<_>) -> Ptr<_>
-        ),
-        entry!(0x0043_2c60,
-            fn_00432c60(Ptr<_>, u32) -> Ptr<_>
         ),
         entry!(0x0043_2c90, fn_00432c90(Ptr<_>)),
         entry!(0x0043_2cb0,
