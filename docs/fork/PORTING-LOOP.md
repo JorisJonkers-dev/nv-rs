@@ -344,7 +344,7 @@ over the entries. `check` fails when the set no longer matches its hash: that is
   workspace must not contain: the typed source with the function's `// Typed from` marker and every suite that names it.
   Scoring uses hidden differential cases that are kept outside the repository.
 - `scripts/fork/blind_workspace.py build SET ADDRESS WORKSPACE` makes a checkout blind for one function: the function's
-  accepted code becomes a stub (its `// Typed from` marker, its signature and `todo!()`; the documentation above it is
+  accepted code becomes a stub (its `// Typed from` marker, its attributes, its signature and `todo!()`; the documentation above it is
   removed), and the tests that exercise it are cut out of the suite that holds them: top-level `#[test]` items that name
   the address as a literal or call the function by name. The rest of the family's suite (its other cases, helpers and
   call sites) stays, so the family lab and `port_check.py` still run and a blind attempt writes one function's tests, not

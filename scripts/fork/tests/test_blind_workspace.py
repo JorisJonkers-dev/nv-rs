@@ -71,9 +71,8 @@ class Stubbing(unittest.TestCase):
     def test_a_function_with_docs_and_attributes(self) -> None:
         text, head = bw.stub(SOURCE, "00401000")
         self.assertEqual(head, "pub fn first(e: &mut Engine, a: u32) -> u32")
-        self.assertIn("// Typed from 00401000\npub fn first(e: &mut Engine, a: u32) -> u32 {\n    todo!(\"port 00401000\")\n}\n", text)
+        self.assertIn("// Typed from 00401000\n#[inline]\npub fn first(e: &mut Engine, a: u32) -> u32 {\n    todo!(\"port 00401000\")\n}\n", text)
         self.assertNotIn("must not read", text)
-        self.assertNotIn("#[inline]", text)
         self.assertNotIn("return 1", text)
         self.assertIn("pub fn wide(", text)  # the neighbours stay
         self.assertTrue(text.endswith("}\n"))
@@ -91,6 +90,12 @@ class Stubbing(unittest.TestCase):
         text, head = bw.stub(SOURCE, "00404000")
         self.assertEqual(head, "fn indented()")
         self.assertIn("        todo!(\"port 00404000\")\n    }", text)
+
+    def test_a_restricted_visibility_and_a_multi_line_attribute(self) -> None:
+        text = "// Typed from 00401000\n/// doc\n#[allow(\n    clippy::x, // ]\n)]\npub(in crate::a) fn f() {\n    1\n}\npub fn g() {}\n"
+        new, signature = bw.stub(text, "00401000")
+        self.assertEqual(signature, "pub(in crate::a) fn f()")
+        self.assertEqual(new, "// Typed from 00401000\n#[allow(\n    clippy::x, // ]\n)]\npub(in crate::a) fn f() {\n    todo!(\"port 00401000\")\n}\npub fn g() {}\n")
 
     def test_an_async_function_is_the_one_stubbed(self) -> None:
         text = "// Typed from 00401000\npub async fn f() {\n    1\n}\npub fn g() {\n    2\n}\n"

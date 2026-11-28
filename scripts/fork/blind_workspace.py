@@ -9,7 +9,8 @@ WORKSPACE is a checkout (a git worktree) of the commit the set was frozen on. `b
 
 - the function's accepted code is replaced by a stub: its `// Typed from ADDRESS` marker, its signature and a body of
   `todo!()`. The signature stays because the rest of the file calls the function by name, and the file's other
-  functions are needed to build; the documentation above it, which says what the function does, is removed;
+  functions are needed to build; its attributes stay; the documentation above it, which says what the function does, is
+  removed;
 - the suite that exercises the address keeps everything but the tests that exercise it: a test is a top-level
   `#[test]` item that names the address (as a `0x` literal) or calls the function by name. Those tests, and only those,
   are cut out of the checkout's copy of the suite, so the family's other cases, helpers and call sites stay and the
@@ -37,7 +38,7 @@ sys.path.insert(0, str(FORK))
 import port_benchmark as pb
 
 ENV = "NV_BENCH_HIDDEN"
-FN = re.compile(r"^\s*(?:pub(?:\([a-z]+\))?\s+)?(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?(?:extern\s+\"[^\"]*\"\s+)?fn\s+\w+")
+FN = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?(?:extern\s+\"[^\"]*\"\s+)?fn\s+\w+")
 STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
 CHAR = re.compile(r"'(?:[^'\\]|\\.)'")
 RAW = re.compile(r'\bb?r#*"')
@@ -124,6 +125,21 @@ def split_suite(text: str, address: str, function: str) -> tuple[str, str, list[
     return "".join(kept), "".join(hidden), names
 
 
+def attributes(lines: list[str]) -> list[str]:
+    """The attribute lines among the lines between a marker and its function (an attribute may span lines).
+
+    The stub keeps them: an `#[allow(...)]` the accepted code needed is needed by a re-port too.
+    """
+    kept: list[str] = []
+    depth = 0
+    for line in lines:
+        if depth > 0 or line.lstrip().startswith("#["):
+            kept.append(line)
+            code = code_of(line)
+            depth += code.count("[") - code.count("]")
+    return kept
+
+
 def stub(text: str, address: str) -> tuple[str, str]:
     """(the file's text with the function of `address` stubbed, its signature); ValueError when it is not there."""
     lines = text.splitlines()
@@ -153,7 +169,7 @@ def stub(text: str, address: str) -> tuple[str, str]:
     indent = lines[first][:len(lines[first]) - len(lines[first].lstrip())]
     head = " ".join(part.strip() for part in signature).removesuffix("{").rstrip()
     body = [*signature, f'{indent}    todo!("port {address}")', f"{indent}}}"]
-    out = [*lines[:marker + 1], *body, *lines[last + 1:]]
+    out = [*lines[:marker + 1], *attributes(lines[marker + 1:first]), *body, *lines[last + 1:]]
     return "\n".join(out) + ("\n" if text.endswith("\n") else ""), head
 
 
