@@ -3,6 +3,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::land_lights;
 
 /// `BSShaderProperty::RenderPassArray::Add` (`00ba9ee0`, `thiscall` on a
 /// pass list, eight words: geometry, pass enum, first-pass flag, light
@@ -1313,6 +1314,37 @@ pub fn bs_shader_pp_lighting_property_add_specular_pass_2x(
     )
 }
 
+/// Fork (nv-rs#912, `light.land_lights`): of the lit lights of a land quad (the light objects, in the exe's
+/// order) the three that reach the quad most, in their order. A light's reach is read from its light data
+/// (+0xF8: position +0x8C, colour +0xD4, strength +0xC4, scale +0xD0, radius +0xE0; the byte +0xF4 of the light
+/// says a point light) against the geometry's world bound ([`land_lights::pick`]).
+fn strongest_three(e: &mut Engine, geometry: u32, lights: &[u32]) -> Vec<u32> {
+    let bound = e.call(0x0043_d450, &args![geometry]).u32();
+    let f = |e: &Engine, at: u32| f32::from_bits(e.mem.u32(at));
+    let quad = if bound == 0 {
+        None
+    } else {
+        Some(([f(e, bound), f(e, bound + 4), f(e, bound + 8)], f(e, bound + 0xc)))
+    };
+    let reaches: Vec<land_lights::Reach> = lights
+        .iter()
+        .map(|&light| {
+            let data = e.mem.u32(light + 0xf8);
+            land_lights::Reach {
+                point: e.mem.u8(light + 0xf4) != 0,
+                position: [f(e, data + 0x8c), f(e, data + 0x90), f(e, data + 0x94)],
+                colour: [f(e, data + 0xd4), f(e, data + 0xd8), f(e, data + 0xdc)],
+                strength: f(e, data + 0xc4) * f(e, data + 0xd0),
+                radius: f(e, data + 0xe0),
+            }
+        })
+        .collect();
+    land_lights::pick(&reaches, quad)
+        .into_iter()
+        .map(|index| lights[index])
+        .collect()
+}
+
 // Translated from 00bdf3e0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `BSShaderPPLightingProperty::AddLandscapePasses_2x` (Xbox PDB):
 /// `thiscall`, seven words. The first three active non-shadow lights that
@@ -1337,12 +1369,15 @@ pub fn bs_shader_pp_lighting_property_add_landscape_passes_2x(
     f7: u32,
 ) {
     let base = this.addr();
-    let [first, second, third] = e.with_stack(4, |e, iterator| {
-        let mut found = [0u32; 3];
+    // Fork (nv-rs#912, `light.land_lights`): the lit lights are all looked at, and the three that reach the
+    // quad most are taken; the exe takes the first three. Off, the walk stops at three as the exe's does.
+    let wanted = land_lights::candidates();
+    let mut lights = e.with_stack(4, |e, iterator| {
+        let mut found = Vec::with_capacity(wanted);
         let mut next = e
             .call(FIRST_ACTIVE_NON_SHADOW_LIGHT, &args![this, iterator])
             .u32();
-        for (index, slot) in found.iter_mut().enumerate() {
+        for index in 0..wanted {
             if index > 0 {
                 next = e
                     .call(NEXT_ACTIVE_NON_SHADOW_LIGHT, &args![this, iterator])
@@ -1353,10 +1388,18 @@ pub fn bs_shader_pp_lighting_property_add_landscape_passes_2x(
                     .call(NEXT_ACTIVE_NON_SHADOW_LIGHT, &args![this, iterator])
                     .u32();
             }
-            *slot = next;
+            if next == 0 && index >= 3 {
+                break;
+            }
+            found.push(next);
         }
         found
     });
+    if lights.len() > 3 {
+        lights = strongest_three(e, geometry, &lights);
+    }
+    lights.resize(3, 0);
+    let (first, second, third) = (lights[0], lights[1], lights[2]);
     let textures = e.vcall(base, 0xec, &[]).u16();
     let textures = u32::from(if textures >= 7 { 7 } else { textures });
     let wide = e.mem.u32(base + 0x24) & 0x0010_0000 != 0;
@@ -2971,6 +3014,63 @@ mod tests {
             &args![this, 0x60u32, 0x77u32, count, 0u32, flag, 0u32, 0u32],
         );
         assert_eq!(count_of(&e, count), 2);
+    }
+
+    #[test]
+    fn land_lights_off_takes_the_first_three_and_on_the_three_that_reach_the_quad() {
+        let run = |on: bool| {
+            let (mut e, this, count, flag) = rig();
+            e.map(0x011f_4000, 0x1000);
+            e.map(0x011f_9000, 0x1000);
+            e.set_global(LANDSCAPE_EXTRA_011F94AB, 0u8);
+            // Six lit point lamps: the first three stand 5000 units from the quad, the others on it.
+            let lights: Vec<u32> = [5000.0f32, 4500.0, 4000.0, 100.0, 300.0, 0.0]
+                .iter()
+                .map(|x| {
+                    let light = e.mem.alloc(0x100);
+                    let data = e.mem.alloc(0x100);
+                    e.mem.set_u32(light + 0xf8, data);
+                    e.mem.set_u8(light + 0xf4, 1);
+                    e.mem.set_f32(data + 0x8c, *x);
+                    for offset in [0xd4, 0xd8, 0xdc] {
+                        e.mem.set_f32(data + offset, 1.0);
+                    }
+                    e.mem.set_f32(data + 0xc4, 1.0);
+                    e.mem.set_f32(data + 0xd0, 1.0);
+                    e.mem.set_f32(data + 0xe0, 1000.0);
+                    light
+                })
+                .collect();
+            let bound = e.mem.alloc(0x10);
+            e.mem.set_f32(bound + 0xc, 1024.0);
+            e.register_double(0x0043_d450, move |_, _| bound.into_ret());
+            let first = lights.clone();
+            e.register_double(FIRST_ACTIVE_NON_SHADOW_LIGHT, move |_, _| first[0].into_ret());
+            let next = lights.clone();
+            e.register_double(NEXT_ACTIVE_NON_SHADOW_LIGHT, {
+                let mut index = 0usize;
+                move |_, _| {
+                    index += 1;
+                    next.get(index).copied().unwrap_or(0).into_ret()
+                }
+            });
+            e.put_vtable(0x0090_0000, &[0; 0xf0 / 4]);
+            e.mem.set_u32(0x0090_0000 + 0xec, 0x0040_00ec);
+            e.register(0x0040_00ec, |_, _| 2u32.into_ret());
+            e.mem.set_u32(this.addr(), 0x0090_0000);
+            land_lights::set(on);
+            e.call(
+                0x00bd_f3e0,
+                &args![this, 0x60u32, 0x77u32, count, 1u32, flag, 0u32, 0u32],
+            );
+            land_lights::set(false);
+            (adds(&e), lights)
+        };
+        let pass = 0x1fb + 16;
+        let (off, l) = run(false);
+        assert_eq!(off, vec![vec![0x60, pass, 1, 4, 0x77, l[0], l[1], l[2]]]);
+        let (on, l) = run(true);
+        assert_eq!(on, vec![vec![0x60, pass, 1, 4, 0x77, l[3], l[4], l[5]]]);
     }
 
     #[test]
