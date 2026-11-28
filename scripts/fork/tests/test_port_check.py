@@ -349,6 +349,16 @@ class Gate(unittest.TestCase):
     def ids(self, results):
         return [name for name, _, _ in results]
 
+    def test_a_finding_names_its_file_relative_to_the_repository(self):
+        absolute = f"error at {self.root}/docs/x.md:3\nbad text in {self.root}/docs/x.md\n"
+        runner = Runner({"public_text": (1, absolute)}, real_git=True)
+        results = port_check.run_checks(self.root, "fx", "base", "static", runner)
+        found = next(f for name, fs, _ in results if name == "public-text" for f in fs)
+        self.assertEqual((found["file"], found["line"]), ("docs/x.md", 3))
+        self.assertNotIn(str(self.root), found["message"] + found["fix"])
+        outside = port_check.relative_to_root(self.root, [port_check.finding("r", "/elsewhere/a.rs", 1, "m", "f")])
+        self.assertEqual(outside[0]["file"], "/elsewhere/a.rs")  # a path outside the repository stays as it is
+
     def test_the_static_gate_needs_no_cargo_and_no_network(self):
         runner = Runner(real_git=True)
         results = port_check.run_checks(self.root, "fx", "base", "static", runner)

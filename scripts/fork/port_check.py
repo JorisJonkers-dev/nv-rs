@@ -441,6 +441,14 @@ def check_review(path):
             for f in found if isinstance(f, dict)] or [finding("review", "-", 1, "review failed without findings", "ask for findings")]
 
 
+def relative_to_root(root, found):
+    """The findings with the repository's own path taken out: the tools print absolute paths, an implementer's sandbox has
+    the repository elsewhere, and a home directory has no place in feedback."""
+    prefix = f"{Path(root)}/"
+    return [{key: value.replace(prefix, "") if isinstance(value, str) else value for key, value in item.items()}
+            for item in found]
+
+
 def run_checks(root, family, base, mode, runner, review=None, metadata=None):
     """[(check id, findings, seconds)] for the fast path, or for the cargo-free subset."""
     suite = root / "crates" / "engine" / "tests" / f"typed_{family}.rs"
@@ -479,7 +487,7 @@ def run_checks(root, family, base, mode, runner, review=None, metadata=None):
     results = []
     for name, check in plan:
         started = time.time()
-        results.append((name, check(), time.time() - started))
+        results.append((name, relative_to_root(root, check()), time.time() - started))
         if name == "family" and results[-1][1]:
             break  # nothing else can be judged without the family
     return results
