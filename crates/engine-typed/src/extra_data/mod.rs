@@ -831,7 +831,8 @@ fn base_funcs() -> Vec<(u32, AbiFn)> {
 /// upstream's body instead: an address is registered once, and upstream's body is the one its own tests compare.
 /// The fork's own tests of its node bodies leave these to the translations.
 pub fn upstream_owned_node_addresses() -> Vec<u32> {
-    let taken: std::collections::HashSet<u32> = base_funcs().iter().map(|(addr, _)| *addr).collect();
+    let taken: std::collections::HashSet<u32> =
+        base_funcs().iter().map(|(addr, _)| *addr).collect();
     fork_node_entries()
         .into_iter()
         .map(|(addr, _)| addr)
@@ -857,7 +858,11 @@ fn fork_node_entries() -> Vec<(u32, AbiFn)> {
 fn funcs() -> Vec<(u32, AbiFn)> {
     let mut all = base_funcs();
     let taken: std::collections::HashSet<u32> = all.iter().map(|(addr, _)| *addr).collect();
-    all.extend(fork_node_entries().into_iter().filter(|(addr, _)| !taken.contains(addr)));
+    all.extend(
+        fork_node_entries()
+            .into_iter()
+            .filter(|(addr, _)| !taken.contains(addr)),
+    );
     all
 }
 
