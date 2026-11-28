@@ -104,14 +104,15 @@ def registered_functions(root):
 
 
 def scan_typed_calls(root):
-    """Plain calls of registered functions and typed_call! sites with a non-literal address."""
+    """Plain calls of registered functions and typed_call! sites with a non-literal address (a macro
+    parameter, `$addr`, stands for the literal its macro is given)."""
     registry, out = registered_functions(root), []
     for path in sorted((root / TYPED_SOURCE).rglob("*.rs")):
         rel = path.relative_to(root).as_posix()
         lines = code_lines(path)
         for position, (number, text) in enumerate(lines):
             for site in TYPED_CALL.finditer(text):
-                if not re.fullmatch(r"0x[0-9a-fA-F_]+", site.group(2)):
+                if not re.fullmatch(r"0x[0-9a-fA-F_]+|\$[A-Za-z_][A-Za-z0-9_]*", site.group(2)):
                     out.append(finding(
                         "typed-call-address", rel, number,
                         f"typed_call! names its address as `{site.group(2)}`",
