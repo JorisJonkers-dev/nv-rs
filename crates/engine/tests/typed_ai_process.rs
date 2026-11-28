@@ -406,6 +406,7 @@ fn last_word(e: &Engine, addr: u32) -> u32 {
 }
 
 /// The third word of the last call of the double at `addr`.
+#[allow(dead_code)]
 fn third_word(e: &Engine, addr: u32) -> u32 {
     e.mem.u32(block(double(addr)) + 0x30)
 }

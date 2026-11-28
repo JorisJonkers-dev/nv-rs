@@ -786,6 +786,7 @@ impl World {
     }
 
     /// The process, then `n` seeded words.
+    #[allow(dead_code)]
     fn process_and(&mut self, n: usize) -> Vec<u32> {
         let mut words = vec![self.process()];
         for _ in 0..n {
