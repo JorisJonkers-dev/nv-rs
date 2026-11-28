@@ -23,13 +23,6 @@ pub(crate) fn store(e: &Engine) -> Store {
     e.typed_store(FAMILY)
 }
 
-/// The low 16 bits of a word, for a 16-bit field a word was built for.
-#[inline(always)]
-#[allow(clippy::cast_possible_truncation)]
-pub(crate) fn low_half(word: u32) -> u16 {
-    word as u16
-}
-
 /// The node functions the cell references tests (`typed_cell_refs`, the `xd_`, `xe_`, `xp_`, `xq_` and
 /// `extra_` cases) replace with counting doubles in their worlds: the constructors, destructors and
 /// other callees of the other units' extra data functions. A differential case may not double a

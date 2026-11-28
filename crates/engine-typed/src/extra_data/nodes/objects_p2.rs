@@ -2,9 +2,7 @@
 //! The extra data node classes' functions of the extradataobjects_p2 unit (nv-rs#952, step 1).
 
 use super::layouts::*;
-use super::objects::*;
 use super::{store, FAMILY};
-use crate::dispatch;
 use engine_core::prelude::*;
 use engine_core::AbiFn;
 
@@ -114,54 +112,8 @@ const SOUND_HANDLE_CONSTRUCT: u32 = 0x0041_a250;
 const SOUND_HANDLE_ASSIGN: u32 = 0x0041_8900;
 /// `BSSoundHandle`'s destructor (it does nothing; `this` is the handle).
 const SOUND_HANDLE_DESTRUCT: u32 = 0x0048_3710;
-/// `MobileObject::MobileObject` (Xbox PDB; `this` is the 0x88-byte block).
-const MOBILE_OBJECT_CONSTRUCT: u32 = 0x0092_eb50;
-/// `TESObjectREFR::SetObjectReference` (Xbox PDB; `this`, base object).
-const SET_OBJECT_REFERENCE: u32 = 0x0057_5690;
-/// `TESObjectREFR::GetRefPersists` (Xbox PDB; the flag is returned in AL).
-const GET_REF_PERSISTS: u32 = 0x0056_53d0;
-/// `TESObjectREFR::SetRefPersists` (Xbox PDB; `this`, the flag).
-const SET_REF_PERSISTS: u32 = 0x0056_5480;
-/// `TESObjectREFR::SetLocationOnReference` (Xbox PDB; `this`, the address of
-/// a 12-byte vector).
-const SET_LOCATION_ON_REFERENCE: u32 = 0x0057_5830;
-/// A `TESObjectREFR` method (`this`, three float words), the rotation.
-const SET_ROTATION: u32 = 0x0057_5700;
-/// A method of the new object that stores its argument in the word at +0x6c.
-const SET_SOURCE_REFERENCE: u32 = 0x004f_bf00;
-/// A method that stores its byte argument at +0x81.
-const SET_FLAG_BYTE_81: u32 = 0x0089_8280;
-/// A `MobileObject` initialisation method (`this` only).
-const OBJECT_INIT: u32 = 0x0093_5ae0;
-/// An accessor: the word at +0x40 (`TESObjectREFR`'s parent cell).
-const GET_PARENT_CELL: u32 = 0x008d_6f30;
-/// A predicate on a cell: bit 0 of the byte at +0x24.
-const CELL_CHECK: u32 = 0x0042_5fd0;
-/// An accessor: the address `this + 0x44` (the embedded extra data list).
-const GET_EXTRA_LIST: u32 = 0x005d_43c0;
-/// `ExtraDataList::SetPersistentCell` (Xbox PDB; `this`, the cell).
-const SET_PERSISTENT_CELL: u32 = 0x0041_d390;
-/// The method that stores its argument in the word at +0x68
-/// (`MiddleHighProcess::SetSavedAcquireObject` in the engine map).
-const SET_PROCESS: u32 = 0x0040_7800;
-/// `HighProcess::HighProcess` (Xbox PDB), process kind 0, 0x46c bytes.
-const HIGH_PROCESS_CONSTRUCT: u32 = 0x008d_7510;
-/// The constructor of the 0x25c-byte process, kind 1.
-const PROCESS_CONSTRUCT_25C: u32 = 0x0091_3fe0;
-/// The constructor of the 200-byte process, kind 2.
-const PROCESS_CONSTRUCT_0C8: u32 = 0x0092_c950;
-/// The constructor of the 0xb4-byte process, kind 3.
-const PROCESS_CONSTRUCT_0B4: u32 = 0x0090_6dc0;
-/// `ProcessLists::AddReference` (Xbox PDB; `this` is [`PROCESS_LISTS`],
-/// then the object, the process kind and three zero words).
-const PROCESS_LISTS_ADD_REFERENCE: u32 = 0x0096_d450;
-/// The `ProcessLists` singleton object.
-const PROCESS_LISTS: u32 = 0x011e_0e80;
-/// The global holding the `PlayerCharacter` pointer.
-const PLAYER: u32 = 0x011d_ea3c;
 
 /// Extra-data type bytes of this session's classes.
-const TYPE_EDITOR_REF_MOVE_DATA: u32 = 0x4c;
 const TYPE_HAS_NO_RUMORS: u32 = 0x4e;
 const TYPE_SOUND: u32 = 0x4f;
 const TYPE_CREATURE_AWAKE_SOUND: u32 = 0x7d;
@@ -173,7 +125,6 @@ const TYPE_TALKING_ACTOR: u32 = 0x55;
 const TYPE_FACTION_CHANGES: u32 = 0x5e;
 
 /// The vtables of this session's classes.
-const EXTRA_EDITOR_REF_MOVE_DATA_VTABLE: u32 = 0x0101_5ed0;
 const EXTRA_HAS_NO_RUMORS_VTABLE: u32 = 0x0101_5974;
 const EXTRA_SOUND_VTABLE: u32 = 0x0101_5edc;
 const EXTRA_CREATURE_AWAKE_SOUND_VTABLE: u32 = 0x0101_5ee8;
@@ -686,52 +637,6 @@ pub fn fn_00435f80(e: &mut Engine, this: Ptr<ExtraRefractionProperty>) {
     e.call(BS_EXTRA_DATA_DESTRUCT, &args![this]);
 }
 
-/// Copies the three words of a `NiPoint3` (the game does it with word moves).
-fn copy_point(e: &mut Engine, from: u32, to: u32) {
-    for word in 0..3 {
-        let value = e.mem.u32(from + 4 * word);
-        e.mem.set_u32(to + 4 * word, value);
-    }
-}
-
-// Typed from 00435fa0
-/// `ExtraEditorRefMoveData`'s constructor (the engine map has no name for
-/// it): extra-data type 0x4c, the three vectors constructed (`006815c0`),
-/// then, when `reference` is not null, `realAngle` takes the 12 bytes
-/// `00430830` gives for the reference, `realLocation` the vector its virtual
-/// method at +0x1f4 returns, and `oldLocation` a copy of `realLocation`.
-/// Returns `this`. The exception-unwinding frame is not translated.
-pub fn fn_00435fa0(
-    e: &mut Engine,
-    this: Ptr<ExtraEditorRefMoveData>,
-    reference: Ptr,
-) -> Ptr<ExtraEditorRefMoveData> {
-    construct_base(
-        e,
-        this.cast(),
-        TYPE_EDITOR_REF_MOVE_DATA,
-        EXTRA_EDITOR_REF_MOVE_DATA_VTABLE,
-    );
-    for offset in [0x0c, 0x18, 0x24] {
-        typed_call!(
-            leaf::FAMILY,
-            0x0068_15c0,
-            leaf::same_word(e, this.addr() + offset)
-        );
-    }
-    if !reference.is_null() {
-        let angle = typed_call!(FAMILY, 0x0043_0830, fn_00430830(e, reference));
-        copy_point(e, angle.addr(), this.addr() + 0x0c);
-        // The reference's virtual method at +0x1f4 returns the address of a
-        // 12-byte vector (`ExtraTalkingActor`'s constructor passes the same
-        // result to `TESObjectREFR::SetLocationOnReference`).
-        let location = e.vcall(reference.addr(), 0x1f4, &args![]).u32();
-        copy_point(e, location, this.addr() + 0x18);
-        copy_point(e, this.addr() + 0x18, this.addr() + 0x24);
-    }
-    this
-}
-
 // Typed from 00436090
 /// `ExtraHasNoRumors`' constructor (the engine map has no name for it):
 /// extra-data type 0x4e, storing the flag byte. Returns `this`.
@@ -1042,96 +947,6 @@ fn new_object(e: &mut Engine, size: u32, constructor: u32) -> u32 {
     } else {
         e.call(constructor, &args![memory]).u32()
     }
-}
-
-// Typed from 00436780
-/// A function of this unit that the engine map has no name for; it ignores
-/// its `this` (ECX) and `ExtraTalkingActor`'s constructor calls it. Builds a
-/// `MobileObject` (0x88 bytes) for `source` and returns it (null when
-/// `source` is null). The object is given `base_object` (`SetObjectReference`),
-/// the persistence flag, the position (`source + 0x30`) and the rotation
-/// (`source + 0x24`) of `source`, then `source` itself (the word at +0x6c),
-/// and the byte at +0x81 is set to 1. Its cell is taken from the word at
-/// `source + 0x40` when that is not null and `00425fd0` approves it (virtual
-/// slot 0x228 of the new object); otherwise from the virtual method at slot
-/// 0 of the word at `source + 0x18`, put in the new object's extra data
-/// (`ExtraDataList::SetPersistentCell`), falling back to `source + 0x40` and
-/// the virtual slot 0x228 again when that gives nothing. Finally, when the
-/// player has a process (the word at +0x68), a process of the same kind (the
-/// word at +0x28; 0 `HighProcess`, 1 to 3 other classes of 0x25c, 200 and
-/// 0xb4 bytes, nothing otherwise) is built, stored in the new object, and
-/// the object is added to the process lists. The exception-unwinding frame
-/// is not translated.
-pub fn fn_00436780(e: &mut Engine, _unused_this: Ptr, base_object: Ptr, source: Ptr) -> Ptr {
-    if source.is_null() {
-        return Ptr::NULL;
-    }
-    let object = new_object(e, 0x88, MOBILE_OBJECT_CONSTRUCT);
-    e.call(SET_OBJECT_REFERENCE, &args![object, base_object]);
-    let persists = e.call(GET_REF_PERSISTS, &args![source]).u32() & 0xff;
-    e.call(SET_REF_PERSISTS, &args![object, persists]);
-    let position = typed_call!(
-        dispatch::FAMILY,
-        0x0043_6aa0,
-        dispatch::refs::position(e, source)
-    );
-    e.call(SET_LOCATION_ON_REFERENCE, &args![object, position]);
-    let rotation = typed_call!(FAMILY, 0x0043_0830, fn_00430830(e, source)).addr();
-    let words = [
-        e.mem.u32(rotation),
-        e.mem.u32(rotation + 4),
-        e.mem.u32(rotation + 8),
-    ];
-    e.call(SET_ROTATION, &args![object, words[0], words[1], words[2]]);
-    e.call(SET_SOURCE_REFERENCE, &args![object, source]);
-    e.call(SET_FLAG_BYTE_81, &args![object, 1u32]);
-    e.call(OBJECT_INIT, &args![object]);
-
-    let mut cell_set = false;
-    if e.call(GET_PARENT_CELL, &args![source]).u32() != 0 {
-        let cell = e.call(GET_PARENT_CELL, &args![source]).u32();
-        if e.call(CELL_CHECK, &args![cell]).bool() {
-            let cell = e.call(GET_PARENT_CELL, &args![source]).u32();
-            e.vcall(object, 0x228, &args![cell]);
-            cell_set = true;
-        }
-    }
-    if !cell_set {
-        // `source + 0x18` is the `TESChildCell` base; its virtual slot 0
-        // answers the persistent cell.
-        let persistent = e.vcall(source.addr() + 0x18, 0, &args![]).u32();
-        if persistent != 0 {
-            let extra_list = e.call(GET_EXTRA_LIST, &args![object]).u32();
-            e.call(SET_PERSISTENT_CELL, &args![extra_list, persistent]);
-        } else {
-            let cell = e.call(GET_PARENT_CELL, &args![source]).u32();
-            e.vcall(object, 0x228, &args![cell]);
-        }
-    }
-
-    let player = e.mem.u32(PLAYER);
-    let player_process = typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, player));
-    if player_process != 0 {
-        let kind = typed_call!(
-            leaf::FAMILY,
-            0x0045_cd60,
-            leaf::word_at_28(e, player_process)
-        );
-        let process = match kind {
-            0 => new_object(e, 0x46c, HIGH_PROCESS_CONSTRUCT),
-            1 => new_object(e, 0x25c, PROCESS_CONSTRUCT_25C),
-            2 => new_object(e, 200, PROCESS_CONSTRUCT_0C8),
-            3 => new_object(e, 0xb4, PROCESS_CONSTRUCT_0B4),
-            _ => 0,
-        };
-        e.call(SET_PROCESS, &args![object, process]);
-        let kind = typed_call!(leaf::FAMILY, 0x0045_cd60, leaf::word_at_28(e, process));
-        e.call(
-            PROCESS_LISTS_ADD_REFERENCE,
-            &args![PROCESS_LISTS, object, kind, 0u32, 0u32, 0u32],
-        );
-    }
-    Ptr::new(object)
 }
 
 // Typed from 00436ac0
@@ -2115,9 +1930,6 @@ pub fn entries() -> Vec<(u32, AbiFn)> {
             fn_00435f50(Ptr<_>, u32) -> Ptr<_>
         ),
         entry!(0x0043_5f80, fn_00435f80(Ptr<_>)),
-        entry!(0x0043_5fa0,
-            fn_00435fa0(Ptr<_>, Ptr<_>) -> Ptr<_>
-        ),
         entry!(0x0043_6090,
             fn_00436090(Ptr<_>, u8) -> Ptr<_>
         ),
@@ -2173,7 +1985,6 @@ pub fn entries() -> Vec<(u32, AbiFn)> {
             fn_004366f0(Ptr<_>, u32) -> Ptr<_>
         ),
         entry!(0x0043_6720, fn_00436720(Ptr<_>)),
-        entry!(0x0043_6780, fn_00436780(Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>),
         entry!(0x0043_6ac0,
             fn_00436ac0(Ptr<_>) -> Ptr<_>
         ),
