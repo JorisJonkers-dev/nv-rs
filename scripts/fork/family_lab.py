@@ -44,6 +44,8 @@ CONST = re.compile(r"const\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*u32\s*=\s*0x([0-9a-f
 FN = re.compile(r"^\s*(?:pub\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(", re.MULTILINE)
 FN_NAME = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(")
 INCLUDE = re.compile(r'include!\(\s*"([^"]+)"')
+# A suite's helper module beside it: `#[path = "typed_lights/scene_node.rs"] mod scene_node;`.
+MODULE_PATH = re.compile(r'#\[path\s*=\s*"([^"]+)"\s*\]')
 CRATE = re.compile(r"crates/(engine-[^/]+)/")
 SOURCE_CACHE = {}
 
@@ -278,7 +280,7 @@ def generate(path, out):
     manifest_path = out / "Cargo.toml"
     files = [(target, text), (manifest_path, manifest(family, parts, out))]
     # A suite can include a table beside it; the generated crate needs the same file.
-    for name in INCLUDE.findall(text):
+    for name in INCLUDE.findall(text) + MODULE_PATH.findall(text):
         included = path.parent / name
         if not included.is_file():
             raise ValueError(f"{path.name} includes {name!r}, which is not beside it")
