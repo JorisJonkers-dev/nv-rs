@@ -124,8 +124,8 @@ pub static EXTRA_DATA: Family = Family {
 
 /// The family's functions, by exe address.
 #[rustfmt::skip]
-fn funcs() -> Vec<(u32, AbiFn)> {
-    let mut all = vec![
+fn base_funcs() -> Vec<(u32, AbiFn)> {
+    vec![
         entry!(0x0041_03d0, copy::add_extra_copy(u32, u32)),
         entry!(0x0041_1ec0, copy::copy_list(u32, u32)),
         entry!(0x0041_1f20, copy::is_copyable_extra(u32, u32) -> bool),
@@ -824,21 +824,40 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x0043_2c90, objects::persistent_cell_drop(u32)),
         entry!(0x0055_5bc0, more_setters::seen_data_at_28(u32) -> u32),
         entry!(0x0056_9140, more_setters::lock_data_at_44(u32) -> u32),
-    ];
-    // The fork's node bodies (docs/fork/divergence.d/extra-data-nodes.md) fill the addresses upstream's `objects`
-    // file does not take: an address is registered once, and upstream's body is the one its own tests compare.
-    let taken: std::collections::HashSet<u32> = all.iter().map(|(addr, _)| *addr).collect();
+    ]
+}
+
+/// The fork's node bodies' addresses (docs/fork/divergence.d/extra-data-nodes.md) that the family registers with
+/// upstream's body instead: an address is registered once, and upstream's body is the one its own tests compare.
+/// The fork's own tests of its node bodies leave these to the translations.
+pub fn upstream_owned_node_addresses() -> Vec<u32> {
+    let taken: std::collections::HashSet<u32> = base_funcs().iter().map(|(addr, _)| *addr).collect();
+    fork_node_entries()
+        .into_iter()
+        .map(|(addr, _)| addr)
+        .filter(|addr| taken.contains(addr))
+        .collect()
+}
+
+/// The fork's node bodies, without the addresses that stay on their translations.
+fn fork_node_entries() -> Vec<(u32, AbiFn)> {
+    let mut all = Vec::new();
     for entries in [
         nodes::objects::entries(),
         nodes::objects_p2::entries(),
         nodes::objects_p3::entries(),
     ] {
-        all.extend(
-            nodes::registered(entries)
-                .into_iter()
-                .filter(|(addr, _)| !taken.contains(addr)),
-        );
+        all.extend(nodes::registered(entries));
     }
+    all
+}
+
+/// The family's functions, by exe address: upstream's, then the fork's node bodies at the addresses upstream's do
+/// not take.
+fn funcs() -> Vec<(u32, AbiFn)> {
+    let mut all = base_funcs();
+    let taken: std::collections::HashSet<u32> = all.iter().map(|(addr, _)| *addr).collect();
+    all.extend(fork_node_entries().into_iter().filter(|(addr, _)| !taken.contains(addr)));
     all
 }
 
