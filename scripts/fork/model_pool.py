@@ -1,0 +1,308 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""The factory's model pool: one health table on disk, parked providers, and a run that moves on instead of retrying.
+
+    python3 -I scripts/fork/model_pool.py run --pool POOL.json --request REQ.json [--state HEALTH.json]
+        [--timeout 900] [--out RESULT.json] [--exclude-family F]...
+    python3 -I scripts/fork/model_pool.py status [--state HEALTH.json]
+    python3 -I scripts/fork/model_pool.py park MODEL [--seconds N] [--reason TEXT] [--state HEALTH.json]
+    python3 -I scripts/fork/model_pool.py clear [MODEL] [--state HEALTH.json]
+
+Every gateway run ends in exactly one class:
+
+- `ok`: the run finished.
+- `model-unavailable`: the provider refused or failed it (429, a quota or free-usage limit, 402, a provider 5xx) or
+  hung without producing a token. The model is parked with an exponential backoff (BACKOFF seconds, doubling per
+  strike, at most BACKOFF_CAP; a "back in Ns" hint that is longer wins) and the run moves to the next healthy model of
+  the pool. A parked model is never retried in place.
+- `model-timeout`: the provider streamed but the run did not finish within the limit. It is a model failure, never an
+  infrastructure one: the model is parked for TIMEOUT_PARK seconds and the run ends.
+- `model-error`: the run failed for another reason of the model's (no answer, an unreadable answer). Nothing is parked.
+
+A success takes the model out of the table. The table (`--state`, else NV_MODEL_HEALTH, else
+~/.cache/nv-workers/model-health.json) is written atomically, so a restart remembers parked providers; a missing or
+unreadable table is an empty one. Its entries are keyed by model id; an older table of `{model: until}` numbers is read
+as one strike each.
+
+The pool is a JSON list of `{client, model, family}` entries of the free cost class. `run` writes the chosen client and
+model into the request and forces `escalate` to false; it refuses a pool or a request that names a cost or asks to
+escalate. The gateway command is `capped 3G model-gateway` (NV_MODEL_GATEWAY_CMD overrides it, split like a shell
+would). Exit status of `run`: 0 when a try ended `ok`, 3 when every model was unavailable (or parked), 1 otherwise,
+2 for a usage error.
+"""
+import argparse
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+import uuid
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, cast
+
+BACKOFF = 300
+BACKOFF_CAP = 6 * 3600
+TIMEOUT_PARK = 900
+DEFAULT_TIMEOUT = 900
+GRACE = 120  # seconds past the gateway's own time limit before the run is killed
+CLASSES = ("ok", "model-unavailable", "model-timeout", "model-error")
+UNAVAILABLE = re.compile(  # a bare number is no status: a compiler's `lib.rs:503:` must not park a model
+    r"rate.?limit|is limited|back in \d+s|quota|free usage|usage limit|payment required"
+    r"|insufficient (?:credit|balance|funds)|no deployments available|service.?unavailable|overloaded|bad gateway"
+    r"|gateway time-?out|(?:reported|status|http|error|code)[\s:=\"\\]*(?:429|402|5\d\d)\b",
+    re.IGNORECASE)
+TIMED_OUT = re.compile(r"time.?limit|timed?.?out|stalled|deadline|hung", re.IGNORECASE)
+BACK_IN = re.compile(r"back in (\d+)s")
+Entry = dict[str, Any]
+Runner = Callable[[list[str], float], tuple[int, str, bool]]
+
+
+def default_state() -> Path:
+    return Path(os.environ.get("NV_MODEL_HEALTH") or Path.home() / ".cache" / "nv-workers" / "model-health.json")
+
+
+class Health:
+    """The on-disk health table: model id -> {until, strikes, class, reason, client}."""
+
+    def __init__(self, path: str | Path, clock: Callable[[], float] = time.time) -> None:
+        self.path = Path(path)
+        self.clock = clock
+
+    def load(self) -> dict[str, Entry]:
+        try:
+            data: Any = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(data, dict):
+            return {}
+        table: dict[str, Entry] = {}
+        for model, value in cast(dict[Any, Any], data).items():
+            if isinstance(value, (int, float)) and not isinstance(value, bool):  # the older {model: until} table
+                table[str(model)] = {"until": float(value), "strikes": 1, "class": "model-unavailable", "reason": ""}
+            elif isinstance(value, dict):
+                entry = cast(Entry, value)
+                until, strikes = entry.get("until"), entry.get("strikes", 1)
+                if isinstance(until, (int, float)) and not isinstance(until, bool) and isinstance(strikes, int):
+                    table[str(model)] = entry
+        return table
+
+    def save(self, table: dict[str, Entry]) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temp = self.path.parent / f".{self.path.name}.{uuid.uuid4().hex}.tmp"
+        try:
+            temp.write_text(json.dumps(table, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+            os.replace(temp, self.path)
+        finally:
+            temp.unlink(missing_ok=True)  # gone after the rename; a failed write leaves nothing behind
+
+    def parked(self) -> dict[str, float]:
+        """Models parked now, with the time they come back."""
+        now = self.clock()
+        return {model: float(entry["until"]) for model, entry in self.load().items() if entry["until"] > now}
+
+    def park(self, model: str, kind: str = "model-unavailable", reason: str = "", seconds: float | None = None,
+             client: str = "") -> float:
+        """Park `model`; returns the time it comes back. The backoff doubles with each strike since the last success."""
+        table = self.load()
+        strikes = int(table.get(model, {}).get("strikes", 0)) + 1
+        wait: float
+        if seconds is not None:
+            wait = seconds
+        else:
+            wait = TIMEOUT_PARK if kind == "model-timeout" else min(BACKOFF * 2 ** (strikes - 1), BACKOFF_CAP)
+            hint = BACK_IN.search(reason)
+            if hint:
+                wait = max(wait, int(hint.group(1)))
+        until = self.clock() + wait
+        table[model] = {"until": until, "strikes": strikes, "class": kind, "reason": reason[:300], "client": client}
+        self.save(table)
+        return until
+
+    def clear(self, model: str | None = None) -> None:
+        """A model answered (or the operator cleared it): it leaves the table; no model clears the whole table."""
+        table = self.load()
+        if model is None:
+            table = {}
+        elif model in table:
+            del table[model]
+        else:
+            return
+        self.save(table)
+
+
+def result_text(result: dict[str, Any]) -> str:
+    """The parts of a gateway result that say why it failed."""
+    parts = [result.get(k) for k in ("reason", "code", "message", "stderr_tail", "summary")]
+    failure = result.get("failure")
+    if isinstance(failure, dict):
+        parts += [cast(dict[str, Any], failure).get(k) for k in ("reason", "output_tail")]
+    elif failure:
+        parts.append(failure)
+    return " ".join(str(p) for p in parts if p)
+
+
+def streamed(result: dict[str, Any]) -> bool:
+    tokens = result.get("tokens")
+    if not isinstance(tokens, dict):
+        return False
+    output = cast(dict[str, Any], tokens).get("output")
+    return isinstance(output, int) and output > 0
+
+
+def classify(result: dict[str, Any]) -> tuple[str, str]:
+    """(class, reason) of one gateway result."""
+    if result.get("status") == "ok":
+        return "ok", ""
+    text = result_text(result)
+    reason = " ".join(text.split())[:300]
+    if UNAVAILABLE.search(text):
+        return "model-unavailable", reason
+    if TIMED_OUT.search(text):
+        return ("model-timeout" if streamed(result) else "model-unavailable"), reason
+    return "model-error", reason or str(result.get("status"))
+
+
+def gateway_command() -> list[str]:
+    value = os.environ.get("NV_MODEL_GATEWAY_CMD")
+    return shlex.split(value) if value else ["capped", "3G", "model-gateway"]
+
+
+def run_gateway(argv: list[str], timeout: float) -> tuple[int, str, bool]:
+    """(exit status, stdout, killed by the timeout)."""
+    try:
+        done = subprocess.run(argv, text=True, errors="replace", capture_output=True, timeout=timeout,
+                              check=False)
+    except subprocess.TimeoutExpired as exc:
+        out = exc.stdout
+        return -9, out.decode(errors="replace") if isinstance(out, bytes) else (out or ""), True
+    except OSError as exc:
+        return 127, json.dumps({"status": "error", "code": "gateway-missing", "message": str(exc)}), False
+    return done.returncode, done.stdout, False
+
+
+def load_pool(path: str | Path) -> list[Entry]:
+    data: Any = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(data, list) or not data:
+        raise ValueError("the pool is a non-empty JSON list of {client, model, family}")
+    pool: list[Entry] = []
+    for item in cast(list[Any], data):
+        if not isinstance(item, dict):
+            raise TypeError(f"not a pool entry: {item!r}")
+        entry = cast(Entry, item)
+        if not all(isinstance(entry.get(k), str) and entry.get(k) for k in ("client", "model", "family")):
+            raise ValueError(f"a pool entry needs client, model and family: {entry!r}")
+        if entry.get("escalate") or entry.get("cost_class", "free") != "free":
+            raise ValueError(f"only free entries that never escalate belong in the pool: {entry['model']}")
+        pool.append(entry)
+    return pool
+
+
+def run_pool(pool: list[Entry], request: dict[str, Any], health: Health, timeout: float = DEFAULT_TIMEOUT,
+             exclude: tuple[str, ...] = (), runner: Runner = run_gateway, workdir: Path | None = None
+             ) -> tuple[int, dict[str, Any]]:
+    """Try the healthy models in pool order; returns (exit status, record)."""
+    if request.get("escalate"):
+        raise ValueError("the request asks to escalate; the pool only runs free models")
+    parked = health.parked()
+    tries: list[dict[str, Any]] = []
+    record: dict[str, Any] = {"tries": tries, "model": None, "client": None, "family": None, "class": None,
+                              "result": None, "skipped": sorted(m["model"] for m in pool if m["model"] in parked)}
+    workdir = workdir or health.path.parent
+    workdir.mkdir(parents=True, exist_ok=True)
+    for entry in pool:
+        if entry["model"] in parked or entry["family"] in exclude:
+            continue
+        payload = {**request, "client": entry["client"], "model": entry["model"], "escalate": False,
+                   "time_limit_s": int(timeout)}
+        path = workdir / f".pool-request-{uuid.uuid4().hex}.json"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        started = health.clock()
+        try:
+            code, out, killed = runner([*gateway_command(), "run", "--input", str(path)], timeout + GRACE)
+        finally:
+            path.unlink(missing_ok=True)
+        seconds = round(health.clock() - started, 1)
+        if killed:
+            result: dict[str, Any] = {"status": "failed", "reason": "time-limit", "message": "killed past the limit"}
+            kind, reason = "model-timeout", f"killed after {seconds}s"
+        else:
+            try:
+                parsed: Any = json.loads(out)
+            except ValueError:
+                parsed = None
+            result = (cast(dict[str, Any], parsed) if isinstance(parsed, dict)
+                      else {"status": "error", "code": "unparsable", "message": f"exit {code}: {out.strip()[-300:]}"})
+            kind, reason = classify(result)
+        tries.append({"model": entry["model"], "client": entry["client"], "family": entry["family"],
+                      "class": kind, "seconds": seconds, "reason": reason})
+        record.update(model=entry["model"], client=entry["client"], family=entry["family"], result=result)
+        record["class"] = kind
+        if kind == "ok":
+            health.clear(entry["model"])
+            return 0, record
+        if kind == "model-unavailable":
+            health.park(entry["model"], kind, reason, client=entry["client"])
+            continue  # never retried in place: the next healthy model
+        if kind == "model-timeout":
+            health.park(entry["model"], kind, reason, client=entry["client"])
+        return 1, record
+    if not tries:
+        record["class"] = "model-unavailable"
+    return 3, record
+
+
+def main(argv: list[str] | None = None, runner: Runner = run_gateway, out: Any = sys.stdout,
+         clock: Callable[[], float] = time.time) -> int:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    shared = argparse.ArgumentParser(add_help=False)
+    shared.add_argument("--state")
+    go = sub.add_parser("run", parents=[shared])
+    go.add_argument("--pool", required=True)
+    go.add_argument("--request", required=True)
+    go.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT)
+    go.add_argument("--out")
+    go.add_argument("--exclude-family", action="append", default=[])
+    sub.add_parser("status", parents=[shared])
+    stop = sub.add_parser("park", parents=[shared])
+    stop.add_argument("model")
+    stop.add_argument("--seconds", type=float)
+    stop.add_argument("--reason", default="parked by hand")
+    free = sub.add_parser("clear", parents=[shared])
+    free.add_argument("model", nargs="?")
+    args = parser.parse_args(argv)
+    health = Health(args.state or default_state(), clock)
+    try:
+        if args.command == "status":
+            now = clock()
+            table = {m: {**e, "parked": e["until"] > now, "back_in_s": max(0, round(e["until"] - now))}
+                     for m, e in health.load().items()}
+            print(json.dumps(table, indent=1, sort_keys=True), file=out)
+            return 0
+        if args.command == "park":
+            print(json.dumps({"model": args.model, "until": health.park(args.model, "model-unavailable",
+                                                                       args.reason, args.seconds)}), file=out)
+            return 0
+        if args.command == "clear":
+            health.clear(args.model)
+            return 0
+        request: Any = json.loads(Path(args.request).read_text(encoding="utf-8"))
+        if not isinstance(request, dict):
+            raise TypeError("the request is a JSON object")
+        code, record = run_pool(load_pool(args.pool), cast(dict[str, Any], request), health, args.timeout,
+                                tuple(args.exclude_family), runner)
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"model_pool: {exc}", file=sys.stderr)
+        return 2
+    text = json.dumps(record, indent=1, sort_keys=True)
+    if args.out:
+        Path(args.out).write_text(text + "\n", encoding="utf-8")
+    print(text, file=out)
+    return code
+
+
+if __name__ == "__main__":  # pragma: no cover - exercised by the subprocess test
+    sys.exit(main())

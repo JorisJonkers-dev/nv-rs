@@ -262,6 +262,47 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(again[-1], order[0])
         self.assertEqual(sorted(p[0] for p in order), ["opencode", "pi-free"])
 
+    def test_a_provider_5xx_is_limited_too(self):
+        down = {"status": "failed", "reason": "client-error",
+                "failure": {"reason": "the client reported: 503: {\"message\":\"ServiceUnavailableError\"}"}}
+        self.assertTrue(porting_agent.is_limited(down))
+        compile_error = {"status": "failed", "reason": "check-failed", "summary": "src/a.rs:503: error"}
+        self.assertFalse(porting_agent.is_limited(compile_error))
+
+    def test_the_cooldown_backs_off_exponentially_and_is_shared_with_the_pool(self):
+        import model_pool
+        env = dict(self.env, NV_PORT_COOLDOWN=str(Path(self.tmp.name) / "health.json"))
+        now = __import__("time").time()
+        porting_agent.mark_limited(env, "free/a-1", "429")
+        first = porting_agent.cooling(env)["free/a-1"] - now
+        porting_agent.mark_limited(env, "free/a-1", "429")
+        second = porting_agent.cooling(env)["free/a-1"] - now
+        self.assertAlmostEqual(second / first, 2.0, delta=0.05)
+        self.assertIn("free/a-1", model_pool.Health(env["NV_PORT_COOLDOWN"]).parked())
+
+    def test_an_unwritable_cooldown_table_is_reported_not_fatal(self):
+        blocker = Path(self.tmp.name) / "blocker"
+        blocker.write_text("a file, not a directory", encoding="utf-8")
+        env = dict(self.env, NV_PORT_COOLDOWN=str(blocker / "health.json"), NV_PORT_WORKER_MODELS="free/a-1")
+        with mock.patch("sys.stderr") as err:
+            porting_agent.mark_limited(env, "free/a-1", "429")
+            porting_agent.probe(env, runner=lambda e, p, sandbox=None: {"status": "failed"})
+        self.assertEqual(porting_agent.cooling(env), {})
+        self.assertIn("cooldown not written", "".join(str(c) for c in err.write.call_args_list))
+
+    def test_work_never_retries_a_parked_model(self):
+        models = []
+
+        def fake(env, payload, sandbox=None):
+            models.append(payload["model"])
+            return {"status": "failed", "summary": "429 rate limited"}
+
+        env = dict(self.env, NV_PORT_WORKER_MODELS="free/a-1,free/b-1", NV_PORT_FAMILY="x")
+        porting_agent.mark_limited(env, "free/a-1", "429")
+        with mock.patch.object(porting_agent, "gateway", fake):
+            self.assertEqual(porting_agent.work(env), 1)
+        self.assertEqual(models, ["free/b-1"])
+
     def test_work_tries_the_next_model_when_the_first_is_limited(self):
         gw = Path(self.tmp.name) / "gw"
         subprocess.run(["git", "clone", "-q", "--no-hardlinks", str(self.wt), str(gw)], check=True,
@@ -356,6 +397,26 @@ class AgentTest(unittest.TestCase):
         self.assertEqual([r.get("outcome") for r in rows], ["limited", None])
         self.assertEqual(rows[1]["verdict"], "ACCEPT")
         self.assertIn("wait_seconds", rows[0])
+
+    def test_a_parked_reviewer_is_skipped_and_all_parked_workers_end_the_run(self):
+        env = dict(self.env, NV_PORT_REVIEW_MODELS="free/a-1,free/b-1", NV_PORT_WORKER_MODELS="free/c-1,free/d-1")
+        Path(self.env["NV_PORT_QUEUE_FILE"] + ".worker").write_text("free/zzz-1\n")
+        porting_agent.mark_limited(env, "free/a-1", "429")
+        asked = []
+
+        def run(env_, payload, sandbox=None):
+            asked.append(payload["model"])
+            return {"status": "ok", "output": "no verdict line"}
+
+        with mock.patch.object(porting_agent, "gateway", run):
+            self.assertEqual(porting_agent.review(env), 1)  # the parked one is never asked as the fallback
+            self.assertEqual(asked, ["free/b-1"])
+            for model in ("free/c-1", "free/d-1"):
+                porting_agent.mark_limited(env, model, "429")
+            self.assertEqual(porting_agent.work(env), 1)
+        self.assertEqual(asked, ["free/b-1"])  # no worker ran
+        rows = [json.loads(x) for x in Path(self.env["NV_PORT_METRICS"]).read_text().splitlines()]
+        self.assertEqual(rows[-1]["outcome"], "limited")
 
     def test_rates_count_a_limited_reviewer_as_limited_not_as_a_review(self):
         path = Path(self.tmp.name) / "rl.jsonl"

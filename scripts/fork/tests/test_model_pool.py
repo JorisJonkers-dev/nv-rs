@@ -1,0 +1,293 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Tests of the factory's model pool (scripts/fork/model_pool.py).
+
+Run: python3 -I -m unittest discover -s scripts/fork/tests -v
+The gateway is a stand-in and the clock is fake: no model, no network.
+"""
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+
+import model_pool
+
+LIMITED = {"status": "failed", "reason": "rate-limited", "tokens": {"input": 0, "output": 0},
+           "failure": {"kind": "harness-error", "reason": "the client reported: 429: {\"message\":\"RateLimitError\"}"}}
+QUOTA = {"status": "failed", "reason": "rate-limited",
+         "failure": {"kind": "harness-error", "reason": "the client reported: Free usage limit reached."}}
+UNAVAILABLE_5XX = {"status": "failed", "reason": "client-error",
+                   "failure": {"kind": "harness-error", "reason": "the client reported: 503: {\"message\":\"down\"}"}}
+NO_DEPLOYMENT = {"status": "failed", "reason": "client-error",
+                 "failure": {"kind": "harness-error", "reason": "429: No deployments available for selected model"}}
+PAYMENT = {"status": "failed", "message": "HTTP 402 Payment Required"}
+STREAMED_TIMEOUT = {"status": "failed", "reason": "time-limit", "tokens": {"input": 900, "output": 4000}}
+SILENT_HANG = {"status": "failed", "reason": "stalled", "tokens": {"input": 900, "output": 0}}
+CHECK_FAILED = {"status": "failed", "reason": "check-failed",
+                "failure": {"reason": "check exited 1: crates/engine-typed/src/a.rs:503: error"}}
+OK = {"status": "ok", "worktree": "/w", "tokens": {"output": 10}}
+
+
+class Clock:
+    def __init__(self, now=1000.0):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+
+class Gateway:
+    """Answers each run with the next of `answers` (a dict result, 'kill' for a timeout, or raw text)."""
+
+    def __init__(self, *answers, clock=None, seconds=5.0):
+        self.answers, self.calls, self.requests = list(answers), [], []
+        self.clock, self.seconds = clock, seconds
+
+    def __call__(self, argv, timeout):
+        self.calls.append((argv, timeout))
+        self.requests.append(json.loads(Path(argv[-1]).read_text(encoding="utf-8")))
+        if self.clock:
+            self.clock.now += self.seconds
+        answer = self.answers.pop(0)
+        if answer == "kill":
+            return -9, "", True
+        return 0, answer if isinstance(answer, str) else json.dumps(answer), False
+
+
+POOL = [{"client": "pi-free", "model": "free/a", "family": "fa"},
+        {"client": "pi-free", "model": "free/b", "family": "fb"},
+        {"client": "opencode", "model": "free/c", "family": "fc"}]
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+        self.clock = Clock()
+        self.health = model_pool.Health(self.dir / "health.json", self.clock)
+
+
+class Classify(unittest.TestCase):
+    def test_every_provider_refusal_is_unavailable(self):
+        for result in (LIMITED, QUOTA, UNAVAILABLE_5XX, NO_DEPLOYMENT, PAYMENT, SILENT_HANG):
+            self.assertEqual(model_pool.classify(result)[0], "model-unavailable", result)
+
+    def test_a_run_that_streamed_past_the_limit_is_a_timeout(self):
+        self.assertEqual(model_pool.classify(STREAMED_TIMEOUT)[0], "model-timeout")
+
+    def test_a_line_number_in_a_check_failure_is_no_status(self):
+        self.assertEqual(model_pool.classify(CHECK_FAILED)[0], "model-error")
+
+    def test_ok_and_other_failures(self):
+        self.assertEqual(model_pool.classify(OK), ("ok", ""))
+        self.assertEqual(model_pool.classify({"status": "failed"}), ("model-error", "failed"))
+        self.assertEqual(model_pool.classify({"status": "failed", "failure": "plain text"}), ("model-error", "plain text"))
+        self.assertFalse(model_pool.streamed({"tokens": "none"}))
+
+
+class HealthTable(Base):
+    def test_backoff_doubles_per_strike_up_to_the_cap_and_success_resets(self):
+        until = [self.health.park("free/a") - self.clock.now for _ in range(9)]
+        self.assertEqual(until[:4], [300, 600, 1200, 2400])
+        self.assertEqual(until[-1], model_pool.BACKOFF_CAP)
+        self.health.clear("free/a")
+        self.assertEqual(self.health.park("free/a") - self.clock.now, 300)
+
+    def test_a_longer_back_in_hint_wins_and_a_timeout_parks_briefly(self):
+        self.assertEqual(self.health.park("free/a", reason="limited; back in 20021s") - self.clock.now, 20021)
+        self.assertEqual(self.health.park("free/b", "model-timeout") - self.clock.now, model_pool.TIMEOUT_PARK)
+
+    def test_a_restart_remembers_parked_models_and_they_come_back(self):
+        self.health.park("free/a")
+        again = model_pool.Health(self.health.path, self.clock)
+        self.assertIn("free/a", again.parked())
+        self.clock.now += 301
+        self.assertEqual(again.parked(), {})
+
+    def test_a_missing_or_corrupt_table_is_empty(self):
+        self.assertEqual(self.health.load(), {})
+        for text in ("{not json", "[1, 2]", json.dumps({"x": {"until": "soon"}, "y": True})):
+            self.health.path.write_text(text, encoding="utf-8")
+            self.assertEqual(self.health.load(), {}, text)
+
+    def test_the_older_table_of_numbers_is_read(self):
+        self.health.path.write_text(json.dumps({"free/a": 5000.0}), encoding="utf-8")
+        self.assertEqual(self.health.parked(), {"free/a": 5000.0})
+        self.assertEqual(self.health.park("free/a") - self.clock.now, 600)  # its one strike counts
+
+    def test_the_write_is_atomic_and_leaves_no_temporary_file(self):
+        self.health.park("free/a")
+        with mock.patch.object(model_pool.os, "replace", side_effect=OSError("disk full")), \
+                self.assertRaises(OSError):
+            self.health.park("free/b")
+        self.assertEqual(list(self.health.parked()), ["free/a"])  # the table is the old one, never half written
+        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["health.json"])
+
+    def test_clear_one_none_or_all(self):
+        self.health.park("free/a")
+        self.health.park("free/b")
+        self.health.clear("free/zzz")
+        self.health.clear("free/a")
+        self.assertEqual(list(self.health.parked()), ["free/b"])
+        self.health.clear()
+        self.assertEqual(self.health.load(), {})
+
+
+class RunPool(Base):
+    def run_pool(self, gateway, request=None, **kw):
+        return model_pool.run_pool(POOL, request or {"workflow": "w", "prompt": "p", "mode": "write"},
+                                   self.health, runner=gateway, **kw)
+
+    def test_a_limited_model_is_parked_and_the_next_one_runs_never_the_same_again(self):
+        gateway = Gateway(LIMITED, OK, clock=self.clock)
+        code, record = self.run_pool(gateway)
+        self.assertEqual(code, 0)
+        self.assertEqual([r["model"] for r in gateway.requests], ["free/a", "free/b"])
+        self.assertEqual([t["class"] for t in record["tries"]], ["model-unavailable", "ok"])
+        self.assertEqual(record["model"], "free/b")
+        self.assertIn("free/a", self.health.parked())
+        # the next run skips the parked model: it is not retried in place
+        gateway = Gateway(OK)
+        self.assertEqual(self.run_pool(gateway)[1]["skipped"], ["free/a"])
+        self.assertEqual([r["model"] for r in gateway.requests], ["free/b"])
+
+    def test_the_request_gets_the_model_and_never_escalates(self):
+        gateway = Gateway(OK)
+        self.run_pool(gateway, timeout=600)
+        sent = gateway.requests[0]
+        self.assertEqual((sent["client"], sent["model"], sent["escalate"], sent["time_limit_s"]),
+                         ("pi-free", "free/a", False, 600))
+        self.assertEqual(gateway.calls[0][1], 600 + model_pool.GRACE)
+        with self.assertRaises(ValueError):
+            self.run_pool(Gateway(OK), {"escalate": True})
+
+    def test_a_timeout_is_a_model_failure_that_parks_and_ends_the_run(self):
+        code, record = self.run_pool(Gateway(STREAMED_TIMEOUT))
+        self.assertEqual((code, record["class"]), (1, "model-timeout"))
+        self.assertEqual(self.health.load()["free/a"]["class"], "model-timeout")
+        code, record = self.run_pool(Gateway("kill"))
+        self.assertEqual((code, record["class"], record["model"]), (1, "model-timeout", "free/b"))
+
+    def test_another_model_error_ends_the_run_and_parks_nothing(self):
+        code, record = self.run_pool(Gateway("garbage"))
+        self.assertEqual((code, record["class"]), (1, "model-error"))
+        self.assertEqual(record["result"]["code"], "unparsable")
+        self.assertEqual(self.health.load(), {})
+        self.assertEqual(self.run_pool(Gateway("[1]"))[1]["result"]["code"], "unparsable")
+
+    def test_every_model_unavailable_exits_3_and_excluded_families_are_skipped(self):
+        code, record = self.run_pool(Gateway(QUOTA, UNAVAILABLE_5XX), exclude=("fa",))
+        self.assertEqual(code, 3)
+        self.assertEqual([t["model"] for t in record["tries"]], ["free/b", "free/c"])
+        code, record = self.run_pool(Gateway(), exclude=("fa",))  # all parked or excluded: nothing to run
+        self.assertEqual((code, record["class"], record["tries"]), (3, "model-unavailable", []))
+
+    def test_a_success_clears_the_models_strikes(self):
+        self.health.park("free/a")
+        self.clock.now += 400
+        self.run_pool(Gateway(OK))
+        self.assertEqual(self.health.load(), {})
+
+
+class Pool(Base):
+    def write(self, data):
+        path = self.dir / "pool.json"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return path
+
+    def test_only_free_complete_entries_are_accepted(self):
+        self.assertEqual(model_pool.load_pool(self.write(POOL)), POOL)
+        for bad in ([], {"a": 1}, ["x"], [{"client": "c", "model": "m"}],
+                    [{**POOL[0], "escalate": True}], [{**POOL[0], "cost_class": "subsidised"}]):
+            with self.assertRaises((ValueError, TypeError), msg=bad):
+                model_pool.load_pool(self.write(bad))
+
+
+class Cli(Base):
+    def main(self, *argv, runner=None):
+        out = io.StringIO()
+        code = model_pool.main(list(argv), runner or Gateway(), out, self.clock)
+        return code, out.getvalue()
+
+    def test_run_writes_the_record_and_returns_the_exit_status(self):
+        pool = self.dir / "pool.json"
+        pool.write_text(json.dumps(POOL), encoding="utf-8")
+        request = self.dir / "req.json"
+        request.write_text(json.dumps({"workflow": "w"}), encoding="utf-8")
+        result = self.dir / "out.json"
+        code, text = self.main("run", "--pool", str(pool), "--request", str(request), "--state",
+                               str(self.health.path), "--out", str(result), "--exclude-family", "fa",
+                               runner=Gateway(OK))
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(result.read_text(encoding="utf-8"))["model"], "free/b")
+        self.assertEqual(json.loads(text)["class"], "ok")
+        code, _ = self.main("run", "--pool", str(pool), "--request", str(request), "--state", str(self.health.path),
+                            runner=Gateway(LIMITED, LIMITED, LIMITED))
+        self.assertEqual(code, 3)
+
+    def test_status_park_and_clear(self):
+        state = ["--state", str(self.health.path)]
+        self.assertEqual(self.main("park", "free/a", "--seconds", "60", *state)[0], 0)
+        table = json.loads(self.main("status", *state)[1])
+        self.assertEqual((table["free/a"]["parked"], table["free/a"]["back_in_s"]), (True, 60))
+        self.assertEqual(self.main("clear", "free/a", *state)[0], 0)
+        self.assertEqual(json.loads(self.main("status", *state)[1]), {})
+
+    def test_usage_errors_exit_2(self):
+        request = self.dir / "req.json"
+        request.write_text("[1]", encoding="utf-8")
+        self.assertEqual(self.main("run", "--pool", str(self.dir / "none.json"), "--request", str(request),
+                                   "--state", str(self.health.path))[0], 2)
+        pool = self.dir / "pool.json"
+        pool.write_text(json.dumps(POOL), encoding="utf-8")
+        self.assertEqual(self.main("run", "--pool", str(pool), "--request", str(request),
+                                   "--state", str(self.health.path))[0], 2)
+
+    def test_the_default_state_comes_from_the_environment(self):
+        with mock.patch.dict(os.environ, {"NV_MODEL_HEALTH": str(self.dir / "h.json")}):
+            self.assertEqual(model_pool.default_state(), self.dir / "h.json")
+            self.assertEqual(self.main("status")[0], 0)
+        with mock.patch.dict(os.environ, {"NV_MODEL_HEALTH": ""}):
+            self.assertEqual(model_pool.default_state().name, "model-health.json")
+
+
+class GatewayCommand(Base):
+    def test_the_default_command_is_capped_and_overridable(self):
+        with mock.patch.dict(os.environ, {"NV_MODEL_GATEWAY_CMD": ""}):
+            self.assertEqual(model_pool.gateway_command(), ["capped", "3G", "model-gateway"])
+        with mock.patch.dict(os.environ, {"NV_MODEL_GATEWAY_CMD": "env X=1 fake-gw"}):
+            self.assertEqual(model_pool.gateway_command(), ["env", "X=1", "fake-gw"])
+
+    def test_the_real_runner_reports_status_timeout_and_a_missing_program(self):
+        self.assertEqual(model_pool.run_gateway([sys.executable, "-c", "print('{}')"], 30), (0, "{}\n", False))
+        code, out, killed = model_pool.run_gateway(
+            [sys.executable, "-c", "import sys,time; sys.stdout.write('part'); sys.stdout.flush(); time.sleep(30)"], 1)
+        self.assertEqual((code, killed), (-9, True))
+        self.assertIn(out, ("", "part"))
+        code, out, killed = model_pool.run_gateway([str(self.dir / "no-such-gateway")], 5)
+        self.assertEqual((code, json.loads(out)["code"], killed), (127, "gateway-missing", False))
+
+    def test_the_command_line_end_to_end(self):
+        fake = self.dir / "gw.py"
+        fake.write_text("import json,sys\nprint(json.dumps({'status': 'ok'}))\n", encoding="utf-8")
+        pool = self.dir / "pool.json"
+        pool.write_text(json.dumps(POOL), encoding="utf-8")
+        request = self.dir / "req.json"
+        request.write_text("{}", encoding="utf-8")
+        env = dict(os.environ, NV_MODEL_GATEWAY_CMD=f"{sys.executable} {fake}")
+        done = subprocess.run([sys.executable, "-I", str(HERE.parent / "model_pool.py"), "run", "--pool", str(pool),
+                               "--request", str(request), "--state", str(self.dir / "h.json")],
+                              env=env, text=True, stdout=subprocess.PIPE, check=False)
+        self.assertEqual((done.returncode, json.loads(done.stdout)["model"]), (0, "free/a"))
+
+
+if __name__ == "__main__":
+    unittest.main()
