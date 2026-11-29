@@ -234,6 +234,15 @@ pub fn is_skinned(e: &mut Engine, this: Ptr, geometry: Ptr, object: u32) -> bool
         let probes = p.borrow();
         (probes[slot].key == key).then_some(probes[slot].answer)
     }) {
+        if engine_core::memo_check::enabled() {
+            let fresh = probe_skinned(e, this, geometry, object);
+            engine_core::memo_check::compare(
+                "skinned-draw probe",
+                &[u32::from(answer)],
+                &[u32::from(fresh)],
+                || format!("the geometry at {g:08x}"),
+            );
+        }
         return answer;
     }
     let answer = probe_skinned(e, this, geometry, object);
@@ -428,6 +437,26 @@ mod tests {
             1,
             "the second draw does not probe again"
         );
+        // The memo check asks again and finds the same answer; a kept answer that is wrong is reported.
+        let again = |e: &mut Engine| {
+            engine_core::memo_check::capture(|| {
+                is_skinned(e, this, g, 0);
+            })
+        };
+        assert_eq!(again(&mut e), Vec::<String>::new());
+        let flip = || {
+            PROBES.with(|p| {
+                for probe in p.borrow_mut().iter_mut() {
+                    probe.answer = !probe.answer;
+                }
+            });
+        };
+        flip();
+        let errors = again(&mut e);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].contains("the skinned-draw probe gave an old answer"));
+        flip();
+        PROBED.with(|p| p.set(1));
         // The same renderer and target, but the word that decides the probe changed.
         e.mem.set_u32(renderer + 0x6f0, 0);
         assert!(!is_skinned(&mut e, this, g, 0));
