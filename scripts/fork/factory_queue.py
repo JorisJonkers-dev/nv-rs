@@ -95,20 +95,28 @@ class Queue:
                 continue  # an unreadable file is not an attempt
         return sorted(found, key=lambda a: (a["submitted"], a["id"]))
 
-    def submit(self, family: str, worktree: str | Path, now: float | None = None) -> dict[str, Any]:
-        """A new attempt, or the same one again after feedback (a family with an attempt waiting for a retry)."""
+    def submit(self, family: str, worktree: str | Path, now: float | None = None,
+               addresses: list[str] | None = None) -> dict[str, Any]:
+        """A new attempt, or the same one again after feedback (a family with an attempt waiting for a retry).
+
+        `addresses` are the functions the attempt ports: the gate lets only their code change (`scope-deletion`).
+        """
         if not FAMILY_NAME.match(family):
             raise ValueError(f"not a family name: {family!r}")
         stamp = time.time() if now is None else now
         for attempt in self.all():
             if attempt["family"] == family and attempt["state"] == "retry":
                 attempt.update(state="queued", worktree=str(worktree), submitted=stamp)
+                if addresses is not None:
+                    attempt["addresses"] = list(addresses)
                 self.save(attempt)
                 return attempt
             if attempt["family"] == family and attempt["state"] in ("queued", "verifying"):
                 raise ValueError(f"{family} is already in the queue")
         fresh: dict[str, Any] = {"id": f"{family}-{uuid.uuid4().hex[:8]}", "family": family, "worktree": str(worktree),
                    "state": "queued", "retries": 0, "infra": 0, "feedback": [], "submitted": stamp, "history": []}
+        if addresses is not None:
+            fresh["addresses"] = list(addresses)
         self.save(fresh)
         return fresh
 
@@ -231,7 +239,8 @@ def verify_next(queue: Queue, runner: Runner = run, hidden: Path | None = None, 
         return None
     worktree = Path(attempt["worktree"])
     try:
-        code, output = runner([sys.executable, "scripts/fork/port_check.py", attempt["family"], "--base", base],
+        scope = [part for address in attempt.get("addresses", []) for part in ("--address", address)]
+        code, output = runner([sys.executable, "scripts/fork/port_check.py", attempt["family"], "--base", base, *scope],
                               cwd=worktree)
         verdict = read_verdict(output)
         failures: list[str] = []
@@ -301,6 +310,8 @@ def implementer_prompt(root: Path, family: str, feedback: list[str] | None = Non
         f"Port the `{family}` family. Edit only crates/engine-typed/src and its typed_* suite.",
         "Check your work with `python3 -I scripts/fork/port_check.py " + family + " --static` until it passes.",
         "Never run cargo: compiling belongs to the verifier, which sends back one line per failed rule.",
+        ("Change only the function you are porting (its `// Typed from` marker and body) and add its tests: deleting or "
+         "rewriting other existing code fails the gate's `scope-deletion` rule, and a stray file fails `untracked-junk`."),
         "## The differential harness (public items of diff.rs, frozen)", api_excerpt(root),
         "## A worked example", worked_example(root),
         "## typed_call! forms", typed_call_forms(root),
@@ -320,6 +331,7 @@ def main(argv: list[str] | None = None, root: Path = REPO, runner: Runner = run,
     one = sub.add_parser("submit", parents=[shared])
     one.add_argument("family")
     one.add_argument("worktree")
+    one.add_argument("--address", action="append", help="an address the attempt ports (repeatable)")
     check = sub.add_parser("verify", parents=[shared])
     check.add_argument("--hidden")
     check.add_argument("--base", default="origin/fork")
@@ -332,7 +344,7 @@ def main(argv: list[str] | None = None, root: Path = REPO, runner: Runner = run,
     try:
         queue = Queue(args.queue)
         if args.command == "submit":
-            print(json.dumps(queue.submit(args.family, args.worktree), sort_keys=True), file=out)
+            print(json.dumps(queue.submit(args.family, args.worktree, addresses=args.address), sort_keys=True), file=out)
         elif args.command == "verify":
             done = verify_next(queue, runner, Path(args.hidden) if args.hidden else None, args.base, not args.no_control)
             print(json.dumps(done, sort_keys=True), file=out)

@@ -19,6 +19,7 @@ readable fails its check: silence is never a pass. Exit status 0 only on a pass.
 """
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -54,6 +55,14 @@ COVERAGE_IGNORE = r"/rustc/|\.cargo/registry|/tests/"
 FN_SIZE_LIMIT = 150
 FAMILY_LIMIT = 64
 TYPED_SOURCE = Path("crates") / "engine-typed" / "src"
+DEFINITION = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:(?:const|async|unsafe|extern\s+\"[^\"]*\")\s+)*"
+                        r"(?:fn|struct|enum|const|static(?:\s+mut)?|mod|trait|type|union)\s+([A-Za-z_]\w*)"
+                        r"|^\s*macro_rules!\s*([A-Za-z_]\w*)")
+OLD_HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+")
+SCOPE_LINES = 40  # existing lines a file may lose outside the target before the gate calls it a rewrite
+SCOPE_FIX = "restore the existing code; change only the function you are porting and add its tests"
+JUNK_FIX = "remove the file; submit only source and test changes"
+ATTEMPT_TREES = ("crates/engine-typed/src/", "crates/engine/tests/")
 
 
 def finding(rule, file, line, message, fix):
@@ -200,6 +209,116 @@ def touched_packages(root, files):
         if found:
             names.append(found.group(1))
     return names
+
+
+def target_addresses(addresses, env):
+    """The addresses an attempt ports, from `--address` and NV_PORT_ADDRESSES, as 8 lower-case hex digits."""
+    raw = list(addresses or []) + str(env.get("NV_PORT_ADDRESSES", "")).split(",")
+    found = set()
+    for value in raw:
+        value = value.strip().lower().replace("_", "").removeprefix("0x")
+        if re.fullmatch(r"[0-9a-f]{8}", value):
+            found.add(value)
+    return found
+
+
+def target_regions(lines, addresses):
+    """Line numbers (1-based) of the functions marked `// Typed from ADDR` for these addresses: marker to closing brace."""
+    region = set()
+    for index, text in enumerate(lines):
+        marker = MARKER.match(text)
+        if not marker or marker.group(1).lower() not in addresses:
+            continue
+        depth, opened, end = 0, False, len(lines) - 1
+        for at in range(index, len(lines)):
+            code = STRING.sub('""', lines[at]).split("//", 1)[0]
+            if at > index and not opened and ";" in code and "{" not in code:
+                end = at  # a declaration without a body
+                break
+            depth += code.count("{") - code.count("}")
+            opened = opened or "{" in code
+            if opened and depth <= 0:
+                end = at
+                break
+        region.update(range(index + 1, end + 2))
+    return region
+
+
+def definitions(lines, skip):
+    """[(line, name)] of the items a Rust file defines, outside the line numbers in `skip`."""
+    out = []
+    for number, text in enumerate(lines, 1):
+        if number in skip:
+            continue
+        found = DEFINITION.match(STRING.sub('""', text).split("//", 1)[0])
+        if found:
+            out.append((number, found.group(1) or found.group(2)))
+    return out
+
+
+def removed_lines(diff):
+    """The base-side line numbers a `git diff -U0` removes."""
+    out = set()
+    for line in diff.splitlines():
+        hunk = OLD_HUNK.match(line)
+        if hunk:
+            start, count = int(hunk.group(1)), int(hunk.group(2) or "1")
+            out.update(range(start, start + count))
+    return out
+
+
+def check_scope(root, base, runner, addresses):
+    """Existing code the attempt removed outside the functions it ports: deleted files, vanished items, wiped lines."""
+    targets = target_addresses(addresses, {})
+    code, merge = runner(["git", "merge-base", base, "HEAD"], root)
+    code2, listing = (code, "") if code else runner(["git", "diff", "--name-status", "--no-renames", merge.strip()], root)
+    if code or code2:
+        return [finding("git", ".", 1, f"cannot diff against {base}", "pass --base with a ref that exists")]
+    out = []
+    for row in listing.splitlines():
+        status, _, path = row.partition("\t")
+        if status == "D":
+            out.append(finding("scope-deletion", path, 1, "an existing file was deleted", SCOPE_FIX))
+            continue
+        if status != "M":
+            continue
+        old = runner(["git", "show", f"{merge.strip()}:{path}"], root)[1].splitlines()
+        new = (Path(root) / path).read_text(encoding="utf-8", errors="replace").splitlines()
+        region = target_regions(old, targets) if path.endswith(".rs") else set()
+        if path.endswith(".rs"):
+            counts = {}
+            for _, name in definitions(new, set()):
+                counts[name] = counts.get(name, 0) + 1
+            gone = []
+            for number, name in definitions(old, region):
+                if counts.get(name, 0):
+                    counts[name] -= 1
+                else:
+                    gone.append((number, name))
+            if gone:
+                names = ", ".join(f"`{name}`" for _, name in gone)
+                noun = "item" if len(gone) == 1 else "items"
+                out.append(finding("scope-deletion", path, gone[0][0],
+                                   f"{len(gone)} existing {noun} removed: {names} (line {gone[0][0]} of the base)",
+                                   SCOPE_FIX))
+                continue
+        removed = sorted(removed_lines(runner(["git", "diff", "-U0", merge.strip(), "--", path], root)[1]) - region)
+        kept = len(old) - len(region)
+        shrink = kept - len(new)
+        if removed and (shrink > SCOPE_LINES or (kept >= 20 and len(new) * 2 < kept)):
+            out.append(finding("scope-deletion", path, removed[0],
+                               f"{len(removed)} existing lines removed outside the function being ported", SCOPE_FIX))
+    return out
+
+
+def check_untracked(root, runner):
+    """Untracked, not ignored files other than Rust sources of the typed crate and the suites: an attempt's leftovers."""
+    code, output = runner(["git", "ls-files", "--others", "--exclude-standard", "-z"], root)
+    if code:
+        return [finding("git", ".", 1, "cannot list the untracked files", "run the gate in a git checkout")]
+    return [finding("untracked-junk", path, 1, f"untracked file {path} is not a source or test change", JUNK_FIX)
+            for path in sorted(p for p in output.split("\0") if p)
+            if not (path.endswith(".rs") and path.startswith(ATTEMPT_TREES))]
 
 
 def check_format(root, base, runner):
@@ -450,7 +569,7 @@ def relative_to_root(root, found):
             for item in found]
 
 
-def run_checks(root, family, base, mode, runner, review=None, metadata=None):
+def run_checks(root, family, base, mode, runner, review=None, metadata=None, addresses=None):
     """[(check id, findings, seconds)] for the fast path, or for the cargo-free subset."""
     suite = root / "crates" / "engine" / "tests" / f"typed_{family}.rs"
     plan = [
@@ -468,6 +587,8 @@ def run_checks(root, family, base, mode, runner, review=None, metadata=None):
                                           "remove the machine detail from the text", "docs/fork")),
         ("typed-calls", lambda: scan_typed_calls(root)),
         ("family-ids", lambda: scan_family_ids(root)),
+        ("scope", lambda: check_scope(root, base, runner, addresses or [])),
+        ("untracked", lambda: check_untracked(root, runner)),
         ("fmt", lambda: check_format(root, base, runner)),
     ]
     if mode != "static":
@@ -514,10 +635,13 @@ def main(argv=None, root=REPO, runner=run, out=sys.stdout):
     parser.add_argument("--base", default="origin/fork", help="the ref the attempt is measured against")
     parser.add_argument("--metadata", help="a saved `cargo metadata --no-deps` for components.py, so no cargo is run")
     parser.add_argument("--out", help="also write the verdict to this file")
+    parser.add_argument("--address", action="append", default=[],
+                        help="an address the attempt ports (repeatable; NV_PORT_ADDRESSES adds more): its function may change")
     args = parser.parse_args(argv)
     mode = "static" if args.static else "full" if args.full else "fast"
+    addresses = sorted(target_addresses(args.address, os.environ))
     result = verdict(args.family, mode, run_checks(Path(root), args.family, args.base, mode, runner, args.review,
-                                                   args.metadata))
+                                                   args.metadata, addresses))
     text = json.dumps(result, indent=2, sort_keys=True)
     if args.out:
         Path(args.out).write_text(text + "\n", encoding="utf-8")

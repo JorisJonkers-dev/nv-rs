@@ -211,12 +211,14 @@ python3 -I scripts/fork/port_check.py facegen --base origin/fork  # the verifier
 | public-text | `public_text.py` | `public-text` |
 | typed-calls | a qualified plain call of a function registered with `// Typed from` (outside `entry!`, `typed_call!` and `.call(`) and a `typed_call!` whose address is not a hexadecimal literal | `typed-call-plain`, `typed-call-address` |
 | family-ids | `pub const FAMILY: FamilyId = FamilyId::new(N)` ids are unique and below 64 | `family-id-unique`, `family-id-cap` |
+| scope | from `git diff` against the merge base (working tree included): a deleted file, an item (`fn`, `struct`, `enum`, `const`, `static`, `mod`, `trait`, `type`, `macro_rules!`) of the base that is gone, or a file that loses more than 40 lines or more than half of them; the functions marked `// Typed from ADDR` for an address given with `--address` (repeatable) or `NV_PORT_ADDRESSES` are exempt | `scope-deletion` |
+| untracked | an untracked, not ignored file other than a `.rs` file under `crates/engine-typed/src` or `crates/engine/tests` (a `*.partial`, `*.orig`, a note) | `untracked-junk` |
 | fmt | `rustfmt --check` on the changed Rust files | `fmt` |
 | verify-sync | `verify-sync.sh` (full mode only) | `verify-sync` |
 | clippy | `cargo clippy -D warnings` on the touched crates, through the build daemon (full mode only) | `clippy` |
 | differential | `family_lab.py run <family>` (full mode only) | `diff` |
 
-`--static` runs the first seven; `--metadata FILE` hands `components.py check` a saved `cargo metadata --no-deps`, so
+`--static` runs the first nine; `--metadata FILE` hands `components.py check` a saved `cargo metadata --no-deps`, so
 nothing runs cargo. A failure carries `rule`, `file`, `line`, `message` and `fix`. A tool that is
 missing (`tool-missing`) or that cannot compare against `--base` (`git`) fails its check. The scans are a
 cargo-free approximation of `repo_hygiene`, which still runs in CI; a bare call of a registered function
@@ -326,6 +328,8 @@ python3 -I scripts/fork/factory_queue.py list
   implementers never see, `typed_<family>.rs` per family, run as `<family>_hidden`) and the planted-bug control: one
   operator of the attempt's typed sources is changed in the working tree for one lab run and restored, and the family's
   cases must fail on it. A control that survives goes back as a failure that names the change.
+- `submit --address ADDR` (repeatable) records the functions an attempt ports; the verifier passes them to the gate, so
+  only their code may change.
 - A failure goes back to the same attempt as one line per rule (`rule file:line: message -> fix: ...`); the implementer
   resubmits it. After 3 failed retries the attempt is rejected. A gate that gives no readable verdict is the
   verifier's fault: the attempt is queued again without using a retry, and rejected after 3 such failures.
