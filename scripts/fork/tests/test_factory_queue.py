@@ -225,6 +225,28 @@ class Verifying(Base):
         self.assertEqual(script.calls[0][1:], ["scripts/fork/port_check.py", "fx", "--base", "origin/fork"])
         self.assertFalse(list(self.queue.directory.glob("*.claim")))
 
+    def test_the_addresses_of_an_attempt_go_to_the_gate(self) -> None:
+        attempt = self.queue.submit("fx", self.worktree, addresses=["00401280", "00867d60"])
+        self.assertEqual(attempt["addresses"], ["00401280", "00867d60"])
+        script = Script([(1, FAIL)])
+        self.verify(script)
+        self.assertEqual(script.calls[0][2:], ["fx", "--base", "origin/fork", "--address", "00401280",
+                                               "--address", "00867d60"])
+        again = self.queue.submit("fx", self.worktree, addresses=["00401280"])
+        self.assertEqual((again["id"], again["addresses"]), (attempt["id"], ["00401280"]))
+
+    def test_a_verification_leaves_no_file_behind_in_the_worktree(self) -> None:
+        hidden = self.root / "hidden"
+        hidden.mkdir()
+        (hidden / "typed_fx.rs").write_text("// hidden\n", encoding="utf-8")
+        (self.worktree / "crates/engine/tests").mkdir(parents=True)
+        before = sorted(p.relative_to(self.worktree) for p in self.worktree.rglob("*") if p.is_file())
+        self.queue.submit("fx", self.worktree)
+        done = fq.verify_next(self.queue, Script([(0, PASS)], labs=[0, 1]), hidden=hidden, control=True)
+        self.assertEqual((done or {})["state"], "accepted")
+        after = sorted(p.relative_to(self.worktree) for p in self.worktree.rglob("*") if p.is_file())
+        self.assertEqual(after, before)
+
     def test_a_failing_gate_sends_one_line_per_rule_back_to_the_same_attempt(self) -> None:
         attempt = self.queue.submit("fx", self.worktree)
         done = self.verify(Script([(1, FAIL)]))
@@ -338,6 +360,7 @@ class Prompt(Base):
         prompt = fq.implementer_prompt(self.fixture(), "fx", ["fmt a.rs:1: x -> fix: y"])
         self.assertIn("port_check.py fx --static", prompt)
         self.assertIn("Never run cargo", prompt)
+        self.assertIn("scope-deletion", prompt)
         self.assertIn("fmt a.rs:1: x -> fix: y", prompt)
         self.assertNotIn("## The verifier's lines", fq.implementer_prompt(self.root, "fx"))
 
@@ -395,7 +418,7 @@ class Selection(Base):
         script = Script([(0, PASS)], labs=[1])
         fq.verify_next(self.queue, script, full=True)
         gate = next(c for c in script.calls if c[1].endswith("port_check.py"))
-        self.assertNotIn("--address", gate)
+        self.assertEqual(gate[gate.index("--address"):], ["--address", "00123450", "--all-cases"])  # scope still applies
         self.assertEqual(self.labs(script)[0][2:], ["run", "fx"])
 
     def test_the_control_mutates_only_the_named_function(self) -> None:
@@ -423,6 +446,16 @@ class Selection(Base):
         (self.worktree / "crates/engine-typed/src/fx/mod.rs").write_text("// Typed from 00555550\n", encoding="utf-8")
         self.assertEqual(fq.function_regions(self.worktree, ["00555550"]),
                          {"crates/engine-typed/src/fx/mod.rs": [(0, 1)]})
+        (self.worktree / "crates/engine-typed/src/fx/mod.rs").write_text(
+            "// Typed from 00555550\nconst X: u32 = 1;\npub fn later(a: u32) -> bool {\n    a == 1\n}\n", encoding="utf-8")
+        self.assertEqual(fq.function_regions(self.worktree, ["00555550"]),
+                         {"crates/engine-typed/src/fx/mod.rs": [(0, 1)]})
+
+    def test_a_function_whose_body_closes_on_its_own_line_ends_there(self) -> None:
+        (self.worktree / "crates/engine-typed/src/fx/mod.rs").write_text(
+            "// Typed from 00555550\npub fn empty() {}\n\npub fn next(a: u32) -> bool {\n    a == 1\n}\n", encoding="utf-8")
+        self.assertEqual(fq.function_regions(self.worktree, ["00555550"]),
+                         {"crates/engine-typed/src/fx/mod.rs": [(0, 2)]})
         with self.assertRaisesRegex(ValueError, "address"):
             fq.normal_address("0x1234_5678_9")
 
@@ -465,8 +498,7 @@ class Selection(Base):
         self.assertEqual(fq.main(["verify", "--queue", queue, "--full", "--no-control", "--lab-timeout", "60"],
                                  root=self.root, runner=script, out=out), 0)
         gate = next(c for c in script.calls if c[1].endswith("port_check.py"))
-        self.assertEqual(gate[-2:], ["--lab-timeout", "60"])
-        self.assertNotIn("--address", gate)
+        self.assertEqual(gate[gate.index("--address"):], ["--address", "00123450", "--all-cases", "--lab-timeout", "60"])
 
 
 class Command(Base):
@@ -490,6 +522,10 @@ class Command(Base):
         self.assertEqual((code, json.loads(out)["state"]), (0, "accepted"))
         self.assertEqual(json.loads(self.go("list")[1])[0]["state"], "accepted")
         self.assertEqual(json.loads(self.go("verify")[1]), None)
+
+    def test_submit_takes_the_addresses_an_attempt_ports(self) -> None:
+        code, out = self.go("submit", "fx", str(self.worktree), "--address", "00401280")
+        self.assertEqual((code, json.loads(out)["addresses"]), (0, ["00401280"]))
 
     def test_the_prompt_command_reads_a_feedback_file(self) -> None:
         feedback = self.root / "fb.txt"

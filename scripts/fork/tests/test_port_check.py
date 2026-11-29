@@ -374,6 +374,11 @@ class Repo(GitRepoCase):
                         runner=runner, out=io.StringIO())
         lab = [c for c in runner.calls if any(a.endswith("family_lab.py") for a in c)]
         self.assertEqual(lab[-1][2:], ["run", "fx", "--address", "00123450", "--timeout", "180"])
+        runner = Runner(real_git=True)
+        port_check.main(["fx", "--base", "base", "--address", "00123450", "--all-cases"], root=self.root,
+                        runner=runner, out=io.StringIO())
+        lab = [c for c in runner.calls if any(a.endswith("family_lab.py") for a in c)]
+        self.assertEqual(lab[-1][2:], ["run", "fx"])
 
 
 class Gate(unittest.TestCase):
@@ -405,7 +410,7 @@ class Gate(unittest.TestCase):
         runner = Runner(real_git=True)
         results = port_check.run_checks(self.root, "fx", "base", "static", runner)
         self.assertEqual(self.ids(results), ["family", "components", "private-integrity", "public-text",
-                                             "typed-calls", "family-ids", "fmt"])
+                                             "typed-calls", "family-ids", "scope", "untracked", "fmt"])
         joined = " ".join(" ".join(c) for c in runner.calls)
         self.assertNotIn("verify-sync", joined)
         self.assertNotIn("clippy", joined)
@@ -487,6 +492,182 @@ class Gate(unittest.TestCase):
         repo = HERE.parent.parent.parent
         self.assertEqual(port_check.scan_typed_calls(repo), [])
         self.assertEqual(port_check.scan_family_ids(repo), [])
+
+
+TARGET_SOURCE = "crates/engine-typed/src/facegen/mod.rs"
+SUITE = "crates/engine/tests/typed_fx.rs"
+STUBBED = """\
+use crate::Engine;
+
+const SCALE: u32 = 3;
+
+// Typed from 00401280
+pub fn empty_name(e: &mut Engine) -> u32 {
+    todo!("port 00401280")
+}
+
+// Typed from 00867d60
+pub fn calendar_day(e: &mut Engine) -> u32 {
+    SCALE
+}
+
+struct Helper;
+"""
+TESTS = """\
+use engine as _;
+
+#[test]
+fn calendar_day_matches() {
+    assert_eq!(1, 1);
+}
+"""
+
+
+class Scope(GitRepoCase):
+    def setUp(self):
+        super().setUp()
+        git(self.root, "checkout", "-q", "base")
+        write(self.root, TARGET_SOURCE, STUBBED)
+        write(self.root, SUITE, TESTS)
+        write(self.root, "crates/engine-typed/src/table.rs",
+              "pub const TABLE: [u32; 60] = [\n" + "".join(f"    {i},\n" for i in range(60)) + "];\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "stub")
+        git(self.root, "checkout", "-qB", "work")
+
+    def scope(self, addresses=("00401280",)):
+        return port_check.check_scope(self.root, "base", port_check.run, list(addresses))
+
+    def test_porting_the_target_and_adding_its_tests_passes(self):
+        self.commit(TARGET_SOURCE, STUBBED.replace('    todo!("port 00401280")\n', "    let x = 1;\n    x + 1\n"))
+        self.commit(SUITE, TESTS + "\n#[test]\nfn empty_name_matches() {\n    assert_eq!(2, 2);\n}\n")
+        self.assertEqual(self.scope(), [])
+
+    def test_deleting_an_existing_function_fails_with_its_name_and_base_line(self):
+        self.commit(TARGET_SOURCE, STUBBED.split("// Typed from 00867d60")[0] + "struct Helper;\n")
+        found = self.scope()
+        self.assertEqual([(f["rule"], f["file"], f["line"]) for f in found], [("scope-deletion", TARGET_SOURCE, 11)])
+        self.assertIn("calendar_day", found[0]["message"])
+        self.assertIn("restore the existing code", found[0]["fix"])
+
+    def test_deleting_an_existing_test_of_the_suite_fails(self):
+        self.commit(SUITE, "use engine as _;\n")
+        found = self.scope()
+        self.assertEqual([(f["rule"], f["file"], f["line"]) for f in found], [("scope-deletion", SUITE, 4)])
+        self.assertIn("calendar_day_matches", found[0]["message"])
+
+    def test_a_whole_file_rewritten_to_the_target_alone_fails(self):
+        self.commit(TARGET_SOURCE, "// Typed from 00401280\npub fn empty_name(e: &mut Engine) -> u32 {\n    0\n}\n")
+        found = self.scope()
+        self.assertEqual({f["rule"] for f in found}, {"scope-deletion"})
+        self.assertEqual(found[0]["file"], TARGET_SOURCE)
+        names = " ".join(f["message"] for f in found)
+        for name in ("SCALE", "calendar_day", "Helper"):
+            self.assertIn(name, names)
+
+    def test_without_an_address_the_target_is_not_spared(self):
+        self.commit(TARGET_SOURCE, STUBBED.replace("// Typed from 00401280\npub fn empty_name", "// Typed from 00401280\npub fn renamed"))
+        self.assertEqual(self.scope(()), [port_check.finding(
+            "scope-deletion", TARGET_SOURCE, 6, "1 existing item removed: `empty_name` (line 6 of the base)",
+            port_check.SCOPE_FIX)])
+        self.assertEqual(self.scope(), [])
+
+    def test_a_file_that_loses_most_of_its_lines_fails_even_without_named_items(self):
+        self.commit("crates/engine-typed/src/table.rs", "pub const TABLE: [u32; 60] = [\n    0,\n];\n")
+        found = self.scope(())
+        self.assertEqual([(f["rule"], f["file"], f["line"]) for f in found],
+                         [("scope-deletion", "crates/engine-typed/src/table.rs", 3)])
+        self.assertIn("59 existing lines removed", found[0]["message"])
+
+    def test_a_wiped_file_that_is_not_rust_fails_and_a_small_edit_passes(self):
+        git(self.root, "checkout", "-q", "base")
+        self.commit("docs/notes.md", "".join(f"line {i}\n" for i in range(30)))
+        git(self.root, "checkout", "-qB", "work")
+        self.commit("docs/notes.md", "line 0\n")
+        self.assertEqual([(f["file"], f["line"]) for f in self.scope()], [("docs/notes.md", 2)])
+        self.commit("docs/notes.md", "".join(f"line {i}\n" for i in range(29)) + "changed\n")
+        self.assertEqual(self.scope(), [])
+
+    def test_a_grown_target_does_not_hide_lines_removed_elsewhere(self):
+        table = "".join(f"    {i},\n" for i in range(60))
+        git(self.root, "checkout", "-q", "base")
+        self.commit(TARGET_SOURCE, STUBBED + "\npub const TABLE: [u32; 60] = [\n" + table + "];\n")
+        git(self.root, "checkout", "-qB", "work")
+        body = "".join(f"    let v{i} = {i};\n" for i in range(80)) + "    0\n"
+        ported = STUBBED.replace('    todo!("port 00401280")\n', body)
+        self.commit(TARGET_SOURCE, ported + "\npub const TABLE: [u32; 60] = [\n    0,\n];\n")
+        found = self.scope()
+        self.assertEqual([(f["rule"], f["file"]) for f in found], [("scope-deletion", TARGET_SOURCE)])
+        self.assertIn("59 existing lines removed", found[0]["message"])
+
+    def test_a_deleted_file_fails(self):
+        (self.root / "crates/engine-typed/src/table.rs").unlink()
+        git(self.root, "commit", "-qam", "drop")
+        found = self.scope()
+        self.assertEqual([(f["rule"], f["file"], f["line"]) for f in found],
+                         [("scope-deletion", "crates/engine-typed/src/table.rs", 1)])
+        self.assertIn("deleted", found[0]["message"])
+
+    def test_uncommitted_changes_count_too(self):
+        write(self.root, SUITE, "use engine as _;\n")
+        self.assertEqual(self.scope()[0]["file"], SUITE)
+
+    def test_the_addresses_come_from_the_option_or_the_environment(self):
+        self.assertEqual(port_check.target_addresses(["0x0040_1280", "00867D60"], {}), {"00401280", "00867d60"})
+        self.assertEqual(port_check.target_addresses([], {"NV_PORT_ADDRESSES": "00401280, 0x0086_7d60,"}),
+                         {"00401280", "00867d60"})
+        self.assertEqual(port_check.target_addresses(None, {}), set())
+
+    def test_an_unknown_base_is_a_git_failure(self):
+        self.assertEqual(port_check.check_scope(self.root, "no-such-ref", port_check.run, [])[0]["rule"], "git")
+
+    def test_a_region_is_the_marked_function_to_its_closing_brace(self):
+        lines = STUBBED.splitlines()
+        self.assertEqual(port_check.target_regions(lines, {"00401280"}), {5, 6, 7, 8})
+        self.assertEqual(port_check.target_regions(["// Typed from 00401280", "pub fn f();"], {"00401280"}), {1, 2})
+        self.assertEqual(port_check.target_regions(lines, set()), set())
+        unclosed = ["// Typed from 00401280", "pub fn f() {", "    x"]
+        self.assertEqual(port_check.target_regions(unclosed, {"00401280"}), {1, 2, 3})
+
+    def test_definitions_skip_comments_strings_and_the_target(self):
+        lines = ['// fn in_comment() {}', 'let s = "fn in_string()";', "pub(crate) fn real() {}", "macro_rules! mac {",
+                 "    impl Thing for Other {}", "pub const fn constant_fn() {}"]
+        self.assertEqual([name for _, name in port_check.definitions(lines, set())], ["real", "mac", "constant_fn"])
+        self.assertEqual(port_check.definitions(lines, {3}), [(4, "mac"), (6, "constant_fn")])
+
+    def test_the_gate_reads_addresses_from_the_command_line(self):
+        self.commit(TARGET_SOURCE, STUBBED.replace("pub fn empty_name", "pub fn renamed"))
+        stream = io.StringIO()
+        code = port_check.main(["fx", "--static", "--base", "base"], root=self.root, runner=Runner(real_git=True), out=stream)
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(stream.getvalue())["failures"][0]["rule"], "scope-deletion")
+        stream = io.StringIO()
+        code = port_check.main(["fx", "--static", "--base", "base", "--address", "00401280"], root=self.root,
+                               runner=Runner(real_git=True), out=stream)
+        self.assertEqual((code, json.loads(stream.getvalue())["failures"]), (0, []))
+
+
+class Junk(GitRepoCase):
+    def test_untracked_files_outside_sources_and_suites_fail(self):
+        write(self.root, ".gitignore", "target/\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "ignore")
+        write(self.root, "crates/engine-typed/src/facegen/mod.rs.partial", "x")
+        write(self.root, "crates/engine/tests/typed_fx.rs.orig", "x")
+        write(self.root, "notes.txt", "x")
+        write(self.root, "crates/engine-typed/src/facegen/new.rs", "pub fn a() {}\n")
+        write(self.root, "crates/engine/tests/typed_lights/part.rs", "fn b() {}\n")
+        write(self.root, "target/planted-bug/x.rs", "x")
+        found = port_check.check_untracked(self.root, port_check.run)
+        self.assertEqual([(f["rule"], f["file"], f["line"]) for f in found], [
+            ("untracked-junk", "crates/engine-typed/src/facegen/mod.rs.partial", 1),
+            ("untracked-junk", "crates/engine/tests/typed_fx.rs.orig", 1),
+            ("untracked-junk", "notes.txt", 1)])
+        self.assertIn("remove the file", found[0]["fix"])
+
+    def test_a_clean_worktree_passes_and_git_failure_is_reported(self):
+        self.assertEqual(port_check.check_untracked(self.root, port_check.run), [])
+        self.assertEqual(port_check.check_untracked(self.root, Runner({"ls-files": (128, "fatal")}))[0]["rule"], "git")
 
 
 LIB = "crates/engine-typed/src/facegen/more.rs"

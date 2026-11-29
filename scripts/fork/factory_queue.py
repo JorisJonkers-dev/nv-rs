@@ -109,7 +109,8 @@ class Queue:
                addresses: list[str] | None = None) -> dict[str, Any]:
         """A new attempt, or the same one again after feedback (a family with an attempt waiting for a retry).
 
-        `addresses` are the functions the attempt ports; a resubmission without them keeps the ones it had.
+        `addresses` are the functions the attempt ports: the gate lets only their code change (`scope-deletion`)
+        and runs only their cases; a resubmission without them keeps the ones it had.
         """
         if not FAMILY_NAME.match(family):
             raise ValueError(f"not a family name: {family!r}")
@@ -118,15 +119,16 @@ class Queue:
         for attempt in self.all():
             if attempt["family"] == family and attempt["state"] == "retry":
                 attempt.update(state="queued", worktree=str(worktree), submitted=stamp)
-                if named:
+                if addresses is not None:
                     attempt["addresses"] = named
                 self.save(attempt)
                 return attempt
             if attempt["family"] == family and attempt["state"] in ("queued", "verifying"):
                 raise ValueError(f"{family} is already in the queue")
         fresh: dict[str, Any] = {"id": f"{family}-{uuid.uuid4().hex[:8]}", "family": family, "worktree": str(worktree),
-                   "state": "queued", "retries": 0, "infra": 0, "feedback": [], "submitted": stamp, "history": [],
-                   "addresses": named}
+                   "state": "queued", "retries": 0, "infra": 0, "feedback": [], "submitted": stamp, "history": []}
+        if addresses is not None:
+            fresh["addresses"] = named
         self.save(fresh)
         return fresh
 
@@ -178,13 +180,19 @@ def function_regions(worktree: Path, addresses: list[str]) -> dict[str, list[tup
             marker = TYPED_MARKER.search(line)
             if not marker or marker.group(1).lower() not in wanted:
                 continue
-            end = len(lines)
-            head = next((i for i in range(start + 1, len(lines)) if FN_LINE.match(lines[i])), None)
-            if head is not None:
-                indent = cast(re.Match[str], FN_LINE.match(lines[head])).group(1)
-                closing = indent + "}"  # a comment after the brace still closes the function
-                end = next((i + 1 for i in range(head + 1, len(lines)) if lines[i].split("//", 1)[0].rstrip() == closing),
-                           end)
+            # The function is the first item after the marker's doc comments and attributes; none there: the marker alone.
+            head = next((i for i in range(start + 1, len(lines)) if lines[i].strip()
+                         and not lines[i].lstrip().startswith(("//", "#["))), None)
+            found = FN_LINE.match(lines[head]) if head is not None else None
+            end = start + 1
+            if head is not None and found:
+                code = lines[head].split("//", 1)[0]
+                if "{" in code and code.count("{") == code.count("}"):
+                    end = head + 1  # the body closes on the signature's own line
+                else:
+                    closing = found.group(1) + "}"  # a comment after the brace still closes the function
+                    end = next((i + 1 for i in range(head + 1, len(lines))
+                                if lines[i].split("//", 1)[0].rstrip() == closing), len(lines))
             regions.setdefault(source.relative_to(worktree).as_posix(), []).append((start, end))
     return regions
 
@@ -310,9 +318,10 @@ def verify_next(queue: Queue, runner: Runner = run, hidden: Path | None = None, 
     if attempt is None:
         return None
     worktree = Path(attempt["worktree"])
-    addresses: list[str] = [] if full else list(attempt.get("addresses") or [])
-    lab_args = lab_arguments(addresses, lab_timeout)
-    gate_args = [item for address in addresses for item in ("--address", address)]
+    addresses: list[str] = list(attempt.get("addresses") or [])
+    lab_args = lab_arguments([] if full else addresses, lab_timeout)  # the whole suite once per candidate
+    gate_args = [item for address in addresses for item in ("--address", address)]  # the scope rule needs them always
+    gate_args += ["--all-cases"] if full and addresses else []
     gate_args += ["--lab-timeout", str(lab_timeout)] if lab_timeout else []
     try:
         code, output = runner([sys.executable, "scripts/fork/port_check.py", attempt["family"], "--base", base,
@@ -388,6 +397,8 @@ def implementer_prompt(root: Path, family: str, feedback: list[str] | None = Non
         f"Port the `{family}` family. Edit only crates/engine-typed/src and its typed_* suite.",
         "Check your work with `python3 -I scripts/fork/port_check.py " + family + " --static` until it passes.",
         "Never run cargo: compiling belongs to the verifier, which sends back one line per failed rule.",
+        ("Change only the function you are porting (its `// Typed from` marker and body) and add its tests: deleting or "
+         "rewriting other existing code fails the gate's `scope-deletion` rule, and a stray file fails `untracked-junk`."),
         "## The differential harness (public items of diff.rs, frozen)", api_excerpt(root),
         "## A worked example", worked_example(root),
         "## typed_call! forms", typed_call_forms(root),
@@ -407,8 +418,8 @@ def main(argv: list[str] | None = None, root: Path = REPO, runner: Runner = run,
     one = sub.add_parser("submit", parents=[shared])
     one.add_argument("family")
     one.add_argument("worktree")
-    one.add_argument("--address", action="append", dest="addresses", default=None,
-                     help="a function the attempt ports (repeatable): its cases are the ones verified")
+    one.add_argument("--address", action="append",
+                     help="an address the attempt ports (repeatable): its code may change, its cases are verified")
     check = sub.add_parser("verify", parents=[shared])
     check.add_argument("--full", action="store_true", help="the whole suite, once per candidate before a batch")
     check.add_argument("--lab-timeout", type=int, help="seconds one family lab run may take")
@@ -423,7 +434,7 @@ def main(argv: list[str] | None = None, root: Path = REPO, runner: Runner = run,
     try:
         queue = Queue(args.queue)
         if args.command == "submit":
-            print(json.dumps(queue.submit(args.family, args.worktree, addresses=args.addresses), sort_keys=True), file=out)
+            print(json.dumps(queue.submit(args.family, args.worktree, addresses=args.address), sort_keys=True), file=out)
         elif args.command == "verify":
             done = verify_next(queue, runner, Path(args.hidden) if args.hidden else None, args.base, not args.no_control,
                                full=args.full, lab_timeout=args.lab_timeout)
