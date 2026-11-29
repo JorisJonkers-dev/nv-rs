@@ -1,0 +1,5 @@
+crates/engine-core/src/lib.rs  # names the fork's memo check module (docs/fork/MEMO-CHECK.md); drop with the memos
+crates/host/src/lib.rs  # turns the memo check on and sends its errors to the log; drop with the memos
+crates/engine-typed/src/render/draw.rs  # the skinned-draw probe's kept answer is made again and compared under the memo check; drop with the memo
+crates/engine-typed/src/shader/accumulator.rs  # the kept world-view product is made again and compared under the memo check; drop with the memo
+crates/engine-typed/src/shader/geometry.rs  # the kept inverse is made again and compared under the memo check; drop with the memo
