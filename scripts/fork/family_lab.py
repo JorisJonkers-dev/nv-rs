@@ -482,10 +482,13 @@ def record_timings(family, output):
     if not order:
         return
     path = timings_path(family)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(".tmp")
-    temp.write_text(json.dumps({"order": order, "slow": sorted(set(SLOW.findall(output)))}), encoding="utf-8")
-    os.replace(temp, path)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp = path.with_suffix(".tmp")
+        temp.write_text(json.dumps({"order": order, "slow": sorted(set(SLOW.findall(output)))}), encoding="utf-8")
+        os.replace(temp, path)
+    except OSError as err:  # a cache the run cannot write never costs the run its own status
+        print(f"# family lab: timings not kept ({err})", flush=True)
 
 
 def case_filter(selection):

@@ -438,6 +438,14 @@ class CaseSelection(unittest.TestCase):
         found = family_lab.select_cases(SELECT_SUITE, ["00123450"], {"00123450": "port_me"}, timings)
         self.assertEqual(found["smoke"], ["first_other_case", "third_other_case"])
 
+    def test_a_timings_cache_that_cannot_be_written_leaves_the_run_alone(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(family_lab.os.environ, {"NV_FAMILY_LAB_TIMINGS": tmp}), \
+                mock.patch.object(family_lab.os, "replace", side_effect=OSError(28, "No space left on device")), \
+                mock.patch("sys.stdout", io.StringIO()) as out:
+            family_lab.record_timings("fx", "test b ... ok\n")
+        self.assertIn("timings not kept", out.getvalue())
+
     def test_a_full_run_records_the_order_its_cases_finished_in_and_the_slow_ones(self):
         output = ("test b ... ok\ntest a has been running for over 60 seconds\ntest c ... FAILED\n"
                   "test a ... ok\ntest result: FAILED.\n")
