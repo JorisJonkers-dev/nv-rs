@@ -129,7 +129,24 @@ class HealthTable(Base):
                 self.assertRaises(OSError):
             self.health.park("free/b")
         self.assertEqual(list(self.health.parked()), ["free/a"])  # the table is the old one, never half written
-        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["health.json"])
+        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["health.json", "health.json.lock"])
+
+    def test_a_park_waits_for_the_tables_lock_so_no_update_is_lost(self):
+        import fcntl
+        import threading
+        self.health.park("free/a")
+        self.health.path.with_name(self.health.path.name + ".lock").touch()
+        with open(self.health.path.with_name(self.health.path.name + ".lock"), "a") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)  # another process is between its read and its write
+            worker = threading.Thread(target=self.health.park, args=("free/b",))
+            worker.start()
+            worker.join(0.3)
+            self.assertTrue(worker.is_alive())
+            self.assertEqual(list(self.health.load()), ["free/a"])
+            self.health.save({**self.health.load(), "free/c": {"until": 9e9, "strikes": 1}})
+            fcntl.flock(held, fcntl.LOCK_UN)
+        worker.join(5)
+        self.assertEqual(sorted(self.health.load()), ["free/a", "free/b", "free/c"])  # free/c was not overwritten
 
     def test_clear_one_none_or_all(self):
         self.health.park("free/a")

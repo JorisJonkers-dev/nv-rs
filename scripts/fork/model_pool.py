@@ -21,8 +21,9 @@ Every gateway run ends in exactly one class:
 
 A success takes the model out of the table. The table (`--state`, else NV_MODEL_HEALTH, else
 ~/.cache/nv-workers/model-health.json) is written atomically, so a restart remembers parked providers; a missing or
-unreadable table is an empty one. Its entries are keyed by model id; an older table of `{model: until}` numbers is read
-as one strike each.
+unreadable table is an empty one. Every park and clear holds the table's lock file (`<table>.lock`) for its
+read-modify-write, so concurrent runs never lose an update; a reader needs no lock, since the rename is atomic.
+Its entries are keyed by model id; an older table of `{model: until}` numbers is read as one strike each.
 
 The pool is a JSON list of `{client, model, family}` entries of the free cost class. `run` writes the chosen client and
 model into the request and forces `escalate` to false; it refuses a pool or a request that names a cost or asks to
@@ -31,6 +32,8 @@ would). Exit status of `run`: 0 when a try ended `ok`, 3 when every model was un
 2 for a usage error.
 """
 import argparse
+import contextlib
+import fcntl
 import json
 import os
 import re
@@ -39,7 +42,7 @@ import subprocess
 import sys
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, cast
 
@@ -98,6 +101,17 @@ class Health:
         finally:
             temp.unlink(missing_ok=True)  # gone after the rename; a failed write leaves nothing behind
 
+    @contextlib.contextmanager
+    def locked(self) -> Iterator[None]:
+        """Hold the table's lock for one read-modify-write, so two processes never lose each other's update."""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.path.with_name(self.path.name + ".lock"), "a", encoding="utf-8") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+
     def parked(self) -> dict[str, float]:
         """Models parked now, with the time they come back."""
         now = self.clock()
@@ -106,6 +120,10 @@ class Health:
     def park(self, model: str, kind: str = "model-unavailable", reason: str = "", seconds: float | None = None,
              client: str = "") -> float:
         """Park `model`; returns the time it comes back. The backoff doubles with each strike since the last success."""
+        with self.locked():
+            return self._park(model, kind, reason, seconds, client)
+
+    def _park(self, model: str, kind: str, reason: str, seconds: float | None, client: str) -> float:
         table = self.load()
         strikes = int(table.get(model, {}).get("strikes", 0)) + 1
         wait: float
@@ -123,6 +141,10 @@ class Health:
 
     def clear(self, model: str | None = None) -> None:
         """A model answered (or the operator cleared it): it leaves the table; no model clears the whole table."""
+        with self.locked():
+            self._clear(model)
+
+    def _clear(self, model: str | None) -> None:
         table = self.load()
         if model is None:
             table = {}
