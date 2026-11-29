@@ -28,8 +28,9 @@ Its entries are keyed by model id; an older table of `{model: until}` numbers is
 The pool is a JSON list of `{client, model, family}` entries of the free cost class. `run` writes the chosen client and
 model into the request and forces `escalate` to false; it refuses a pool or a request that names a cost or asks to
 escalate. The gateway command is `capped 3G model-gateway` (NV_MODEL_GATEWAY_CMD overrides it, split like a shell
-would). Exit status of `run`: 0 when a try ended `ok`, 3 when every model was unavailable (or parked), 1 otherwise,
-2 for a usage error.
+would). Exit status of `run`: 0 when a try ended `ok`, 3 when every model was unavailable (or parked), 4 when the
+gateway refused the run as `infra` (a workflow that already ended), 1 otherwise, 2 for a usage error. Every try runs
+under a workflow name of its own (`unique`), because the gateway refuses a run that names an ended workflow.
 """
 import argparse
 import contextlib
@@ -51,7 +52,9 @@ BACKOFF_CAP = 6 * 3600
 TIMEOUT_PARK = 900
 DEFAULT_TIMEOUT = 900
 GRACE = 120  # seconds past the gateway's own time limit before the run is killed
-CLASSES = ("ok", "model-unavailable", "model-timeout", "model-error")
+CLASSES = ("ok", "model-unavailable", "model-timeout", "model-error", "infra")
+# The gateway refuses a run that names a workflow which already ended: not the model's fault, and no reason to park
+ENDED = re.compile(r"may not join|start a new workflow", re.IGNORECASE)
 UNAVAILABLE = re.compile(  # a bare number is no status: a compiler's `lib.rs:503:` must not park a model
     r"rate.?limit|is limited|back in \d+s|quota|free usage|usage limit|payment required"
     r"|insufficient (?:credit|balance|funds)|no deployments available|service.?unavailable|overloaded|bad gateway"
@@ -182,11 +185,18 @@ def classify(result: dict[str, Any]) -> tuple[str, str]:
         return "ok", ""
     text = result_text(result)
     reason = " ".join(text.split())[:300]
+    if ENDED.search(text):
+        return "infra", reason
     if UNAVAILABLE.search(text):
         return "model-unavailable", reason
     if TIMED_OUT.search(text):
         return ("model-timeout" if streamed(result) else "model-unavailable"), reason
     return "model-error", reason or str(result.get("status"))
+
+
+def unique(name: str) -> str:
+    """`name` with a random suffix, at most 80 characters: every gateway run gets a workflow of its own."""
+    return f"{(name or 'run')[:71]}-{uuid.uuid4().hex[:8]}"
 
 
 def gateway_command() -> list[str]:
@@ -240,7 +250,7 @@ def run_pool(pool: list[Entry], request: dict[str, Any], health: Health, timeout
         if entry["model"] in parked or entry["family"] in exclude:
             continue
         payload = {**request, "client": entry["client"], "model": entry["model"], "escalate": False,
-                   "time_limit_s": int(timeout)}
+                   "time_limit_s": int(timeout), "workflow": unique(str(request.get("workflow", "")))}
         path = workdir / f".pool-request-{uuid.uuid4().hex}.json"
         path.write_text(json.dumps(payload), encoding="utf-8")
         started = health.clock()
@@ -272,7 +282,7 @@ def run_pool(pool: list[Entry], request: dict[str, Any], health: Health, timeout
             continue  # never retried in place: the next healthy model
         if kind == "model-timeout":
             health.park(entry["model"], kind, reason, client=entry["client"])
-        return 1, record
+        return (4 if kind == "infra" else 1), record
     if not tries:
         record["class"] = "model-unavailable"
     return 3, record
