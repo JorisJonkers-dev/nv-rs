@@ -28,10 +28,13 @@ import json
 import os
 import re
 import subprocess
-import zlib
 import sys
 import time
+import zlib
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import model_pool  # the one health table of parked models
 
 try:
     import fcntl
@@ -168,8 +171,6 @@ def settings(env, prefix, default):
     return client, env.get(f"{prefix}_MODEL", default[1])
 
 
-LIMITED = re.compile(r"429|rate.?limit|is limited|back in (\d+)s|quota", re.IGNORECASE)
-BACK_IN = re.compile(r"back in (\d+)s")
 
 
 def cooldown_path(env):
@@ -177,25 +178,20 @@ def cooldown_path(env):
         "NV_PORT_SLOT_DIR", str(Path.home() / ".cache" / "nv-workers" / "slots"))) / "cooldown.json")
 
 
+def health(env):
+    """The shared health table (model_pool.Health) behind the cooldown file."""
+    return model_pool.Health(cooldown_path(env))
+
+
 def cooling(env):
     """Models a provider said it limits, with the time they come back (seconds since epoch)."""
-    try:
-        data = json.loads(cooldown_path(env).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    now = time.time()
-    return {k: v for k, v in data.items() if isinstance(v, (int, float)) and v > now}
+    return health(env).parked()
 
 
 def mark_limited(env, model, text):
-    found = BACK_IN.search(text)
-    until = time.time() + (int(found.group(1)) if found else 900)
-    state = cooling(env)
-    state[model] = until
-    path = cooldown_path(env)
+    """Park `model` with the pool's exponential backoff (a longer "back in Ns" from the provider wins)."""
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(state), encoding="utf-8")
+        health(env).park(model, "model-unavailable", text)
     except OSError as exc:
         print(f"cooldown not written: {exc}", file=sys.stderr)
 
@@ -207,7 +203,8 @@ def is_foreign_only(result):
 
 
 def is_limited(result):
-    return result.get("status") != "ok" and bool(LIMITED.search(json.dumps(result)))
+    """A provider refusal (429, quota, 402, 5xx, a hang without tokens), as the model pool classifies it."""
+    return model_pool.classify(result)[0] == "model-unavailable"
 
 
 def candidates(env, prefix, default):
@@ -386,6 +383,8 @@ def work(env):
         previous=previous_failure(env))
     result, payload, started, waited = {}, {}, time.time(), 0.0
     for client, model in candidates(env, "NV_PORT_WORKER", DEFAULT_WORKER):
+        if model in cooling(env):
+            continue  # parked: never retried in place, the next model runs
         payload = {
             "workflow": f"porting-{batch}-{family}"[:80], "client": client, "model": model,
             "mode": "write", "prompt": prompt, "repo": str(worktree), "base": base,
@@ -419,6 +418,10 @@ def work(env):
         # worker's own worktree is untouched, so its work is taken (the Diff run and review still judge it).
         result = {**result, "status": "ok"}
         record["reason"] = "foreign-worktree-change"
+    if not result:
+        metrics(env, {**record, "outcome": "limited"})
+        print("every worker model is parked", file=sys.stderr)
+        return 1
     if result.get("status") != "ok" or not result.get("worktree"):
         metrics(env, {**record, "outcome": "gateway-failed"})
         print(f"worker run failed: {json.dumps(result)[:600]}", file=sys.stderr)
@@ -479,6 +482,8 @@ def review(env):
                "time_limit_s": int(env.get("NV_PORT_TIME_LIMIT", "1500")), "escalate": False}
     started, result, text, verdict, answers, waited = time.time(), {}, "", "NONE", 0, 0.0
     for client, model in options:
+        if model in cooling(env):
+            continue  # parked: the next reviewer of another family
         payload.update({"client": client, "model": model})
         queued = time.time()
         with provider_slot(env, model):
@@ -531,16 +536,13 @@ def probe(env, runner=None, hour=3600):
 
     with ThreadPoolExecutor(max_workers=max(1, len(pairs))) as pool:
         outcome = dict(pool.map(one, pairs))
-    state = cooling(env)
-    for model, ok in outcome.items():
-        if ok:
-            state.pop(model, None)
-        else:
-            state[model] = time.time() + hour
-    path = cooldown_path(env)
+    table = health(env)
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(state), encoding="utf-8")
+        for model, ok in outcome.items():
+            if ok:
+                table.clear(model)
+            else:
+                table.park(model, "model-unavailable", "the probe failed", seconds=hour)
     except OSError as exc:
         print(f"cooldown not written: {exc}", file=sys.stderr)
     return outcome
