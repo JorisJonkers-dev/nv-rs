@@ -470,7 +470,9 @@ For each task:
 
 Every attempt gets one class: `ok`, `model-wrong`, `model-unavailable`, `model-timeout` or `infra`. `infra` covers a
 verdict the queue cannot read, a diff that does not apply, and feedback with a home path, a summary line or no place.
-A task is clean when no attempt is `infra`. The log (`--log`, default `WORK/worker-log.jsonl`) has one JSON line per
+A task is clean when no attempt is `infra`. A task no model could take (every attempt `model-unavailable`) is
+`deferred`, not rejected: it goes back in the queue with its attempts untouched and is due again at the pool's first
+back-in time, so a night without free capacity neither loses tasks nor counts them as rejections. The log (`--log`, default `WORK/worker-log.jsonl`) has one JSON line per
 task: the stage times (queue wait, model, verify), every attempt, the outcome and the disk before and after.
 
 The defaults are the shakedown's measurements:
