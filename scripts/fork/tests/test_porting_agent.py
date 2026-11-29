@@ -189,6 +189,37 @@ class AgentTest(unittest.TestCase):
         self.assertFalse((self.wt / ".fork/components.toml").exists())
         self.assertEqual(record["stray"], [".fork/components.toml"])
 
+    @unittest.skipUnless(__import__("shutil").which("rustfmt"), "needs rustfmt")
+    def test_work_formats_the_rust_it_commits(self):
+        # fmt was the most common failure of factory attempts, a missing final line break the usual one
+        gw = Path(self.tmp.name) / "gw"
+        subprocess.run(["git", "clone", "-q", "--no-hardlinks", str(self.wt), str(gw)], check=True,
+                       env={"PATH": "/usr/bin:/bin:/run/current-system/sw/bin"})
+        (gw / "crates/engine-typed/src").mkdir(parents=True, exist_ok=True)
+        (gw / "crates/engine-typed/src/new.rs").write_text("pub fn a( x:u32 )->u32 { x+1 }")
+        (gw / "crates/engine-typed/src/broken.rs").write_text("pub fn b( {")  # rustfmt cannot read it: kept as is
+        git(gw, "add", "-A")
+
+        def fake(env, payload, sandbox=None):
+            return {"status": "ok", "worktree": str(gw), "staged_files": ["crates/engine-typed/src/new.rs"]}
+
+        with mock.patch.object(porting_agent, "gateway", fake):
+            self.assertEqual(porting_agent.work(self.env), 0)
+        committed = git(self.wt, "show", "HEAD:crates/engine-typed/src/new.rs")
+        self.assertEqual(committed, "pub fn a(x: u32) -> u32 {\n    x + 1\n}\n")
+        self.assertEqual(git(self.wt, "show", "HEAD:crates/engine-typed/src/broken.rs"), "pub fn b( {")
+        self.assertEqual(git(self.wt, "status", "--porcelain"), "")
+        record = json.loads(Path(self.env["NV_PORT_METRICS"]).read_text().splitlines()[-1])
+        self.assertEqual(record["formatted"], ["crates/engine-typed/src/new.rs"])
+
+    def test_formatting_without_rustfmt_changes_nothing(self):
+        with mock.patch.object(porting_agent, "run", return_value=subprocess.CompletedProcess([], 127, "", "")):
+            self.assertEqual(porting_agent.format_rust(self.wt, ["crates/engine-typed/src/a.rs"]), [])
+        self.assertEqual(porting_agent.format_rust(self.wt, ["docs/a.md", "gone.rs"]), [])
+        (self.wt / "x.rs").write_text("fn a(){}")
+        with mock.patch.object(porting_agent, "run", side_effect=FileNotFoundError("rustfmt")):
+            self.assertEqual(porting_agent.format_rust(self.wt, ["x.rs"]), [])
+
     def test_work_fails_on_gateway_failure_and_empty_change(self):
         with mock.patch.object(porting_agent, "gateway", lambda *a, **k: {"status": "failed"}):
             self.assertEqual(porting_agent.work(self.env), 1)

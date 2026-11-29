@@ -235,6 +235,27 @@ def run(cmd, cwd, env=None, check=False):
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=check)
 
 
+def format_rust(worktree, names):
+    """Format each of these Rust files with rustfmt, one at a time; the files it changed.
+
+    Formatting is mechanical, so the worker does it before the gate rather than spending an attempt on it. A file
+    rustfmt cannot read is left as it is: the gate names its error.
+    """
+    formatted = []
+    for name in names:
+        path = Path(worktree) / name
+        if not name.endswith(".rs") or not path.is_file():
+            continue
+        before = path.read_bytes()
+        try:
+            done = run(["rustfmt", "--edition", "2021", "--", name], worktree)
+        except OSError:
+            return formatted  # no rustfmt here: the gate's fmt check still runs
+        if done.returncode == 0 and path.read_bytes() != before:
+            formatted.append(name)
+    return formatted
+
+
 def metrics(env, record):
     path = Path(env.get("NV_PORT_METRICS") or Path(env.get("NV_PORT_WORKTREE", ".")) / "metrics.jsonl")
     try:
@@ -445,6 +466,11 @@ def work(env):
         metrics(env, {**record, "outcome": "apply-failed"})
         print(f"patch did not apply: {applied.stderr[-400:]}", file=sys.stderr)
         return 1
+    staged = run(["git", "diff", "--cached", "--name-only"], worktree).stdout.split()
+    formatted = format_rust(worktree, staged)
+    if formatted:
+        run(["git", "add", "--", *formatted], worktree)
+        record["formatted"] = formatted
     committed = run(["git", "commit", "-m", f"feat(engine-typed): type the {family} family ({batch})"], worktree)
     if committed.returncode:
         metrics(env, {**record, "outcome": "commit-failed"})
