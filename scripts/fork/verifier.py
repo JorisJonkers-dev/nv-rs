@@ -4,6 +4,9 @@
 
     python3 -I scripts/fork/verifier.py image
     python3 -I scripts/fork/verifier.py run --seed DIR [--memory 12g] [--cache DIR] [--out FILE] -- COMMAND...
+    python3 -I scripts/fork/verifier.py cargo --seed DIR [--seed-lock FILE] [--log FILE] -- CARGO-ARGS...
+    python3 -I scripts/fork/verifier.py drop --root WORKTREE
+    python3 -I scripts/fork/verifier.py sweep
 
 `image` builds (when missing) the pinned image `nv-rs-verifier:<hash>`: the Rust image of the repository's toolchain
 channel plus cargo-nextest, cargo-llvm-cov and sccache from pinned release archives with their SHA-256, the nightly
@@ -18,13 +21,28 @@ Afterwards the copy is removed and the container is made sure to be gone. One JS
 seconds of the copy and of the run, the command's exit status, the container's peak memory, sccache's hit counts, and
 the disk used before and after (shared with whatever else runs on the machine) and the bytes the verifier's own
 directory holds afterwards (the sccache directory: the copy is gone). The seed is only ever read.
+
+Cargo hashes a path package relative to its workspace root, and a path package is fresh when no input file is newer
+than its last build. So two worktrees of one clone share artifact names, and a worktree whose files are older than
+another worktree's build into the same target reuses that build and its cached diagnostics (#1124). A copy of the seed
+holds such builds too. After every copy of the seed the worktree is freshened: each file git lists (tracked, or
+untracked and not ignored) gets the current time, so nothing the copy holds for a path package counts as fresh.
+Registry crates are not checked by time and are still reused.
+
+`cargo` is what the build daemon runs instead of cargo (`NV_BUILD_CARGO`): it runs `cargo CARGO-ARGS` for the worktree
+it is called from in one container, with that worktree's own target, copied from the seed (under `--seed-lock`, the
+lock the seed's writer holds) and freshened on first use and kept for the next command of the same task. It prints the
+whole output, exits with cargo's status and appends its record to `--log`. `drop` removes one worktree's target when
+its task ends; `sweep` removes all of them.
 """
 import argparse
+import fcntl
 import hashlib
 import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -59,6 +77,7 @@ echo "VERIFIER_PEAK=$(cat /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory/memor
 sccache --show-stats 2>/dev/null | sed -n 's/^\(Cache hits\|Cache misses\)  *\([0-9][0-9]*\)$/VERIFIER_SCCACHE \1=\2/p'
 exit $rc
 """
+PASS_ENV = ("RUSTFLAGS", "RUSTDOCFLAGS", "RUST_BACKTRACE")  # what a cargo command may hand the container
 STAT = re.compile(r"^VERIFIER_(EXIT)=([0-9]+)$|^VERIFIER_(PEAK)=([0-9]*)$|^VERIFIER_SCCACHE (Cache hits|Cache misses)=([0-9]+)$",
                   re.MULTILINE)
 
@@ -142,29 +161,94 @@ def tree_bytes(path):
     return total
 
 
-def clone_seed(seed, dest, runner=run):
-    """A copy-on-write copy of the seed target; the seed is only read."""
+def clone_seed(seed, dest, runner=run, lock=None):
+    """A copy-on-write copy of the seed target; the seed is only read, under `lock` when one is given."""
     seed, dest = Path(seed), Path(dest)
     if not seed.is_dir():
         raise VerifierError(f"the seed {seed} is not a directory")
     if dest.exists():
         raise VerifierError(f"{dest} exists")
     dest.parent.mkdir(parents=True, exist_ok=True)
-    code, output = runner(["cp", "-a", "--reflink=always", str(seed), str(dest)])
+    with open(lock if lock else os.devnull, "a", encoding="utf-8") as held:
+        if lock:
+            fcntl.flock(held, fcntl.LOCK_EX)  # the seed's writer holds it for each build: never copy half a build
+        code, output = runner(["cp", "-a", "--reflink=always", str(seed), str(dest)])
     if code:
         shutil.rmtree(dest, ignore_errors=True)
         raise VerifierError(f"copy-on-write copy failed (is the seed on btrfs?): {output.strip()[-300:]}")
 
 
-def docker_run_args(root, tag, name, target, cache, memory, command):
+def freshen(root, now=None):
+    """Give every file git lists in the worktree (tracked, or untracked and not ignored) the time `now`; the count.
+
+    Run after the worktree's target is copied from the seed: then nothing the copy holds for a path package is
+    newer than the worktree's own sources, so cargo builds them again instead of replaying another worktree's build.
+    """
+    code, listing = run(["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"])
+    if code:
+        raise VerifierError(f"cannot list the files of {root}: {listing.strip()[-200:]}")
+    stamp = time.time() if now is None else now
+    count = 0
+    for name in sorted(set(filter(None, listing.split("\0")))):
+        path = Path(root) / name
+        if path.is_symlink() or not path.is_file():
+            continue  # a link's target is listed itself; a deleted file has nothing to touch
+        os.utime(path, (stamp, stamp))
+        count += 1
+    return count
+
+
+def target_for(work, root):
+    """The kept target of one worktree: never shared with another worktree."""
+    key = hashlib.sha256(str(Path(root).resolve()).encode()).hexdigest()[:16]
+    return Path(work) / "targets" / key
+
+
+def drop(work, root):
+    """Remove one worktree's kept target; whether there was one."""
+    target = target_for(work, root)
+    if not target.exists():
+        return False
+    shutil.rmtree(target)
+    return True
+
+
+def sweep(work):
+    """Remove every kept target; the count."""
+    folder = Path(work) / "targets"
+    if not folder.is_dir():
+        return 0
+    found = sorted(folder.iterdir())
+    for target in found:
+        shutil.rmtree(target)
+    return len(found)
+
+
+def toplevel(directory):
+    """The root of the worktree that holds `directory`."""
+    code, output = run(["git", "-C", str(directory), "rev-parse", "--show-toplevel"])
+    if code:
+        raise VerifierError(f"{directory} is in no git worktree")
+    return Path(output.strip()).resolve()
+
+
+def exit_on_terminate():
+    """Turn SIGTERM into SystemExit, so the cleanup in `verify` runs when the build daemon stops a command."""
+    def stop(signum, frame):
+        raise SystemExit(128 + signum)
+    return signal.signal(signal.SIGTERM, stop)
+
+
+def docker_run_args(root, tag, name, target, cache, memory, command, env=None):
     """The `docker run` argv: capped, offline, repository at its own path, one fixed sccache directory."""
     root = str(Path(root).resolve())
     config = Path.home() / ".cargo" / "config.toml"  # names the registry source the host's cache directories belong to
     source = ["-v", f"{config}:/usr/local/cargo/config.toml:ro"] if config.is_file() else []
+    passed = [arg for key, value in sorted((env or {}).items()) for arg in ("-e", f"{key}={value}")]
     return ["docker", "run", "--rm", "--name", name, "--memory", memory, "--memory-swap", memory, "--network", "none",
             "-v", f"{root}:{root}", "-v", f"{target}:/target", "-v", f"{cache}:/sccache",
             "-v", f"{Path.home() / '.cargo' / 'registry'}:/usr/local/cargo/registry:ro", *source,
-            "-e", "CARGO_TARGET_DIR=/target", "-e", "RUSTC_WRAPPER=sccache", "-e", "CARGO_NET_OFFLINE=true",
+            "-e", "CARGO_TARGET_DIR=/target", "-e", "RUSTC_WRAPPER=sccache", "-e", "CARGO_NET_OFFLINE=true", *passed,
             "-w", root, tag, "bash", "-c", INNER, "verifier", *command]
 
 
@@ -181,8 +265,14 @@ def parse_stats(output):
     return stats
 
 
-def verify(root, seed, command, memory="12g", cache=None, runner=run, workdir=None):
-    """One verifier run; returns the record. Whatever it made is removed, also when it fails."""
+def verify(root, seed, command, memory="12g", cache=None, runner=run, workdir=None, keep=False, seed_lock=None,
+           env=None):
+    """One verifier run; returns the record. Whatever it made is removed, also when it fails.
+
+    With `keep` the run uses the worktree's own target (`target_for`), copied from the seed when it does not exist
+    yet, and leaves it for the next run of the same task; `drop` removes it. The record's `output` is the whole
+    output of the command.
+    """
     root = Path(root)
     work = (Path(workdir) if workdir else Path.home() / ".cache" / "nv-workers" / "verifier").resolve()
     work.mkdir(parents=True, exist_ok=True)
@@ -190,28 +280,64 @@ def verify(root, seed, command, memory="12g", cache=None, runner=run, workdir=No
     cache.mkdir(parents=True, exist_ok=True)
     tag, built = ensure_image(root, runner)
     name = f"nv-rs-verifier-{uuid.uuid4().hex[:8]}"
-    target = work / f"target-{name}"
+    target = target_for(work, root) if keep else work / f"target-{name}"
     before = used_bytes(work)
-    record = {"image": tag, "image_built": built, "container": name}
+    record = {"image": tag, "image_built": built, "container": name, "target_cloned": not target.exists()}
     started = time.time()
-    clone_seed(seed, target, runner)  # a refused or failed copy removes only what it made itself
+    if record["target_cloned"]:
+        clone_seed(seed, target, runner, seed_lock)  # a refused or failed copy removes only what it made itself
     record["clone_seconds"] = round(time.time() - started, 2)
     try:
+        if record["target_cloned"]:
+            started = time.time()
+            record["freshened_files"] = freshen(root)
+            record["freshen_seconds"] = round(time.time() - started, 2)
         started = time.time()
-        code, output = runner(docker_run_args(root, tag, name, target, cache, memory, command))
+        code, output = runner(docker_run_args(root, tag, name, target, cache, memory, command, env))
         record["run_seconds"] = round(time.time() - started, 2)
         record.update(parse_stats(output))
         record["docker_exit"] = code
         record["output_tail"] = output.strip()[-600:]
+        record["output"] = output
     finally:
         runner(["docker", "rm", "-f", name])
-        shutil.rmtree(target, ignore_errors=True)
+        if not keep:
+            shutil.rmtree(target, ignore_errors=True)
     left = runner(["docker", "ps", "-a", "--filter", f"name={name}", "--format", "{{.Names}}"])[1].split()
     record["container_left"] = bool(left)
     record["disk_used_before"], record["disk_used_after"] = before, used_bytes(work)
     record["disk_left_by_run"] = record["disk_used_after"] - before
     record["workdir_bytes_after"] = tree_bytes(work)
     return record
+
+
+MARKER = re.compile(r"^VERIFIER_(?:EXIT|PEAK|SCCACHE) .*$|^VERIFIER_(?:EXIT|PEAK)=.*$", re.MULTILINE)
+
+
+def cargo(args, root, runner, out):
+    """`cargo ARGS` for the worktree the command is called from, in the sandbox; cargo's exit status."""
+    worktree = toplevel(Path.cwd())
+    env = {key: os.environ[key] for key in PASS_ENV if os.environ.get(key)}
+    previous = exit_on_terminate()
+    try:
+        record = verify(worktree, args.seed, ["cargo", *args.argv], args.memory, args.cache, runner, args.workdir,
+                        keep=True, seed_lock=args.seed_lock, env=env)
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+    output = record.pop("output")
+    print(MARKER.sub("", output).rstrip("\n"), file=out)
+    record.pop("output_tail")
+    record["root"], record["args"] = str(worktree), args.argv
+    if args.log:
+        with open(args.log, "a", encoding="utf-8") as log:
+            log.write(json.dumps(record, sort_keys=True) + "\n")
+    if record["container_left"]:
+        print(f"verifier: the container {record['container']} was left behind", file=sys.stderr)
+        return 1
+    if record["exit"] is None:
+        print(f"verifier: no exit status from the container (docker exit {record['docker_exit']})", file=sys.stderr)
+        return record["docker_exit"] or 2
+    return record["exit"]
 
 
 def main(argv=None, root=REPO, runner=run, out=sys.stdout):
@@ -225,19 +351,44 @@ def main(argv=None, root=REPO, runner=run, out=sys.stdout):
     one.add_argument("--workdir")
     one.add_argument("--out")
     one.add_argument("argv", nargs=argparse.REMAINDER)
+    build = sub.add_parser("cargo")
+    build.add_argument("--seed", required=True)
+    build.add_argument("--seed-lock")
+    build.add_argument("--memory", default="12g")
+    build.add_argument("--cache")
+    build.add_argument("--workdir")
+    build.add_argument("--log")
+    build.add_argument("argv", nargs=argparse.REMAINDER)
+    gone = sub.add_parser("drop")
+    gone.add_argument("--root", required=True)
+    gone.add_argument("--workdir")
+    clean = sub.add_parser("sweep")
+    clean.add_argument("--workdir")
     args = parser.parse_args(argv)
+    work = Path(args.workdir) if getattr(args, "workdir", None) else Path.home() / ".cache" / "nv-workers" / "verifier"
     try:
         if args.command == "image":
             tag, built = ensure_image(root, runner)
             print(json.dumps({"image": tag, "built": built}), file=out)
             return 0
-        command = args.argv[1:] if args.argv[:1] == ["--"] else args.argv
+        if args.command == "drop":
+            print(json.dumps({"dropped": drop(work, args.root)}), file=out)
+            return 0
+        if args.command == "sweep":
+            print(json.dumps({"swept": sweep(work)}), file=out)
+            return 0
+        if args.argv[:1] == ["--"]:
+            args.argv = args.argv[1:]
+        if args.command == "cargo":
+            return cargo(args, root, runner, out)
+        command = args.argv
         if not command:
             raise VerifierError("a command is required after --")
         record = verify(root, args.seed, command, args.memory, args.cache, runner, args.workdir)
     except (VerifierError, OSError) as exc:
         print(f"verifier: {exc}", file=sys.stderr)
         return 2
+    record.pop("output")
     text = json.dumps(record, indent=2, sort_keys=True)
     if args.out:
         Path(args.out).write_text(text + "\n", encoding="utf-8")
