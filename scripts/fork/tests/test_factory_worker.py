@@ -282,6 +282,22 @@ class Tasks(Base):
         self.assertEqual([a["class"] for a in record["attempts"]], ["infra"])
         self.assertIn("port_check.py things --static --base main", refused.requests[0]["check"])
 
+    def test_a_task_no_model_could_take_is_deferred_not_rejected(self):
+        # a night without free capacity used up every attempt on 429s and counted good tasks as rejected
+        self.config.attempts, self.config.unavailable_waits = 2, 1
+        fw.model_pool.Health(self.config.health).park("free/m", seconds=600)
+        record = self.worker(Stand(), Model("model-unavailable", "model-unavailable", "model-unavailable")).run_task(TASK)
+        self.assertEqual(record["outcome"], "deferred")
+        self.assertTrue(record["clean"])
+        self.assertGreater(record["retry_after"], fw.time.time() + 500)
+        self.assertNotIn("factory/port-00a00020", git(self.clone, "branch"))
+
+    def test_a_task_a_model_did_try_is_judged_as_before(self):
+        self.config.attempts, self.config.unavailable_waits = 2, 0
+        record = self.worker(Stand(), Model("model-timeout", "model-unavailable")).run_task(TASK)
+        self.assertEqual(record["outcome"], "rejected")
+        self.assertNotIn("retry_after", record)
+
     def test_a_model_error_counts_as_a_wrong_attempt(self):
         self.config.attempts = 1
         record = self.worker(Stand(), Model("model-error")).run_task(TASK)
@@ -383,6 +399,36 @@ class Commands(Base):
         out = io.StringIO()
         self.assertEqual(fw.tick(worker, fw.load_tasks(self.tasks_file("00a00020")), state, out), 0)
         self.assertEqual(out.getvalue().strip(), "null")
+
+    def test_a_deferred_task_waits_for_its_retry_time_and_is_never_marked_done(self):
+        self.config.attempts, self.config.unavailable_waits = 1, 0
+        state = Path(self.tmp.name) / "done.txt"
+        tasks = fw.load_tasks(self.tasks_file("00a00020"))
+        worker = self.worker(Stand(), Model("model-unavailable", edit("x\n")))
+        self.assertEqual(fw.tick(worker, tasks, state, io.StringIO()), fw.LIMITED)
+        self.assertFalse(state.is_file() and "00a00020" in state.read_text(encoding="utf-8"))
+        deferred = json.loads((state.parent / "deferred.json").read_text(encoding="utf-8"))
+        self.assertIn("00a00020", deferred)
+        out = io.StringIO()
+        self.assertEqual(fw.tick(worker, tasks, state, out, now=deferred["00a00020"] - 1), 0)
+        self.assertEqual(out.getvalue().strip(), "null")  # not before its time
+        out = io.StringIO()
+        self.assertEqual(fw.tick(worker, tasks, state, out, now=deferred["00a00020"] + 1), 0)
+        self.assertEqual(json.loads(out.getvalue())["outcome"], "accepted")
+        self.assertNotIn("00a00020", json.loads((state.parent / "deferred.json").read_text(encoding="utf-8")))
+        self.assertIn("00a00020", state.read_text(encoding="utf-8"))
+
+    def test_run_tries_deferred_tasks_again_after_the_wait(self):
+        self.config.attempts, self.config.unavailable_waits = 1, 0
+        slept = []
+        worker = fw.Worker(self.config, runner=Stand(), model=Model("model-unavailable", edit("x\n")),
+                           sleep=slept.append, memory=lambda: 40.0, env=ENV)
+        records = worker.run_all([TASK])
+        self.assertEqual([r["outcome"] for r in records], ["accepted"])
+        self.assertTrue(slept)
+        worker = fw.Worker(self.config, runner=Stand(), model=Model(*["model-unavailable"] * 9),
+                           sleep=lambda s: None, memory=lambda: 40.0, env=ENV)
+        self.assertEqual([r["outcome"] for r in worker.run_all([TASK])], ["deferred"])  # bounded rounds
 
     def test_a_tick_where_no_model_could_try_exits_limited(self):
         self.config.unavailable_waits = 0

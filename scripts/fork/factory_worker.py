@@ -25,7 +25,9 @@ is dispatched (its size, and never an address of the frozen benchmark). Per task
 Every attempt gets exactly one class: `ok`, `model-wrong` (the gate or the cases reject it, or the model changed
 nothing), `model-unavailable`, `model-timeout` or `infra` (a harness, gate, sandbox, cleanup or feedback fault: a
 verdict the queue cannot read, a diff that does not apply, feedback that names no place or carries a home path). A
-task is clean when none of its attempts is `infra`. The log (`--log`) gets one JSON line per task with the stage
+task is clean when none of its attempts is `infra`. A task that no model could take (every attempt
+`model-unavailable`) is `deferred`, not rejected: `run` tries it again after the pool's first back-in time, and
+`tick` leaves it off the done list, due again at that time (`deferred.json` beside it). The log (`--log`) gets one JSON line per task with the stage
 times (queue wait, model, verifier wait, verify), the attempts, the outcome, the peak memory and the disk.
 
 `run` works through every task with `--n-impl` tasks at a time. `tick` is one round for `factory_service.py` (its
@@ -68,6 +70,7 @@ VERIFY_TIMEOUT = 1200
 UNAVAILABLE_WAITS = 4
 RAM_FLOOR_GB = 12.0
 LIMITED = 3
+DEFER_ROUNDS = 3  # `run` tries a deferred task again at most this often
 HOME_PATH = re.compile(r"/home/|/Users/|~/|/tmp/")
 PLACED = re.compile(r"^[a-z][a-z0-9-]* [^ /~][^ ]*:\d+: ")
 SUMMARY = re.compile(r"could not compile .* due to \d+ previous error|aborting due to")
@@ -359,6 +362,10 @@ class Worker:
             export_repo(worktree, export, base, self.runner)
             head = task_head(task, typed_siblings(worktree, task))
             accepted = self.loop(task, record, worktree, export, base, head, task_dir)
+            attempts = cast(list[dict[str, Any]], record["attempts"])
+            if not accepted and attempts and all(a["class"] == "model-unavailable" for a in attempts):
+                # no model could take it: not a rejection; back in the queue after the pool's first back-in time
+                record["outcome"], record["retry_after"] = "deferred", round(time.time() + self.until_healthy(), 1)
             if accepted and cfg.full:
                 full, seconds = self.verify(task, worktree, base, task_dir / "queue", full=True)
                 record["full_suite"] = {"state": full.get("state"), "seconds": seconds,
@@ -463,10 +470,19 @@ class Worker:
             with open(self.config.log, "a", encoding="utf-8") as out:
                 out.write(json.dumps(record, sort_keys=True) + "\n")
 
-    def run_all(self, tasks: list[Task]) -> list[Record]:
-        """Every task, `n_impl` at a time, in order."""
+    def run_all(self, tasks: list[Task], rounds: int = DEFER_ROUNDS) -> list[Record]:
+        """Every task, `n_impl` at a time, in order; a deferred task runs again after its retry time, `rounds` times."""
         with ThreadPoolExecutor(max_workers=max(1, self.config.n_impl)) as pool:
-            return list(pool.map(self.run_task, tasks))
+            records = list(pool.map(self.run_task, tasks))
+        for _ in range(rounds):
+            later = [i for i, r in enumerate(records) if r.get("outcome") == "deferred"]
+            if not later:
+                break
+            self.sleep(max(0.0, min(float(records[i]["retry_after"]) for i in later) - time.time()))
+            again = self.run_all([tasks[i] for i in later], rounds=0)
+            for i, record in zip(later, again):
+                records[i] = record
+        return records
 
 
 def available_gb() -> float:
@@ -484,22 +500,46 @@ def load_tasks(path: Path) -> list[Task]:
     return [cast(Task, json.loads(line)) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def pending(tasks: list[Task], state: Path) -> list[Task]:
-    """The tasks the done list (one address per line) does not hold yet."""
+def deferred_path(state: Path) -> Path:
+    return state.with_name("deferred.json")
+
+
+def load_deferred(state: Path) -> dict[str, float]:
+    """Address -> the time a deferred task may run again; empty when there is none or it is unreadable."""
+    try:
+        data = json.loads(deferred_path(state).read_text(encoding="utf-8"))
+        return {str(k): float(v) for k, v in cast(dict[Any, Any], data).items()}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {}
+
+
+def pending(tasks: list[Task], state: Path, now: float | None = None) -> list[Task]:
+    """The tasks the done list (one address per line) does not hold, without the deferred ones not due yet."""
     done: set[str] = set(state.read_text(encoding="utf-8").split()) if state.is_file() else set()
-    return [t for t in tasks if t["address"] not in done]
+    later = load_deferred(state)
+    stamp = time.time() if now is None else now
+    return [t for t in tasks if t["address"] not in done and later.get(t["address"], 0.0) <= stamp]
 
 
-def tick(worker: Worker, tasks: list[Task], state: Path, out: Any) -> int:
-    """One round for the factory service: the next tasks; `null` when none is left, 3 when no model took any."""
-    batch = pending(tasks, state)[:worker.config.n_impl]
+def tick(worker: Worker, tasks: list[Task], state: Path, out: Any, now: float | None = None) -> int:
+    """One round for the factory service: the next tasks; `null` when none is due, 3 when no model took any.
+
+    A deferred task (no model could take it) is not done: it goes back in the queue, due at its retry time."""
+    batch = pending(tasks, state, now)[:worker.config.n_impl]
     if not batch:
         print("null", file=out)
         return 0
-    records = worker.run_all(batch)
+    records = worker.run_all(batch, rounds=0)
     state.parent.mkdir(parents=True, exist_ok=True)
+    later = load_deferred(state)
     with open(state, "a", encoding="utf-8") as done:
-        done.writelines(f"{r['address']}\n" for r in records)
+        for record in records:
+            if record.get("outcome") == "deferred":
+                later[record["address"]] = float(record["retry_after"])
+            else:
+                later.pop(record["address"], None)
+                done.write(f"{record['address']}\n")
+    deferred_path(state).write_text(json.dumps(later, sort_keys=True), encoding="utf-8")
     for record in records:
         print(json.dumps({k: record.get(k) for k in ("address", "outcome", "clean", "wall")}), file=out)
     unavailable = all(a["class"] == "model-unavailable" for r in records for a in r["attempts"])
