@@ -83,6 +83,7 @@ pub mod loader_jobs;
 pub mod mem;
 pub mod memo_check;
 pub mod mod_files;
+pub mod native_draw;
 pub mod own_view;
 pub mod processor;
 pub mod profile;

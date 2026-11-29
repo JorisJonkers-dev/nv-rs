@@ -4,17 +4,19 @@
 //! - [`Registers`]: the register files the shaders read and what their blocks' headers carry, in
 //!   the executor's terms (fill modes, LOD biases, the clip planes in force, the alpha test). The
 //!   executor writes the register blocks from them ([`Device::write_blocks`]) only where they
-//!   changed. Whoever builds the packets writes them: until the world draw records natively, the
-//!   Direct3D 9 side (`SetVertexShaderConstantF` and kin, and [`Device::draw_packet`] for the header's
-//!   inputs, which it works out from the Direct3D 9 states whenever one of them changed); from
-//!   stage 1 the game's own register sets.
+//!   changed. The register sets write the files in the game's order ([`Registers::set`]: the
+//!   Direct3D 9 side's `SetVertexShaderConstantF` and kin, and from stage 1 the native packets'
+//!   sets; DESIGN B.4's ordered sets) and mark them themselves. The header inputs come with each
+//!   packet, worked out from its state block (`Block::header`, numbered): the executor takes a
+//!   packet's when their number is not the one it holds, and marks the stages whose part changed.
+//!   No mark here depends on a Direct3D 9 setter having run.
 //! - [`Outputs`]: the surfaces the pass draws into (the colour targets and the depth surface),
 //!   which the executor opens its passes on. Written by the target changes (today the Direct3D 9
 //!   `SetRenderTarget`, `SetDepthStencilSurface` and `Reset`; from stage 2 the packets' own target
 //!   kinds).
 //!
-//! Neither holds a Direct3D 9 state value: those stay in the Direct3D 9 side's `State`, which the
-//! executor does not read.
+//! Neither holds a Direct3D 9 state value: those stay in the state blocks (`Block`), which the executor does not
+//! read.
 
 #[cfg(doc)]
 use super::Device;
@@ -35,9 +37,12 @@ pub(super) struct Registers {
     /// ... and their headers, everything but the float constants, need making again: set with
     /// `dirty` by every change but a float constant's.
     pub(super) header_dirty: [bool; 2],
-    /// What the headers carry besides the int and bool registers ([`HeaderInputs`]): current
-    /// whenever a header is made (worked out again with every change that marks a header).
+    /// What the headers carry besides the int and bool registers ([`HeaderInputs`]): the last
+    /// packet's ([`Registers::take_header`]).
     pub(super) header: HeaderInputs,
+    /// The number of the block's header inputs `header` holds (`Block::header_gen`): a packet
+    /// with another number brings its own, and the parts that differ are marked.
+    pub(super) header_gen: u64,
 }
 
 impl Registers {
@@ -52,6 +57,7 @@ impl Registers {
             dirty: [true; 2],
             header_dirty: [true; 2],
             header: HeaderInputs::default(),
+            header_gen: 0,
         }
     }
 
@@ -59,6 +65,78 @@ impl Registers {
     pub(super) fn touch(&mut self, stage: usize) {
         self.dirty[stage] = true;
         self.header_dirty[stage] = true;
+    }
+
+    /// A register set: `count` registers of kind `kind` (0 to 2 vertex float, int, bool; 3 to 5
+    /// pixel) from `start`, from `bytes` (16 a float or int register, 4 a bool one; what is past
+    /// the files or the bytes is left out). [`Registers::set_data`] on the bytes.
+    pub(super) fn set(&mut self, kind: u8, start: u32, count: u32, bytes: &[u8]) {
+        self.set_data(kind, start, count, &d3d9_stream::Data::Bytes(bytes));
+    }
+
+    /// [`Registers::set`] from a command's bytes, read where they lie. Fork: only the registers
+    /// that differ are copied, and a set that leaves every register as it was marks nothing: the
+    /// blocks are written from these files, so an unchanged file sends the same registers to the
+    /// same shader; a shader, viewport or other header change marks the block through its own
+    /// path (docs/fork/divergence.d/reused-constant-set-buffers.md). A change marks the stage: its
+    /// block, and its header for an int or bool register.
+    pub(super) fn set_data(
+        &mut self,
+        kind: u8,
+        start: u32,
+        count: u32,
+        data: &d3d9_stream::Data<'_>,
+    ) {
+        let stage = usize::from(kind >= 3);
+        let changed = match kind {
+            0 | 3 => {
+                let regs = if kind == 0 {
+                    &mut self.vsf
+                } else {
+                    &mut self.psf
+                };
+                super::set_float_registers(regs, start, count, data)
+            }
+            1 | 4 => {
+                let regs = if kind == 1 {
+                    &mut self.vsi
+                } else {
+                    &mut self.psi
+                };
+                super::set_int_registers(regs, start, count, data)
+            }
+            _ => {
+                let regs = if kind == 2 {
+                    &mut self.vsb
+                } else {
+                    &mut self.psb
+                };
+                super::set_bool_registers(regs, start, count, data)
+            }
+        };
+        if changed {
+            if matches!(kind, 1 | 2 | 4 | 5) {
+                self.touch(stage);
+            } else {
+                self.dirty[stage] = true;
+            }
+        }
+    }
+
+    /// A packet's header inputs and their number: taken when the number is not the one held,
+    /// each stage whose part differs marked.
+    pub(super) fn take_header(&mut self, header: &HeaderInputs, gen: u64) {
+        if gen == self.header_gen {
+            return;
+        }
+        let same = self.header.same_parts(header);
+        self.header = *header;
+        self.header_gen = gen;
+        for (stage, same) in same.into_iter().enumerate() {
+            if !same {
+                self.touch(stage);
+            }
+        }
     }
 }
 
@@ -77,6 +155,28 @@ pub(super) struct HeaderInputs {
     pub(super) alpha_test: bool,
     pub(super) alpha_func: u32,
     pub(super) alpha_ref: u32,
+}
+
+impl HeaderInputs {
+    /// Whether the vertex block's part (its 4 samplers' fill modes and LOD biases, the planes)
+    /// and the pixel block's part (its 16 samplers', the alpha test) are the same as `o`'s (the
+    /// biases compared as bits).
+    pub(super) fn same_parts(&self, o: &HeaderInputs) -> [bool; 2] {
+        let samplers = |r: std::ops::Range<usize>| {
+            self.fix[r.clone()] == o.fix[r.clone()]
+                && self.bias[r.clone()]
+                    .iter()
+                    .zip(&o.bias[r])
+                    .all(|(a, b)| a.to_bits() == b.to_bits())
+        };
+        [
+            samplers(16..20) && self.planes == o.planes,
+            samplers(0..16)
+                && self.alpha_test == o.alpha_test
+                && self.alpha_func == o.alpha_func
+                && self.alpha_ref == o.alpha_ref,
+        ]
+    }
 }
 
 /// What the passes draw into ([`Device::begin_pass`]).
