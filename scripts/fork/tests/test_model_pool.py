@@ -207,6 +207,13 @@ class RunPool(Base):
         self.assertEqual((code, record["class"]), (1, "model-no-change"))  # nobody left who changes anything
         self.assertEqual(sorted(self.health.parked()), ["free/a", "free/b", "free/c"])
 
+    def test_a_model_that_changed_nothing_counts_whichever_model_was_tried_last(self):
+        nothing = {"status": "ok", "summary": "done", "staged_files": []}
+        for answers in ((nothing, LIMITED, LIMITED), (LIMITED, nothing, LIMITED), (LIMITED, LIMITED, nothing)):
+            self.health.clear()
+            code, record = self.run_pool(Gateway(*answers))
+            self.assertEqual((code, record["class"]), (1, "model-no-change"), answers)
+
     def test_every_try_runs_under_a_workflow_name_of_its_own(self):
         # the gateway refuses a run that joins a workflow which already ended: a reused name came back empty
         gateway = Gateway(LIMITED, OK, clock=self.clock)
