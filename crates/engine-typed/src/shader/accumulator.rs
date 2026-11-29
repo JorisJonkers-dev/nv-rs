@@ -646,32 +646,38 @@ fn set_vertex_constants(e: &mut Engine, register: u32, data: u32, count: u32) {
     });
 }
 
-/// A transform and the renderer's view as the world-view product's key. The view is the drawing side's
-/// own state; its words are part of the key so a changed frame misses without a frame counter.
+/// A transform, the renderer's view and the world origin as the world-view product's key. The view and
+/// the origin are the drawing side's own state; their words are part of the key so a changed frame
+/// misses without a frame counter. The origin follows the camera and [`make_matrix`] takes it off the
+/// translation: a camera that moves without turning changes the origin alone.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct ViewKey {
     engine: u64,
     renderer: u32,
     transform: u32,
-    /// The transform's thirteen words, then the view matrix's sixteen.
-    words: [u32; 29],
+    /// The transform's thirteen words, then the view matrix's sixteen, then the origin's three.
+    words: [u32; 32],
 }
 
 impl ViewKey {
     fn of(e: &Engine, renderer: u32, transform: u32) -> Self {
-        let mut words = [0u32; 29];
+        let mut words = [0u32; 32];
         for (index, word) in words.iter_mut().enumerate().take(13) {
             *word = e
                 .mem
                 .u32(transform.wrapping_add(4 * u32::try_from(index).unwrap_or(0)));
         }
-        for (index, word) in words.iter_mut().enumerate().skip(13) {
+        for (index, word) in words.iter_mut().enumerate().skip(13).take(16) {
             *word = capture::own_at::<u32>(
                 e,
                 renderer
                     .wrapping_add(NiDX9Renderer::m_kView.off)
                     .wrapping_add(4 * u32::try_from(index - 13).unwrap_or(0)),
             );
+        }
+        for (index, word) in words.iter_mut().enumerate().skip(29) {
+            let axis = u32::try_from(index - 29).unwrap_or(0);
+            *word = capture::own_at::<u32>(e, ORIGIN.wrapping_add(4 * axis));
         }
         ViewKey {
             engine: e.engine_id,
@@ -1067,6 +1073,7 @@ mod tests {
     #[test]
     fn the_world_view_product_is_kept_for_the_next_draw() {
         let mut e = Engine::new();
+        e.mem.map(ORIGIN & !0xfff, 0x1000);
         let renderer = e.mem.alloc(0xa40);
         let transform = e.mem.alloc(0x40);
         for index in 0..13u32 {
@@ -1089,5 +1096,22 @@ mod tests {
         );
         e.mem.set_u32(transform + 4, 99);
         assert!(cached_product(&e, &ViewKey::of(&e, renderer, transform)).is_none());
+    }
+
+    /// The world matrix is made relative to the world origin, which follows the camera: a camera that
+    /// moves without turning changes neither the transform nor the view, and the product still changes.
+    #[test]
+    fn a_moved_world_origin_misses_the_kept_world_view_product() {
+        let mut e = Engine::new();
+        e.mem.map(ORIGIN & !0xfff, 0x1000);
+        let renderer = e.mem.alloc(0xa40);
+        let transform = e.mem.alloc(0x40);
+        for axis in 0..3u32 {
+            let before = ViewKey::of(&e, renderer, transform);
+            remember_product(&e, before, [0x1234_5678u32; 16]);
+            capture::set_own_at(&mut e, ORIGIN + 4 * axis, 100.0f32.to_bits());
+            let after = ViewKey::of(&e, renderer, transform);
+            assert!(cached_product(&e, &after).is_none(), "axis {axis}");
+        }
     }
 }
