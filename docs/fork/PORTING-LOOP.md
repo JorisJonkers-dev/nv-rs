@@ -479,7 +479,8 @@ The defaults are the shakedown's measurements:
 
 | Option | Default | Why |
 | --- | --- | --- |
-| `--n-impl` | 2 | The verifier was busy 6% of the time. Three writers at once made the free providers refuse more often (the unavailable share went from 0.17 to over 0.4), and three runs of one model at once all timed out. |
+| `--n-impl` | 6 | Tasks in flight. A task holds a model slot while its model runs (about 2 GB of sandbox) and a verify slot while it is verified. Six at once, with two verify slots, worked through 6 functions of the benchmark set in 27 minutes (13.5 an hour, against 4.4 at two tasks), with no model refusal on the subsidised route and one verify wait of 185 s. On the free routes alone more writers meet more refusals: there the pool parks the model and falls to the next one. |
+| `--verify-slots` | from memory | Verifies at once: the loop budget (40 GB) or the free memory less a 6 GB reserve, whichever is smaller, over one verify's peak (8.5 GB; up to 8.0 GB was measured), at most 6. Give the build daemon as many slots (`NV_BUILD_SLOTS`). |
 | `--model-timeout` | 660 s | Successful write runs took 291 to 584 s. Every run that timed out ran to the limit, so a shorter limit costs nothing. |
 | `--lab-timeout` | 180 s | The longest per-attempt lab run took 123 s. |
 | `--attempts` | 3 | |
@@ -489,7 +490,7 @@ Verification goes wherever the build daemon's variables send cargo. For the sand
 its own directory and `NV_BUILD_CARGO` naming `verifier.py cargo`:
 
 ```sh
-export NV_BUILD_DAEMON_DIR=~/.cache/nv-workers/sandbox-daemon NV_BUILD_SLOTS=1 NV_BUILD_MEM=2G NV_BUILD_JOBS=4
+export NV_BUILD_DAEMON_DIR=~/.cache/nv-workers/sandbox-daemon NV_BUILD_SLOTS=3 NV_BUILD_MEM=2G NV_BUILD_JOBS=4
 export NV_BUILD_LOCK=~/.cache/nv-workers/cargo-sandbox.lock NV_BUILD_WRAPPER=
 export NV_BUILD_CARGO="env DOCKER_HOST=$DOCKER_HOST python3 -I $REPO/scripts/fork/verifier.py cargo \
   --seed ~/.cache/cargo-targets/nv-rs-shared --seed-lock ~/.cache/nv-workers/cargo.lock --timeout 300 --"
