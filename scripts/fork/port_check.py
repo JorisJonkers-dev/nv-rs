@@ -224,6 +224,13 @@ def check_format(root, base, runner):
             for (file, line), change in format_changes(output).items()]
 
 
+def clip(text, other, width=60):
+    """`text` cut to `width` characters around where it first differs from `other`."""
+    at = next((i for i, (a, b) in enumerate(zip(text, other)) if a != b), min(len(text), len(other)))
+    start = max(0, at - width // 3) if len(text) > width else 0
+    return ("..." if start else "") + text[start:start + width]
+
+
 ANSI = re.compile(r"\x1b(?:\[[0-9;]*[A-Za-z]|\([A-Z])")
 
 
@@ -240,7 +247,7 @@ def format_changes(output):
         if old is None and new is not None and not new.strip():
             change = "a line break is missing at the end of the file"
         elif old is not None and new is not None:
-            change = f"`{old[:80]}` should read `{new[:80]}`"
+            change = f"`{clip(old, new)}` should read `{clip(new, old)}`"
         else:
             change = "lines to add or remove here"
         changes[head.groups()] = change

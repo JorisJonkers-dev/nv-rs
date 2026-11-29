@@ -304,6 +304,11 @@ class Repo(GitRepoCase):
         self.assertIn("a line break is missing at the end of the file", found[1]["message"])
         self.assertNotIn("\x1b", found[0]["message"])
 
+    def test_a_long_line_shows_where_it_differs(self):
+        head = "    if (crate::process::bones::walking() || crate::process::bones::running()) && "
+        got = port_check.format_changes(f"Diff in a.rs:7:\n-{head}x  == 1 {{\n+{head}x == 1 {{\n")
+        self.assertEqual(got[("a.rs", "7")], "`...es::running()) && x  == 1 {` should read `...es::running()) && x == 1 {`")
+
     def test_a_hunk_that_only_removes_lines_says_so(self):
         self.assertEqual(port_check.format_changes("Diff in a.rs:4:\n x\n-\n y\n"),
                          {("a.rs", "4"): "lines to add or remove here"})
