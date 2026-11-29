@@ -351,6 +351,10 @@ class CaseSelection(unittest.TestCase):
         found = family_lab.select_cases("const A: u32 = 0x0012_3450;\n#[test]\nfn other() {}\n", ["00123450"], {})
         self.assertEqual((found["targets"], found["smoke"]), ([], ["other"]))
 
+    def test_a_test_attribute_with_no_function_selects_no_name(self):
+        found = family_lab.select_cases("#[test]\nconst X: u32 = 0x0012_3450;\n", ["00123450"], {})
+        self.assertEqual((found["targets"], found["smoke"]), ([], []))
+
     def test_a_suite_the_splitter_cannot_read_is_not_selected_from(self):
         self.assertIsNone(family_lab.select_cases('#[test]\nfn a() { let _ = r"x"; }\n', ["00123450"], {}))
 

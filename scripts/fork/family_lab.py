@@ -436,7 +436,9 @@ def select_cases(text, addresses, names):
         if not any(blind_workspace.TEST.match(line) for line in chunk.splitlines()):
             continue
         found = blind_workspace.NAME.search(chunk)
-        name = found.group(1) if found else "?"
+        if not found:
+            continue  # an attribute with no function after it names no test
+        name = found.group(1)
         hit = any(blind_workspace.exercises(chunk, a, names.get(a, f"fn_{a}")) for a in wanted)
         (targets if hit else others).append(name)
     return {"addresses": wanted, "targets": targets, "smoke": others[:SMOKE]}
