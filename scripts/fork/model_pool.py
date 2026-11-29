@@ -42,7 +42,7 @@ import subprocess
 import sys
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any, cast
 
@@ -104,7 +104,7 @@ class Health:
             temp.unlink(missing_ok=True)  # gone after the rename; a failed write leaves nothing behind
 
     @contextlib.contextmanager
-    def locked(self) -> Iterator[None]:
+    def locked(self) -> Generator[None]:
         """Hold the table's lock for one read-modify-write, so two processes never lose each other's update."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with open(self.path.with_name(self.path.name + ".lock"), "a", encoding="utf-8") as lock:
