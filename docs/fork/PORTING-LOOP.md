@@ -486,6 +486,13 @@ The defaults are the shakedown's measurements:
 | `--attempts` | 3 | |
 | `--unavailable-waits` | 4 | |
 
+A task works in a stable worktree path, `factory-slot-N` beside the clone, held through a lock file under the
+verifier's directory that every worker on the machine shares. The verifier mounts the worktree at its own path and
+sccache keys a workspace crate's build by that path, so with a new path per task a task's first test build missed the
+cache for every workspace crate (2 hits, 21 misses, 110 to 124 s); in a slot used before it takes 14 to 19 s. Over the
+same 6 benchmark functions at six tasks and two verify slots the first verify of a task went from 208 s to 140 s on
+average and the run from 1606 s to 1316 s.
+
 Verification goes wherever the build daemon's variables send cargo. For the sandboxed verifier, start the daemon with
 its own directory and `NV_BUILD_CARGO` naming `verifier.py cargo`:
 

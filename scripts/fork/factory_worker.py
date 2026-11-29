@@ -8,7 +8,8 @@
 TASKS.jsonl holds rows of `port_tasks.py list`. Each task is checked again with `port_tasks.py check` right before it
 is dispatched (its size, and never an address of the frozen benchmark). Per task:
 
-1. a worktree from `--base` (default origin/fork) under `--worktrees`, and a history-free export of the same tree for
+1. a worktree from `--base` (default origin/fork) under `--worktrees`, at a stable slot path (`factory-slot-N`, see
+   `Worker.worktree_slot`: the verifier's build cache then serves the crates the task does not change), and a history-free export of the same tree for
    the model's write run, so the run never touches the clone;
 2. the model pool (`model_pool.run_pool`: free models, and subsidised ones allowed by name) runs the implementer prompt (`factory_queue.py prompt` plus
    the task) in the export; a round where no model was available does not use up an attempt (up to
@@ -40,6 +41,8 @@ at least as many slots (`NV_BUILD_SLOTS`) as there are verify slots, or the veri
 when no model could take any of them, so the service backs off.
 """
 import argparse
+import contextlib
+import fcntl
 import json
 import os
 import re
@@ -50,7 +53,7 @@ import tempfile
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from io import StringIO
@@ -78,6 +81,7 @@ MODEL_GB = 2.0  # one model run's sandbox (measured: 1.8 GB)
 VERIFY_PEAK_GB = 8.5  # one verify's container at its peak (measured: up to 8.0 GB, the test build)
 RESERVE_GB = 6.0  # what the machine keeps free whatever the loop's estimate says
 VERIFY_SLOTS_MAX = 6
+WORKTREE_SLOTS = 64  # stable worktree paths: at most this many tasks of all workers on the machine at once
 LIMITED = 3
 DEFER_ROUNDS = 3  # `run` tries a deferred task again at most this often
 HOME_PATH = re.compile(r"/home/|/Users/|~/|/tmp/")
@@ -393,13 +397,46 @@ class Worker:
         self.write(record)
         return record
 
+    @contextlib.contextmanager
+    def worktree_slot(self) -> Iterator[Path]:
+        """A stable worktree path no other task on the machine holds, for as long as the task runs.
+
+        The verifier mounts a worktree at its own path, and sccache keys a path package's build by that path, so a
+        new path per task made every workspace crate a cache miss. A slot's path is the same for every task that
+        holds it: the crates the task does not change come from the cache. The slot is a lock file under the
+        verifier's directory, so the workers of every process share them; a worktree a killed task left at the
+        path is removed first."""
+        locks = self.config.verifier_work / "worktree-slots"
+        locks.mkdir(parents=True, exist_ok=True)
+        for index in range(WORKTREE_SLOTS):
+            with open(locks / f"slot-{index}.lock", "a", encoding="utf-8") as handle:  # closing it releases the lock
+                try:
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except OSError:
+                    continue
+                path = self.config.worktrees / f"factory-slot-{index}"
+                if path.exists():
+                    self.runner(["git", "worktree", "remove", "--force", str(path)], cwd=self.config.repo)
+                    shutil.rmtree(path, ignore_errors=True)
+                self.runner(["git", "worktree", "prune"], cwd=self.config.repo)
+                yield path
+                return
+        raise WorkerError(f"no free worktree slot of {WORKTREE_SLOTS}")
+
     def attempts(self, task: Task, record: Record) -> None:
         """The attempts of one task, its cleanup and its leak check, into `record`."""
+        try:
+            with self.worktree_slot() as worktree:
+                self.attempts_in(task, record, worktree)
+        except WorkerError as exc:  # no slot: nothing was made
+            record["attempts"].append({"n": 1, "class": "infra", "detail": str(exc)[:400]})
+
+    def attempts_in(self, task: Task, record: Record, worktree: Path) -> None:
+        """The attempts of one task in its worktree slot."""
         cfg = self.config
         token = uuid.uuid4().hex[:6]
         task_dir = cfg.work / "tasks" / f"{task['address']}-{token}"
         task_dir.mkdir(parents=True)
-        worktree = cfg.worktrees / f"factory-{task['address']}-{token}"
         branch = f"factory/port-{task['address']}-{token}"
         export = task_dir / "export"
         accepted = False

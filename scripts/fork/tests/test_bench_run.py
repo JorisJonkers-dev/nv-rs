@@ -10,6 +10,7 @@ import json
 import subprocess
 import sys
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -119,6 +120,7 @@ class Cli(BenchBase):
 
     def factory(self, config, frozen, hidden):
         self.seen = (config, hidden)
+        config = replace(config, verifier_work=self.config.verifier_work)  # the worktree slot locks stay in the test
         return bench_run.BenchWorker(config, frozen, hidden, runner=Stand(),
                                      model=Model(edit("// Typed from 00a00010\npub fn typed_one(a: u32) -> u32 {\n"
                                                       "    a + 1\n}\n", SOURCE)),

@@ -417,6 +417,34 @@ class Tasks(Base):
             self.assertEqual(fw.verify_slots_for(200.0), fw.VERIFY_SLOTS_MAX)
 
 
+class Slots(Base):
+    def test_every_task_of_a_slot_works_at_the_same_path_and_a_held_slot_is_skipped(self):
+        stand = Stand()
+        worker = self.worker(stand, Model(edit("x\n"), edit("y\n")))
+        self.assertEqual(worker.run_task(TASK)["outcome"], "accepted")
+        first = stand.tree
+        self.assertEqual(worker.run_task({**TASK, "address": "00a00030"})["outcome"], "accepted")
+        self.assertEqual((stand.tree, Path(first).name), (first, "factory-slot-0"))
+        with worker.worktree_slot() as held, self.worker(Stand(), Model()).worktree_slot() as other:
+            self.assertEqual((held.name, other.name), ("factory-slot-0", "factory-slot-1"))
+
+    def test_a_worktree_a_killed_task_left_at_the_path_is_removed_first(self):
+        left = self.config.worktrees / "factory-slot-0"
+        git(self.clone, "worktree", "add", "-q", str(left), "-b", "left", "fork")
+        (left / "junk.txt").write_text("x", encoding="utf-8")
+        record = self.worker(Stand(), Model(edit("x\n"))).run_task(TASK)
+        self.assertEqual((record["outcome"], record["clean"]), ("accepted", True))
+        self.assertFalse((left / "junk.txt").exists())
+
+    def test_no_free_slot_is_an_infra_failure_that_makes_nothing(self):
+        with mock.patch.object(fw, "WORKTREE_SLOTS", 1), self.worker(Stand(), Model()).worktree_slot():
+            stand = Stand()
+            record = self.worker(stand, Model()).run_task(TASK)
+        self.assertEqual([(a["class"], a["detail"]) for a in record["attempts"]],
+                         [("infra", "no free worktree slot of 1")])
+        self.assertFalse(any("add" in c for c in stand.calls if c[0] == "git"))
+
+
 class Pool(Base):
     def test_the_pool_step_runs_the_free_pool_and_the_wait_follows_the_first_parked_model(self):
         with mock.patch.object(fw.model_pool, "run_pool", return_value=(0, {"class": "ok"})) as run_pool:
