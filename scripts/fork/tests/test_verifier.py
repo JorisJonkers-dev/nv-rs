@@ -371,6 +371,16 @@ class Freshen(Repo):
         for name in ("a.rs", "b.rs"):
             self.assertEqual(os.stat(repo / name).st_mtime, 5000)
 
+    def test_a_file_name_that_is_not_utf8_is_freshened_too(self):
+        import os
+        repo = git_repo(Path(self.tmp.name) / "wt", {"a.rs": "1"})
+        odd = os.fsencode(str(repo)) + b"/caf\xe9.rs"
+        with open(odd, "wb") as handle:
+            handle.write(b"x")
+        os.utime(odd, (1000, 1000))
+        self.assertEqual(verifier.freshen(repo, now=5000), 2)
+        self.assertEqual(os.stat(odd).st_mtime, 5000)
+
     def test_a_directory_that_is_not_a_worktree_is_an_error(self):
         with self.assertRaisesRegex(verifier.VerifierError, "cannot list"):
             verifier.freshen(Path(self.tmp.name), now=1)
@@ -411,6 +421,34 @@ class OwnTarget(Repo):
         self.assertEqual(fresh.call_count, 0)  # its own target only ever saw this worktree
         self.assertFalse(second["target_cloned"])
         self.assertTrue(target.is_dir())
+
+    def test_a_target_left_without_its_freshened_marker_is_copied_and_freshened_again(self):
+        self.run_kept(Docker())
+        target = verifier.target_for(self.work, self.root)
+        (target / verifier.FRESH).unlink()  # a run killed between the copy and the freshening
+        (target / "stale").write_text("x", encoding="utf-8")
+        record, fresh = self.run_kept(Docker())
+        self.assertEqual((record["target_cloned"], record["target_incomplete"], fresh.call_count), (True, True, 1))
+        self.assertFalse((target / "stale").exists())
+        self.assertTrue((target / verifier.FRESH).exists())
+
+    def test_a_kept_target_is_locked_while_its_command_runs(self):
+        import fcntl
+        held = []
+
+        def runner(argv, cwd=".", input=None):
+            if argv[:2] == ["docker", "run"]:
+                with open(verifier.target_lock(self.work, self.root), "a", encoding="utf-8") as probe:
+                    try:
+                        fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        held.append(False)
+                    except BlockingIOError:
+                        held.append(True)
+            return Docker()(argv, cwd, input)
+
+        self.run_kept(runner)
+        self.assertEqual(held, [True])
+        self.assertTrue(verifier.drop(self.work, self.root))  # free again once the command is done
 
     def test_two_worktrees_never_share_a_target(self):
         other = Path(self.tmp.name) / "other"

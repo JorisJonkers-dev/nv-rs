@@ -77,6 +77,7 @@ echo "VERIFIER_PEAK=$(cat /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory/memor
 sccache --show-stats 2>/dev/null | sed -n 's/^\(Cache hits\|Cache misses\)  *\([0-9][0-9]*\)$/VERIFIER_SCCACHE \1=\2/p'
 exit $rc
 """
+FRESH = ".nv-freshened"  # written into a kept target once its worktree is freshened
 PASS_ENV = ("CARGO_BUILD_JOBS", "RUSTFLAGS", "RUSTDOCFLAGS", "RUST_BACKTRACE")  # what cargo may hand the container
 STAT = re.compile(r"^VERIFIER_(EXIT)=([0-9]+)$|^VERIFIER_(PEAK)=([0-9]*)$|^VERIFIER_SCCACHE (Cache hits|Cache misses)=([0-9]+)$",
                   re.MULTILINE)
@@ -188,14 +189,14 @@ def freshen(root, now=None):
     newer than the worktree's own sources, so cargo builds them again instead of replaying another worktree's build.
     """
     done = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-                          capture_output=True, text=True, errors="replace", check=False)
+                          capture_output=True, check=False)
     if done.returncode:
-        raise VerifierError(f"cannot list the files of {root}: {done.stderr.strip()[-200:]}")
-    listing = done.stdout  # stdout only: a warning on stderr would run into a file name
+        raise VerifierError(f"cannot list the files of {root}: {done.stderr.decode(errors='replace').strip()[-200:]}")
+    # stdout only (a warning on stderr would run into a file name), as bytes (a name need not be UTF-8)
     stamp = time.time() if now is None else now
     count = 0
-    for name in sorted(set(filter(None, listing.split("\0")))):
-        path = Path(root) / name
+    for name in sorted(set(filter(None, done.stdout.split(b"\0")))):
+        path = Path(root) / os.fsdecode(name)
         if path.is_symlink() or not path.is_file():
             continue  # a link's target is listed itself; a deleted file has nothing to touch
         os.utime(path, (stamp, stamp))
@@ -209,13 +210,22 @@ def target_for(work, root):
     return Path(work) / "targets" / key
 
 
+def target_lock(work, root):
+    """The lock file held while a kept target is made, used or removed."""
+    path = Path(work) / "locks" / f"{target_for(work, root).name}.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def drop(work, root):
     """Remove one worktree's kept target; whether there was one."""
     target = target_for(work, root)
-    if not target.exists():
-        return False
-    shutil.rmtree(target)
-    return True
+    with open(target_lock(work, root), "a", encoding="utf-8") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        if not target.exists():
+            return False
+        shutil.rmtree(target)
+        return True
 
 
 def sweep(work):
@@ -272,6 +282,16 @@ def parse_stats(output):
 
 def verify(root, seed, command, memory="12g", cache=None, runner=run, workdir=None, keep=False, seed_lock=None,
            env=None, timeout=None):
+    """One verifier run under the kept target's lock (see `run_one`)."""
+    work = (Path(workdir) if workdir else Path.home() / ".cache" / "nv-workers" / "verifier").resolve()
+    work.mkdir(parents=True, exist_ok=True)
+    with open(target_lock(work, root) if keep else os.devnull, "a", encoding="utf-8") as held:
+        if keep:
+            fcntl.flock(held, fcntl.LOCK_EX)  # one command at a time per kept target, and never during a drop
+        return run_one(root, seed, command, memory, cache, runner, work, keep, seed_lock, env, timeout)
+
+
+def run_one(root, seed, command, memory, cache, runner, work, keep, seed_lock, env, timeout):
     """One verifier run; returns the record. Whatever it made is removed, also when it fails.
 
     With `keep` the run uses the worktree's own target (`target_for`), copied from the seed when it does not exist
@@ -279,15 +299,17 @@ def verify(root, seed, command, memory="12g", cache=None, runner=run, workdir=No
     output of the command. A run past `timeout` seconds is stopped (exit 124) and its container removed.
     """
     root = Path(root)
-    work = (Path(workdir) if workdir else Path.home() / ".cache" / "nv-workers" / "verifier").resolve()
-    work.mkdir(parents=True, exist_ok=True)
     cache = Path(cache).resolve() if cache else work / "sccache"
     cache.mkdir(parents=True, exist_ok=True)
     tag, built = ensure_image(root, runner)
     name = f"nv-rs-verifier-{uuid.uuid4().hex[:8]}"
     target = target_for(work, root) if keep else work / f"target-{name}"
     before = used_bytes(work)
-    record = {"image": tag, "image_built": built, "container": name, "target_cloned": not target.exists()}
+    record = {"image": tag, "image_built": built, "container": name, "target_incomplete": False}
+    if keep and target.exists() and not (target / FRESH).exists():
+        shutil.rmtree(target)  # copied but never freshened (a killed run): it may replay another worktree's build
+        record["target_incomplete"] = True
+    record["target_cloned"] = not target.exists()
     started = time.time()
     if record["target_cloned"]:
         clone_seed(seed, target, runner, seed_lock)  # a refused or failed copy removes only what it made itself
@@ -297,6 +319,7 @@ def verify(root, seed, command, memory="12g", cache=None, runner=run, workdir=No
             started = time.time()
             record["freshened_files"] = freshen(root)
             record["freshen_seconds"] = round(time.time() - started, 2)
+            (target / FRESH).write_text(f"{root}\n", encoding="utf-8")
         started = time.time()
         argv = docker_run_args(root, tag, name, target, cache, memory, command, env)
         code, output = runner(argv, timeout=timeout) if timeout else runner(argv)
