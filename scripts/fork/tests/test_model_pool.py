@@ -192,6 +192,21 @@ class RunPool(Base):
         self.assertEqual(self.run_pool(gateway)[1]["skipped"], ["free/a"])
         self.assertEqual([r["model"] for r in gateway.requests], ["free/b"])
 
+    def test_a_write_run_that_changes_nothing_parks_the_model_and_the_next_one_runs(self):
+        # a free model answered ok in 17 s with its tool calls as plain text and staged nothing, three times running
+        nothing = {"status": "ok", "summary": "<tool_call>read</tool_call>", "staged_files": []}
+        changed = {"status": "ok", "summary": "ported", "staged_files": ["crates/engine-typed/src/a.rs"]}
+        self.assertEqual(model_pool.classify(nothing, "write")[0], "model-no-change")
+        self.assertEqual(model_pool.classify(nothing, "read-only")[0], "ok")  # a review stages nothing by design
+        gateway = Gateway(nothing, changed, clock=self.clock)
+        code, record = self.run_pool(gateway)
+        self.assertEqual((code, [t["class"] for t in record["tries"]]), (0, ["model-no-change", "ok"]))
+        self.assertIn("free/a", self.health.parked())
+        self.assertEqual(self.health.load()["free/a"]["class"], "model-no-change")
+        code, record = self.run_pool(Gateway(nothing, nothing))  # free/a is parked: free/b and free/c answer
+        self.assertEqual((code, record["class"]), (1, "model-no-change"))  # nobody left who changes anything
+        self.assertEqual(sorted(self.health.parked()), ["free/a", "free/b", "free/c"])
+
     def test_every_try_runs_under_a_workflow_name_of_its_own(self):
         # the gateway refuses a run that joins a workflow which already ended: a reused name came back empty
         gateway = Gateway(LIMITED, OK, clock=self.clock)
