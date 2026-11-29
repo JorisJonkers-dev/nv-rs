@@ -216,8 +216,31 @@ def check_format(root, base, runner):
     marks = FMT_DIFF.findall(output)
     if code == 127 or not marks:
         return from_tool("fmt", code, output, "run rustfmt on the changed files", rust[0])
-    return [finding("fmt", file, line, "not formatted as rustfmt writes it", f"run rustfmt on {file}")
-            for file, line in dict.fromkeys(marks)]
+    return [finding("fmt", file, line, f"not formatted as rustfmt writes it: {change}", f"run rustfmt on {file}")
+            for (file, line), change in format_changes(output).items()]
+
+
+ANSI = re.compile(r"\x1b(?:\[[0-9;]*[A-Za-z]|\([A-Z])")
+
+
+def format_changes(output):
+    """{(file, line): what rustfmt would change there}, from the first removed and added line of each hunk."""
+    changes = {}
+    for hunk in re.split(r"^(?=Diff in )", ANSI.sub("", output), flags=re.MULTILINE):
+        head = FMT_DIFF.match(hunk)
+        if not head or head.groups() in changes:
+            continue
+        lines = hunk.splitlines()[1:]
+        old = next((x[1:] for x in lines if x.startswith("-")), None)
+        new = next((x[1:] for x in lines if x.startswith("+")), None)
+        if old is None and new is not None and not new.strip():
+            change = "a line break is missing at the end of the file"
+        elif old is not None and new is not None:
+            change = f"`{old[:80]}` should read `{new[:80]}`"
+        else:
+            change = "lines to add or remove here"
+        changes[head.groups()] = change
+    return changes
 
 
 def check_clippy(root, base, runner):

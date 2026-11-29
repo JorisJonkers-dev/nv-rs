@@ -291,6 +291,23 @@ class Repo(GitRepoCase):
         self.assertEqual([(f["rule"], f["file"], f["line"]) for f in found],
                          [("fmt", "crates/engine-typed/src/new.rs", 1)])
 
+    def test_format_says_what_rustfmt_would_change(self):
+        self.commit("crates/engine-typed/src/new.rs", "fn a() {\n    let x  = 1;\n}")
+        out = (f"Diff in {self.root}/crates/engine-typed/src/new.rs:1:\n fn a() {{\n\x1b[31m-    let x  = 1;\n"
+               "\x1b(B\x1b[m\x1b[32m+    let x = 1;\n\x1b(B\x1b[m }\n"
+               f"Diff in {self.root}/crates/engine-typed/src/new.rs:3:\n }}\n\x1b[32m+\n\x1b(B\x1b[m")
+        found = port_check.relative_to_root(
+            self.root, port_check.check_format(self.root, "base", Runner({"rustfmt": (1, out)}, real_git=True)))
+        self.assertEqual([(f["file"], f["line"]) for f in found],
+                         [("crates/engine-typed/src/new.rs", 1), ("crates/engine-typed/src/new.rs", 3)])
+        self.assertIn("`    let x  = 1;` should read `    let x = 1;`", found[0]["message"])
+        self.assertIn("a line break is missing at the end of the file", found[1]["message"])
+        self.assertNotIn("\x1b", found[0]["message"])
+
+    def test_a_hunk_that_only_removes_lines_says_so(self):
+        self.assertEqual(port_check.format_changes("Diff in a.rs:4:\n x\n-\n y\n"),
+                         {("a.rs", "4"): "lines to add or remove here"})
+
     def test_format_fails_when_rustfmt_is_missing_or_unreadable(self):
         self.commit("crates/engine-typed/src/new.rs", "fn a() {}\n")
         missing = port_check.check_format(self.root, "base", Runner({"rustfmt": (127, "rustfmt: gone")}, real_git=True))
