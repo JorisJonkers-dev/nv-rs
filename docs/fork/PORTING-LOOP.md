@@ -457,7 +457,7 @@ For each task:
 1. `port_tasks.py check` sizes it again and refuses an address of the frozen benchmark.
 2. The worker makes a worktree from `--base` (default `origin/fork`) and a one-commit export of the same tree, so the
    model's write run never touches the clone.
-3. The free model pool (`model_pool.py`) runs the implementer prompt in the export. A round in which no model was
+3. The model pool (`model_pool.py`) runs the implementer prompt in the export. A round in which no model was
    available does not use up an attempt; the worker waits for the first parked model to come back, at most
    `--unavailable-waits` times.
 4. The run's change is applied to the worktree, formatted with rustfmt, its divergence declared (`port_divergence.py`)
@@ -504,6 +504,27 @@ NV_FACTORY_TICK="python3 -I $REPO/scripts/fork/factory_worker.py tick --tasks TA
 ```
 
 in `~/.config/nv-factory/env`, along with the daemon variables above.
+
+## The benchmark run
+
+`scripts/fork/bench_run.py` runs the frozen set (`docs/fork/port-benchmark/set.json`) through the worker's own attempt
+loop and appends one row to the benchmark log:
+
+```sh
+NV_BENCH_HIDDEN=~/.cache/nv-bench-hidden python3 -I scripts/fork/bench_run.py docs/fork/port-benchmark/set.json \
+  --pool POOL.json --label "LABEL" --log BENCH-LOG.jsonl [--address ADDRESS]... [--allow-paid MODEL]...
+```
+
+Per function it makes a worktree from `--base`, makes it blind with `blind_workspace.build` and commits that as the
+attempt base, keeps the hidden cases under `NV_BENCH_HIDDEN` (outside every repository), gives the model only the
+address, the function, its stub signature, its source and its suite, and verifies each attempt with
+`factory_queue.py verify --hidden`. The selector's refusal of the set stays for ordinary tasks. An accepted branch is
+deleted: a re-port is a measurement. The results (one entry per function: passed, retries, seconds, cost, outcome and
+attempt classes) go to `--results`, and `port_benchmark.py record` takes them into the row.
+
+The pool runs free models. A subsidised model runs only when its entry says `"cost_class": "subsidised"` and the model
+is allowed by name (`--allow-paid MODEL`, or `NV_POOL_ALLOW_PAID`, comma-separated); its health is kept per route
+(`client:model`), and each try records the gateway's `cost_usd` and tokens.
 
 ## Claims across machines
 

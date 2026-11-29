@@ -293,7 +293,8 @@ class Worker:
                                 cwd=worktree, env=self.env)
         if code:
             return {"state": "submit-failed", "output": out[-400:]}, 0.0
-        argv = [*fq, "verify", "--base", base, "--lab-timeout", str(self.config.lab_timeout)] + (["--full"] if full else [])
+        argv = [*fq, "verify", "--base", base, "--lab-timeout", str(self.config.lab_timeout), *self.verify_extra(task)]
+        argv += ["--full"] if full else []
         started = time.time()
         code, out = self.runner(argv, cwd=worktree, env=self.env, timeout=self.config.verify_timeout)
         seconds = round(time.time() - started, 1)
@@ -359,10 +360,11 @@ class Worker:
         accepted = False
         try:
             base = git(cfg.repo, "rev-parse", cfg.base, runner=self.runner).strip()
-            record["base"] = base
             git(cfg.repo, "worktree", "add", "-q", str(worktree), "-b", branch, base, runner=self.runner)
+            task, base = self.prepare(task, record, worktree, base)
+            record["base"] = base
             export_repo(worktree, export, base, self.runner)
-            head = task_head(task, typed_siblings(worktree, task))
+            head = self.head(task, worktree)
             accepted = self.loop(task, record, worktree, export, base, head, task_dir)
             attempts = cast(list[dict[str, Any]], record["attempts"])
             if not accepted and attempts and all(a["class"] == "model-unavailable" for a in attempts):
@@ -390,6 +392,18 @@ class Worker:
             problems = self.leaks(worktree, task_dir)
             if problems:
                 record["attempts"].append({"n": "cleanup", "class": "infra", "detail": "; ".join(problems)})
+
+    def prepare(self, task: Task, record: Record, worktree: Path, base: str) -> tuple[Task, str]:
+        """The task and the attempt base once the worktree exists; an ordinary task uses both as they are."""
+        return task, base
+
+    def head(self, task: Task, worktree: Path) -> str:
+        """The task part of the implementer prompt."""
+        return task_head(task, typed_siblings(worktree, task))
+
+    def verify_extra(self, task: Task) -> list[str]:
+        """More arguments for `factory_queue.py verify` (an ordinary task needs none)."""
+        return []
 
     def loop(self, task: Task, record: Record, worktree: Path, export: Path, base: str, head: str,
              task_dir: Path) -> bool:
