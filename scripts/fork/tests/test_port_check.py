@@ -546,6 +546,18 @@ class Scope(GitRepoCase):
         self.commit("docs/notes.md", "".join(f"line {i}\n" for i in range(29)) + "changed\n")
         self.assertEqual(self.scope(), [])
 
+    def test_a_grown_target_does_not_hide_lines_removed_elsewhere(self):
+        table = "".join(f"    {i},\n" for i in range(60))
+        git(self.root, "checkout", "-q", "base")
+        self.commit(TARGET_SOURCE, STUBBED + "\npub const TABLE: [u32; 60] = [\n" + table + "];\n")
+        git(self.root, "checkout", "-qB", "work")
+        body = "".join(f"    let v{i} = {i};\n" for i in range(80)) + "    0\n"
+        ported = STUBBED.replace('    todo!("port 00401280")\n', body)
+        self.commit(TARGET_SOURCE, ported + "\npub const TABLE: [u32; 60] = [\n    0,\n];\n")
+        found = self.scope()
+        self.assertEqual([(f["rule"], f["file"]) for f in found], [("scope-deletion", TARGET_SOURCE)])
+        self.assertIn("59 existing lines removed", found[0]["message"])
+
     def test_a_deleted_file_fails(self):
         (self.root / "crates/engine-typed/src/table.rs").unlink()
         git(self.root, "commit", "-qam", "drop")

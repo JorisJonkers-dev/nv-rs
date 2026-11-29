@@ -303,9 +303,10 @@ def check_scope(root, base, runner, addresses):
                                    SCOPE_FIX))
                 continue
         removed = sorted(removed_lines(runner(["git", "diff", "-U0", merge.strip(), "--", path], root)[1]) - region)
-        kept = len(old) - len(region)
-        shrink = kept - len(new)
-        if removed and (shrink > SCOPE_LINES or (kept >= 20 and len(new) * 2 < kept)):
+        kept = len(old) - len(region)  # the base's lines outside the ported functions
+        grown = target_regions(new, targets) if path.endswith(".rs") else set()
+        shrink = kept - (len(new) - len(grown))  # a ported function that grows must not hide lines lost elsewhere
+        if removed and (shrink > SCOPE_LINES or (kept >= 20 and (kept - shrink) * 2 < kept)):
             out.append(finding("scope-deletion", path, removed[0],
                                f"{len(removed)} existing lines removed outside the function being ported", SCOPE_FIX))
     return out
