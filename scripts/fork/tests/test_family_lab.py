@@ -586,6 +586,7 @@ class CaseSelection(unittest.TestCase):
 
     def test_the_kill_falls_back_to_the_process_where_there_are_no_groups(self):
         proc = mock.Mock(stdout=iter([]))
+        proc.poll.return_value = None
         proc.wait.return_value = 0
 
         class FiringTimer:
@@ -604,6 +605,52 @@ class CaseSelection(unittest.TestCase):
                 mock.patch("sys.stdout", io.StringIO()):
             self.assertEqual(family_lab.call(["x"], 1), family_lab.TIMED_OUT)
         proc.kill.assert_called_once_with()
+
+    def test_a_limit_reached_after_the_process_ended_keeps_its_own_status(self):
+        proc = mock.Mock(stdout=iter([]))
+        proc.poll.return_value = 3  # it has already ended when the timer fires
+        proc.wait.return_value = 3
+
+        class FiringTimer:
+            def __init__(self, seconds, action):
+                self.action = action
+
+            def start(self):
+                self.action()
+
+            def cancel(self):
+                pass
+
+        with mock.patch.object(family_lab.subprocess, "Popen", return_value=proc), \
+                mock.patch.object(family_lab.threading, "Timer", FiringTimer), \
+                mock.patch.object(family_lab.os, "killpg") as killpg, \
+                mock.patch("sys.stdout", io.StringIO()):
+            self.assertEqual(family_lab.call(["x"], 1), 3)
+        killpg.assert_not_called()
+        proc.kill.assert_not_called()
+
+    def test_the_timer_never_signals_a_process_already_being_reaped(self):
+        proc = mock.Mock(stdout=iter([]))
+        proc.poll.return_value = None
+        timers = []
+
+        class LateTimer:
+            def __init__(self, seconds, action):
+                timers.append(action)
+
+            def start(self):
+                pass
+
+            def cancel(self):
+                timers[0]()  # fires after the output ended, as the process is reaped
+
+        proc.wait.return_value = 0
+        with mock.patch.object(family_lab.subprocess, "Popen", return_value=proc), \
+                mock.patch.object(family_lab.threading, "Timer", LateTimer), \
+                mock.patch.object(family_lab.os, "killpg") as killpg, \
+                mock.patch("sys.stdout", io.StringIO()):
+            self.assertEqual(family_lab.call(["x"], 1), 0)
+        killpg.assert_not_called()
 
     def test_call_without_an_output_list_still_prints_every_line(self):
         out = io.StringIO()
