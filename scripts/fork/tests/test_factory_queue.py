@@ -370,6 +370,137 @@ class Prompt(Base):
             self.assertIn(part, prompt)
 
 
+TWO_FUNCTIONS = ("// Typed from 00123450\npub fn target(a: u32, b: u32) -> u32 {\n    a.wrapping_add(b)\n}\n\n"
+                 "impl X {\n    // Typed from 00999990\n    pub fn other(a: u32) -> bool {\n        a == 1\n    }\n}\n\n"
+                 "// Typed from 00777770\npub fn last(a: u32) -> bool {\n    a < 2\n}\n")
+
+
+class Selection(Base):
+    """An attempt names its function: every lab run of its verification runs only that function's cases."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        (self.worktree / "crates/engine-typed/src/fx/mod.rs").write_text(TWO_FUNCTIONS, encoding="utf-8")
+
+    def labs(self, script: Script) -> list[list[str]]:
+        return [c for c in script.calls if c[1].endswith("family_lab.py")]
+
+    def test_a_submission_records_its_addresses_and_a_resubmission_keeps_them(self) -> None:
+        attempt = self.queue.submit("fx", self.worktree, addresses=["0x0012_3450"])
+        self.assertEqual(attempt["addresses"], ["00123450"])
+        attempt.update(state="retry")
+        self.queue.save(attempt)
+        self.assertEqual(self.queue.submit("fx", self.worktree)["addresses"], ["00123450"])
+        attempt = self.queue.load(attempt["id"])
+        attempt.update(state="retry")
+        self.queue.save(attempt)
+        self.assertEqual(self.queue.submit("fx", self.worktree, addresses=["00999990"])["addresses"], ["00999990"])
+        with self.assertRaisesRegex(ValueError, "address"):
+            self.queue.submit("other", self.worktree, addresses=["nope"])
+
+    def test_the_gate_the_hidden_run_and_the_control_get_the_address_and_the_time_limit(self) -> None:
+        hidden = self.root / "hidden"
+        hidden.mkdir()
+        (hidden / "typed_fx.rs").write_text("// hidden\n", encoding="utf-8")
+        (self.worktree / "crates/engine/tests").mkdir(parents=True)
+        self.queue.submit("fx", self.worktree, addresses=["00123450"])
+        script = Script([(0, PASS)], labs=[0, 1])
+        done = fq.verify_next(self.queue, script, hidden=hidden, lab_timeout=180)
+        self.assertEqual((done or {})["state"], "accepted")
+        gate = next(c for c in script.calls if c[1].endswith("port_check.py"))
+        self.assertEqual(gate[gate.index("--address"):], ["--address", "00123450", "--lab-timeout", "180"])
+        hidden_run, control_run = self.labs(script)
+        self.assertEqual(hidden_run[2:], ["run", "fx_hidden", "--address", "00123450", "--timeout", "180"])
+        self.assertEqual(control_run[2:], ["run", "fx", "--address", "00123450", "--timeout", "180"])
+
+    def test_a_full_verification_runs_the_whole_suite_whatever_the_attempt_names(self) -> None:
+        self.queue.submit("fx", self.worktree, addresses=["00123450"])
+        script = Script([(0, PASS)], labs=[1])
+        fq.verify_next(self.queue, script, full=True)
+        gate = next(c for c in script.calls if c[1].endswith("port_check.py"))
+        self.assertEqual(gate[gate.index("--address"):], ["--address", "00123450", "--all-cases"])  # scope still applies
+        self.assertEqual(self.labs(script)[0][2:], ["run", "fx"])
+
+    def test_the_control_mutates_only_the_named_function(self) -> None:
+        def git(argv: list[str], cwd: str | Path = ".") -> tuple[int, str]:
+            return 0, "crates/engine-typed/src/fx/mod.rs\n"
+
+        for address, expected in (("00999990", "`==` -> `!=`"), ("00777770", "`<` -> `>=`"), ("00123450", "wrapping_add")):
+            outcome, detail = fq.planted_bug_control(self.worktree, "fx", self.fails_with(git), addresses=[address])
+            self.assertEqual(outcome, "failed")
+            self.assertIn(expected, detail)
+        self.assertEqual(fq.planted_bug_control(self.worktree, "fx", self.fails_with(git), addresses=["00555550"])[0],
+                         "skipped")
+
+    def fails_with(self, git: Any) -> Any:
+        def runner(argv: list[str], cwd: str | Path = ".") -> tuple[int, str]:
+            return git(argv, cwd) if argv[0] == "git" else (1, "case failed\n")
+        return runner
+
+    def test_a_function_region_ends_at_its_own_closing_brace(self) -> None:
+        regions = fq.function_regions(self.worktree, ["00999990", "00777770", "00555550"])
+        self.assertEqual(regions, {"crates/engine-typed/src/fx/mod.rs": [(6, 10), (12, 16)]})
+        (self.worktree / "crates/engine-typed/src/fx/mod.rs").write_text("// Typed from 00555550\npub fn cut(", encoding="utf-8")
+        self.assertEqual(fq.function_regions(self.worktree, ["00555550"]),
+                         {"crates/engine-typed/src/fx/mod.rs": [(0, 2)]})
+        (self.worktree / "crates/engine-typed/src/fx/mod.rs").write_text("// Typed from 00555550\n", encoding="utf-8")
+        self.assertEqual(fq.function_regions(self.worktree, ["00555550"]),
+                         {"crates/engine-typed/src/fx/mod.rs": [(0, 1)]})
+        (self.worktree / "crates/engine-typed/src/fx/mod.rs").write_text(
+            "// Typed from 00555550\nconst X: u32 = 1;\npub fn later(a: u32) -> bool {\n    a == 1\n}\n", encoding="utf-8")
+        self.assertEqual(fq.function_regions(self.worktree, ["00555550"]),
+                         {"crates/engine-typed/src/fx/mod.rs": [(0, 1)]})
+
+    def test_a_function_whose_body_closes_on_its_own_line_ends_there(self) -> None:
+        (self.worktree / "crates/engine-typed/src/fx/mod.rs").write_text(
+            "// Typed from 00555550\npub fn empty() {}\n\npub fn next(a: u32) -> bool {\n    a == 1\n}\n", encoding="utf-8")
+        self.assertEqual(fq.function_regions(self.worktree, ["00555550"]),
+                         {"crates/engine-typed/src/fx/mod.rs": [(0, 2)]})
+        with self.assertRaisesRegex(ValueError, "address"):
+            fq.normal_address("0x1234_5678_9")
+
+    def test_a_closing_brace_with_a_comment_after_it_still_ends_the_function(self) -> None:
+        (self.worktree / "crates/engine-typed/src/fx/mod.rs").write_text(
+            "// Typed from 00555550\npub fn a(x: u32) -> bool {\n    x == 1\n} // the end\n\npub fn b(x: u32) -> bool {\n"
+            "    x < 2\n}\n", encoding="utf-8")
+        self.assertEqual(fq.function_regions(self.worktree, ["00555550"]),
+                         {"crates/engine-typed/src/fx/mod.rs": [(0, 4)]})
+
+    def test_lab_time_limits_and_missing_cases_are_named(self) -> None:
+        hidden = self.root / "hidden"
+        hidden.mkdir()
+        (hidden / "typed_fx.rs").write_text("// hidden\n", encoding="utf-8")
+        (self.worktree / "crates/engine/tests").mkdir(parents=True)
+        ok, detail = fq.run_hidden(self.worktree, "fx", hidden, Script([], labs=[124]), ["--address", "00123450"])
+        self.assertEqual((ok, detail.split(" ")[0]), (False, "lab-timeout"))
+        ok, detail = fq.run_hidden(self.worktree, "fx", hidden, Script([], labs=[4]), ["--address", "00123450"])
+        self.assertEqual((ok, detail), (True, "no hidden case names this function"))
+        outcome, detail = fq.planted_bug_control(self.worktree, "fx", Script([], labs=[124]), addresses=["00123450"],
+                                                 lab_args=["--timeout", "1"])
+        self.assertEqual(outcome, "timeout")
+        outcome, _ = fq.planted_bug_control(self.worktree, "fx", Script([], labs=[4]), addresses=["00123450"])
+        self.assertEqual(outcome, "skipped")
+
+    def test_a_control_past_its_time_limit_fails_the_attempt_with_the_rule(self) -> None:
+        self.queue.submit("fx", self.worktree, addresses=["00123450"])
+        done = fq.verify_next(self.queue, Script([(0, PASS)], labs=[124]), lab_timeout=5)
+        self.assertEqual((done or {})["state"], "retry")
+        self.assertTrue((done or {})["feedback"][0].startswith("lab-timeout planted-bug"))
+
+    def test_the_commands_take_addresses_full_and_the_time_limit(self) -> None:
+        queue = str(self.root / "q5")
+        out = io.StringIO()
+        self.assertEqual(fq.main(["submit", "fx", str(self.worktree), "--queue", queue, "--address", "00123450"],
+                                 root=self.root, out=out), 0)
+        self.assertEqual(json.loads(out.getvalue())["addresses"], ["00123450"])
+        script = Script([(0, PASS)])
+        out = io.StringIO()
+        self.assertEqual(fq.main(["verify", "--queue", queue, "--full", "--no-control", "--lab-timeout", "60"],
+                                 root=self.root, runner=script, out=out), 0)
+        gate = next(c for c in script.calls if c[1].endswith("port_check.py"))
+        self.assertEqual(gate[gate.index("--address"):], ["--address", "00123450", "--all-cases", "--lab-timeout", "60"])
+
+
 class Command(Base):
     def go(self, *args: str, script: Script | None = None) -> tuple[int, str]:
         out = io.StringIO()

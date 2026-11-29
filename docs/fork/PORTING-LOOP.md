@@ -216,7 +216,7 @@ python3 -I scripts/fork/port_check.py facegen --base origin/fork  # the verifier
 | fmt | `rustfmt --check` on the changed Rust files | `fmt` |
 | verify-sync | `verify-sync.sh` (full mode only) | `verify-sync` |
 | clippy | `cargo clippy -D warnings` on the touched crates, through the build daemon (full mode only) | `clippy` |
-| differential | `family_lab.py run <family>` (full mode only) | `diff` |
+| differential | `family_lab.py run <family>` (full mode only); with `--address ADDR`, only that function's cases and the smoke subset | `diff`, `diff-no-cases`, `lab-timeout` |
 
 `--static` runs the first nine; `--metadata FILE` hands `components.py check` a saved `cargo metadata --no-deps`, so
 nothing runs cargo. A failure carries `rule`, `file`, `line`, `message` and `fix`. A tool that is
@@ -330,6 +330,13 @@ python3 -I scripts/fork/factory_queue.py list
   cases must fail on it. A control that survives goes back as a failure that names the change.
 - `submit --address ADDR` (repeatable) records the functions an attempt ports; the verifier passes them to the gate, so
   only their code may change.
+- An attempt submitted with `--address ADDR` (repeatable) is verified on that function's cases only: the top-level
+  `#[test]` items of the suite that name the address as a literal or call the typed function by name, plus a fixed smoke
+  subset (the first two other tests in file order), run with libtest's `--exact`. `family_lab.py cases FAMILY --address
+  ADDR` prints that selection without cargo. The gate's differential check, the hidden cases and the planted-bug control
+  (which then changes an operator inside that function only) all run it; a function with no case is `diff-no-cases`.
+  `verify --full` (the gate's `--all-cases`) runs the whole suite instead, once per candidate before it joins a batch. `verify --lab-timeout S` bounds
+  every lab run: past it the lab kills cargo's process group, exits 124 and the gate reports `lab-timeout`.
 - A failure goes back to the same attempt as one line per rule (`rule file:line: message -> fix: ...`); the implementer
   resubmits it. After 3 failed retries the attempt is rejected. A gate that gives no readable verdict is the
   verifier's fault: the attempt is queued again without using a retry, and rejected after 3 such failures.
