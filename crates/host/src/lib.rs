@@ -37,6 +37,7 @@ pub mod grid_shift_wait;
 pub mod half_loaded_move;
 pub mod hitch_log;
 pub mod launcher;
+mod memo_check;
 pub mod mod_files;
 pub mod mod_fit_worn;
 pub mod native_inflate;
@@ -377,6 +378,9 @@ impl Host {
         // default (`fixes::Choice::render_thread`: a test without `NV_RENDER_THREAD` runs
         // without it); `NV_RENDER_THREAD=0` makes them on the game's threads.
         engine_platform::d3d9real::want_render_thread(&mut engine, choice.render_thread);
+        // fork: kept answers made again and compared (docs/fork/MEMO-CHECK.md). Not one of the test variables
+        // (`fixes`): the check changes nothing the game does, so the run keeps the player's settings.
+        memo_check::install();
         if let Some(dir) = wgpu_cache_path() {
             engine_platform::d3d9real::want_wgpu_cache(&mut engine, dir);
         }

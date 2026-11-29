@@ -21,7 +21,7 @@ use crate::anim_keys::{narrow, wide};
 use crate::culling::layout::{NiMatrix3, NiPoint3, NiTransform};
 use crate::draw::{capture, packet};
 use engine_core::ptr::Ptr;
-use engine_core::{args, typed_call, Engine};
+use engine_core::{args, memo_check, typed_call, Engine};
 use std::cell::RefCell;
 
 /// The thread block's word with the thread's index (`+0x2bc`).
@@ -741,6 +741,51 @@ pub fn set_world_view_constants(e: &mut Engine, this: u32, _unused: u32, transfo
     world_view_constants_now(e, this, transform);
 }
 
+/// For the memo check's tests: changes a word of every product this thread keeps and leaves the keys,
+/// as a key that leaves something out would.
+#[doc(hidden)]
+pub fn spoil_kept_products_for_tests() {
+    PRODUCTS.with(|products| {
+        for product in products.borrow_mut().iter_mut().flatten() {
+            product.words[3] ^= 0x0040_0000;
+        }
+    });
+}
+
+/// The renderer's world matrix times its view, transposed, to `out`; answers its words.
+#[inline(always)]
+fn multiply_world_view(e: &mut Engine, renderer: u32, out: u32) -> [u32; 16] {
+    // The renderer's matrices are the drawing side's own (`draw::statics::RENDERER_BLOCKS`): read through an
+    // image from the world matrix to the view-projection's end.
+    let world = NiDX9Renderer::m_kWorld.off;
+    let view = NiDX9Renderer::m_kView.off;
+    capture::own_image_read(
+        e,
+        renderer.wrapping_add(world),
+        view + 0x40 - world,
+        |e, at| {
+            crate::draw::thunks::call_matrix_multiply_transpose(
+                e,
+                out,
+                at,
+                at.wrapping_add(view - world),
+            );
+        },
+    );
+    std::array::from_fn(|index| {
+        e.mem
+            .u32(out.wrapping_add(4 * u32::try_from(index).unwrap_or(0)))
+    })
+}
+
+/// The product made again for the check ([`memo_check`]), away from the one that is sent.
+#[cold]
+fn world_view_product(e: &mut Engine, renderer: u32) -> [u32; 16] {
+    e.with_stack(0x40, |e, again| {
+        multiply_world_view(e, renderer, again.addr())
+    })
+}
+
 /// [`set_world_view_constants`]'s work (a kept draw record makes the call again with the frame's camera).
 #[inline(always)]
 fn world_view_constants_now(e: &mut Engine, this: u32, transform: u32) {
@@ -756,6 +801,12 @@ fn world_view_constants_now(e: &mut Engine, this: u32, transform: u32) {
     e.with_stack(0x40, |e, matrix| {
         let out = matrix.addr();
         if let Some(words) = cached {
+            if memo_check::enabled() {
+                let fresh = world_view_product(e, renderer);
+                memo_check::compare("world-view product", &words, &fresh, || {
+                    memo_check::object_name(e, transform)
+                });
+            }
             for (index, word) in words.iter().enumerate() {
                 e.mem.set_u32(
                     out.wrapping_add(4 * u32::try_from(index).unwrap_or(0)),
@@ -763,29 +814,7 @@ fn world_view_constants_now(e: &mut Engine, this: u32, transform: u32) {
                 );
             }
         } else {
-            // The renderer's matrices are the drawing side's own (`draw::statics::RENDERER_BLOCKS`): read through an
-            // image from the world matrix to the view-projection's end.
-            let world = NiDX9Renderer::m_kWorld.off;
-            let view = NiDX9Renderer::m_kView.off;
-            capture::own_image_read(
-                e,
-                renderer.wrapping_add(world),
-                view + 0x40 - world,
-                |e, at| {
-                    crate::draw::thunks::call_matrix_multiply_transpose(
-                        e,
-                        matrix,
-                        at,
-                        at.wrapping_add(view - world),
-                    );
-                },
-            );
-            let mut words = [0u32; 16];
-            for (index, word) in words.iter_mut().enumerate() {
-                *word = e
-                    .mem
-                    .u32(out.wrapping_add(4 * u32::try_from(index).unwrap_or(0)));
-            }
+            let words = multiply_world_view(e, renderer, out);
             remember_product(e, key, words);
         }
         set_vertex_constants(e, 0, out, 4);

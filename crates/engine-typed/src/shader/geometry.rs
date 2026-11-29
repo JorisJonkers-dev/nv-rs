@@ -20,6 +20,7 @@ use super::{accumulator, constants, lighting, state, FAMILY};
 use super::{div_d, mul_d, sub_d};
 use crate::anim_keys::narrow;
 use crate::draw::{capture, packet};
+use engine_core::memo_check;
 use engine_core::prelude::*;
 use std::cell::RefCell;
 
@@ -1610,6 +1611,30 @@ fn cached_inverse(e: &Engine, key: &TransformKey) -> Option<[u32; 16]> {
     })
 }
 
+/// For the memo check's tests: changes a word of every inverse this thread keeps and leaves the keys.
+#[doc(hidden)]
+pub fn spoil_kept_inverses_for_tests() {
+    INVERSES.with(|inverses| {
+        for inverse in inverses.borrow_mut().iter_mut().flatten() {
+            inverse.words[12] ^= 0x0040_0000;
+        }
+    });
+}
+
+/// The inverse made again for the check ([`memo_check`]), away from the one that is used.
+#[cold]
+fn inverse_again(e: &mut Engine, transform: u32, skin: u32) -> [u32; 16] {
+    e.with_stack(0x40, |e, again| {
+        let at = again.addr();
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x00c4_c2d0,
+            crate::dispatch::math::inverse_4x4(e, Ptr::new(transform), skin, Ptr::new(at))
+        );
+        std::array::from_fn(|index| capture::own_at::<u32>(e, at + 4 * idx(index)))
+    })
+}
+
 fn remember_inverse(e: &Engine, key: TransformKey, words: [u32; 16]) {
     debug_assert_eq!(key.engine, e.engine_id);
     let slot = inverse_slot(&key);
@@ -1666,6 +1691,12 @@ fn geometry_constants_with(e: &mut Engine, this: Ptr, block: Ptr, transform: u32
         let matrix_addr = matrix.addr();
         let key = TransformKey::of(e, transform, skin);
         let cached = cached_inverse(e, &key);
+        if let Some(words) = cached.filter(|_| memo_check::enabled()) {
+            let fresh = inverse_again(e, transform, skin);
+            memo_check::compare("inverse transform", &words, &fresh, || {
+                memo_check::object_name(e, transform)
+            });
+        }
         if cached.is_none() {
             typed_call!(
                 crate::dispatch::FAMILY,
