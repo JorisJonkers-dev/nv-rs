@@ -502,6 +502,20 @@ class Worker:
         return records
 
 
+def main_clone(start: Path = REPO, runner: Runner = sh) -> Path:
+    """The main clone of `start`'s repository (a worktree's clone), or `start` when git cannot say."""
+    code, out = runner(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=start)
+    common = Path(out.strip()) if code == 0 and out.strip() else None
+    if common is None:
+        return start
+    return common.parent if common.name == ".git" else common
+
+
+def default_worktrees(clone: Path) -> Path:
+    """Where task worktrees go by default: ~/Projects/OWNER/worktrees/REPO beside the main clone."""
+    return clone.parent / "worktrees" / clone.name
+
+
 def available_gb() -> float:
     """MemAvailable in GB (0 when it cannot be read)."""
     try:
@@ -569,9 +583,10 @@ def main(argv: list[str] | None = None, out: Any = sys.stdout, worker_factory: C
     parser.add_argument("--tasks", required=True)
     parser.add_argument("--pool", required=True)
     parser.add_argument("--health", default=str(model_pool.default_state()))
-    parser.add_argument("--repo", default=str(REPO))
+    clone = main_clone()
+    parser.add_argument("--repo", default=str(clone))
     parser.add_argument("--base", default="origin/fork")
-    parser.add_argument("--worktrees", default=str(REPO.parent / "worktrees" / REPO.name))
+    parser.add_argument("--worktrees", default=str(default_worktrees(clone)))
     parser.add_argument("--work", default=str(Path(tempfile.gettempdir()) / "nv-factory-worker"))
     parser.add_argument("--log", help="the task log (default WORK/worker-log.jsonl)")
     parser.add_argument("--state", help="the done list of `tick` (default WORK/done.txt)")
