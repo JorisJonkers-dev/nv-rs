@@ -2784,6 +2784,111 @@ fn world_view_constants() {
     .assert_same();
 }
 
+/// Every word the world-view product is made from: the transform's thirteen, the renderer's view
+/// matrix's sixteen and the world origin's three.
+const PRODUCT_WORDS: usize = 32;
+
+/// `D3DXMatrixMultiplyTranspose` as the platform layer has it, at its import slot.
+fn real_multiply_transpose(e: &mut Engine) {
+    e.register(
+        engine_core::d3dx_direct::MATRIX_MULTIPLY_TRANSPOSE,
+        |e, a| {
+            ret(engine_platform::d3dx::matrix_multiply_transpose(
+                e,
+                Ptr::new(a[0]),
+                Ptr::new(a[1]),
+                Ptr::new(a[2]),
+            ))
+        },
+    );
+}
+
+fn product_word(w: &W, index: u32) -> u32 {
+    match index {
+        0..=12 => w.transform + 4 * index,
+        13..=28 => w.renderer + 0xa00 + 4 * (index - 13),
+        _ => 0x011f_474c + 4 * (index - 29),
+    }
+}
+
+/// The world-view constants' words, after the same call was made once and then the word `moved` of the
+/// product's was changed. [`Diff`] makes an engine for each run and a kept answer is for one engine, so
+/// without the first call nothing is ever kept and no case can see an old answer. The product is the
+/// real one and the uploaded registers are folded into a mark: the stand-ins the other tests have write
+/// no product and keep no upload, so a wrong matrix would not show.
+fn warm_world_view_words(e: &mut Engine, moved: u32) -> (Vec<u32>, W) {
+    let w = world(e);
+    real_multiply_transpose(e);
+    e.register(VT_FN + 0x178, folded_constants);
+    // Plain values, so that a changed word changes the product.
+    for index in 0..PRODUCT_WORDS as u32 {
+        set(
+            e,
+            product_word(&w, index),
+            (1.25f32 + index as f32).to_bits(),
+        );
+    }
+    let this = e.mem.alloc(0x20);
+    set(e, this + 0x18, w.renderer);
+    acc::set_world_view_constants(e, this, 0, w.transform);
+    set(e, RETS + 0x784, 0);
+    set(e, product_word(&w, moved), 100.5f32.to_bits());
+    (vec![this, 0, w.transform], w)
+}
+
+/// A kept world-view product is not used again once any word it was made from changed, the world
+/// origin's too: it moves with the camera, and parts of objects stayed behind on the screen while the
+/// key left it out.
+#[test]
+fn world_view_constants_follow_each_word_that_changes_after_a_draw() {
+    let all: &'static [u32] = Box::leak(
+        (0..PRODUCT_WORDS as u32)
+            .collect::<Vec<_>>()
+            .into_boxed_slice(),
+    );
+    Diff::new(entry!(
+        0x00b7_c750,
+        acc::set_world_view_constants(u32, u32, u32)
+    ))
+    .common()
+    .other_threads()
+    .inputs(&[Input::Of(all)])
+    .translation_calls_plainly(&[])
+    .float_sweep(0)
+    .setup(|e, c| warm_world_view_words(e, c.word(0)).0)
+    .run()
+    .assert_same();
+}
+
+/// The memo check makes a kept product again, and finds nothing while the product follows its words.
+#[test]
+fn the_memo_check_finds_no_old_world_view_product() {
+    for moved in 0..PRODUCT_WORDS as u32 {
+        let mut e = Engine::new();
+        let (words, w) = warm_world_view_words(&mut e, moved);
+        let errors = engine_core::memo_check::capture(|| {
+            for _ in 0..2 {
+                acc::set_world_view_constants(&mut e, words[0], words[1], w.transform);
+            }
+        });
+        assert_eq!(errors, Vec::<String>::new(), "word {moved}");
+    }
+}
+
+/// The control: the memo check reports a product that is not what its words make.
+#[test]
+fn the_memo_check_reports_an_old_world_view_product() {
+    let mut e = Engine::new();
+    let (words, w) = warm_world_view_words(&mut e, 31);
+    acc::set_world_view_constants(&mut e, words[0], words[1], w.transform);
+    acc::spoil_kept_products_for_tests();
+    let errors = engine_core::memo_check::capture(|| {
+        acc::set_world_view_constants(&mut e, words[0], words[1], w.transform);
+    });
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].contains("the world-view product gave an old answer"));
+}
+
 #[test]
 fn light_direction() {
     Diff::new(entry!(0x00b7_c7b0, acc::set_light_direction(u32)))
@@ -4307,6 +4412,66 @@ fn setup_geometry_constants() {
     .max_cases(240)
     .run()
     .assert_same();
+}
+
+/// A geometry set up once, plain or skinned, so that its inverse and its product are kept.
+fn warm_geometry(skinned: bool) -> (Engine, Geo) {
+    let mut e = Engine::new();
+    let g = geometry_shape(
+        &mut e,
+        &Shape {
+            skinned,
+            ..Shape::plain()
+        },
+    );
+    real_multiply_transpose(&mut e);
+    set_up(&mut e, &g);
+    (e, g)
+}
+
+fn set_up(e: &mut Engine, g: &Geo) {
+    geometry::setup_geometry_constants(e, Ptr::new(g.shader), Ptr::new(g.block));
+}
+
+/// A geometry's kept inverse is not used again once a word of its transform or of the world origin (the
+/// camera's position) changed. The skinned inverse is made from the origin alone, the plain one from
+/// the transform, so both kinds are set up. Only the inverse: a world-view product with the origin left
+/// out of its key passes here, and [`world_view_constants_follow_each_word_that_changes_after_a_draw`]
+/// is the test that fails on it.
+#[test]
+fn the_kept_inverse_follows_each_word_that_changes_after_a_draw() {
+    for skinned in [false, true] {
+        for moved in 0..16u32 {
+            let (mut e, g) = warm_geometry(skinned);
+            let at = match moved {
+                0..=12 => g.transform() + 4 * moved,
+                _ => 0x011f_474c + 4 * (moved - 13),
+            };
+            set(&mut e, at, 100.5f32.to_bits());
+            let errors = engine_core::memo_check::capture(|| set_up(&mut e, &g));
+            assert_eq!(
+                errors,
+                Vec::<String>::new(),
+                "skinned {skinned}, word {moved}"
+            );
+        }
+    }
+}
+
+/// The control: the memo check reports an inverse that is not what its words make.
+#[test]
+fn the_memo_check_reports_an_old_inverse() {
+    for skinned in [false, true] {
+        let (mut e, g) = warm_geometry(skinned);
+        geometry::spoil_kept_inverses_for_tests();
+        let errors = engine_core::memo_check::capture(|| set_up(&mut e, &g));
+        assert!(
+            errors
+                .iter()
+                .any(|line| line.contains("the inverse transform gave an old answer")),
+            "skinned {skinned}: {errors:?}"
+        );
+    }
 }
 
 #[test]
