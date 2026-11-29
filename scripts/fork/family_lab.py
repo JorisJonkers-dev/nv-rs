@@ -37,6 +37,7 @@ import shlex
 import signal
 import subprocess
 import sys
+import threading
 import tomllib
 from functools import lru_cache
 from pathlib import Path
@@ -62,6 +63,8 @@ NOT_PARTS = {"engine-core", "engine-typed"}
 # Parts a suite's cases reach through a vtable slot, which no address in the text names: found by running the whole suite
 # in the lab and reading what it stopped at (`open function ...: not translated yet`).
 SUITE_PARTS = {"draw": ("engine-fallout-interface",)}
+PART_ROUNDS = 3  # runs again after adding the parts a case reached at run time, at most this often
+OPEN_FUNCTION = re.compile(r"open function ([0-9a-f]{8}): not translated yet")
 SOURCE_CACHE = {}
 SMOKE = 2
 NO_CASES = 4
@@ -472,21 +475,36 @@ def run_options(args):
     return addresses, timeout, rest
 
 
-def call(argv, timeout):
-    """Run one command; past `timeout` seconds its whole process group is killed and the status is TIMED_OUT."""
-    if timeout is None:
-        return subprocess.call(argv)
-    proc = subprocess.Popen(argv, start_new_session=True)
+def call(argv, timeout=None, output=None):
+    """Run one command, printing its lines as they come and appending them to `output`; its exit status. Past `timeout`
+    seconds its whole process group is killed and the status is TIMED_OUT."""
+    proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+                            bufsize=1, start_new_session=timeout is not None)
+    timer = None
+    expired = []
+    if timeout is not None:
+        def stop():
+            expired.append(True)
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (AttributeError, ProcessLookupError, PermissionError):
+                proc.kill()  # no process groups here, or the group is gone already
+        timer = threading.Timer(timeout, stop)
+        timer.start()
     try:
-        return proc.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except (AttributeError, ProcessLookupError, PermissionError):
-            proc.kill()  # no process groups here, or the group is gone already
-        proc.wait()
+        for line in proc.stdout:
+            sys.stdout.write(line)
+            sys.stdout.flush()
+            if output is not None:
+                output.append(line)
+        code = proc.wait()
+    finally:
+        if timer is not None:
+            timer.cancel()
+    if expired:
         print(f"family lab: timed out after {timeout:g}s", flush=True)
         return TIMED_OUT
+    return code
 
 
 def run(argv):
@@ -508,17 +526,23 @@ def run(argv):
             print(f"# family lab: {len(selection['targets'])} case(s) of {', '.join(selection['addresses'])} "
                   f"and {len(selection['smoke'])} smoke case(s)", flush=True)
     out = REPO / "target" / "family-lab" / family
-    manifest_path = generate(path, out)
-    print(f"# family lab: {manifest_path}", flush=True)
-    command = [
-        "test", "--manifest-path", str(manifest_path), "--test", f"typed_{family}"
-    ]
-    if filters:
-        command += ["--"] + filters
-    if os.environ.get("NV_FAMILY_LAB_DIRECT") == "1":
-        with cargo_lock():
-            return call(cargo_command() + command, timeout)
-    return call(daemon_command() + command, timeout)
+    for _ in range(PART_ROUNDS + 1):
+        manifest_path = generate(path, out)
+        print(f"# family lab: {manifest_path}", flush=True)
+        command = [
+            "test", "--manifest-path", str(manifest_path), "--test", f"typed_{family}"
+        ]
+        if filters:
+            command += ["--"] + filters
+        seen = []
+        if os.environ.get("NV_FAMILY_LAB_DIRECT") == "1":
+            with cargo_lock():
+                code = call(cargo_command() + command, timeout, seen)
+        else:
+            code = call(daemon_command() + command, timeout, seen)
+        if code in (0, TIMED_OUT) or not add_run_time_parts(path, "".join(seen)):
+            return code
+    return code
 
 
 def cases(argv):
@@ -536,6 +560,25 @@ def cases(argv):
         shown["filter"] = case_filter(selection)
     print(json.dumps(shown, indent=2))
     return 0
+
+
+def add_run_time_parts(path, output):
+    """Add to NV_FAMILY_LAB_PARTS the part of each open function a case stopped at that another part translates
+    (#1130: a case reaches it through a callee the suite does not name); whether one was added."""
+    stopped = list(dict.fromkeys(OPEN_FUNCTION.findall(output)))
+    if not stopped:
+        return False
+    have = set(assembly_for(path))
+    added = []
+    for address in stopped:
+        found = translation_crates().get(address)
+        if found and found[0] != "engine-core" and found[0] not in have and found[0] not in added:
+            added.append(found[0])
+            print(f"# family lab: added the part {found[0]} (open function {address} at run time)", flush=True)
+    if added:
+        extra = [name for name in os.environ.get("NV_FAMILY_LAB_PARTS", "").split(",") if name.strip()]
+        os.environ["NV_FAMILY_LAB_PARTS"] = ",".join(extra + added)
+    return bool(added)
 
 
 def main(argv):
