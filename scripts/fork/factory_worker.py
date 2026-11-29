@@ -1,0 +1,547 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""The factory's worker: real port tasks end to end, from a sized task to a verified attempt, one JSON line per task.
+
+    python3 -I scripts/fork/factory_worker.py run  --tasks TASKS.jsonl --pool POOL.json [options]
+    python3 -I scripts/fork/factory_worker.py tick --tasks TASKS.jsonl --pool POOL.json [options]
+
+TASKS.jsonl holds rows of `port_tasks.py list`. Each task is checked again with `port_tasks.py check` right before it
+is dispatched (its size, and never an address of the frozen benchmark). Per task:
+
+1. a worktree from `--base` (default origin/fork) under `--worktrees`, and a history-free export of the same tree for
+   the model's write run, so the run never touches the clone;
+2. the model pool (`model_pool.run_pool`, free models only) runs the implementer prompt (`factory_queue.py prompt` plus
+   the task) in the export; a round where no model was available does not use up an attempt (up to
+   `--unavailable-waits` such rounds, each waiting for the first parked model to come back);
+3. the run's change is applied to the worktree, formatted (`porting_agent.format_rust`), its divergence declared
+   (`port_divergence.py`) and committed: source changes only, so a stray file stays untracked for the gate to name;
+4. `factory_queue.py submit` and `verify --lab-timeout` verify the attempt; their cargo goes wherever the caller's
+   build-daemon variables send it (the sandboxed verifier, `verifier.py cargo`, see docs/fork/PORTING-LOOP.md);
+5. a rejected attempt's feedback goes into the next prompt, up to `--attempts`; an accepted one runs the whole suite
+   once (`verify --full`) and keeps its branch;
+6. the export, the worktree, its kept verifier target and (unless accepted) its branch are removed, and the task fails
+   as `infra` when a container, a sandbox or a target of its own is left.
+
+Every attempt gets exactly one class: `ok`, `model-wrong` (the gate or the cases reject it, or the model changed
+nothing), `model-unavailable`, `model-timeout` or `infra` (a harness, gate, sandbox, cleanup or feedback fault: a
+verdict the queue cannot read, a diff that does not apply, feedback that names no place or carries a home path). A
+task is clean when none of its attempts is `infra`. The log (`--log`) gets one JSON line per task with the stage
+times (queue wait, model, verifier wait, verify), the attempts, the outcome, the peak memory and the disk.
+
+`run` works through every task with `--n-impl` tasks at a time. `tick` is one round for `factory_service.py` (its
+`--tick`): the next `--n-impl` tasks not in the done list (`--state`), printing `null` when none is left and exiting 3
+when no model could take any of them, so the service backs off.
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import uuid
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from io import StringIO
+from pathlib import Path
+from typing import Any, cast
+
+FORK = Path(__file__).resolve().parent
+REPO = FORK.parent.parent
+sys.path.insert(0, str(FORK))
+import factory_queue
+import model_pool
+import port_divergence
+import port_tasks
+import porting_agent
+import verifier
+
+N_IMPL = 2
+ATTEMPTS = 3
+MODEL_TIMEOUT = 660
+LAB_TIMEOUT = 180
+VERIFY_TIMEOUT = 1200
+UNAVAILABLE_WAITS = 4
+RAM_FLOOR_GB = 12.0
+LIMITED = 3
+HOME_PATH = re.compile(r"/home/|/Users/|~/|/tmp/")
+PLACED = re.compile(r"^[a-z][a-z0-9-]* [^ /~][^ ]*:\d+: ")
+SUMMARY = re.compile(r"could not compile .* due to \d+ previous error|aborting due to")
+SOURCES = ("crates/engine-typed/src/", "crates/engine/tests/")
+
+Task = dict[str, Any]
+Record = dict[str, Any]
+Runner = Callable[..., tuple[int, str]]
+ModelStep = Callable[[dict[str, Any]], tuple[int, dict[str, Any]]]
+
+
+class WorkerError(Exception):
+    """A harness step failed: the attempt is `infra`."""
+
+
+def sh(argv: list[Any], cwd: str | Path | None = None, env: dict[str, str] | None = None,
+       timeout: float | None = None, input: str | None = None) -> tuple[int, str]:
+    """(exit status, combined output); 124 past `timeout`, 127 for a missing program."""
+    try:
+        done = subprocess.run([str(a) for a in argv], cwd=None if cwd is None else str(cwd), env=env, input=input,
+                              text=True, errors="replace", stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              timeout=timeout, check=False)
+    except subprocess.TimeoutExpired as exc:
+        out = exc.stdout
+        return 124, out.decode(errors="replace") if isinstance(out, bytes) else (out or "")
+    except OSError as exc:
+        return 127, f"{argv[0]}: {exc}"
+    return done.returncode, done.stdout
+
+
+def git(cwd: Path, *args: str, runner: Runner = sh) -> str:
+    """git's output; a failure is a WorkerError."""
+    code, out = runner(["git", "-c", "user.name=factory", "-c", "user.email=factory@invalid", *args], cwd=cwd)
+    if code:
+        raise WorkerError(f"git {' '.join(args)}: {out.strip()[-300:]}")
+    return out
+
+
+@dataclass
+class Config:
+    """Where the worker works and how hard it tries."""
+    repo: Path
+    worktrees: Path
+    work: Path
+    pool: Path
+    health: Path
+    log: Path
+    base: str = "origin/fork"
+    n_impl: int = N_IMPL
+    attempts: int = ATTEMPTS
+    model_timeout: int = MODEL_TIMEOUT
+    lab_timeout: int = LAB_TIMEOUT
+    verify_timeout: int = VERIFY_TIMEOUT
+    unavailable_waits: int = UNAVAILABLE_WAITS
+    full: bool = True
+    checkout: Path = REPO  # where the selector reads the sources and the benchmark set
+    verifier_work: Path = field(default_factory=lambda: Path.home() / ".cache" / "nv-workers" / "verifier")
+
+
+def task_head(task: Task, siblings: list[str]) -> str:
+    """The task part of the implementer prompt: what to port, where it goes, and the rules of its tests."""
+    address = task["address"]
+    literal = f"0x{address[:4]}_{address[4:]}"
+    where = ", ".join(siblings) if siblings else "the family's typed module"
+    return (f"# Task: port function {address}\n\n"
+            f"The function `{task['function']}` ({task.get('name') or 'unnamed in the engine map'}) at {address} has a "
+            f"translation at {task['translation']}:{task['translation_line']} (the `// Translated from {address}` "
+            f"marker) and no typed version yet. Its family is `{task['family']}`: the suite "
+            f"crates/engine/tests/typed_{task['family']}.rs.\n\n"
+            f"1. Add the typed port to the module that holds its siblings ({where}): `// Typed from {address}` above "
+            "it, the translation's arguments, typed code, a one-line doc comment; register it as its siblings are.\n"
+            f"2. Add a differential test to the suite in the style of its other tests (`Diff::new(entry!({literal}, "
+            "...))`). A case maps every static address it writes (`e.map(addr, len)`) and takes its objects from "
+            "`e.mem.alloc`: nothing of the exe is mapped in a test engine.\n"
+            "3. Change only that function and its tests; never delete existing code or add other files. Do not run "
+            "cargo: the verifier compiles and runs the tests.\n\n")
+
+
+def typed_siblings(root: Path, task: Task) -> list[str]:
+    """The typed sources holding functions translated in the task's translation file, most first."""
+    text = (root / task["translation"]).read_text(encoding="utf-8", errors="replace")
+    addresses = set(re.findall(r"// Translated from ([0-9a-f]{8})", text))
+    hits: dict[str, int] = {}
+    for path in sorted((root / "crates" / "engine-typed" / "src").rglob("*.rs")):
+        found = addresses & set(re.findall(r"// Typed from ([0-9a-f]{8})", path.read_text(encoding="utf-8",
+                                                                                        errors="replace")))
+        if found:
+            hits[path.relative_to(root).as_posix()] = len(found)
+    return sorted(hits, key=lambda name: (-hits[name], name))[:3]
+
+
+def feedback_problems(lines: list[str]) -> list[str]:
+    """What makes retry feedback a harness fault: a home path, a summary line, a compile finding with no place."""
+    problems: list[str] = []
+    for line in lines:
+        if HOME_PATH.search(line):
+            problems.append(f"home path: {line[:160]}")
+        if SUMMARY.search(line):
+            problems.append(f"summary line: {line[:160]}")
+        if line.startswith(("clippy ", "diff ")) and not PLACED.match(line):
+            problems.append(f"no file:line: {line[:160]}")
+    return problems
+
+
+def export_repo(source: Path, dest: Path, base: str, runner: Runner = sh) -> Path:
+    """A one-commit copy of `base`'s tree at `dest`: the model's run happens there, never in the clone. It carries the
+    clone's `origin` URL: the gateway sends a public repository's code only, and judges that by its remote."""
+    code, remote = runner(["git", "remote", "get-url", "origin"], cwd=source)
+    remote = remote.strip() if code == 0 else ""
+    dest.mkdir(parents=True)
+    archive = subprocess.run(["git", "archive", base], cwd=str(source), stdout=subprocess.PIPE, check=True).stdout
+    subprocess.run(["tar", "-x", "-C", str(dest)], input=archive, check=True)
+    git(dest, "init", "-q", "-b", "main", runner=runner)
+    if remote:
+        git(dest, "remote", "add", "origin", remote, runner=runner)
+    git(dest, "add", "-A", runner=runner)
+    git(dest, "commit", "-q", "-m", "snapshot", runner=runner)
+    return dest
+
+
+def gateway_diff(result: dict[str, Any], export: Path, base: str, runner: Runner = sh) -> str:
+    """The write run's change against `base` in the export, as a binary diff ('' when it made none)."""
+    worktree = result.get("worktree")
+    if isinstance(worktree, str) and Path(worktree).is_dir():
+        git(Path(worktree), "add", "-A", runner=runner)
+        return git(Path(worktree), "diff", "--cached", "--binary", base, runner=runner)
+    branch = result.get("branch")
+    return git(export, "diff", "--binary", base, str(branch), runner=runner) if branch else ""
+
+
+def commit_attempt(worktree: Path, base: str, address: str, attempt: int, runner: Runner = sh) -> dict[str, Any]:
+    """Format, declare and commit an applied attempt: source changes only, a stray file stays untracked."""
+    staged = [n for n in git(worktree, "diff", "--name-only", runner=runner).split() if n.endswith(".rs")]
+    staged += [n for n in git(worktree, "ls-files", "--others", "--exclude-standard", runner=runner).split()
+               if n.endswith(".rs") and n.startswith(SOURCES)]
+    formatted = cast(list[str], porting_agent.format_rust(worktree, staged))  # pyright: ignore[reportUnknownMemberType]
+    declared = port_divergence.declare(worktree, base, [address], only=staged)
+    git(worktree, "add", "-u", runner=runner)
+    git(worktree, "add", "--", ".fork", runner=runner)
+    new = [n for n in staged if n.startswith(SOURCES)]
+    if new:
+        git(worktree, "add", "--", *new, runner=runner)
+    git(worktree, "commit", "-q", "--allow-empty", "-m", f"port {address}: attempt {attempt}", runner=runner)
+    return {"formatted": formatted, "declared": declared["declared"], "overlay": declared["overlay"]}
+
+
+def lines_of(value: Any) -> list[str]:
+    """A list of feedback lines from a queue record's field (anything else: none)."""
+    return [str(line) for line in cast(list[Any], value)] if isinstance(value, list) else []
+
+
+def verdict_class(record: dict[str, Any]) -> tuple[str, str]:
+    """The class of one verification: ok, model-wrong, or infra with why."""
+    state = record.get("state")
+    feedback = lines_of(record.get("feedback"))
+    if state == "accepted":
+        return "ok", ""
+    if state in ("retry", "rejected") and not record.get("infra") and feedback:
+        problems = feedback_problems(feedback)
+        return ("infra", "; ".join(problems)[:300]) if problems else ("model-wrong", "")
+    return "infra", f"verify state {state}: {str(record.get('history', record.get('output', '')))[-300:]}"
+
+
+class Worker:
+    """Runs tasks; every outside effect (commands, the model pool, the clock, memory) can be replaced in tests."""
+
+    def __init__(self, config: Config, runner: Runner = sh, model: ModelStep | None = None,
+                 sleep: Callable[[float], None] = time.sleep, memory: Callable[[], float] | None = None,
+                 env: dict[str, str] | None = None) -> None:
+        self.config, self.runner, self.sleep = config, runner, sleep
+        self.model: ModelStep = model or self.pool_step
+        self.memory: Callable[[], float] = memory or available_gb
+        self.env = dict(env if env is not None else os.environ)
+        self.lock = threading.Lock()
+        self.running = 0
+
+    def pool_step(self, request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        """One request through the free model pool."""
+        pool = model_pool.load_pool(self.config.pool)
+        return model_pool.run_pool(pool, request, model_pool.Health(self.config.health),
+                                   timeout=self.config.model_timeout, workdir=self.config.work)
+
+    def until_healthy(self) -> float:
+        """Seconds until the first parked model of the pool is back, between 30 and 900."""
+        parked = model_pool.Health(self.config.health).parked()
+        names = {e["model"] for e in model_pool.load_pool(self.config.pool)}
+        back = [until for model, until in parked.items() if model in names]
+        return max(30.0, min(900.0, min(back) - time.time())) if back else 30.0
+
+    def dispatch(self) -> float:
+        """Wait for a slot and for memory; the seconds waited."""
+        started = time.time()
+        while True:
+            with self.lock:
+                if self.running < self.config.n_impl and self.memory() >= RAM_FLOOR_GB:
+                    self.running += 1
+                    return round(time.time() - started, 1)
+            self.sleep(15)
+
+    def done(self) -> None:
+        with self.lock:
+            self.running -= 1
+
+    def check(self, task: Task) -> Task | str:
+        """The task as the selector sizes it now, or why it is refused."""
+        out = StringIO()
+        code = port_tasks.main(["check", task["address"]], root=self.config.checkout, out=out)
+        lines = out.getvalue().strip().splitlines()
+        verdict = cast(dict[str, Any], json.loads(lines[-1])) if lines else {}
+        if code or "refused" in verdict or not verdict:
+            return str(verdict.get("refused", f"selector exit {code}"))
+        return {**task, **{k: verdict[k] for k in ("lines", "insns", "bytes", "family") if k in verdict}}
+
+    def verify(self, task: Task, worktree: Path, base: str, queue: Path, full: bool = False) -> tuple[dict[str, Any], float]:
+        """Submit and verify the worktree's attempt; (the queue's record, seconds)."""
+        fq = [sys.executable, "-I", worktree / "scripts" / "fork" / "factory_queue.py", "--queue", queue]
+        code, out = self.runner([*fq, "submit", task["family"], worktree, "--address", task["address"]],
+                                cwd=worktree, env=self.env)
+        if code:
+            return {"state": "submit-failed", "output": out[-400:]}, 0.0
+        argv = [*fq, "verify", "--base", base, "--lab-timeout", str(self.config.lab_timeout)] + (["--full"] if full else [])
+        started = time.time()
+        code, out = self.runner(argv, cwd=worktree, env=self.env, timeout=self.config.verify_timeout)
+        seconds = round(time.time() - started, 1)
+        for path in queue.glob("*.json"):
+            path.unlink()  # the worker keeps the attempts; the queue only verifies the one at hand
+        if code == 124:
+            return {"state": "verify-timeout", "output": out[-400:]}, seconds
+        start = out.rfind("\n{")
+        try:
+            return cast(dict[str, Any], json.loads(out[start + 1:] if start >= 0 else out)), seconds
+        except ValueError:
+            return {"state": "unparseable", "output": out[-400:]}, seconds
+
+    def leaks(self, worktree: Path, task_dir: Path) -> list[str]:
+        """What the task left behind: its containers, sandboxes or kept target."""
+        problems: list[str] = []
+        _, out = self.runner(["docker", "ps", "-a", "--no-trunc", "--filter", "name=nv-rs-verifier",
+                              "--format", "{{.Names}} {{.Mounts}}"])
+        mine = [line.split()[0] for line in out.splitlines() if str(worktree) in line]
+        if mine:
+            problems.append(f"containers left: {mine}")
+        code, out = self.runner(["sbx", "ls"])
+        boxes = [line.split()[0] for line in out.splitlines()[1:] if str(task_dir) in line or str(worktree) in line]
+        if code == 0 and boxes:
+            problems.append(f"sandboxes left: {boxes}")
+        target: Path = verifier.target_for(self.config.verifier_work, worktree)  # pyright: ignore[reportUnknownMemberType]
+        if target.exists():
+            problems.append("kept target left")
+        return problems
+
+    def run_task(self, task: Task) -> Record:
+        """One task end to end; its log record."""
+        checked = self.check(task)
+        if isinstance(checked, str):
+            record: Record = {"address": task["address"], "skipped": checked, "started": time.time(), "clean": True,
+                              "outcome": "skipped", "attempts": []}
+            self.write(record)
+            return record
+        task = checked
+        record = {"address": task["address"], "family": task["family"], "lines": task.get("lines"),
+                  "insns": task.get("insns"), "started": time.time(), "attempts": [], "outcome": "rejected"}
+        record["queue_wait"] = self.dispatch()
+        record["disk_used_before"] = shutil.disk_usage(self.config.worktrees).used
+        try:
+            self.attempts(task, record)
+        finally:
+            self.done()
+        record["disk_used_after"] = shutil.disk_usage(self.config.worktrees).used
+        record["wall"] = round(time.time() - record["started"], 1)
+        record["clean"] = not any(a["class"] == "infra" for a in record["attempts"])
+        self.write(record)
+        return record
+
+    def attempts(self, task: Task, record: Record) -> None:
+        """The attempts of one task, its cleanup and its leak check, into `record`."""
+        cfg = self.config
+        token = uuid.uuid4().hex[:6]
+        task_dir = cfg.work / "tasks" / f"{task['address']}-{token}"
+        task_dir.mkdir(parents=True)
+        worktree = cfg.worktrees / f"factory-{task['address']}-{token}"
+        branch = f"factory/port-{task['address']}-{token}"
+        export = task_dir / "export"
+        accepted = False
+        try:
+            base = git(cfg.repo, "rev-parse", cfg.base, runner=self.runner).strip()
+            record["base"] = base
+            git(cfg.repo, "worktree", "add", "-q", str(worktree), "-b", branch, base, runner=self.runner)
+            export_repo(worktree, export, base, self.runner)
+            head = task_head(task, typed_siblings(worktree, task))
+            accepted = self.loop(task, record, worktree, export, base, head, task_dir)
+            if accepted and cfg.full:
+                full, seconds = self.verify(task, worktree, base, task_dir / "queue", full=True)
+                record["full_suite"] = {"state": full.get("state"), "seconds": seconds,
+                                        "feedback": (full.get("feedback") or [])[:4]}
+        except WorkerError as exc:
+            attempts = cast(list[dict[str, Any]], record["attempts"])
+            if attempts and "class" not in attempts[-1]:
+                attempts[-1].update({"class": "infra", "detail": str(exc)[:400]})  # the attempt it broke
+            else:
+                attempts.append({"n": len(attempts) + 1, "class": "infra", "detail": str(exc)[:400]})
+        finally:
+            self.runner([sys.executable, "-I", FORK / "verifier.py", "drop", "--root", worktree,
+                         "--workdir", cfg.verifier_work])
+            self.runner(["git", "worktree", "remove", "--force", str(worktree)], cwd=cfg.repo)
+            if accepted:
+                record["outcome"], record["port_branch"] = "accepted", branch
+            else:
+                self.runner(["git", "branch", "-D", branch], cwd=cfg.repo)
+            shutil.rmtree(export, ignore_errors=True)
+            problems = self.leaks(worktree, task_dir)
+            if problems:
+                record["attempts"].append({"n": "cleanup", "class": "infra", "detail": "; ".join(problems)})
+
+    def loop(self, task: Task, record: Record, worktree: Path, export: Path, base: str, head: str,
+             task_dir: Path) -> bool:
+        """The attempts; whether one was accepted."""
+        cfg = self.config
+        feedback: list[str] = []
+        export_base = "main"
+        attempt = waits = 0
+        while attempt < cfg.attempts:
+            attempt += 1
+            entry: dict[str, Any] = {"n": attempt}
+            record["attempts"].append(entry)
+            prompt = head + factory_queue.implementer_prompt(export, task["family"], feedback or None)
+            request = {"workflow": f"factory-{task['address']}", "mode": "write", "prompt": prompt,
+                       "repo": str(export), "base": export_base, "escalate": False,
+                       # the gateway refuses a write run without a check: the gate's cargo-free part
+                       "check": f"python3 -I scripts/fork/port_check.py {task['family']} --static --base {export_base}"}
+            started = time.time()
+            code, pool = self.model(request)
+            entry["model_seconds"] = round(time.time() - started, 1)
+            tries = cast(list[dict[str, Any]], pool.get("tries") or [])
+            entry["model"] = pool.get("model")
+            entry["tries"] = [{k: t.get(k) for k in ("model", "class", "seconds", "reason")} for t in tries]
+            last = str(pool.get("class") or (tries[-1]["class"] if tries else "model-unavailable"))
+            if tries and str(tries[-1].get("reason") or "").startswith(("invalid-input", "policy-refused")):
+                last = "infra"  # the gateway refused the request itself: the worker's fault, not the model's
+            if code == LIMITED or last == "model-unavailable":
+                entry["class"] = "model-unavailable"
+                waits += 1
+                if waits <= cfg.unavailable_waits:
+                    attempt -= 1  # no model could try: the attempt is not used up
+                    self.sleep(self.until_healthy())
+                continue
+            if last in ("model-timeout", "infra"):
+                entry["class"] = last
+                if last == "infra":
+                    return False
+                continue
+            result = cast(dict[str, Any], pool.get("result") or {})
+            diff = gateway_diff(result, export, export_base, self.runner) if last == "ok" else ""
+            if not diff.strip():
+                entry["class"], entry["detail"] = "model-wrong", ("no change" if last == "ok" else last)
+                continue
+            (task_dir / f"attempt-{attempt}.diff").write_text(diff, encoding="utf-8")
+            export_base = self.carry(export, export_base, attempt, diff)
+            cumulative = git(export, "diff", "--binary", "main", export_base, runner=self.runner)
+            git(worktree, "reset", "-q", "--hard", base, runner=self.runner)
+            git(worktree, "clean", "-qfd", runner=self.runner)
+            code, out = self.runner(["git", "apply", "--binary", "-"], cwd=worktree, input=cumulative)
+            if code:
+                raise WorkerError(f"the attempt does not apply to the worktree: {out[-200:]}")
+            entry.update(commit_attempt(worktree, base, task["address"], attempt, self.runner))
+            verdict, seconds = self.verify(task, worktree, base, task_dir / "queue")
+            entry["verify_seconds"] = seconds
+            entry["state"] = verdict.get("state")
+            feedback = lines_of(verdict.get("feedback"))
+            entry["feedback"] = feedback[:6]
+            entry["class"], detail = verdict_class(verdict)
+            if detail:
+                entry["detail"] = detail
+            if entry["class"] == "ok":
+                return True
+            if entry["class"] == "infra":
+                return False
+        return False
+
+    def carry(self, export: Path, export_base: str, attempt: int, diff: str) -> str:
+        """Commit the attempt in the export, so the next attempt starts from the model's own code; the new base."""
+        git(export, "checkout", "-q", "-B", f"attempt-{attempt}", export_base, runner=self.runner)
+        code, out = self.runner(["git", "apply", "--index", "--binary", "-"], cwd=export, input=diff)
+        if code:
+            raise WorkerError(f"the attempt does not apply to the export: {out[-200:]}")
+        git(export, "commit", "-q", "-m", f"attempt {attempt}", runner=self.runner)
+        git(export, "checkout", "-q", "main", runner=self.runner)
+        return f"attempt-{attempt}"
+
+    def write(self, record: Record) -> None:
+        with self.lock:
+            self.config.log.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.config.log, "a", encoding="utf-8") as out:
+                out.write(json.dumps(record, sort_keys=True) + "\n")
+
+    def run_all(self, tasks: list[Task]) -> list[Record]:
+        """Every task, `n_impl` at a time, in order."""
+        with ThreadPoolExecutor(max_workers=max(1, self.config.n_impl)) as pool:
+            return list(pool.map(self.run_task, tasks))
+
+
+def available_gb() -> float:
+    """MemAvailable in GB (0 when it cannot be read)."""
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) / 1024 / 1024
+    except OSError:
+        pass
+    return 0.0
+
+
+def load_tasks(path: Path) -> list[Task]:
+    return [cast(Task, json.loads(line)) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def pending(tasks: list[Task], state: Path) -> list[Task]:
+    """The tasks the done list (one address per line) does not hold yet."""
+    done: set[str] = set(state.read_text(encoding="utf-8").split()) if state.is_file() else set()
+    return [t for t in tasks if t["address"] not in done]
+
+
+def tick(worker: Worker, tasks: list[Task], state: Path, out: Any) -> int:
+    """One round for the factory service: the next tasks; `null` when none is left, 3 when no model took any."""
+    batch = pending(tasks, state)[:worker.config.n_impl]
+    if not batch:
+        print("null", file=out)
+        return 0
+    records = worker.run_all(batch)
+    state.parent.mkdir(parents=True, exist_ok=True)
+    with open(state, "a", encoding="utf-8") as done:
+        done.writelines(f"{r['address']}\n" for r in records)
+    for record in records:
+        print(json.dumps({k: record.get(k) for k in ("address", "outcome", "clean", "wall")}), file=out)
+    unavailable = all(a["class"] == "model-unavailable" for r in records for a in r["attempts"])
+    return LIMITED if unavailable and any(r["attempts"] for r in records) else 0
+
+
+def main(argv: list[str] | None = None, out: Any = sys.stdout, worker_factory: Callable[[Config], Worker] = Worker) -> int:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
+    parser.add_argument("command", choices=("run", "tick"))
+    parser.add_argument("--tasks", required=True)
+    parser.add_argument("--pool", required=True)
+    parser.add_argument("--health", default=str(model_pool.default_state()))
+    parser.add_argument("--repo", default=str(REPO))
+    parser.add_argument("--base", default="origin/fork")
+    parser.add_argument("--worktrees", default=str(REPO.parent / "worktrees" / REPO.name))
+    parser.add_argument("--work", default=str(Path(tempfile.gettempdir()) / "nv-factory-worker"))
+    parser.add_argument("--log", help="the task log (default WORK/worker-log.jsonl)")
+    parser.add_argument("--state", help="the done list of `tick` (default WORK/done.txt)")
+    parser.add_argument("--n-impl", type=int, default=N_IMPL)
+    parser.add_argument("--attempts", type=int, default=ATTEMPTS)
+    parser.add_argument("--model-timeout", type=int, default=MODEL_TIMEOUT)
+    parser.add_argument("--lab-timeout", type=int, default=LAB_TIMEOUT)
+    parser.add_argument("--unavailable-waits", type=int, default=UNAVAILABLE_WAITS)
+    parser.add_argument("--no-full", action="store_true", help="skip the whole-suite run of an accepted attempt")
+    args = parser.parse_args(argv)
+    work = Path(args.work)
+    config = Config(repo=Path(args.repo), worktrees=Path(args.worktrees), work=work, pool=Path(args.pool),
+                    health=Path(args.health), log=Path(args.log) if args.log else work / "worker-log.jsonl",
+                    base=args.base, n_impl=args.n_impl, attempts=args.attempts, model_timeout=args.model_timeout,
+                    lab_timeout=args.lab_timeout, unavailable_waits=args.unavailable_waits, full=not args.no_full)
+    try:
+        tasks = load_tasks(Path(args.tasks))
+        worker = worker_factory(config)
+        if args.command == "tick":
+            return tick(worker, tasks, Path(args.state) if args.state else work / "done.txt", out)
+        for record in worker.run_all(tasks):
+            print(json.dumps({k: record.get(k) for k in ("address", "outcome", "clean", "wall")}), file=out)
+    except (OSError, ValueError) as exc:
+        print(f"factory_worker: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover - exercised by the subprocess test
+    sys.exit(main())

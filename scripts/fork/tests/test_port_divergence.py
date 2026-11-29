@@ -113,6 +113,12 @@ class Declare(Repo):
         self.assertEqual(port_divergence.declare(self.root, self.base, ["00a00010"])["declared"],
                          ["crates/engine-typed/src/a.rs"])
 
+    def test_only_the_files_the_worker_commits_are_declared(self):
+        self.edit("crates/engine-typed/src/a.rs", "changed\n")
+        self.edit("notes.partial", "stray\n")
+        got = port_divergence.declare(self.root, self.base, ["00a00010"], only=["crates/engine-typed/src/a.rs"])
+        self.assertEqual((got["declared"], got["overlay"]), (["crates/engine-typed/src/a.rs"], []))
+
     def test_bad_input_is_an_error(self):
         with self.assertRaises(ValueError):
             port_divergence.declare(self.root, self.base, [])
