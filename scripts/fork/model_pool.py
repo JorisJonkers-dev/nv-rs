@@ -291,8 +291,9 @@ def run_pool(pool: list[Entry], request: dict[str, Any], health: Health, timeout
         return (4 if kind == "infra" else 1), record
     if not tries:
         record["class"] = "model-unavailable"
-    if record["class"] == "model-no-change":
-        return 1, record  # models answered, none changed anything: a model failure, not a missing model
+    if any(t["class"] == "model-no-change" for t in tries):
+        record["class"] = "model-no-change"
+        return 1, record  # a model answered and changed nothing: a model failure, whichever model was tried last
     return 3, record
 
 
