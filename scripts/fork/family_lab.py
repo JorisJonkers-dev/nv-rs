@@ -23,11 +23,13 @@ nothing about one machine is built into this tool. Set NV_FAMILY_LAB_DIRECT=1 to
 run plain cargo with the optional NV_FAMILY_LAB_CARGO wrapper and NV_FAMILY_LAB_LOCK
 instead (see docs/fork/FAMILY-LAB.md).
 """
+import json
 import os
 import re
 import shlex
 import subprocess
 import sys
+import tomllib
 from functools import lru_cache
 from pathlib import Path
 
@@ -246,25 +248,23 @@ def rewrite_source(text, parts):
     return with_guard_helper(text)
 
 
-PATCH_ENTRY = re.compile(r'^([A-Za-z0-9_-]+)\s*=\s*\{\s*path\s*=\s*"([^"]+)"\s*\}\s*(?:#.*)?$')
-
-
 def patch_lines(root_manifest, out):
-    """The root manifest's `[patch.crates-io]` path entries, re-pointed at `out`: a crate outside the workspace gets none.
+    """The root manifest's `[patch.crates-io]` entries, with every `path` re-pointed at `out`: a crate outside the
+    workspace gets none.
 
     Without them the lab links the published wgpu-hal, which lacks what d3d9-wgpu calls, so no suite that reaches
     `engine-platform` (draw, shader) can build in the lab.
     """
+    table = tomllib.loads(root_manifest).get("patch", {}).get("crates-io", {})
     lines = []
-    inside = False
-    for line in root_manifest.splitlines():
-        if line.startswith("["):
-            inside = line.strip() == "[patch.crates-io]"
-            continue
-        found = PATCH_ENTRY.match(line.strip()) if inside else None
-        if found:
-            path = Path(os.path.relpath(REPO / found.group(2), out)).as_posix()
-            lines.append(f'{found.group(1)} = {{ path = "{path}" }}')
+    for name, entry in table.items():
+        if not isinstance(entry, dict):
+            continue  # not a valid patch: a patch names its source
+        if "path" in entry:
+            entry = {**entry, "path": Path(os.path.relpath(REPO / entry["path"], out)).as_posix()}
+        # The values a patch holds (strings, booleans, lists of strings) are written the same way in JSON and TOML.
+        keys = ", ".join(f"{key} = {json.dumps(value)}" for key, value in entry.items())
+        lines.append(f"{name} = {{ {keys} }}")
     return ["", "[patch.crates-io]", *lines] if lines else []
 
 

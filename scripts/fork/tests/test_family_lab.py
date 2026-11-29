@@ -106,6 +106,21 @@ class FamilyLab(unittest.TestCase):
             self.assertEqual((out / path).resolve(), (REPO / "vendor" / "wgpu-hal").resolve())
             self.assertEqual(family_lab.patch_lines("[workspace]\n", out), [])
 
+    def test_a_patch_entry_in_any_toml_form_keeps_its_keys_and_is_re_pointed(self):
+        root = ('[patch.crates-io]\n"wgpu-hal" = { path = "vendor/wgpu-hal", default-features = false }\n'
+                'gpu = { git = "https://example.invalid/gpu", rev = "abc" }\n'
+                '[patch.crates-io.naga]\npath = "vendor/naga"\nfeatures = ["wgsl-in"]\n')
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "lab"
+            lines = family_lab.patch_lines(root, out)
+            self.assertEqual(len(lines), 5, lines)
+            hal, gpu, naga = lines[2:]
+            self.assertTrue(hal.startswith('wgpu-hal = { path = "') and hal.endswith('", default-features = false }'), hal)
+            self.assertTrue(naga.endswith('", features = ["wgsl-in"] }'), naga)
+            self.assertEqual(gpu, 'gpu = { git = "https://example.invalid/gpu", rev = "abc" }')
+            path = (re.search(r'path = "([^"]+)"', naga) or self.fail(naga)).group(1)
+            self.assertEqual((out / path).resolve(), (REPO / "vendor" / "naga").resolve())
+
     def test_the_draw_lab_is_patched_and_locked_like_the_workspace(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "lab"
