@@ -23,11 +23,13 @@ nothing about one machine is built into this tool. Set NV_FAMILY_LAB_DIRECT=1 to
 run plain cargo with the optional NV_FAMILY_LAB_CARGO wrapper and NV_FAMILY_LAB_LOCK
 instead (see docs/fork/FAMILY-LAB.md).
 """
+import json
 import os
 import re
 import shlex
 import subprocess
 import sys
+import tomllib
 from functools import lru_cache
 from pathlib import Path
 
@@ -47,6 +49,11 @@ INCLUDE = re.compile(r'include!\(\s*"([^"]+)"')
 # A suite's helper module beside it: `#[path = "typed_lights/scene_node.rs"] mod scene_node;`.
 MODULE_PATH = re.compile(r'#\[path\s*=\s*"([^"]+)"\s*\]')
 CRATE = re.compile(r"crates/(engine-[^/]+)/")
+PART_PATH = re.compile(r"\b(engine_[a-z0-9]+(?:_[a-z0-9]+)*)::")
+NOT_PARTS = {"engine-core", "engine-typed"}
+# Parts a suite's cases reach through a vtable slot, which no address in the text names: found by running the whole suite
+# in the lab and reading what it stopped at (`open function ...: not translated yet`).
+SUITE_PARTS = {"draw": ("engine-fallout-interface",)}
 SOURCE_CACHE = {}
 
 
@@ -168,9 +175,15 @@ def assembly_for(path):
         found = by_address.get(address)
         if found and found[0] != "engine-core":
             crates.add(found[0])
+    for named in PART_PATH.findall(text):
+        # A suite that calls a part crate by path needs it linked whether or not an entry reaches it.
+        crate = named.replace("_", "-")
+        if crate not in NOT_PARTS and (PARTS / crate).is_dir():
+            crates.add(crate)
     if "engine::dead_lights::install" in text:
         # The guard hook calls these two translations directly, without an address in the suite.
         crates.update(["engine-bs", "engine-fallout-unplaced-b"])
+    crates.update(SUITE_PARTS.get(path.stem.removeprefix("typed_"), ()))
     # A callee reached through a vtable has no address in the text. When a case stops at
     # an open function, name the crate here and rerun; the full CI suite is still the proof.
     extra = os.environ.get("NV_FAMILY_LAB_PARTS", "")
@@ -237,6 +250,26 @@ def rewrite_source(text, parts):
     return with_guard_helper(text)
 
 
+def patch_lines(root_manifest, out):
+    """The root manifest's `[patch.crates-io]` entries, with every `path` re-pointed at `out`: a crate outside the
+    workspace gets none.
+
+    Without them the lab links the published wgpu-hal, which lacks what d3d9-wgpu calls, so no suite that reaches
+    `engine-platform` (draw, shader) can build in the lab.
+    """
+    table = tomllib.loads(root_manifest).get("patch", {}).get("crates-io", {})
+    lines = []
+    for name, entry in table.items():
+        if not isinstance(entry, dict):
+            continue  # not a valid patch: a patch names its source
+        if "path" in entry:
+            entry = {**entry, "path": Path(os.path.relpath(REPO / entry["path"], out)).as_posix()}
+        # The values a patch holds (strings, booleans, lists of strings) are written the same way in JSON and TOML.
+        keys = ", ".join(f"{key} = {json.dumps(value)}" for key, value in entry.items())
+        lines.append(f"{name} = {{ {keys} }}")
+    return ["", "[patch.crates-io]", *lines] if lines else []
+
+
 def manifest(family, parts, out):
     """A standalone package: path dependencies, no workspace inheritance."""
     lines = [
@@ -258,6 +291,7 @@ def manifest(family, parts, out):
     for name, options in deps:
         path = Path(os.path.relpath(REPO / "crates" / name, out)).as_posix()
         lines.append(f'{name} = {{ path = "{path}"{", " + options if options else ""} }}')
+    lines += patch_lines((REPO / "Cargo.toml").read_text(encoding="utf-8"), out)
     lines += [
         "",
         "[[test]]",
@@ -278,7 +312,9 @@ def generate(path, out):
     (out / "tests").mkdir(parents=True, exist_ok=True)
     target = out / "tests" / path.name
     manifest_path = out / "Cargo.toml"
-    files = [(target, text), (manifest_path, manifest(family, parts, out))]
+    # The workspace's lock file pins the versions the crates build with; the lab crate has none of its own.
+    files = [(target, text), (manifest_path, manifest(family, parts, out)),
+             (out / "Cargo.lock", (REPO / "Cargo.lock").read_text(encoding="utf-8"))]
     # A suite can include a table beside it; the generated crate needs the same file.
     for name in INCLUDE.findall(text) + MODULE_PATH.findall(text):
         included = path.parent / name
