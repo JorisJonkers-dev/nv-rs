@@ -81,6 +81,7 @@ pub mod land_lights;
 pub mod late_ai;
 pub mod loader_jobs;
 pub mod mem;
+pub mod memo_check;
 pub mod mod_files;
 pub mod own_view;
 pub mod processor;

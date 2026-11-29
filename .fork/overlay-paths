@@ -76,6 +76,8 @@ crates/ds-mix/src/fork_sound.rs
 crates/ds-mix/examples/nv_sound_report.rs
 crates/host/src/fork_graphics.rs
 crates/host/src/fork_heap.rs
+crates/host/src/memo_check.rs
+crates/engine-core/src/memo_check.rs
 crates/host/src/fork_trace.rs
 crates/host/src/fork_ttw.rs
 crates/host/src/fork_plugins.rs
