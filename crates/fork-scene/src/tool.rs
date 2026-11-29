@@ -1334,6 +1334,10 @@ fn soak_observed(
     if req.realtime {
         put(&mut env, "NV_SCENE_REALTIME", "1");
     }
+    if !req.exclusive {
+        // Not in a bench: the check makes each kept answer again, which is the time a memo saves.
+        put(&mut env, "NV_MEMO_CHECK", "1");
+    }
     let mut all_env = env.clone();
     all_env.extend(req.start.env.iter().cloned());
     let opts = Opts {
@@ -1425,9 +1429,32 @@ fn soak_observed(
 /// killed sweep is reported (a program that needs that does the same).
 #[derive(Clone, Debug)]
 pub struct SweepRequest {
-    /// `frames` 300, `timeout_s` 120 and `stall_s` 120 unless changed; `progress` is set by the sweep.
+    /// `frames` 300, `timeout_s` 120, `stall_s` 120 and the real clock unless changed; `progress` is set by the sweep.
     pub soak: SoakRequest,
 }
+
+/// The last three error lines of the log in a start's folder.
+fn last_errors(dir: &Path) -> Vec<String> {
+    let jsonl = std::fs::read_to_string(dir.join("log.jsonl")).unwrap_or_default();
+    let mut lines: Vec<String> = jsonl
+        .lines()
+        .filter_map(|l| crate::json_lite::fields(l, &["level", "message"]).ok())
+        .filter(|v| v[0] == "error" || v[0] == "fatal")
+        .map(|v| v[1].chars().take(300).collect())
+        .collect();
+    let skip = lines.len().saturating_sub(3);
+    lines.drain(..skip);
+    lines
+}
+
+/// What a sweep sets unless the start names it. The engine takes a scene run for a test, whose
+/// defaults are the vanilla preset and no render thread: no player has those. And the player moves:
+/// an answer that should follow the camera can only be an old one when the camera moves.
+const SWEEP_ENV: [(&str, &str); 3] = [
+    ("NV_PRESET", "fixes"),
+    ("NV_RENDER_THREAD", "1"),
+    ("NV_SCENE_SWAY", "1"),
+];
 
 impl SweepRequest {
     pub fn new(start: Start) -> SweepRequest {
@@ -1435,6 +1462,14 @@ impl SweepRequest {
         soak.frames = 300;
         soak.start.timeout_s = 120;
         soak.stall_s = 120;
+        // The virtual clock steps the threads, which no player has, and it hid a stale world-view
+        // product that the real clock showed in every run (docs/fork/MEMO-CHECK.md).
+        soak.realtime = true;
+        for (name, value) in SWEEP_ENV {
+            if !soak.start.env.iter().any(|(n, _)| n == name) {
+                soak.start.env.push((name.to_string(), value.to_string()));
+            }
+        }
         SweepRequest { soak }
     }
 }
@@ -1598,8 +1633,12 @@ pub fn sweep_observed(
                 failed.push((
                     "(after the last place)".into(),
                     format!(
-                        "exit status {}, {} stops, {} error lines",
-                        r.exit_status, r.scan.stops, r.scan.errors
+                        "exit status {}, {} stops, {} error lines; log {}; last lines: {}",
+                        r.exit_status,
+                        r.scan.stops,
+                        r.scan.errors,
+                        r.dir.join("run.log").display(),
+                        last_errors(&r.dir).join(" | ")
                     ),
                 ));
             }
@@ -1625,15 +1664,7 @@ pub fn sweep_observed(
             v.drain(..skip);
             v
         };
-        let jsonl = std::fs::read_to_string(r.dir.join("log.jsonl")).unwrap_or_default();
-        let mut tail: Vec<String> = jsonl
-            .lines()
-            .filter_map(|l| crate::json_lite::fields(l, &["level", "message"]).ok())
-            .filter(|v| v[0] == "error" || v[0] == "fatal")
-            .map(|v| v[1].chars().take(300).collect())
-            .collect();
-        let skip = tail.len().saturating_sub(3);
-        tail.drain(..skip);
+        let mut tail = last_errors(&r.dir);
         if tail.is_empty() {
             tail = said(&log, &|l| !l.starts_with("hitch:"), 4);
         }
@@ -2106,6 +2137,105 @@ done"#;
         assert!((r.timings[0].avg_ms - 5.0).abs() < 1e-9);
         assert_eq!(lines.lock().unwrap()[0], "no cap (a test)");
         assert!(r.dir.join("bench.json").exists());
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+
+    /// [`GOOD`], which also writes down the settings a check for drawing faults needs.
+    fn good_that_notes_its_settings() -> &'static str {
+        let note = r#"echo "preset=$NV_PRESET render=$NV_RENDER_THREAD sway=$NV_SCENE_SWAY realtime=$NV_SCENE_REALTIME memo=$NV_MEMO_CHECK" > "$NV_LOG_JSON.settings""#;
+        Box::leak(format!("{note}\n{GOOD}").into_boxed_str())
+    }
+
+    /// The settings noted by the one start under `out`.
+    fn noted(out: &Path) -> String {
+        let mut folders = vec![out.to_path_buf()];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap().flatten() {
+                let path = entry.path();
+                if path.to_string_lossy().ends_with(".settings") {
+                    return std::fs::read_to_string(path).unwrap().trim().to_string();
+                }
+                if entry.file_type().unwrap().is_dir() {
+                    folders.push(path);
+                }
+            }
+        }
+        panic!("no start noted its settings")
+    }
+
+    #[test]
+    fn a_sweep_plays_as_a_player_does_and_moves_with_the_memo_check_on() {
+        let (t, start) = setup("sweep-settings", &["a"]);
+        let out = start.out.clone();
+        let r = sweep(
+            &SweepRequest::new(start),
+            &Script(good_that_notes_its_settings()),
+            &|_| {},
+        )
+        .unwrap();
+        assert!(r.ok, "{}", r.markdown);
+        assert_eq!(
+            noted(&out),
+            "preset=fixes render=1 sway=1 realtime=1 memo=1"
+        );
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+
+    #[test]
+    fn a_sweep_keeps_the_settings_its_start_names() {
+        let (t, mut start) = setup("sweep-named", &["a"]);
+        start.env = [("NV_PRESET", "vanilla"), ("NV_MEMO_CHECK", "0")]
+            .map(|(n, v)| (n.to_string(), v.to_string()))
+            .to_vec();
+        let out = start.out.clone();
+        sweep(
+            &SweepRequest::new(start),
+            &Script(good_that_notes_its_settings()),
+            &|_| {},
+        )
+        .unwrap();
+        assert_eq!(
+            noted(&out),
+            "preset=vanilla render=1 sway=1 realtime=1 memo=0"
+        );
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+
+    #[test]
+    fn a_bench_does_not_time_the_memo_check() {
+        let (t, start) = setup("bench-settings", &["a"]);
+        let out = start.out.clone();
+        let mut req = SoakRequest::new(start);
+        req.frames = 10;
+        req.exclusive = true;
+        soak(&req, &Script(good_that_notes_its_settings()), &|_| {}).unwrap();
+        assert!(noted(&out).ends_with("memo="), "{}", noted(&out));
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+
+    #[test]
+    fn a_memo_check_error_fails_a_sweep_in_which_every_place_passed() {
+        let (t, start) = setup("sweep-memo", &["a"]);
+        let engine = format!(
+            r#"echo '{{"level":"error","message":"memo check: the world-view product gave an old answer"}}' >> "$NV_LOG_JSON"
+{GOOD}"#
+        );
+        let r = sweep(
+            &SweepRequest::new(start),
+            &Script(Box::leak(engine.into_boxed_str())),
+            &|_| {},
+        )
+        .unwrap();
+        assert_eq!(r.passed.len(), 1);
+        assert!(!r.ok);
+        assert_eq!(r.failed.len(), 1);
+        assert!(
+            r.failed[0]
+                .1
+                .contains("the world-view product gave an old answer"),
+            "{}",
+            r.failed[0].1
+        );
         std::fs::remove_dir_all(&t).unwrap();
     }
 
