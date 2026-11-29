@@ -26,7 +26,7 @@ instead (see docs/fork/FAMILY-LAB.md).
 
 `--address` narrows a run to one function's cases: the top-level `#[test]` items that
 name the address as a literal or call the typed function by name, plus a fixed smoke
-subset (the first SMOKE other tests in file order), run with `--exact`. `cases` prints
+subset (the SMOKE fastest other tests, by the last full run's timings), run with `--exact`. `cases` prints
 that selection as JSON without running cargo. A function with no case exits NO_CASES;
 a run past `--timeout` has its process group killed and exits TIMED_OUT.
 """
@@ -423,9 +423,13 @@ def typed_names(addresses):
     return names
 
 
-def select_cases(text, addresses, names):
-    """{addresses, targets, smoke}: the tests that exercise the functions and the fixed smoke subset; None when the
-    suite holds a construct the splitter does not read (the caller then runs the whole suite)."""
+def select_cases(text, addresses, names, timings=None):
+    """{addresses, targets, smoke}: the tests that exercise the functions and the smoke subset; None when the
+    suite holds a construct the splitter does not read (the caller then runs the whole suite).
+
+    The smoke cases are the fastest other tests: never one a full run saw run for over 60 seconds, then the order a
+    full run saw them finish in (`timings`, see `record_timings`), then the shortest test, then file order.
+    """
     sys.path.insert(0, str(FORK))
     import blind_workspace  # the benchmark's own reading of which tests exercise a function
 
@@ -434,7 +438,7 @@ def select_cases(text, addresses, names):
         chunks = blind_workspace.items(text)
     except ValueError:
         return None
-    targets, others = [], []
+    targets, others, length = [], [], {}
     for chunk in chunks:
         if not any(blind_workspace.TEST.match(line) for line in chunk.splitlines()):
             continue
@@ -444,7 +448,44 @@ def select_cases(text, addresses, names):
         name = found.group(1)
         hit = any(blind_workspace.exercises(chunk, a, names.get(a, f"fn_{a}")) for a in wanted)
         (targets if hit else others).append(name)
-    return {"addresses": wanted, "targets": targets, "smoke": others[:SMOKE]}
+        length[name] = len(chunk.splitlines())
+    seen = timings or {"order": [], "slow": []}
+    finished = {name: at for at, name in enumerate(seen["order"])}
+
+    def speed(name):
+        return (name in seen["slow"], finished.get(name, len(finished)), length[name], others.index(name))
+
+    return {"addresses": wanted, "targets": targets, "smoke": sorted(others, key=speed)[:SMOKE]}
+
+
+FINISHED = re.compile(r"^test (\S+) \.\.\. (?:ok|FAILED|ignored)", re.MULTILINE)
+SLOW = re.compile(r"^test (\S+) has been running for over", re.MULTILINE)
+
+
+def timings_path(family):
+    folder = Path(os.environ.get("NV_FAMILY_LAB_TIMINGS") or Path.home() / ".cache" / "nv-workers" / "lab-timings")
+    return folder / f"{family}.json"
+
+
+def load_timings(family):
+    """{order, slow} of the family's last full run; empty when there is none or it is unreadable."""
+    try:
+        data = json.loads(timings_path(family).read_text(encoding="utf-8"))
+        return {"order": [str(n) for n in data["order"]], "slow": [str(n) for n in data["slow"]]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"order": [], "slow": []}
+
+
+def record_timings(family, output):
+    """Keep the order a full run's cases finished in and the ones libtest called slow; nothing seen keeps the last."""
+    order = list(dict.fromkeys(FINISHED.findall(output)))
+    if not order:
+        return
+    path = timings_path(family)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps({"order": order, "slow": sorted(set(SLOW.findall(output)))}), encoding="utf-8")
+    os.replace(temp, path)
 
 
 def case_filter(selection):
@@ -513,7 +554,8 @@ def run(argv):
     addresses, timeout, filters = run_options(args)
     path = suite(family)
     if addresses:
-        selection = select_cases(path.read_text(encoding="utf-8"), addresses, typed_names(addresses))
+        selection = select_cases(path.read_text(encoding="utf-8"), addresses, typed_names(addresses),
+                                 load_timings(family))
         if selection is None:
             print(f"# family lab: {path.name} cannot be split into tests; the run runs the whole suite", flush=True)
         elif not selection["targets"]:
@@ -540,6 +582,8 @@ def run(argv):
                 code = call(cargo_command() + command, timeout, seen)
         else:
             code = call(daemon_command() + command, timeout, seen)
+        if not filters:
+            record_timings(family, "".join(seen))  # a full run: its finishing order picks later smoke cases
         if code in (0, TIMED_OUT) or not add_run_time_parts(path, "".join(seen)):
             return code
     return code
@@ -553,7 +597,7 @@ def cases(argv):
         print("cases needs at least one --address", file=sys.stderr)
         return 2
     path = suite(family)
-    selection = select_cases(path.read_text(encoding="utf-8"), addresses, typed_names(addresses))
+    selection = select_cases(path.read_text(encoding="utf-8"), addresses, typed_names(addresses), load_timings(family))
     shown = {"family": family, "suite": path.name, "selection": "whole-suite" if selection is None else "exact"}
     shown.update(selection or {"addresses": addresses, "targets": [], "smoke": []})
     if selection is not None:

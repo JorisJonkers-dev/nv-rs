@@ -418,12 +418,50 @@ fn third_other_case() {}
 class CaseSelection(unittest.TestCase):
     """The per-attempt selection: the target function's cases and a fixed smoke subset, never the whole suite."""
 
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        patch = mock.patch.dict(family_lab.os.environ, {"NV_FAMILY_LAB_TIMINGS": folder.name})  # never the real cache
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def test_the_target_cases_name_the_address_or_call_the_function_and_two_others_are_the_smoke(self):
         found = family_lab.select_cases(SELECT_SUITE, ["00123450"], {"00123450": "port_me"})
         self.assertEqual(found["targets"], ["target_by_literal", "target_by_name"])
-        self.assertEqual(found["smoke"], ["first_other_case", "second_other_case"])
+        self.assertEqual(found["smoke"], ["third_other_case", "first_other_case"])  # the shortest, with no timings
         self.assertEqual(family_lab.case_filter(found),
-                         ["--exact", "target_by_literal", "target_by_name", "first_other_case", "second_other_case"])
+                         ["--exact", "target_by_literal", "target_by_name", "third_other_case", "first_other_case"])
+
+    def test_the_smoke_cases_are_the_fastest_a_full_run_saw_and_never_a_slow_one(self):
+        # a facegen smoke case ran for over 60 s on every attempt: the first two in file order are not the cheap ones
+        timings = {"order": ["second_other_case", "first_other_case", "third_other_case"], "slow": ["second_other_case"]}
+        found = family_lab.select_cases(SELECT_SUITE, ["00123450"], {"00123450": "port_me"}, timings)
+        self.assertEqual(found["smoke"], ["first_other_case", "third_other_case"])
+
+    def test_a_full_run_records_the_order_its_cases_finished_in_and_the_slow_ones(self):
+        output = ("test b ... ok\ntest a has been running for over 60 seconds\ntest c ... FAILED\n"
+                  "test a ... ok\ntest result: FAILED.\n")
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(family_lab.os.environ, {"NV_FAMILY_LAB_TIMINGS": tmp}):
+            self.assertEqual(family_lab.load_timings("fx"), {"order": [], "slow": []})
+            family_lab.record_timings("fx", output)
+            self.assertEqual(family_lab.load_timings("fx"), {"order": ["b", "c", "a"], "slow": ["a"]})
+            family_lab.record_timings("fx", "no tests ran\n")  # nothing seen: the last record stays
+            self.assertEqual(family_lab.load_timings("fx")["order"], ["b", "c", "a"])
+            (Path(tmp) / "fx.json").write_text("{broken", encoding="utf-8")
+            self.assertEqual(family_lab.load_timings("fx"), {"order": [], "slow": []})
+
+    def test_only_a_full_run_writes_the_timings(self):
+        def fake_call(argv, timeout, output=None):
+            output.append("test first_other_case ... ok\n")
+            return 0
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(family_lab.os.environ, {"NV_FAMILY_LAB_TIMINGS": tmp}):
+            self.run_with(["fx", "--address", "00123450"], call_side_effect=fake_call)
+            self.assertFalse((Path(tmp) / "fx.json").exists())
+            self.run_with(["fx"], call_side_effect=fake_call)
+            self.assertEqual(family_lab.load_timings("fx")["order"], ["first_other_case"])
 
     def test_an_address_with_separators_or_capitals_selects_the_same_cases(self):
         found = family_lab.select_cases(SELECT_SUITE, ["0x0012_3450"], {})
@@ -472,7 +510,7 @@ class CaseSelection(unittest.TestCase):
             with mock.patch.object(family_lab, "suite", return_value=path), mock.patch("sys.stderr", io.StringIO()):
                 self.assertEqual(family_lab.main(["family_lab.py", "cases", "fx"]), 2)
 
-    def run_with(self, argv, text=SELECT_SUITE, code=0):
+    def run_with(self, argv, text=SELECT_SUITE, code=0, call_side_effect=None):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "typed_fx.rs"
             path.write_text(text, encoding="utf-8")
@@ -480,7 +518,7 @@ class CaseSelection(unittest.TestCase):
                     mock.patch.object(family_lab, "suite", return_value=path), \
                     mock.patch.object(family_lab, "generate", return_value=Path("out/Cargo.toml")), \
                     mock.patch.object(family_lab, "typed_names", return_value={}), \
-                    mock.patch.object(family_lab, "call", return_value=code) as call, \
+                    mock.patch.object(family_lab, "call", return_value=code, side_effect=call_side_effect) as call, \
                     mock.patch("sys.stdout", io.StringIO()) as out:
                 status = family_lab.run(argv)
         return status, call, out.getvalue()
@@ -490,7 +528,7 @@ class CaseSelection(unittest.TestCase):
         self.assertEqual(status, 0)
         call.assert_called_once_with([
             "client", "test", "--manifest-path", "out/Cargo.toml", "--test", "typed_fx",
-            "--", "--exact", "target_by_literal", "first_other_case", "second_other_case"], None, [])
+            "--", "--exact", "target_by_literal", "third_other_case", "first_other_case"], None, [])
 
     def test_a_direct_run_takes_the_time_limit_too(self):
         with mock.patch.dict("os.environ", {"NV_FAMILY_LAB_DIRECT": "1"}), \
