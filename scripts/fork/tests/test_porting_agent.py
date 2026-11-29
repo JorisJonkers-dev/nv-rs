@@ -212,6 +212,33 @@ class AgentTest(unittest.TestCase):
         record = json.loads(Path(self.env["NV_PORT_METRICS"]).read_text().splitlines()[-1])
         self.assertEqual(record["formatted"], ["crates/engine-typed/src/new.rs"])
 
+    def test_a_file_rustfmt_changed_counts_whatever_its_exit_status(self):
+        (self.wt / "x.rs").write_text("fn a( ){}")
+
+        def rewrite(cmd, cwd, env=None, check=False):  # wrote the file, then reported a problem
+            (Path(cwd) / cmd[-1]).write_text("fn a() {}\n")
+            return subprocess.CompletedProcess(cmd, 1, "", "warning")
+
+        with mock.patch.object(porting_agent, "run", side_effect=rewrite):
+            self.assertEqual(porting_agent.format_rust(self.wt, ["x.rs"]), ["x.rs"])
+
+    def test_a_formatted_file_that_cannot_be_staged_is_not_recorded(self):
+        def staging(cmd, cwd, env=None, check=False):
+            return subprocess.CompletedProcess(cmd, 128 if cmd[:2] == ["git", "add"] else 0, "", "locked")
+
+        with mock.patch.object(porting_agent, "run", side_effect=staging):
+            self.assertEqual(porting_agent.stage_formatted(self.wt, ["a.rs", "b.rs"]), [])
+        with mock.patch.object(porting_agent, "run",
+                               return_value=subprocess.CompletedProcess([], 0, "", "")):
+            self.assertEqual(porting_agent.stage_formatted(self.wt, ["a.rs"]), ["a.rs"])
+
+    def test_staged_names_are_read_nul_separated(self):
+        git(self.wt, "checkout", "-q", "-b", "spaces")
+        (self.wt / "crates/engine-typed/src").mkdir(parents=True, exist_ok=True)
+        (self.wt / "crates/engine-typed/src/a b.rs").write_text("fn a() {}\n")
+        git(self.wt, "add", "-A")
+        self.assertIn("crates/engine-typed/src/a b.rs", porting_agent.staged_names(self.wt))
+
     def test_formatting_without_rustfmt_changes_nothing(self):
         with mock.patch.object(porting_agent, "run", return_value=subprocess.CompletedProcess([], 127, "", "")):
             self.assertEqual(porting_agent.format_rust(self.wt, ["crates/engine-typed/src/a.rs"]), [])
