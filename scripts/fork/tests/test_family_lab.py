@@ -3,6 +3,7 @@
 Run: python3 -I -m unittest discover -s scripts/fork/tests -v
 No cargo, no network, no files outside a temporary directory.
 """
+import io
 import re
 import sys
 import tempfile
@@ -281,12 +282,96 @@ class FamilyLab(unittest.TestCase):
         with mock.patch.object(family_lab, "daemon_command", return_value=["client"]), \
                 mock.patch.object(family_lab, "suite", return_value=Path("typed_fade.rs")), \
                 mock.patch.object(family_lab, "generate", return_value=Path("out/Cargo.toml")), \
-                mock.patch.object(family_lab.subprocess, "call", return_value=7) as call:
+                mock.patch.object(family_lab, "call", return_value=7) as call:
             self.assertEqual(family_lab.run(["fade", "--", "--exact", "x"]), 7)
         call.assert_called_once_with([
             "client", "test", "--manifest-path", "out/Cargo.toml", "--test", "typed_fade",
             "--", "--exact", "x",
-        ])
+        ], [])
+
+    def run_parts(self, fake_call):
+        with mock.patch.object(family_lab, "daemon_command", return_value=["client"]), \
+                mock.patch.object(family_lab, "suite", return_value=Path("typed_fx.rs")), \
+                mock.patch.object(family_lab, "generate", return_value=Path("out/Cargo.toml")), \
+                mock.patch.object(family_lab, "call", side_effect=fake_call) as call, \
+                mock.patch("sys.stdout", io.StringIO()) as out:
+            status = family_lab.run(["fx"])
+        return status, call, out.getvalue()
+
+    def test_a_case_that_stops_at_an_open_function_gets_its_part_and_runs_again(self):
+        # #1130: the lab builds the parts a suite names; a case reaching another one at run time stopped there
+        outputs = iter([(101, "open function 00a00010: not translated yet (FalloutNV.exe)\n"),
+                        (101, "open function 00b00020: not translated yet\nopen function 00c00030: not translated yet\n"),
+                        (0, "test result: ok\n")])
+        crates = {"00a00010": ("engine-fallout-misc", Path("m.rs")), "00b00020": ("engine-fallout-script", Path("s.rs"))}
+        seen_parts = []
+
+        def fake_call(argv, output):
+            seen_parts.append(family_lab.os.environ.get("NV_FAMILY_LAB_PARTS", ""))
+            code, text = next(outputs)
+            output.append(text)
+            return code
+
+        with mock.patch.dict(family_lab.os.environ, {"NV_FAMILY_LAB_PARTS": ""}), \
+                mock.patch.object(family_lab, "translation_crates", return_value=crates), \
+                mock.patch.object(family_lab, "assembly_for", return_value=["engine-fallout-forms"]):
+            status, _, out = self.run_parts(fake_call)
+        self.assertEqual(status, 0)
+        self.assertEqual(seen_parts, ["", "engine-fallout-misc", "engine-fallout-misc,engine-fallout-script"])
+        self.assertIn("# family lab: added the part engine-fallout-misc (open function 00a00010 at run time)", out)
+        self.assertNotIn("00c00030", out.split("added the part engine-fallout-script")[1])  # translated nowhere
+
+    def test_an_open_function_translated_nowhere_or_already_built_ends_the_run(self):
+        def fake_call(argv, output):
+            output.append("open function 00fdf1c4: not translated yet\nopen function 00a00010: not translated yet\n")
+            return 101
+
+        with mock.patch.object(family_lab, "translation_crates",
+                               return_value={"00a00010": ("engine-fallout-forms", Path("f.rs"))}), \
+                mock.patch.object(family_lab, "assembly_for", return_value=["engine-fallout-forms"]):
+            status, call, _ = self.run_parts(fake_call)
+        self.assertEqual((status, call.call_count), (101, 1))
+
+    def test_a_failure_with_no_open_function_ends_the_run(self):
+        def fake_call(argv, output):
+            output.append("error[E0425]: cannot find value\n")
+            return 101
+
+        status, call, _ = self.run_parts(fake_call)
+        self.assertEqual((status, call.call_count), (101, 1))
+
+    def test_the_part_rounds_are_bounded(self):
+        def fake_call(argv, output):
+            output.append(f"open function {fake_call.n:08x}: not translated yet\n")
+            fake_call.n += 1
+            return 101
+        fake_call.n = 0x00a00000
+        many = {f"{0x00a00000 + i:08x}": (f"engine-part-{i}", Path("p.rs")) for i in range(10)}
+        with mock.patch.dict(family_lab.os.environ, {"NV_FAMILY_LAB_PARTS": ""}), \
+                mock.patch.object(family_lab, "translation_crates", return_value=many), \
+                mock.patch.object(family_lab, "assembly_for", return_value=[]):
+            status, call, _ = self.run_parts(fake_call)
+        self.assertEqual((status, call.call_count), (101, family_lab.PART_ROUNDS + 1))
+
+    def test_a_direct_run_holds_the_lock_and_keeps_the_output_too(self):
+        def fake_call(argv, output):
+            output.append("ok\n")
+            return 0
+
+        with mock.patch.dict(family_lab.os.environ, {"NV_FAMILY_LAB_DIRECT": "1"}), \
+                mock.patch.object(family_lab, "cargo_command", return_value=["cargo"]), \
+                mock.patch.object(family_lab, "cargo_lock") as lock:
+            status, call, _ = self.run_parts(fake_call)
+        self.assertEqual((status, call.call_args.args[0][0]), (0, "cargo"))
+        lock.assert_called_once_with()
+
+    def test_call_hands_the_output_back_and_still_prints_it(self):
+        out, seen = io.StringIO(), []
+        with mock.patch("sys.stdout", out):
+            self.assertEqual(family_lab.call([sys.executable, "-c", "print('open function x'); raise SystemExit(3)"],
+                                             seen), 3)
+        self.assertEqual("".join(seen), "open function x\n")
+        self.assertIn("open function x", out.getvalue())
 
     def test_the_client_command_is_the_real_build_daemon_entry_point(self):
         command = family_lab.daemon_command()
