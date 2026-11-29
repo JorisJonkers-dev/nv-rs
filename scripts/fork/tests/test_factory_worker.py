@@ -44,6 +44,7 @@ def make_clone(root):
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_text(text, encoding="utf-8")
     git(root, "init", "-q", "-b", "fork")
+    git(root, "remote", "add", "origin", "https://example.invalid/nv-rs.git")
     git(root, "add", "-A")
     git(root, "commit", "-qm", "base")
     return root
@@ -174,6 +175,14 @@ class Pieces(Base):
         self.assertEqual(fw.verdict_class({"state": "queued", "infra": 1, "history": ["no-verdict"]})[0], "infra")
         self.assertEqual(fw.verdict_class({"state": "retry", "feedback": "not a list"})[0], "infra")
 
+    def test_the_export_carries_the_clones_remote_so_the_gateway_may_send_it(self):
+        # the gateway refused every write run in an export without a remote ("nothing is sent")
+        export = fw.export_repo(self.clone, Path(self.tmp.name) / "export", "fork")
+        self.assertEqual(git(export, "remote", "get-url", "origin").strip(), "https://example.invalid/nv-rs.git")
+        git(self.clone, "remote", "remove", "origin")
+        bare = fw.export_repo(self.clone, Path(self.tmp.name) / "export2", "fork")
+        self.assertEqual(git(bare, "remote").strip(), "")
+
     def test_a_diff_is_read_from_the_run_worktree_or_its_branch_or_is_empty(self):
         export = fw.export_repo(self.clone, Path(self.tmp.name) / "export", "fork")
         gw = edit("changed\n")({"base": "main", "repo": str(export)})
@@ -258,6 +267,20 @@ class Tasks(Base):
         self.assertTrue(record["clean"])
         self.assertEqual(record["outcome"], "rejected")
         self.assertNotIn("factory/port-00a00020", git(self.clone, "branch"))
+
+    def test_a_request_the_gateway_refuses_is_infra_and_every_request_names_a_check(self):
+        refused = Model()
+        refused.answers = []
+
+        def answer(request):
+            refused.requests.append(request)
+            return 1, {"class": "model-error", "model": "free/m", "result": {},
+                       "tries": [{"model": "free/m", "class": "model-error", "seconds": 0.0,
+                                  "reason": "invalid-input a writing run must name its check"}]}
+
+        record = self.worker(Stand(), answer).run_task(TASK)
+        self.assertEqual([a["class"] for a in record["attempts"]], ["infra"])
+        self.assertIn("port_check.py things --static --base main", refused.requests[0]["check"])
 
     def test_a_model_error_counts_as_a_wrong_attempt(self):
         self.config.attempts = 1

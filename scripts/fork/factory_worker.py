@@ -173,11 +173,16 @@ def feedback_problems(lines: list[str]) -> list[str]:
 
 
 def export_repo(source: Path, dest: Path, base: str, runner: Runner = sh) -> Path:
-    """A one-commit copy of `base`'s tree at `dest`: the model's run happens there, never in the clone."""
+    """A one-commit copy of `base`'s tree at `dest`: the model's run happens there, never in the clone. It carries the
+    clone's `origin` URL: the gateway sends a public repository's code only, and judges that by its remote."""
+    code, remote = runner(["git", "remote", "get-url", "origin"], cwd=source)
+    remote = remote.strip() if code == 0 else ""
     dest.mkdir(parents=True)
     archive = subprocess.run(["git", "archive", base], cwd=str(source), stdout=subprocess.PIPE, check=True).stdout
     subprocess.run(["tar", "-x", "-C", str(dest)], input=archive, check=True)
     git(dest, "init", "-q", "-b", "main", runner=runner)
+    if remote:
+        git(dest, "remote", "add", "origin", remote, runner=runner)
     git(dest, "add", "-A", runner=runner)
     git(dest, "commit", "-q", "-m", "snapshot", runner=runner)
     return dest
@@ -390,14 +395,18 @@ class Worker:
             record["attempts"].append(entry)
             prompt = head + factory_queue.implementer_prompt(export, task["family"], feedback or None)
             request = {"workflow": f"factory-{task['address']}", "mode": "write", "prompt": prompt,
-                       "repo": str(export), "base": export_base, "escalate": False}
+                       "repo": str(export), "base": export_base, "escalate": False,
+                       # the gateway refuses a write run without a check: the gate's cargo-free part
+                       "check": f"python3 -I scripts/fork/port_check.py {task['family']} --static --base {export_base}"}
             started = time.time()
             code, pool = self.model(request)
             entry["model_seconds"] = round(time.time() - started, 1)
             tries = cast(list[dict[str, Any]], pool.get("tries") or [])
             entry["model"] = pool.get("model")
-            entry["tries"] = [{k: t.get(k) for k in ("model", "class", "seconds")} for t in tries]
+            entry["tries"] = [{k: t.get(k) for k in ("model", "class", "seconds", "reason")} for t in tries]
             last = str(pool.get("class") or (tries[-1]["class"] if tries else "model-unavailable"))
+            if tries and str(tries[-1].get("reason") or "").startswith(("invalid-input", "policy-refused")):
+                last = "infra"  # the gateway refused the request itself: the worker's fault, not the model's
             if code == LIMITED or last == "model-unavailable":
                 entry["class"] = "model-unavailable"
                 waits += 1
