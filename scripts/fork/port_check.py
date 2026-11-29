@@ -164,9 +164,13 @@ def from_tool(rule, code, output, fix, default_file):
     if code == 127:
         return [finding("tool-missing", default_file, 1, output.strip()[:300] or "tool not found",
                         "install the tool or run the gate where it exists")]
-    diagnostic = next((d for d in DIAGNOSTIC.finditer(output) if not SUMMARY.search(d.group(0))), None)
-    if diagnostic is not None:  # the compiler's own error, with its place: the last line only says how many there were
-        arrow = ARROW.search(output, diagnostic.end())
+    found = [d for d in DIAGNOSTIC.finditer(output) if not SUMMARY.search(d.group(0))]
+    # the compiler's first error, with its place (the last line only says how many there were); a warning only when
+    # nothing is an error, so cargo's own warnings (an unused patch) never stand in for it
+    diagnostic = next((d for d in found if d.group(0).startswith("error")), found[0] if found else None)
+    if diagnostic is not None:
+        after = [d.start() for d in DIAGNOSTIC.finditer(output) if d.start() > diagnostic.start()]
+        arrow = ARROW.search(output, diagnostic.end(), after[0] if after else len(output))  # its own place only
         file, line = (arrow.group(1), arrow.group(2)) if arrow else (default_file, 1)
         return [finding(rule, file, line, diagnostic.group(0)[:300], fix)]
     where = LOCATION.search(output)

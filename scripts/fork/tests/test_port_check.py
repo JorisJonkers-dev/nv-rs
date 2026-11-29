@@ -372,6 +372,24 @@ class Repo(GitRepoCase):
         self.assertEqual(port_check.case_message(out, "one", self.root),
                          "case one differs from the original: memory differs (panicked at src/x.rs:3)")
 
+    def test_a_cargo_warning_before_the_error_never_becomes_the_first_error(self):
+        out = ("warning: patch `wgpu-hal v30.0.1 (vendor/wgpu-hal)` was not used in the crate graph\n"
+               "help: Check that the patched package version and available packages are compatible\n"
+               "   Compiling engine-typed v0.1.0\n"
+               "error: cannot find macro `typed_call` in this scope\n"
+               "  --> crates/engine-typed/src/collision/blend.rs:53:9\n"
+               "error: could not compile `engine-typed` (lib) due to 1 previous error\n")
+        found = port_check.from_tool("diff", 101, out, "read the lab output", "x.rs")
+        self.assertEqual((found[0]["file"], found[0]["line"], found[0]["message"]),
+                         ("crates/engine-typed/src/collision/blend.rs", 53,
+                          "error: cannot find macro `typed_call` in this scope"))
+
+    def test_a_diagnostic_never_takes_the_place_of_a_later_one(self):
+        out = ("warning: unused import\nwarning: field never read\n  --> crates/a/src/b.rs:9:1\n")
+        found = port_check.from_tool("clippy", 101, out, "fix it", "x.rs")
+        self.assertEqual((found[0]["file"], found[0]["line"], found[0]["message"]),
+                         ("x.rs", 1, "warning: unused import"))
+
     def test_a_lab_failure_without_cases_is_still_a_failure(self):
         found = port_check.check_differential(self.root, "fx", Runner({"family_lab": (1, "error[E0432]: unresolved import\n")}))
         self.assertEqual((found[0]["rule"], found[0]["file"]), ("diff", "crates/engine/tests/typed_fx.rs"))
