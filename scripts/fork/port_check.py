@@ -173,9 +173,13 @@ def from_tool(rule, code, output, fix, default_file):
     if code == 127:
         return [finding("tool-missing", default_file, 1, output.strip()[:300] or "tool not found",
                         "install the tool or run the gate where it exists")]
-    diagnostic = next((d for d in DIAGNOSTIC.finditer(output) if not SUMMARY.search(d.group(0))), None)
-    if diagnostic is not None:  # the compiler's own error, with its place: the last line only says how many there were
-        arrow = ARROW.search(output, diagnostic.end())
+    found = [d for d in DIAGNOSTIC.finditer(output) if not SUMMARY.search(d.group(0))]
+    # the compiler's first error, with its place (the last line only says how many there were); a warning only when
+    # nothing is an error, so cargo's own warnings (an unused patch) never stand in for it
+    diagnostic = next((d for d in found if d.group(0).startswith("error")), found[0] if found else None)
+    if diagnostic is not None:
+        after = [d.start() for d in DIAGNOSTIC.finditer(output) if d.start() > diagnostic.start()]
+        arrow = ARROW.search(output, diagnostic.end(), after[0] if after else len(output))  # its own place only
         file, line = (arrow.group(1), arrow.group(2)) if arrow else (default_file, 1)
         return [finding(rule, file, line, diagnostic.group(0)[:300], fix)]
     where = LOCATION.search(output)
@@ -336,8 +340,38 @@ def check_format(root, base, runner):
     marks = FMT_DIFF.findall(output)
     if code == 127 or not marks:
         return from_tool("fmt", code, output, "run rustfmt on the changed files", rust[0])
-    return [finding("fmt", file, line, "not formatted as rustfmt writes it", f"run rustfmt on {file}")
-            for file, line in dict.fromkeys(marks)]
+    return [finding("fmt", file, line, f"not formatted as rustfmt writes it: {change}", f"run rustfmt on {file}")
+            for (file, line), change in format_changes(output).items()]
+
+
+def clip(text, other, width=60):
+    """`text` cut to `width` characters around where it first differs from `other`."""
+    at = next((i for i, (a, b) in enumerate(zip(text, other)) if a != b), min(len(text), len(other)))
+    start = max(0, at - width // 3) if len(text) > width else 0
+    return ("..." if start else "") + text[start:start + width]
+
+
+ANSI = re.compile(r"\x1b(?:\[[0-9;]*[A-Za-z]|\([A-Z])")
+
+
+def format_changes(output):
+    """{(file, line): what rustfmt would change there}, from the first removed and added line of each hunk."""
+    changes = {}
+    for hunk in re.split(r"^(?=Diff in )", ANSI.sub("", output), flags=re.MULTILINE):
+        head = FMT_DIFF.match(hunk)
+        if not head or head.groups() in changes:
+            continue
+        lines = hunk.splitlines()[1:]
+        old = next((x[1:] for x in lines if x.startswith("-")), None)
+        new = next((x[1:] for x in lines if x.startswith("+")), None)
+        if old is None and new is not None and not new.strip():
+            change = "a line break is missing at the end of the file"
+        elif old is not None and new is not None:
+            change = f"`{clip(old, new)}` should read `{clip(new, old)}`"
+        else:
+            change = "lines to add or remove here"
+        changes[head.groups()] = change
+    return changes
 
 
 def check_clippy(root, base, runner):
@@ -363,13 +397,38 @@ def check_differential(root, family, runner):
     if code == 0 and not failed:
         return []
     if failed:
-        return [finding("diff", suite, 1, f"case {name} differs from the original", "make the typed code return what the original does")
-                for name in failed]
+        text = (Path(root) / suite).read_text(encoding="utf-8", errors="replace") if (Path(root) / suite).is_file() else ""
+        return [finding("diff", suite, case_line(text, name), case_message(output, name, root),
+                        "make the typed code return what the original does") for name in failed]
     found = from_tool("diff", code, output, "read the lab output above the first error", suite)
     for item in found:  # the lab crate's `tests/typed_X.rs` is the suite, line for line
         if item["file"] == f"tests/typed_{family}.rs":
             item["file"] = suite
     return found
+
+
+def case_line(text, name):
+    """The line of `fn NAME(` in the suite, or 1."""
+    found = re.search(rf"^\s*(?:pub\s+)?fn\s+{re.escape(name.split('::')[-1])}\s*\(", text, re.MULTILINE)
+    return text.count("\n", 0, found.start()) + 1 if found else 1
+
+
+def case_message(output, name, root):
+    """`case NAME differs from the original`, with the first lines of its panic message when libtest printed one."""
+    message = f"case {name} differs from the original"
+    section = re.search(rf"^---- {re.escape(name)} stdout ----\n(.*?)(?=^---- |^failures:|\Z)", output,
+                        re.MULTILINE | re.DOTALL)
+    panic = re.search(r"panicked at (.+?):(\d+):\d+:\n(.*)", section.group(1), re.DOTALL) if section else None
+    if not panic:
+        return message
+    lines = []
+    for line in panic.group(3).splitlines():
+        if not line.strip() or line.startswith("note:"):
+            break
+        lines.append(line.strip())
+    place = panic.group(1).removeprefix(f"{Path(root).resolve()}/").removeprefix(f"{root}/")
+    detail = " ".join(" ".join(lines).split())[:300]
+    return f"{message}: {detail} (panicked at {place}:{panic.group(2)})"[:400]
 
 
 def parse_ranges(diff):
