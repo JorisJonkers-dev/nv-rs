@@ -2,10 +2,12 @@
 """Tests of the two-review gate (scripts/fork/review_gate.py). Synthetic reviewer names; the gateway is scripted."""
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -109,6 +111,41 @@ class Reviewing(unittest.TestCase):
         self.assertEqual(state["cooldown"]["c/a1"], 10.0 + rg.COOLDOWN_SECONDS)
         self.assertEqual(gateway.asked[:2], ["a1:ordinary", "a2:ordinary"])
 
+    def test_the_shared_health_table_parks_a_limited_reviewer_and_skips_parked_ones(self) -> None:
+        import tempfile as tf
+        sys.path.insert(0, str(Path(rg.__file__).resolve().parent))
+        import model_pool
+        with tf.TemporaryDirectory() as tmp:
+            clock = [10.0]
+            health = model_pool.Health(Path(tmp) / "health.json", lambda: clock[0])
+            health.park("b1", reason="limited; back in 600s")  # parked by other factory runs
+            health.park("d1", reason="limited; back in 600s")
+            gateway = Gateway({"a1": [LIMITED]})
+            result = rg.review_candidate(POOL, "wfam", "d", "c", fresh(), gateway, 10.0, health=health)
+            self.assertEqual(result["verdict"], "absent")  # a2 reviewed; both other families are parked
+            self.assertEqual(gateway.asked, ["a1:ordinary", "a2:ordinary"])
+            self.assertIn("a1", health.parked())  # the review's 429 parks the model for every factory run
+            clock[0] = 10_000.0
+            result = rg.review_candidate(POOL, "wfam", "d", "c", fresh(), Gateway(), 10_000.0, health=health)
+            self.assertEqual(result["verdict"], "pass")
+            self.assertEqual(health.parked(), {})
+            self.assertNotIn("a1", health.load())  # a reviewer that answered is cleared
+            self.assertNotIn("b1", health.load())
+
+    def test_the_command_reads_the_shared_table(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base / "pool.json").write_text(json.dumps(POOL), encoding="utf-8")
+            (base / "diff").write_text("d", encoding="utf-8")
+            (base / "ctx").write_text("c", encoding="utf-8")
+            health = base / "health.json"
+            health.write_text(json.dumps({m: {"until": 9e12, "strikes": 1} for m in ("a1", "a2", "b1", "d1")}),
+                              encoding="utf-8")
+            out = io.StringIO()
+            code = rg.main(["--pool", str(base / "pool.json"), "--writer-family", "wfam", "--diff", str(base / "diff"),
+                            "--context", str(base / "ctx"), "--health", str(health)], runner=Gateway(), out=out)
+            self.assertEqual((code, json.loads(out.getvalue())["verdict"]), (3, "absent"))
+
     def test_an_answer_without_a_readable_verdict_is_replaced_too(self) -> None:
         for bad in (answer("no verdict at all"), (1, "boom"), (0, "not json"), (0, "[]"), answer(PASS, status="failed")):
             gateway = Gateway({"a1": [bad]})
@@ -176,6 +213,9 @@ class Command(unittest.TestCase):
         (root / "pool.json").write_text(json.dumps(POOL), encoding="utf-8")
         (root / "d.diff").write_text("diff", encoding="utf-8")
         (root / "c.txt").write_text("ctx\n", encoding="utf-8")
+        patch = mock.patch.dict(os.environ, {"NV_MODEL_HEALTH": str(root / "health.json")})  # never the real table
+        patch.start()
+        self.addCleanup(patch.stop)
         self.args = ["--pool", str(root / "pool.json"), "--writer-family", "wfam", "--diff", str(root / "d.diff"),
                      "--context", str(root / "c.txt"), "--state", str(root / "s.json"), "--out", str(root / "v.json")]
         self.root = root

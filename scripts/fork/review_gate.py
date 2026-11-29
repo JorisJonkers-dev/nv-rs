@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any, cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import model_pool  # unique workflow names
+import model_pool  # the factory's health table and unique workflow names
 
 COOLDOWN_SECONDS = 900
 CAP = "3G"
@@ -84,7 +84,7 @@ def key(reviewer: Reviewer) -> str:
 
 
 def candidates(pool: list[Reviewer], kind: str, writer_family: str, used_families: list[str], state: dict[str, Any],
-               now: float) -> list[Reviewer]:
+               now: float, parked: dict[str, float] | None = None) -> list[Reviewer]:
     """The reviewers that may take this review, in pool order: another family than the writer's and than the review
     before; not on a cooldown; for the adversarial review, not the one that did the last adversarial review."""
     cooldown = cast(dict[str, float], state.get("cooldown", {}))
@@ -92,7 +92,7 @@ def candidates(pool: list[Reviewer], kind: str, writer_family: str, used_familie
     for reviewer in pool:
         if reviewer["family"] == writer_family or reviewer["family"] in used_families:
             continue
-        if cooldown.get(key(reviewer), 0.0) > now:
+        if cooldown.get(key(reviewer), 0.0) > now or reviewer["model"] in (parked or {}):
             continue
         if kind == "red" and state.get("last_red") == key(reviewer):
             continue
@@ -144,9 +144,15 @@ def ask(kind: str, reviewer: Reviewer, diff: str, context: str, runner: Runner, 
 
 
 def review_candidate(pool: list[Reviewer], writer_family: str, diff: str, context: str, state: dict[str, Any],
-                     runner: Runner = run, now: float | None = None, workflow: str = "review") -> dict[str, Any]:
-    """Both reviews, one after the other; the combined verdict (absent when a review could not be had)."""
+                     runner: Runner = run, now: float | None = None, workflow: str = "review",
+                     health: model_pool.Health | None = None) -> dict[str, Any]:
+    """Both reviews, one after the other; the combined verdict (absent when a review could not be had).
+
+    With `health` (the model pool's table), a model parked by any factory run is skipped, a rate-limited reviewer is
+    parked there with the pool's backoff, and a reviewer that answered is cleared.
+    """
     stamp = time.time() if now is None else now
+    parked = health.parked() if health else {}
     state.setdefault("last_red", None)
     cooldown = cast(dict[str, float], state.setdefault("cooldown", {}))
     findings: list[dict[str, Any]] = []
@@ -154,15 +160,21 @@ def review_candidate(pool: list[Reviewer], writer_family: str, diff: str, contex
     verdicts: list[str] = []
     for kind in KINDS:
         got: dict[str, Any] | None = None
-        options = candidates(pool, kind, writer_family, [r["family"] for r in reviewers], state, stamp)
+        options = candidates(pool, kind, writer_family, [r["family"] for r in reviewers], state, stamp, parked)
         if kind == "ordinary":  # leave the adversarial review a reviewer of another family, when one can be left
-            leaves = [r for r in options if candidates(pool, "red", writer_family, [r["family"]], state, stamp)]
+            leaves = [r for r in options
+                      if candidates(pool, "red", writer_family, [r["family"]], state, stamp, parked)]
             options = leaves or options
         for reviewer in options:
             status, verdict = ask(kind, reviewer, diff, context, runner, f"{workflow}-{kind}")
             if status != "ok":
                 cooldown[key(reviewer)] = stamp + COOLDOWN_SECONDS
+                if health and status == "limited":
+                    parked[reviewer["model"]] = health.park(reviewer["model"], reason="review: rate limited",
+                                                            client=reviewer["client"])
                 continue
+            if health:
+                health.clear(reviewer["model"])
             got = verdict
             reviewers.append({"kind": kind, "family": reviewer["family"]})
             if kind == "red":
@@ -183,6 +195,7 @@ def main(argv: list[str] | None = None, runner: Runner = run, out: Any = sys.std
     parser.add_argument("--diff", required=True)
     parser.add_argument("--context", required=True)
     parser.add_argument("--state")
+    parser.add_argument("--health", help="the model pool's health table (default NV_MODEL_HEALTH or the pool's own)")
     parser.add_argument("--out")
     args = parser.parse_args(argv)
     try:
@@ -195,7 +208,8 @@ def main(argv: list[str] | None = None, runner: Runner = run, out: Any = sys.std
         context = Path(args.context).read_text(encoding="utf-8").strip()
         state_path = Path(args.state) if args.state else None
         state = load_state(state_path)
-        result = review_candidate(pool, args.writer_family, diff, context, state, runner)
+        health = model_pool.Health(Path(args.health) if args.health else model_pool.default_state())
+        result = review_candidate(pool, args.writer_family, diff, context, state, runner, health=health)
         save_state(state_path, state)
         text = json.dumps(result, indent=2, sort_keys=True)
         if args.out:
