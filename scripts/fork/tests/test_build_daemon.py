@@ -92,6 +92,13 @@ if "chatty" in sys.argv:
 open(@LOG@, "a", encoding="utf-8").write("ran " + sys.argv[-1] + "\\n")
 """
 
+CARGO_SILENT = """
+import sys, time
+if "silent" in sys.argv:
+    time.sleep(30)  # a test that hangs: no output at all
+open(@LOG@, "a", encoding="utf-8").write("ran " + sys.argv[-1] + "\\n")
+"""
+
 WRAPPER_STUB = """
 import os, subprocess, sys
 LOG = @LOG@
@@ -362,6 +369,24 @@ class BuildDaemon(unittest.TestCase):
         self.assertEqual(self.submit_with_deadline(["quick", "next"]), 0)
         self.assertLess(time.time() - started, 7)  # the chatty build alone would take 8 s or more
 
+    def test_the_silent_build_of_a_vanished_client_is_stopped_to_free_the_slot(self):
+        stub(self.cargo, CARGO_SILENT, self.log)
+        import socket
+        sock = socket.create_connection(("127.0.0.1", self.state["port"]), timeout=30)
+        stream = sock.makefile("rw", encoding="utf-8", newline="\n")
+        daemon.send_frame(stream, {"kind": "build", "token": self.state["token"], "argv": ["silent", "hung"],
+                                   "cwd": str(self.tmp.name), "label": "gone", "env": {}})
+        while daemon.recv_frame(stream).get("kind") != "start":
+            pass
+        time.sleep(0.5)  # the build runs and prints nothing
+        stream.close()
+        sock.close()
+        started = time.time()
+        self.assertEqual(self.submit_with_deadline(["quick", "next"]), 0)
+        self.assertLess(time.time() - started, 15)  # the hung build alone would hold the slot 30 s
+        time.sleep(1)
+        self.assertNotIn("ran hung", self.log.read_text(encoding="utf-8"))  # its wrapped cargo was stopped too
+
     def test_status_is_answered_while_a_build_runs(self):
         stub(self.cargo, CARGO_CHATTY, self.log)
         self.disconnect_mid_build(False)
@@ -411,11 +436,11 @@ class BuildDaemon(unittest.TestCase):
         env = dict(self.env, NV_BUILD_DAEMON_DIR=str(runtime))
         real, calls = daemon.handle, []
 
-        def flaky(stream, req, config, stats, stop, slot_index=0):
+        def flaky(stream, req, config, stats, stop, slot_index=0, conn=None):
             calls.append(req.get("kind"))
             if len(calls) == 1:
                 raise RuntimeError("boom")
-            return real(stream, req, config, stats, stop, slot_index)
+            return real(stream, req, config, stats, stop, slot_index, conn)
 
         with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(daemon, "handle", flaky), \
                 mock.patch.object(sys, "stderr", new=io.StringIO()) as log:
@@ -449,11 +474,11 @@ class BuildDaemon(unittest.TestCase):
         env = dict(self.env, NV_BUILD_DAEMON_DIR=str(runtime))
         real, calls = daemon.handle, []
 
-        def flaky(stream, req, config, stats, stop, slot_index=0):
+        def flaky(stream, req, config, stats, stop, slot_index=0, conn=None):
             calls.append(req)
             if len(calls) == 1:
                 raise RuntimeError("boom")
-            return real(stream, req, config, stats, stop, slot_index)
+            return real(stream, req, config, stats, stop, slot_index, conn)
 
         class Broken(io.StringIO):
             def write(self, text):
@@ -516,7 +541,7 @@ class BuildDaemon(unittest.TestCase):
         daemon.close_quietly(gone)
 
     def test_a_build_nobody_reads_any_more_is_terminated(self):
-        proc = mock.Mock(stdout=iter(["one\n", "two\n", "three\n"]), wait=lambda: -15)
+        proc = mock.Mock(stdout=iter(["one\n", "two\n", "three\n"]), wait=lambda: -15, poll=lambda: None, pid=77)
         sent = []
 
         def send(stream, message):
@@ -527,11 +552,73 @@ class BuildDaemon(unittest.TestCase):
         with mock.patch.object(daemon.shutil, "which", return_value=None):
             config = daemon.Config({})
         with mock.patch.object(daemon.subprocess, "Popen", return_value=proc), \
-                mock.patch.object(daemon, "send_frame", send):
+                mock.patch.object(daemon, "send_frame", send), mock.patch.object(daemon.os, "killpg") as killpg:
             daemon.handle(io.StringIO(), {"kind": "build", "argv": [], "cwd": str(self.tmp.name)}, config,
                           daemon.new_stats(), threading.Event(), 0)
-        proc.terminate.assert_called_once()
+        killpg.assert_called_once_with(77, daemon.signal.SIGTERM)  # the build's whole process group
         self.assertNotIn("three\n", [m.get("data") for m in sent])
+
+    def test_the_client_watch_tells_a_closed_connection_and_stops_only_a_running_build(self):
+        import socket
+        ours, theirs = socket.socketpair()
+        theirs.send(b"x")
+        self.assertFalse(daemon.client_gone(ours.fileno()))  # something to read: still there
+        ours.close()
+        theirs.close()
+        ours, theirs = socket.socketpair()
+        theirs.close()
+        self.assertTrue(daemon.client_gone(ours.fileno()))
+        ours.close()
+        probe = mock.Mock()
+        probe.recv.side_effect = ConnectionResetError
+        with mock.patch.object(daemon.socket, "socket", return_value=probe), \
+                mock.patch.object(daemon.os, "dup", return_value=-1):
+            self.assertTrue(daemon.client_gone(5))
+        probe.close.assert_called_once()
+        done = mock.Mock(poll=lambda: 0)
+        with mock.patch.object(daemon.os, "killpg") as killpg:
+            daemon.stop_build(done)  # already finished: nothing to stop
+            killpg.assert_not_called()
+            running = mock.Mock(poll=lambda: None, pid=4242)
+            killpg.side_effect = ProcessLookupError
+            daemon.stop_build(running)  # gone in between: not an error
+            killpg.assert_called_once_with(4242, daemon.signal.SIGTERM)
+        with mock.patch.object(daemon.os, "name", "nt"):
+            daemon.stop_build(running)
+            running.terminate.assert_called_once()
+            daemon.watch_client(mock.Mock(), running)  # no watch on Windows
+        daemon.watch_client(None, running)  # no socket (status and stop requests): no watch
+
+    def test_the_watch_stops_the_build_when_its_client_goes_and_ends_with_the_build(self):
+        import socket
+        ours, theirs = socket.socketpair()
+        build = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
+        self.addCleanup(build.kill)
+        daemon.watch_client(ours, build, poll=0.05)
+        time.sleep(0.2)
+        theirs.close()
+        build.wait(timeout=10)  # the watch stopped it, long before its 30 s
+        ours.close()
+        quiet, other = socket.socketpair()
+        other.send(b"x")  # readable, not closed: the watch ends without stopping anything
+        finished = mock.Mock(pid=1)
+        polls = iter([None, None])
+        finished.poll = lambda: next(polls, 0)
+        with mock.patch.object(daemon, "stop_build") as stop:
+            daemon.watch_client(quiet, finished, poll=0.05)
+            time.sleep(0.3)
+            stop.assert_not_called()
+        with mock.patch.object(daemon.select, "select", side_effect=ValueError("closed")), \
+                mock.patch.object(daemon, "stop_build") as stop:
+            daemon.watch_client(quiet, mock.Mock(poll=lambda: None, pid=1), poll=0.05)
+            time.sleep(0.2)
+            stop.assert_not_called()
+        with mock.patch.object(daemon, "stop_build") as stop:
+            daemon.watch_client(quiet, mock.Mock(poll=lambda: 0, pid=1), poll=0.05)  # already ended: no watch
+            time.sleep(0.1)
+            stop.assert_not_called()
+        quiet.close()
+        other.close()
 
     def test_a_started_job_records_how_long_it_waited_in_the_queue(self):
         entry = self._handled_start({"label": "w", "queued_at": time.time() - 5})

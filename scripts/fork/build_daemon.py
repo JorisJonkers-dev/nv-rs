@@ -23,8 +23,10 @@ import json
 import os
 import queue
 import secrets
+import select
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -259,8 +261,56 @@ def send_if_connected(stream, message):
     return True
 
 
-def handle(stream, req, config, stats, stop, slot_index=0):
-    """Run one queued request; a worker thread calls this for its slot."""
+def stop_build(proc):
+    """Stop a build and everything it started: the wrappers (flock, the memory cap) and the cargo under them run in
+    the build's own process group, and a wrapper does not pass a signal on."""
+    if proc.poll() is not None:
+        return
+    try:
+        if os.name == "nt":
+            proc.terminate()
+        else:
+            os.killpg(proc.pid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def client_gone(fd):
+    """Whether the client's end of the connection is closed: readable, with nothing to read."""
+    probe = socket.socket(fileno=os.dup(fd))
+    try:
+        return probe.recv(1, socket.MSG_PEEK) == b""
+    except OSError:
+        return True  # reset by the client
+    finally:
+        probe.close()  # closes the duplicate only
+
+
+def watch_client(conn, proc, poll=1.0):
+    """Stop the build when its client goes, even while the build prints nothing (a test that hangs). The client
+    sends nothing after its request, so its socket turns readable only when it closes. Not on Windows, where a
+    socket cannot be duplicated as a file descriptor: there a build stops at its next line of output, as before."""
+    if conn is None or os.name == "nt":
+        return
+    fd = conn.fileno()
+
+    def watch():
+        while proc.poll() is None:
+            try:
+                readable, _, _ = select.select([fd], [], [], poll)
+            except (OSError, ValueError):
+                return  # the connection was closed under the watch: the build has ended
+            if readable:
+                if client_gone(fd):
+                    stop_build(proc)
+                return
+
+    threading.Thread(target=watch, daemon=True).start()
+
+
+def handle(stream, req, config, stats, stop, slot_index=0, conn=None):
+    """Run one queued request; a worker thread calls this for its slot. `conn` is the client's socket, watched so a
+    build whose client has gone is stopped."""
     kind = req.get("kind")
     if kind == "status":
         with STATS_LOCK:
@@ -302,10 +352,11 @@ def handle(stream, req, config, stats, stop, slot_index=0):
         env = config.build_env(os.environ, req.get("env") or {}, slot_index)
         proc = subprocess.Popen(config.command(argv, slot_index), cwd=cwd, env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                text=True, errors="replace", bufsize=1)
+                                text=True, errors="replace", bufsize=1, start_new_session=os.name != "nt")
+        watch_client(conn, proc)
         for line in proc.stdout or ():
             if not send_if_connected(stream, {"kind": "out", "data": line}):
-                proc.terminate()  # nobody reads this build any more: free the slot
+                stop_build(proc)  # nobody reads this build any more: free the slot
                 break
         code = proc.wait()
     except Exception as exc:
@@ -371,7 +422,7 @@ def serve():
             with STATS_LOCK:
                 stats["queued"] -= 1
             try:
-                handle(stream, req, config, stats, stop, slot_index)
+                handle(stream, req, config, stats, stop, slot_index, conn)
             except Exception as exc:  # one request must never end the worker
                 try:
                     print(f"build daemon: request failed: {exc!r}", file=sys.stderr, flush=True)
