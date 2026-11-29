@@ -29,6 +29,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import model_pool  # unique workflow names
+
 COOLDOWN_SECONDS = 900
 CAP = "3G"
 KINDS = ("ordinary", "red")
@@ -114,7 +117,7 @@ def read_verdict(text: str) -> dict[str, Any] | None:
 def request(kind: str, reviewer: Reviewer, diff: str, context: str, workflow: str) -> dict[str, Any]:
     """The gateway request of one read-only review."""
     prompt = (RED if kind == "red" else ORDINARY) + f"\n\nContext: {context}\n\n```diff\n{diff}\n```\n"
-    return {"workflow": workflow, "client": reviewer["client"], "model": reviewer["model"], "mode": "read-only",
+    return {"workflow": model_pool.unique(workflow), "client": reviewer["client"], "model": reviewer["model"], "mode": "read-only",
             "prompt": prompt, "escalate": False}
 
 

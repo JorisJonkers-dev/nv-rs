@@ -310,10 +310,11 @@ class AgentTest(unittest.TestCase):
         (gw / "crates/engine-typed/src").mkdir(parents=True, exist_ok=True)
         (gw / "crates/engine-typed/src/new.rs").write_text("x\n")
         git(gw, "add", "-A")
-        models = []
+        models, names = [], []
 
         def fake(env, payload, sandbox=None):
             models.append(payload["model"])
+            names.append(payload["workflow"])
             if len(models) == 1:
                 return {"status": "failed", "summary": "429 every free deployment is limited; back in 100s"}
             return {"status": "ok", "worktree": str(gw)}
@@ -322,6 +323,7 @@ class AgentTest(unittest.TestCase):
         with mock.patch.object(porting_agent, "gateway", fake):
             self.assertEqual(porting_agent.work(env), 0)
         self.assertEqual(len(set(models)), 2)
+        self.assertEqual(len(set(names)), 2)  # each run its own workflow: an ended one refuses new runs
 
     def test_work_appends_the_previous_failure_to_its_prompt(self):
         failure = Path(self.tmp.name) / "failure.txt"
@@ -439,10 +441,14 @@ class AgentTest(unittest.TestCase):
     def test_probe_parks_failing_models_for_an_hour(self):
         env = dict(self.env, NV_PORT_WORKER_MODELS="free/a-1,free/b-1", NV_PORT_REVIEW_MODELS="free/c-1")
 
+        names = []
+
         def stub(env, payload, sandbox=None):
+            names.append(payload["workflow"])
             return {"status": "failed" if payload["model"] == "free/b-1" else "done"}
 
         outcome = porting_agent.probe(env, runner=stub)
+        self.assertEqual(len(set(names)), 3)
         self.assertEqual(outcome, {"free/a-1": True, "free/b-1": False, "free/c-1": True})
         self.assertEqual(list(porting_agent.cooling(env)), ["free/b-1"])
         order = porting_agent.candidates({**env, "NV_PORT_FAMILY": "x"}, "NV_PORT_WORKER", porting_agent.DEFAULT_WORKER)
