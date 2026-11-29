@@ -66,6 +66,10 @@ POOL = [{"client": "pi-free", "model": "free/a", "family": "fa"},
         {"client": "opencode", "model": "free/c", "family": "fc"}]
 
 
+PAID = [{"client": "pi-vibe", "model": "ds-flash", "family": "ds", "cost_class": "subsidised"},
+        {"client": "pi-go", "model": "ds-flash", "family": "ds", "cost_class": "subsidised"}]
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -262,6 +266,34 @@ class RunPool(Base):
         code, record = self.run_pool(Gateway(), exclude=("fa",))  # all parked or excluded: nothing to run
         self.assertEqual((code, record["class"], record["tries"]), (3, "model-unavailable", []))
 
+    def test_two_routes_of_one_subsidised_model_are_parked_apart(self):
+        self.assertEqual([model_pool.key(e) for e in [*PAID, POOL[0]]], ["pi-vibe:ds-flash", "pi-go:ds-flash", "free/a"])
+        gateway = Gateway(LIMITED, OK)
+        code, record = model_pool.run_pool(PAID, {"workflow": "w"}, self.health, runner=gateway)
+        self.assertEqual(code, 0)
+        self.assertEqual([(r["client"], r["model"]) for r in gateway.requests],
+                         [("pi-vibe", "ds-flash"), ("pi-go", "ds-flash")])
+        self.assertEqual(set(self.health.parked()), {"pi-vibe:ds-flash"})
+        self.assertEqual(record["client"], "pi-go")
+        # the parked route is skipped by its key, the other route runs
+        gateway = Gateway(OK)
+        self.assertEqual(model_pool.run_pool(PAID, {"workflow": "w"}, self.health, runner=gateway)[1]["skipped"],
+                         ["pi-vibe:ds-flash"])
+        self.assertEqual([r["client"] for r in gateway.requests], ["pi-go"])
+
+    def test_every_try_records_its_cost_and_tokens_and_the_record_sums_the_cost(self):
+        tokens = {"input": 5, "output": 7, "cached": 1}
+        gateway = Gateway({**LIMITED, "cost_usd": 0.25}, {**OK, "cost_usd": 0.5, "tokens": tokens})
+        _, record = self.run_pool(gateway)
+        self.assertEqual([(t["cost_usd"], t["tokens"]) for t in record["tries"]], [(0.25, LIMITED["tokens"]), (0.5, tokens)])
+        self.assertEqual(record["cost_usd"], 0.75)
+        # no cost, a flag that is no number, or a zero cost
+        _, record = self.run_pool(Gateway({**OK, "cost_usd": True, "tokens": "many"}))
+        self.assertEqual((record["cost_usd"], record["tries"][0]["cost_usd"], record["tries"][0]["tokens"]),
+                         (None, None, None))
+        _, record = self.run_pool(Gateway({**OK, "cost_usd": 0}))
+        self.assertEqual(record["cost_usd"], 0.0)
+
     def test_a_success_clears_the_models_strikes(self):
         self.health.park("free/a")
         self.clock.now += 400
@@ -276,11 +308,28 @@ class Pool(Base):
         return path
 
     def test_only_free_complete_entries_are_accepted(self):
-        self.assertEqual(model_pool.load_pool(self.write(POOL)), POOL)
+        self.assertEqual(model_pool.load_pool(self.write(POOL), frozenset()), POOL)
         for bad in ([], {"a": 1}, ["x"], [{"client": "c", "model": "m"}],
                     [{**POOL[0], "escalate": True}], [{**POOL[0], "cost_class": "subsidised"}]):
             with self.assertRaises((ValueError, TypeError), msg=bad):
-                model_pool.load_pool(self.write(bad))
+                model_pool.load_pool(self.write(bad), frozenset())
+
+    def test_a_subsidised_entry_needs_its_model_allowed_by_name(self):
+        pool = [PAID[0], POOL[0]]
+        path = self.write(pool)
+        self.assertEqual(model_pool.load_pool(path, frozenset({"ds-flash"})), pool)
+        for allow in (frozenset(), frozenset({"other"})):
+            with self.assertRaises(ValueError):
+                model_pool.load_pool(path, allow)
+        for bad in ({**PAID[0], "cost_class": "paid"}, {**PAID[0], "escalate": True}):
+            with self.assertRaises(ValueError, msg=bad):
+                model_pool.load_pool(self.write([bad]), frozenset({"ds-flash"}))
+        with mock.patch.dict(os.environ, {model_pool.PAID_ENV: "x, ds-flash,,"}):
+            self.assertEqual(model_pool.load_pool(self.write(pool)), pool)
+
+    def test_the_allowlist_joins_the_flag_and_the_environment(self):
+        self.assertEqual(model_pool.allowed_paid(["a"], {model_pool.PAID_ENV: "b, c ,"}), {"a", "b", "c"})
+        self.assertEqual(model_pool.allowed_paid((), {}), frozenset())
 
 
 class Cli(Base):
@@ -304,6 +353,13 @@ class Cli(Base):
         code, _ = self.main("run", "--pool", str(pool), "--request", str(request), "--state", str(self.health.path),
                             runner=Gateway(LIMITED, LIMITED, LIMITED))
         self.assertEqual(code, 3)
+        pool.write_text(json.dumps(PAID[:1]), encoding="utf-8")
+        with mock.patch.dict(os.environ, {model_pool.PAID_ENV: ""}):
+            self.assertEqual(self.main("run", "--pool", str(pool), "--request", str(request), "--state",
+                                       str(self.health.path), runner=Gateway(OK))[0], 2)
+            code, text = self.main("run", "--pool", str(pool), "--request", str(request), "--state",
+                                   str(self.health.path), "--allow-paid", "ds-flash", runner=Gateway(OK))
+        self.assertEqual((code, json.loads(text)["client"]), (0, "pi-vibe"))
 
     def test_status_park_and_clear(self):
         state = ["--state", str(self.health.path)]

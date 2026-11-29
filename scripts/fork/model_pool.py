@@ -3,7 +3,7 @@
 """The factory's model pool: one health table on disk, parked providers, and a run that moves on instead of retrying.
 
     python3 -I scripts/fork/model_pool.py run --pool POOL.json --request REQ.json [--state HEALTH.json]
-        [--timeout 900] [--out RESULT.json] [--exclude-family F]...
+        [--timeout 900] [--out RESULT.json] [--exclude-family F]... [--allow-paid MODEL]...
     python3 -I scripts/fork/model_pool.py status [--state HEALTH.json]
     python3 -I scripts/fork/model_pool.py park MODEL [--seconds N] [--reason TEXT] [--state HEALTH.json]
     python3 -I scripts/fork/model_pool.py clear [MODEL] [--state HEALTH.json]
@@ -28,9 +28,12 @@ unreadable table is an empty one. Every park and clear holds the table's lock fi
 read-modify-write, so concurrent runs never lose an update; a reader needs no lock, since the rename is atomic.
 Its entries are keyed by model id; an older table of `{model: until}` numbers is read as one strike each.
 
-The pool is a JSON list of `{client, model, family}` entries of the free cost class. `run` writes the chosen client and
-model into the request and forces `escalate` to false; it refuses a pool or a request that names a cost or asks to
-escalate. The gateway command is `capped 3G model-gateway` (NV_MODEL_GATEWAY_CMD overrides it, split like a shell
+The pool is a JSON list of `{client, model, family}` entries of the free cost class, in the order they are tried. An
+entry may carry `cost_class: "subsidised"` only when its model is allowed by name (`--allow-paid MODEL`, repeatable, or
+NV_POOL_ALLOW_PAID, comma-separated); any other cost class is refused. A subsidised entry is kept in the health table
+as `client:model`, so two routes of one model are parked apart. `run` writes the chosen client and model into the
+request and forces `escalate` to false; it refuses a pool entry or a request that asks to escalate. Every try records
+the gateway's `cost_usd` and `tokens` (null when absent) and the record sums `cost_usd`. The gateway command is `capped 3G model-gateway` (NV_MODEL_GATEWAY_CMD overrides it, split like a shell
 would). Exit status of `run`: 0 when a try ended `ok`, 3 when every model was unavailable (or parked), 4 when the
 gateway refused the run as `infra` (a workflow that already ended), 1 otherwise, 2 for a usage error. Every try runs
 under a workflow name of its own (`unique`), because the gateway refuses a run that names an ended workflow.
@@ -222,7 +225,24 @@ def run_gateway(argv: list[str], timeout: float) -> tuple[int, str, bool]:
     return done.returncode, done.stdout, False
 
 
-def load_pool(path: str | Path) -> list[Entry]:
+PAID_ENV = "NV_POOL_ALLOW_PAID"
+
+
+def allowed_paid(names: list[str] | tuple[str, ...] = (), env: dict[str, str] | None = None) -> frozenset[str]:
+    """The subsidised models allowed by name: the flag's and NV_POOL_ALLOW_PAID's (comma-separated)."""
+    value = (os.environ if env is None else env).get(PAID_ENV, "")
+    return frozenset([*names, *(n.strip() for n in value.split(",") if n.strip())])
+
+
+def key(entry: Entry) -> str:
+    """The entry's health-table key: the model id, or `client:model` for a subsidised route."""
+    if entry.get("cost_class", "free") == "free":
+        return str(entry["model"])
+    return f"{entry['client']}:{entry['model']}"
+
+
+def load_pool(path: str | Path, allow_paid: frozenset[str] | None = None) -> list[Entry]:
+    allow = allowed_paid() if allow_paid is None else allow_paid
     data: Any = json.loads(Path(path).read_text(encoding="utf-8"))
     if not isinstance(data, list) or not data:
         raise ValueError("the pool is a non-empty JSON list of {client, model, family}")
@@ -233,8 +253,10 @@ def load_pool(path: str | Path) -> list[Entry]:
         entry = cast(Entry, item)
         if not all(isinstance(entry.get(k), str) and entry.get(k) for k in ("client", "model", "family")):
             raise ValueError(f"a pool entry needs client, model and family: {entry!r}")
-        if entry.get("escalate") or entry.get("cost_class", "free") != "free":
-            raise ValueError(f"only free entries that never escalate belong in the pool: {entry['model']}")
+        cost = entry.get("cost_class", "free")
+        if entry.get("escalate") or not (cost == "free" or (cost == "subsidised" and entry["model"] in allow)):
+            raise ValueError(f"only free entries, or subsidised ones allowed by name, that never escalate belong in "
+                             f"the pool: {entry['model']}")
         pool.append(entry)
     return pool
 
@@ -244,15 +266,17 @@ def run_pool(pool: list[Entry], request: dict[str, Any], health: Health, timeout
              ) -> tuple[int, dict[str, Any]]:
     """Try the healthy models in pool order; returns (exit status, record)."""
     if request.get("escalate"):
-        raise ValueError("the request asks to escalate; the pool only runs free models")
+        raise ValueError("the request asks to escalate; the pool never escalates")
     parked = health.parked()
     tries: list[dict[str, Any]] = []
     record: dict[str, Any] = {"tries": tries, "model": None, "client": None, "family": None, "class": None,
-                              "result": None, "skipped": sorted(m["model"] for m in pool if m["model"] in parked)}
+                              "result": None, "cost_usd": None,
+                              "skipped": sorted(key(m) for m in pool if key(m) in parked)}
     workdir = workdir or health.path.parent
     workdir.mkdir(parents=True, exist_ok=True)
     for entry in pool:
-        if entry["model"] in parked or entry["family"] in exclude:
+        name = key(entry)
+        if name in parked or entry["family"] in exclude:
             continue
         payload = {**request, "client": entry["client"], "model": entry["model"], "escalate": False,
                    "time_limit_s": int(timeout), "workflow": unique(str(request.get("workflow", "")))}
@@ -275,19 +299,25 @@ def run_pool(pool: list[Entry], request: dict[str, Any], health: Health, timeout
             result = (cast(dict[str, Any], parsed) if isinstance(parsed, dict)
                       else {"status": "error", "code": "unparsable", "message": f"exit {code}: {out.strip()[-300:]}"})
             kind, reason = classify(result, str(request.get("mode", "")))
+        cost = result.get("cost_usd")
+        cost = float(cost) if isinstance(cost, (int, float)) and not isinstance(cost, bool) else None
+        tokens = result.get("tokens")
         tries.append({"model": entry["model"], "client": entry["client"], "family": entry["family"],
-                      "class": kind, "seconds": seconds, "reason": reason})
+                      "class": kind, "seconds": seconds, "reason": reason, "cost_usd": cost,
+                      "tokens": tokens if isinstance(tokens, dict) else None})
+        if cost is not None:
+            record["cost_usd"] = (record["cost_usd"] or 0.0) + cost
         record.update(model=entry["model"], client=entry["client"], family=entry["family"], result=result)
         record["class"] = kind
         if kind == "ok":
-            health.clear(entry["model"])
+            health.clear(name)
             return 0, record
         if kind in ("model-unavailable", "model-no-change"):
             # a model that answers without changing anything is as unhealthy as one that does not answer
-            health.park(entry["model"], kind, reason, client=entry["client"])
+            health.park(name, kind, reason, client=entry["client"])
             continue  # never retried in place: the next healthy model
         if kind == "model-timeout":
-            health.park(entry["model"], kind, reason, client=entry["client"])
+            health.park(name, kind, reason, client=entry["client"])
         return (4 if kind == "infra" else 1), record
     if not tries:
         record["class"] = "model-unavailable"
@@ -309,6 +339,7 @@ def main(argv: list[str] | None = None, runner: Runner = run_gateway, out: Any =
     go.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT)
     go.add_argument("--out")
     go.add_argument("--exclude-family", action="append", default=[])
+    go.add_argument("--allow-paid", action="append", default=[], help="a subsidised model the pool may run")
     sub.add_parser("status", parents=[shared])
     stop = sub.add_parser("park", parents=[shared])
     stop.add_argument("model")
@@ -335,7 +366,7 @@ def main(argv: list[str] | None = None, runner: Runner = run_gateway, out: Any =
         request: Any = json.loads(Path(args.request).read_text(encoding="utf-8"))
         if not isinstance(request, dict):
             raise TypeError("the request is a JSON object")
-        code, record = run_pool(load_pool(args.pool), cast(dict[str, Any], request), health, args.timeout,
+        code, record = run_pool(load_pool(args.pool, allowed_paid(args.allow_paid)), cast(dict[str, Any], request), health, args.timeout,
                                 tuple(args.exclude_family), runner)
     except (OSError, ValueError, TypeError) as exc:
         print(f"model_pool: {exc}", file=sys.stderr)

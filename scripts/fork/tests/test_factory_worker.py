@@ -383,6 +383,19 @@ class Pool(Base):
         fw.model_pool.Health(self.config.health).park("free/m", seconds=600)
         self.assertGreater(worker.until_healthy(), 500)
 
+    def test_an_allowed_subsidised_route_runs_and_its_park_counts_by_route(self):
+        paid = {"client": "pi-vibe", "model": "ds-flash", "family": "ds", "cost_class": "subsidised"}
+        self.config.pool.write_text(json.dumps([paid]), encoding="utf-8")
+        worker = self.worker(Stand(), None)
+        with mock.patch.dict(os.environ, {fw.model_pool.PAID_ENV: ""}), self.assertRaises(ValueError):
+            worker.pool_step({"workflow": "w"})
+        worker.config.allow_paid = ("ds-flash",)
+        with mock.patch.object(fw.model_pool, "run_pool", return_value=(0, {"class": "ok"})) as run_pool:
+            worker.pool_step({"workflow": "w"})
+        self.assertEqual(run_pool.call_args.args[0], [paid])
+        fw.model_pool.Health(self.config.health).park("pi-vibe:ds-flash", seconds=600)
+        self.assertGreater(worker.until_healthy(), 500)
+
 
 class Commands(Base):
     def tasks_file(self, *addresses):
@@ -454,6 +467,10 @@ class Commands(Base):
                          (2, 3, 660, 180))
         self.assertEqual(fw.main(["tick", *args, "--no-full"], out=io.StringIO(), worker_factory=factory), 0)
         self.assertFalse(seen[1].full)
+        self.assertEqual(seen[0].allow_paid, ())
+        self.assertEqual(fw.main(["run", *args, "--allow-paid", "ds-flash"], out=io.StringIO(),
+                                 worker_factory=factory), 0)
+        self.assertEqual(seen[2].allow_paid, ("ds-flash",))
         self.assertEqual(fw.main(["run", "--tasks", "/nowhere", "--pool", "p"], worker_factory=factory), 2)
 
     def test_the_script_runs_as_a_command(self):

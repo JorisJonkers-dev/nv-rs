@@ -10,7 +10,7 @@ is dispatched (its size, and never an address of the frozen benchmark). Per task
 
 1. a worktree from `--base` (default origin/fork) under `--worktrees`, and a history-free export of the same tree for
    the model's write run, so the run never touches the clone;
-2. the model pool (`model_pool.run_pool`, free models only) runs the implementer prompt (`factory_queue.py prompt` plus
+2. the model pool (`model_pool.run_pool`: free models, and subsidised ones allowed by name) runs the implementer prompt (`factory_queue.py prompt` plus
    the task) in the export; a round where no model was available does not use up an attempt (up to
    `--unavailable-waits` such rounds, each waiting for the first parked model to come back);
 3. the run's change is applied to the worktree, formatted (`porting_agent.format_rust`), its divergence declared
@@ -126,6 +126,7 @@ class Config:
     verify_timeout: int = VERIFY_TIMEOUT
     unavailable_waits: int = UNAVAILABLE_WAITS
     full: bool = True
+    allow_paid: tuple[str, ...] = ()  # subsidised models the pool may run (with NV_POOL_ALLOW_PAID's)
     checkout: Path = REPO  # where the selector reads the sources and the benchmark set
     verifier_work: Path = field(default_factory=lambda: Path.home() / ".cache" / "nv-workers" / "verifier")
 
@@ -248,15 +249,16 @@ class Worker:
         self.running = 0
 
     def pool_step(self, request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-        """One request through the free model pool."""
-        pool = model_pool.load_pool(self.config.pool)
+        """One request through the model pool."""
+        pool = model_pool.load_pool(self.config.pool, model_pool.allowed_paid(self.config.allow_paid))
         return model_pool.run_pool(pool, request, model_pool.Health(self.config.health),
                                    timeout=self.config.model_timeout, workdir=self.config.work)
 
     def until_healthy(self) -> float:
         """Seconds until the first parked model of the pool is back, between 30 and 900."""
         parked = model_pool.Health(self.config.health).parked()
-        names = {e["model"] for e in model_pool.load_pool(self.config.pool)}
+        names = {model_pool.key(e) for e in model_pool.load_pool(self.config.pool,
+                                                                  model_pool.allowed_paid(self.config.allow_paid))}
         back = [until for model, until in parked.items() if model in names]
         return max(30.0, min(900.0, min(back) - time.time())) if back else 30.0
 
@@ -410,6 +412,7 @@ class Worker:
             entry["model_seconds"] = round(time.time() - started, 1)
             tries = cast(list[dict[str, Any]], pool.get("tries") or [])
             entry["model"] = pool.get("model")
+            entry["cost_usd"] = pool.get("cost_usd")
             entry["tries"] = [{k: t.get(k) for k in ("model", "class", "seconds", "reason")} for t in tries]
             last = str(pool.get("class") or (tries[-1]["class"] if tries else "model-unavailable"))
             if tries and str(tries[-1].get("reason") or "").startswith(("invalid-input", "policy-refused")):
@@ -564,12 +567,14 @@ def main(argv: list[str] | None = None, out: Any = sys.stdout, worker_factory: C
     parser.add_argument("--lab-timeout", type=int, default=LAB_TIMEOUT)
     parser.add_argument("--unavailable-waits", type=int, default=UNAVAILABLE_WAITS)
     parser.add_argument("--no-full", action="store_true", help="skip the whole-suite run of an accepted attempt")
+    parser.add_argument("--allow-paid", action="append", default=[], help="a subsidised model the pool may run")
     args = parser.parse_args(argv)
     work = Path(args.work)
     config = Config(repo=Path(args.repo), worktrees=Path(args.worktrees), work=work, pool=Path(args.pool),
                     health=Path(args.health), log=Path(args.log) if args.log else work / "worker-log.jsonl",
                     base=args.base, n_impl=args.n_impl, attempts=args.attempts, model_timeout=args.model_timeout,
-                    lab_timeout=args.lab_timeout, unavailable_waits=args.unavailable_waits, full=not args.no_full)
+                    lab_timeout=args.lab_timeout, unavailable_waits=args.unavailable_waits, full=not args.no_full,
+                    allow_paid=tuple(args.allow_paid))
     try:
         tasks = load_tasks(Path(args.tasks))
         worker = worker_factory(config)
