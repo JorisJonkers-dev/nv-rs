@@ -443,6 +443,66 @@ file is kept) and reloads the user manager; it enables nothing unless given `--e
 - `nv-factory-summary.timer` (08:00) runs `factory_service.py summary`: accepted, rejected, retries, blocked attempts with
   their first feedback line, the queue and the disk, written to `~/.local/state/nv-factory/summary/DATE.txt`.
 
+## The worker
+
+`scripts/fork/factory_worker.py` drives real port tasks through the factory, from a sized task to a verified attempt.
+
+```sh
+python3 -I scripts/fork/port_tasks.py list --limit 20 > tasks.jsonl
+python3 -I scripts/fork/factory_worker.py run --tasks tasks.jsonl --pool POOL.json --work ~/.cache/nv-workers/worker
+```
+
+For each task:
+
+1. `port_tasks.py check` sizes it again and refuses an address of the frozen benchmark.
+2. The worker makes a worktree from `--base` (default `origin/fork`) and a one-commit export of the same tree, so the
+   model's write run never touches the clone.
+3. The free model pool (`model_pool.py`) runs the implementer prompt in the export. A round in which no model was
+   available does not use up an attempt; the worker waits for the first parked model to come back, at most
+   `--unavailable-waits` times.
+4. The run's change is applied to the worktree, formatted with rustfmt, its divergence declared (`port_divergence.py`)
+   and committed. Only source changes are committed, so a stray file stays untracked for the gate to name.
+5. `factory_queue.py submit` and `verify --lab-timeout` judge the attempt. A rejection's lines go into the next
+   prompt, and the next attempt starts from the model's own code. An accepted attempt runs the whole suite once
+   (`verify --full`) and keeps its branch `factory/port-ADDRESS-TOKEN`.
+6. The export, the worktree, its kept verifier target and (unless accepted) its branch are removed. A container, a
+   sandbox or a target the task leaves behind makes the task fail as `infra`.
+
+Every attempt gets one class: `ok`, `model-wrong`, `model-unavailable`, `model-timeout` or `infra`. `infra` covers a
+verdict the queue cannot read, a diff that does not apply, and feedback with a home path, a summary line or no place.
+A task is clean when no attempt is `infra`. The log (`--log`, default `WORK/worker-log.jsonl`) has one JSON line per
+task: the stage times (queue wait, model, verify), every attempt, the outcome and the disk before and after.
+
+The defaults are the shakedown's measurements:
+
+| Option | Default | Why |
+| --- | --- | --- |
+| `--n-impl` | 2 | The verifier was busy 6% of the time. Three writers at once made the free providers refuse more often (the unavailable share went from 0.17 to over 0.4), and three runs of one model at once all timed out. |
+| `--model-timeout` | 660 s | Successful write runs took 291 to 584 s. Every run that timed out ran to the limit, so a shorter limit costs nothing. |
+| `--lab-timeout` | 180 s | The longest per-attempt lab run took 123 s. |
+| `--attempts` | 3 | |
+| `--unavailable-waits` | 4 | |
+
+Verification goes wherever the build daemon's variables send cargo. For the sandboxed verifier, start the daemon with
+its own directory and `NV_BUILD_CARGO` naming `verifier.py cargo`:
+
+```sh
+export NV_BUILD_DAEMON_DIR=~/.cache/nv-workers/sandbox-daemon NV_BUILD_SLOTS=1 NV_BUILD_MEM=2G NV_BUILD_JOBS=4
+export NV_BUILD_LOCK=~/.cache/nv-workers/cargo-sandbox.lock NV_BUILD_WRAPPER=
+export NV_BUILD_CARGO="env DOCKER_HOST=$DOCKER_HOST python3 -I $REPO/scripts/fork/verifier.py cargo \
+  --seed ~/.cache/cargo-targets/nv-rs-shared --seed-lock ~/.cache/nv-workers/cargo.lock --timeout 300 --"
+```
+
+`tick` is one round for the service: the next `--n-impl` tasks that are not in the done list (`--state`, default
+`WORK/done.txt`). It prints `null` when no task is left and exits 3 when no model could take any task, so
+`factory_service.py` backs off. To run the factory end to end as a service, set
+
+```sh
+NV_FACTORY_TICK="python3 -I $REPO/scripts/fork/factory_worker.py tick --tasks TASKS.jsonl --pool POOL.json --work WORK"
+```
+
+in `~/.config/nv-factory/env`, along with the daemon variables above.
+
 ## Claims across machines
 
 `scripts/fork/factory_claims.py` is a `NV_PORT_CLAIM_CMD` command (`acquire`, `renew`, `release`, `list`, with the

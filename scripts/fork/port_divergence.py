@@ -77,8 +77,9 @@ def append(path: Path, lines: list[str]) -> None:
     path.write_text(text + "".join(line + "\n" for line in lines), encoding="utf-8")
 
 
-def declare(root: str | Path, base: str, addresses: list[str]) -> dict[str, Any]:
-    """Declare the worktree's changes against `base`; what was added."""
+def declare(root: str | Path, base: str, addresses: list[str], only: list[str] | None = None) -> dict[str, Any]:
+    """Declare the worktree's changes against `base`; what was added. `only` limits it to those paths (the files the
+    worker commits), so a stray file is never declared."""
     root = Path(root)
     wanted = sorted({normalise(a) for a in addresses})
     if not wanted:
@@ -89,7 +90,7 @@ def declare(root: str | Path, base: str, addresses: list[str]) -> dict[str, Any]
     declared: list[str] = []
     overlay: list[str] = []
     for name in changed_files(root, base):
-        if covered(name, listed):
+        if covered(name, listed) or (only is not None and name not in only):
             continue
         at_base = git(root, "cat-file", "-e", f"{base}:{name}")[0] == 0
         (declared if at_base else overlay).append(name)

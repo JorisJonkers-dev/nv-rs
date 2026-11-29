@@ -1,0 +1,397 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Tests of the factory's worker (scripts/fork/factory_worker.py).
+
+Run: python3 -I scripts/fork/tests/test_factory_worker.py
+Real git in temporary repositories; the model pool, the queue's verification, docker and sbx are stand-ins.
+"""
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+
+import factory_worker as fw
+
+ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "t",
+       "GIT_COMMITTER_EMAIL": "t@example.invalid", "PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/")}
+TRANSLATION = "crates/engine-gamebryo/src/units/thing.rs"
+TASK = {"address": "00a00020", "function": "small_one", "name": "Thing::Small", "translation": TRANSLATION,
+        "translation_line": 3, "family": "things", "lines": 5, "insns": 12}
+
+
+def git(cwd, *args):
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True, env=ENV).stdout
+
+
+def make_clone(root):
+    """A repository standing in for nv-rs: a translation, a typed sibling, the suite, the fork's lists."""
+    files = {TRANSLATION: "// Translated from 00a00010\npub fn typed_one() {}\n// Translated from 00a00020\n"
+                          "pub fn small_one() {}\n",
+             "crates/engine-typed/src/thing.rs": "// Typed from 00a00010\npub fn typed_one() {}\n",
+             "crates/engine-typed/src/other.rs": "// Typed from 00b00000\npub fn elsewhere() {}\n",
+             "crates/engine/tests/typed_things.rs": "#[test]\nfn t() {}\n",
+             "scripts/fork/factory_queue.py": "# stand-in\n",
+             ".fork/overlay-paths": "# fork only\n", "docs/a.md": "a\n"}
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text, encoding="utf-8")
+    git(root, "init", "-q", "-b", "fork")
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "base")
+    return root
+
+
+class Stand:
+    """The outside world of one worker: real git and tar, scripted verification, docker and sbx."""
+
+    def __init__(self, verdicts=(), containers="", boxes="No sandboxes found\n", leak=False):
+        self.verdicts, self.containers, self.boxes, self.leak = list(verdicts), containers, boxes, leak
+        self.calls, self.tree = [], ""
+
+    def __call__(self, argv, cwd=None, env=None, timeout=None, input=None):
+        argv = [str(a) for a in argv]
+        self.calls.append(argv)
+        if argv[0] == "git":
+            if "worktree" in argv and argv[argv.index("worktree") + 1] == "add":
+                self.tree = argv[argv.index("worktree") + 3]
+            return fw.sh(argv, cwd, ENV, timeout, input)
+        if argv[:2] == ["docker", "ps"]:
+            return 0, self.containers + (f"nv-rs-verifier-1 {self.tree}\n" if self.leak else "")
+        if argv[:2] == ["sbx", "ls"]:
+            return 0, self.boxes + (f"mg-1 shell running {self.tree}\n" if self.leak else "")
+        if argv[-2:-1] == ["--root"] or "drop" in argv:
+            return 0, '{"dropped": false}'
+        if "submit" in argv:
+            queue = Path(argv[argv.index("--queue") + 1])
+            queue.mkdir(parents=True, exist_ok=True)
+            (queue / "attempt.json").write_text("{}", encoding="utf-8")
+            return 0, "{}"
+        if "verify" in argv:
+            answer = self.verdicts.pop(0) if self.verdicts else {"state": "accepted"}
+            return (124, "") if answer == "timeout" else (0, answer if isinstance(answer, str) else
+                                                            "noise\n" + json.dumps(answer))
+        return 0, ""
+
+
+class Model:
+    """The model pool: each answer is a class, or a callable that edits the export and returns its worktree."""
+
+    def __init__(self, *answers):
+        self.answers, self.requests = list(answers), []
+
+    def __call__(self, request):
+        self.requests.append(request)
+        answer = self.answers.pop(0)
+        if callable(answer):
+            return 0, {"class": "ok", "model": "free/m", "tries": [{"model": "free/m", "class": "ok", "seconds": 1}],
+                       "result": {"status": "ok", "worktree": str(answer(request))}}
+        code = {"model-unavailable": 3, "model-no-change": 1}.get(answer, 1)
+        result = {"status": "ok", "staged_files": []} if answer == "ok-empty" else {}
+        return code, {"class": "ok" if answer == "ok-empty" else answer, "model": "free/m", "result": result,
+                      "tries": [{"model": "free/m", "class": answer, "seconds": 1}]}
+
+
+def edit(text, name="crates/engine-typed/src/thing.rs"):
+    """A model answer: a gateway worktree of the export at the request's base with `name` changed."""
+    def change(request):
+        gw = Path(tempfile.mkdtemp())
+        shutil.rmtree(gw)
+        subprocess.run(["git", "clone", "-q", "--branch", request["base"], request["repo"], str(gw)], check=True,
+                       capture_output=True, env=ENV)
+        (gw / name).write_text(text, encoding="utf-8")
+        return gw
+    return change
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = Path(self.tmp.name)
+        self.clone = make_clone(base / "clone")
+        (base / "trees").mkdir()
+        self.config = fw.Config(repo=self.clone, worktrees=base / "trees", work=base / "work", pool=base / "pool.json",
+                                health=base / "health.json", log=base / "work" / "log.jsonl", base="fork",
+                                verifier_work=base / "verifier")
+        (base / "pool.json").write_text(json.dumps([{"client": "c", "model": "free/m", "family": "f"}]),
+                                        encoding="utf-8")
+        check = mock.patch.object(fw.port_tasks, "main", side_effect=self.selector)
+        check.start()
+        self.addCleanup(check.stop)
+        prompt = mock.patch.object(fw.factory_queue, "implementer_prompt",
+                                   side_effect=lambda root, family, feedback: f"RULES {family} {feedback}\n")
+        prompt.start()
+        self.addCleanup(prompt.stop)
+        self.refused = set()
+
+    def selector(self, argv, root, out):
+        address = argv[-1]
+        if address in self.refused:
+            print(json.dumps({"address": address, "refused": "in the frozen benchmark set"}), file=out)
+            return 1
+        print(json.dumps({**TASK, "address": address}), file=out)
+        return 0
+
+    def worker(self, stand, model, **kw):
+        return fw.Worker(self.config, runner=stand, model=model, sleep=lambda s: None, memory=lambda: 40.0, env=ENV,
+                         **kw)
+
+    def log(self):
+        return [json.loads(line) for line in self.config.log.read_text(encoding="utf-8").splitlines()]
+
+
+class Pieces(Base):
+    def test_the_task_text_names_the_function_its_siblings_and_the_rules_of_a_test(self):
+        text = fw.task_head(TASK, ["crates/engine-typed/src/thing.rs"])
+        for needed in ("00a00020", "small_one", "Thing::Small", f"{TRANSLATION}:3", "typed_things.rs",
+                       "crates/engine-typed/src/thing.rs", "0x00a0_0020", "e.map(addr, len)", "e.mem.alloc"):
+            self.assertIn(needed, text)
+        self.assertIn("the family's typed module", fw.task_head({**TASK, "name": ""}, []))
+
+    def test_siblings_are_the_typed_sources_of_the_same_translation_file(self):
+        self.assertEqual(fw.typed_siblings(self.clone, TASK), ["crates/engine-typed/src/thing.rs"])
+
+    def test_feedback_with_a_home_path_a_summary_or_no_place_is_a_harness_fault(self):
+        good = ["clippy crates/a.rs:3: error: x -> fix: y", "fmt crates/b.rs:1: not formatted -> fix: z"]
+        self.assertEqual(fw.feedback_problems(good), [])
+        bad = fw.feedback_problems(["diff /home/u/x.rs:1: y",
+                                    ("clippy a.rs: could not compile `x` due to 2 previous errors"), "diff no place"])
+        self.assertEqual([p.split(":")[0] for p in bad], ["home path", "no file", "summary line", "no file", "no file"])
+
+    def test_the_class_of_a_verdict(self):
+        self.assertEqual(fw.verdict_class({"state": "accepted"}), ("ok", ""))
+        self.assertEqual(fw.verdict_class({"state": "retry", "infra": 0, "feedback": ["diff a.rs:3: x"]}),
+                         ("model-wrong", ""))
+        self.assertEqual(fw.verdict_class({"state": "retry", "feedback": ["diff /tmp/a.rs:3: x"]})[0], "infra")
+        self.assertEqual(fw.verdict_class({"state": "queued", "infra": 1, "history": ["no-verdict"]})[0], "infra")
+        self.assertEqual(fw.verdict_class({"state": "retry", "feedback": "not a list"})[0], "infra")
+
+    def test_a_diff_is_read_from_the_run_worktree_or_its_branch_or_is_empty(self):
+        export = fw.export_repo(self.clone, Path(self.tmp.name) / "export", "fork")
+        gw = edit("changed\n")({"base": "main", "repo": str(export)})
+        self.assertIn("+changed", fw.gateway_diff({"worktree": str(gw)}, export, "main"))
+        git(gw, "checkout", "-q", "-b", "run")
+        git(gw, "commit", "-qam", "run")
+        git(export, "fetch", "-q", str(gw), "run:run")
+        self.assertIn("+changed", fw.gateway_diff({"worktree": "/nowhere", "branch": "run"}, export, "main"))
+        self.assertEqual(fw.gateway_diff({}, export, "main"), "")
+
+    def test_an_attempt_is_formatted_declared_and_committed_with_sources_only(self):
+        tree = Path(self.tmp.name) / "tree"
+        git(self.clone, "worktree", "add", "-q", str(tree), "-b", "t", "fork")
+        (tree / "crates/engine-typed/src/thing.rs").write_text("pub fn a( ) {}\n", encoding="utf-8")
+        (tree / "crates/engine-typed/src/new_part.rs").write_text("pub fn b() {}\n", encoding="utf-8")
+        (tree / "notes.partial").write_text("x", encoding="utf-8")
+        head = git(tree, "rev-parse", "HEAD").strip()
+        with mock.patch.object(fw.porting_agent, "format_rust", return_value=["crates/engine-typed/src/thing.rs"]):
+            got = fw.commit_attempt(tree, head, "00a00020", 1)
+        self.assertEqual(got["formatted"], ["crates/engine-typed/src/thing.rs"])
+        self.assertEqual(got["declared"], ["crates/engine-typed/src/thing.rs"])
+        self.assertEqual(got["overlay"], ["crates/engine-typed/src/new_part.rs"])
+        committed = git(tree, "show", "--name-only", "--format=", "HEAD").split()
+        self.assertIn(".fork/allowed-divergence.d/port-00a00020", committed)
+        self.assertIn("crates/engine-typed/src/new_part.rs", committed)
+        self.assertEqual(git(tree, "status", "--porcelain").strip(), "?? notes.partial")  # left for the gate
+
+    def test_an_attempt_that_only_edits_is_committed_too(self):
+        tree = Path(self.tmp.name) / "tree2"
+        git(self.clone, "worktree", "add", "-q", str(tree), "-b", "t2", "fork")
+        (tree / "crates/engine-typed/src/thing.rs").write_text("pub fn a() {}\n", encoding="utf-8")
+        head = git(tree, "rev-parse", "HEAD").strip()
+        self.assertEqual(fw.commit_attempt(tree, head, "00a00020", 2)["overlay"], [])
+        self.assertEqual(git(tree, "status", "--porcelain"), "")
+        self.assertEqual(fw.commit_attempt(tree, head, "00a00020", 3)["formatted"], [])  # nothing left: an empty commit
+
+    def test_a_base_that_does_not_exist_ends_the_task_as_infra(self):
+        self.config.base = "no-such-ref"
+        record = self.worker(Stand(), Model()).run_task(TASK)
+        self.assertEqual([a["class"] for a in record["attempts"]], ["infra"])
+        self.assertIn("rev-parse", record["attempts"][0]["detail"])
+
+    def test_sh_reports_a_timeout_and_a_missing_program(self):
+        self.assertEqual(fw.sh([sys.executable, "-c", "print('x')"]), (0, "x\n"))
+        self.assertEqual(fw.sh([sys.executable, "-c", "import time; time.sleep(5)"], timeout=0.2)[0], 124)
+        self.assertEqual(fw.sh(["no-such-program-anywhere"])[0], 127)
+        with self.assertRaises(fw.WorkerError):
+            fw.git(self.clone, "rev-parse", "no-such-ref")
+
+    def test_memory_is_read_from_the_kernel(self):
+        self.assertGreaterEqual(fw.available_gb(), 0.0)
+        with mock.patch.object(fw.Path, "read_text", side_effect=OSError):
+            self.assertEqual(fw.available_gb(), 0.0)
+        with mock.patch.object(fw.Path, "read_text", return_value="MemTotal: 1 kB\n"):
+            self.assertEqual(fw.available_gb(), 0.0)
+
+
+class Tasks(Base):
+    def test_a_rejected_attempt_feeds_the_next_and_an_accepted_one_keeps_its_branch(self):
+        stand = Stand([{"state": "retry", "infra": 0, "feedback": ["diff crates/engine/tests/typed_things.rs:2: x"]},
+                       {"state": "accepted"}, {"state": "accepted"}])
+        model = Model(edit("pub fn one() {}\n"), edit("pub fn two() {}\n"))
+        record = self.worker(stand, model).run_task(TASK)
+        self.assertEqual(([a["class"] for a in record["attempts"]], record["outcome"], record["clean"]),
+                         (["model-wrong", "ok"], "accepted", True))
+        self.assertIn("typed_things.rs:2", model.requests[1]["prompt"])  # the verifier's lines reach the retry
+        self.assertEqual(model.requests[1]["base"], "attempt-1")  # the retry edits its own code
+        self.assertEqual(record["full_suite"]["state"], "accepted")
+        self.assertIn(record["port_branch"], git(self.clone, "branch", "--list", "factory/port-*"))
+        self.assertEqual(git(self.clone, "worktree", "list").count("factory-00a00020"), 0)
+        self.assertEqual(self.log()[-1]["address"], "00a00020")
+        verify = [c for c in stand.calls if "verify" in c]
+        self.assertIn("--lab-timeout", verify[0])
+        self.assertIn("--full", verify[-1])
+
+    def test_unavailable_rounds_use_no_attempt_and_timeouts_and_empty_runs_do(self):
+        self.config.attempts, self.config.unavailable_waits = 3, 1
+        model = Model("model-unavailable", "model-timeout", "ok-empty", "model-unavailable", "model-error")
+        record = self.worker(Stand(), model).run_task(TASK)
+        self.assertEqual([a["class"] for a in record["attempts"]],
+                         ["model-unavailable", "model-timeout", "model-wrong", "model-unavailable"])
+        self.assertTrue(record["clean"])
+        self.assertEqual(record["outcome"], "rejected")
+        self.assertNotIn("factory/port-00a00020", git(self.clone, "branch"))
+
+    def test_a_model_error_counts_as_a_wrong_attempt(self):
+        self.config.attempts = 1
+        record = self.worker(Stand(), Model("model-error")).run_task(TASK)
+        self.assertEqual(record["attempts"][0]["detail"], "model-error")
+
+    def test_harness_faults_end_the_task_as_infra(self):
+        for verdict in ("timeout", "not json at all", {"state": "retry", "feedback": ["diff /home/x/a.rs:1: y"]}):
+            self.config.attempts = 2
+            record = self.worker(Stand([verdict]), Model(edit("x\n"), edit("y\n"))).run_task(TASK)
+            self.assertEqual([a["class"] for a in record["attempts"]], ["infra"], verdict)
+            self.assertFalse(record["clean"])
+        record = self.worker(Stand(), Model("infra")).run_task(TASK)
+        self.assertEqual([a["class"] for a in record["attempts"]], ["infra"])
+
+    def test_a_submit_failure_or_an_attempt_that_does_not_apply_is_infra(self):
+        class NoSubmit(Stand):
+            def __call__(self, argv, cwd=None, env=None, timeout=None, input=None):
+                if "submit" in [str(a) for a in argv]:
+                    return 2, "factory_queue: no"
+                return super().__call__(argv, cwd, env, timeout, input)
+
+        record = self.worker(NoSubmit(), Model(edit("x\n"))).run_task(TASK)
+        self.assertEqual(record["attempts"][0]["detail"][:24], "verify state submit-fail")
+
+        class NoApply(Stand):
+            def __call__(self, argv, cwd=None, env=None, timeout=None, input=None):
+                if [str(a) for a in argv][:2] == ["git", "apply"] and "export" not in str(cwd):
+                    return 1, "patch does not apply"
+                return super().__call__(argv, cwd, env, timeout, input)
+
+        record = self.worker(NoApply(), Model(edit("x\n"))).run_task(TASK)
+        self.assertIn("does not apply to the worktree", record["attempts"][-1]["detail"])
+
+        class NoExport(Stand):
+            def __call__(self, argv, cwd=None, env=None, timeout=None, input=None):
+                if [str(a) for a in argv][:2] == ["git", "apply"] and "export" in str(cwd):
+                    return 1, "no"
+                return super().__call__(argv, cwd, env, timeout, input)
+
+        record = self.worker(NoExport(), Model(edit("x\n"))).run_task(TASK)
+        self.assertIn("does not apply to the export", record["attempts"][-1]["detail"])
+
+    def test_something_left_behind_is_an_infra_failure_of_the_task(self):
+        tree = self.config.worktrees / "factory-00a00020-x"
+        stand = Stand(containers="other-1 /elsewhere\n", leak=True, boxes="SANDBOX AGENT STATUS\nmg-0 shell /elsewhere\n")
+        record = self.worker(stand, Model(edit("x\n"))).run_task(TASK)
+        self.assertEqual(record["attempts"][-1]["n"], "cleanup")
+        self.assertIn("containers left", record["attempts"][-1]["detail"])
+        self.assertIn("sandboxes left", record["attempts"][-1]["detail"])
+        self.assertFalse(record["clean"])
+        with mock.patch.object(fw.verifier, "target_for", return_value=self.config.work):
+            self.assertEqual(self.worker(Stand(), Model()).leaks(tree, self.config.work), ["kept target left"])
+
+    def test_a_refused_task_is_skipped_without_a_worktree(self):
+        self.refused.add("00a00020")
+        record = self.worker(Stand(), Model()).run_task(TASK)
+        self.assertEqual((record["outcome"], record["skipped"]), ("skipped", "in the frozen benchmark set"))
+        self.assertEqual(self.worker(Stand(), Model()).check({**TASK, "address": "00a00020"}),
+                         "in the frozen benchmark set")
+
+    def test_an_empty_selector_answer_refuses_the_task(self):
+        with mock.patch.object(fw.port_tasks, "main", return_value=2):
+            self.assertEqual(self.worker(Stand(), Model()).check(TASK), "selector exit 2")
+
+    def test_dispatch_waits_for_a_slot_and_for_memory(self):
+        free = iter([2.0, 40.0])
+        slept = []
+        worker = fw.Worker(self.config, runner=Stand(), model=Model(), sleep=slept.append,
+                           memory=lambda: next(free), env=ENV)
+        self.assertEqual(worker.dispatch() >= 0, True)
+        self.assertEqual(slept, [15])
+        worker.done()
+        self.assertEqual(worker.running, 0)
+
+
+class Pool(Base):
+    def test_the_pool_step_runs_the_free_pool_and_the_wait_follows_the_first_parked_model(self):
+        with mock.patch.object(fw.model_pool, "run_pool", return_value=(0, {"class": "ok"})) as run_pool:
+            self.assertEqual(self.worker(Stand(), None).pool_step({"workflow": "w"}), (0, {"class": "ok"}))
+        self.assertEqual(run_pool.call_args.kwargs["timeout"], fw.MODEL_TIMEOUT)
+        worker = self.worker(Stand(), None)
+        self.assertEqual(worker.until_healthy(), 30.0)
+        fw.model_pool.Health(self.config.health).park("free/m", seconds=600)
+        self.assertGreater(worker.until_healthy(), 500)
+
+
+class Commands(Base):
+    def tasks_file(self, *addresses):
+        path = Path(self.tmp.name) / "tasks.jsonl"
+        path.write_text("".join(json.dumps({**TASK, "address": a}) + "\n" for a in addresses), encoding="utf-8")
+        return path
+
+    def test_a_tick_takes_the_next_tasks_and_says_null_when_none_is_left(self):
+        state = Path(self.tmp.name) / "done.txt"
+        worker = self.worker(Stand(), Model(edit("x\n"), edit("y\n")))
+        out = io.StringIO()
+        self.assertEqual(fw.tick(worker, fw.load_tasks(self.tasks_file("00a00020", "00a00030")), state, out), 0)
+        self.assertEqual(state.read_text(encoding="utf-8").split(), ["00a00020", "00a00030"])
+        out = io.StringIO()
+        self.assertEqual(fw.tick(worker, fw.load_tasks(self.tasks_file("00a00020")), state, out), 0)
+        self.assertEqual(out.getvalue().strip(), "null")
+
+    def test_a_tick_where_no_model_could_try_exits_limited(self):
+        self.config.unavailable_waits = 0
+        self.config.attempts = 1
+        worker = self.worker(Stand(), Model("model-unavailable", "model-unavailable"))
+        state = Path(self.tmp.name) / "done.txt"
+        self.assertEqual(fw.tick(worker, fw.load_tasks(self.tasks_file("00a00020", "00a00030")), state,
+                                 io.StringIO()), fw.LIMITED)
+
+    def test_the_command_line_runs_and_ticks_with_the_chosen_tuning(self):
+        seen = []
+
+        def factory(config):
+            seen.append(config)
+            return self.worker(Stand(), Model(edit("x\n")))
+
+        args = ["--tasks", str(self.tasks_file("00a00020")), "--pool", str(self.config.pool),
+                "--work", str(Path(self.tmp.name) / "w")]
+        out = io.StringIO()
+        self.assertEqual(fw.main(["run", *args], out=out, worker_factory=factory), 0)
+        self.assertEqual(json.loads(out.getvalue())["outcome"], "accepted")
+        self.assertEqual((seen[0].n_impl, seen[0].attempts, seen[0].model_timeout, seen[0].lab_timeout),
+                         (2, 3, 660, 180))
+        self.assertEqual(fw.main(["tick", *args, "--no-full"], out=io.StringIO(), worker_factory=factory), 0)
+        self.assertFalse(seen[1].full)
+        self.assertEqual(fw.main(["run", "--tasks", "/nowhere", "--pool", "p"], worker_factory=factory), 2)
+
+    def test_the_script_runs_as_a_command(self):
+        done = subprocess.run([sys.executable, "-I", str(HERE.parent / "factory_worker.py"), "run", "--tasks",
+                               "/nowhere", "--pool", "/nowhere"], capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
