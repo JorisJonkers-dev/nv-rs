@@ -49,7 +49,10 @@ def benchmark_addresses(root: Path) -> set[str]:
 
 
 def instruction_counts(root: Path) -> dict[str, int]:
-    """Address -> instruction count of the original, from the look-alike families' member lists."""
+    """Address -> instruction count of the original, from the look-alike families' member lists.
+
+    An address in families of two levels can carry two counts (313 of 21,216 do); the larger one is kept.
+    """
     counts: dict[str, int] = {}
     header: list[str] = []
     for line in (root / FAMILIES).read_text(encoding="utf-8").splitlines():
@@ -64,7 +67,7 @@ def instruction_counts(root: Path) -> dict[str, int]:
             continue
         for column in ("translated_members", "open_members", "other_members"):
             for member in re.findall(r"[0-9a-f]{8}", row.get(column, "")):
-                counts.setdefault(member, int(row["insns"]))
+                counts[member] = max(counts.get(member, 0), int(row["insns"]))  # the larger, for a size limit
     return counts
 
 

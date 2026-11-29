@@ -92,6 +92,11 @@ class Selection(Fixture):
         accepted, _ = port_tasks.candidates(self.root, max_lines=4)
         self.assertEqual([t["address"] for t in accepted], ["00a00080"])
 
+    def test_an_address_in_two_shape_families_takes_the_larger_count(self):
+        with open(self.root / "research/families/families.tsv", "a", encoding="utf-8") as table:
+            table.write("s4\tloose\t90\t1\t1\t0\tu\tn\t00a00020\t\t\n")
+        self.assertEqual(port_tasks.instruction_counts(self.root)["00a00020"], 90)
+
     def test_check_gives_the_size_or_the_reason(self):
         code, rows = self.go("check", "00a00020")
         self.assertEqual((code, rows[0]["lines"]), (0, 9))
