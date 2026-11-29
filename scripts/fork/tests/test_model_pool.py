@@ -80,6 +80,14 @@ class Classify(unittest.TestCase):
         for result in (LIMITED, QUOTA, UNAVAILABLE_5XX, NO_DEPLOYMENT, PAYMENT, SILENT_HANG):
             self.assertEqual(model_pool.classify(result)[0], "model-unavailable", result)
 
+    def test_a_provider_connection_that_drops_mid_stream_is_unavailable(self):
+        dropped = {"status": "failed", "failure": {"reason": (
+            "client-error the client reported: litellm.APIConnectionError: APIConnectionError: OpenAIException - "
+            "Streaming failed")}}
+        self.assertEqual(model_pool.classify(dropped)[0], "model-unavailable")
+        reset = {"status": "failed", "failure": {"reason": "client-error: Connection reset by peer"}}
+        self.assertEqual(model_pool.classify(reset)[0], "model-unavailable")
+
     def test_a_run_that_streamed_past_the_limit_is_a_timeout(self):
         self.assertEqual(model_pool.classify(STREAMED_TIMEOUT)[0], "model-timeout")
 

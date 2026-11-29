@@ -55,7 +55,8 @@ CLASSES = ("ok", "model-unavailable", "model-timeout", "model-error")
 UNAVAILABLE = re.compile(  # a bare number is no status: a compiler's `lib.rs:503:` must not park a model
     r"rate.?limit|is limited|back in \d+s|quota|free usage|usage limit|payment required"
     r"|insufficient (?:credit|balance|funds)|no deployments available|service.?unavailable|overloaded|bad gateway"
-    r"|gateway time-?out|(?:reported|status|http|error|code)[\s:=\"\\]*(?:429|402|5\d\d)\b",
+    r"|gateway time-?out|APIConnectionError|streaming failed|connection (?:reset|refused|aborted|error)"
+    r"|(?:reported|status|http|error|code)[\s:=\"\\]*(?:429|402|5\d\d)\b",
     re.IGNORECASE)
 TIMED_OUT = re.compile(r"time.?limit|timed?.?out|stalled|deadline|hung", re.IGNORECASE)
 BACK_IN = re.compile(r"back in (\d+)s")
