@@ -251,9 +251,23 @@ def format_rust(worktree, names):
             done = run(["rustfmt", "--edition", "2021", "--", name], worktree)
         except OSError:
             return formatted  # no rustfmt here: the gate's fmt check still runs
-        if done.returncode == 0 and path.read_bytes() != before:
+        if path.read_bytes() != before:  # rustfmt rewrote it, whatever its exit status says about the rest
             formatted.append(name)
     return formatted
+
+
+def staged_names(worktree):
+    """The staged paths, read NUL-separated so a name with a space stays one name."""
+    out = run(["git", "diff", "--cached", "--name-only", "-z"], worktree).stdout
+    return [name for name in out.split("\0") if name]
+
+
+def stage_formatted(worktree, names):
+    """Stage the formatted files again; the ones staged (none when git refuses)."""
+    if not names:
+        return []
+    done = run(["git", "add", "--", *names], worktree)
+    return list(names) if done.returncode == 0 else []
 
 
 def metrics(env, record):
@@ -466,10 +480,8 @@ def work(env):
         metrics(env, {**record, "outcome": "apply-failed"})
         print(f"patch did not apply: {applied.stderr[-400:]}", file=sys.stderr)
         return 1
-    staged = run(["git", "diff", "--cached", "--name-only"], worktree).stdout.split()
-    formatted = format_rust(worktree, staged)
+    formatted = stage_formatted(worktree, format_rust(worktree, staged_names(worktree)))
     if formatted:
-        run(["git", "add", "--", *formatted], worktree)
         record["formatted"] = formatted
     committed = run(["git", "commit", "-m", f"feat(engine-typed): type the {family} family ({batch})"], worktree)
     if committed.returncode:
