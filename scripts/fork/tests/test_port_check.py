@@ -350,6 +350,11 @@ class Repo(GitRepoCase):
         self.assertTrue(found[1]["message"].startswith("case two differs from the original"))
         self.assertLessEqual(len(found[0]["message"]), 400)
 
+    def test_a_panic_message_that_runs_to_the_end_of_the_output_is_kept_whole(self):
+        out = "test one ... FAILED\n---- one stdout ----\nthread 'one' panicked at src/x.rs:3:1:\nmemory differs"
+        self.assertEqual(port_check.case_message(out, "one", self.root),
+                         "case one differs from the original: memory differs (panicked at src/x.rs:3)")
+
     def test_a_lab_failure_without_cases_is_still_a_failure(self):
         found = port_check.check_differential(self.root, "fx", Runner({"family_lab": (1, "error[E0432]: unresolved import\n")}))
         self.assertEqual((found[0]["rule"], found[0]["file"]), ("diff", "crates/engine/tests/typed_fx.rs"))
