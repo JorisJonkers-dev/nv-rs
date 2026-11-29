@@ -172,6 +172,7 @@ fn main() -> Result<(), String> {
 | `NV_SCENE_PLACES` | comma-separated place names, visited in that order; default all places of the file |
 | `NV_SCENE_OUT` | the folder for pictures and the run's `scene.json` (used from the picture slice on) |
 | `NV_SCENE_SETTLE_FRAMES` | frames rendered after ready before the picture; default 30 |
+| `NV_SCENE_SWAY` | `1`: during a soak, move the player in a small loop round where it stands, up and down too; a place with a `path` or a free camera keeps its own. A sweep sets it |
 | `NV_SCENE_TIMEOUT_S` | seconds a place may take to be reached; default 120. A place not reached in time ends the run with status 70 and one line `scene: place NAME was not reached within N s` |
 
 Exit status 70 (`fork_scene_run::EXIT_SCENE_FAILED`) is a scene condition that failed; 0 is every place reached.
@@ -459,6 +460,10 @@ is not flat, so a tall hill or a roof is nearer the lens and larger.
   and light are the frozen world's. Baking a tile into anything is not built and not decided.
 
 ## The stability sweep
+
+A sweep plays with a player's settings on the real clock, moves the player round where it stands (`NV_SCENE_SWAY=1`) and
+has the memo check on (docs/fork/MEMO-CHECK.md). The runs recorded below are from before that: they stood still on the
+virtual clock, and their preset and render thread are not recorded.
 
 `nv-rs-scene sweep` (`nv-rs-dev scene sweep`) takes the arguments of `soak` (300 frames, `--timeout 120` a place, `--stall 120`
 unless given) and runs every place of a list. A place that does not load, stops, is put back or leaves the play screen ends that
