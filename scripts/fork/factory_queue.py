@@ -182,7 +182,9 @@ def function_regions(worktree: Path, addresses: list[str]) -> dict[str, list[tup
             head = next((i for i in range(start + 1, len(lines)) if FN_LINE.match(lines[i])), None)
             if head is not None:
                 indent = cast(re.Match[str], FN_LINE.match(lines[head])).group(1)
-                end = next((i + 1 for i in range(head + 1, len(lines)) if lines[i].rstrip() == indent + "}"), end)
+                closing = indent + "}"  # a comment after the brace still closes the function
+                end = next((i + 1 for i in range(head + 1, len(lines)) if lines[i].split("//", 1)[0].rstrip() == closing),
+                           end)
             regions.setdefault(source.relative_to(worktree).as_posix(), []).append((start, end))
     return regions
 

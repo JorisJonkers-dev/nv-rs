@@ -426,6 +426,13 @@ class Selection(Base):
         with self.assertRaisesRegex(ValueError, "address"):
             fq.normal_address("0x1234_5678_9")
 
+    def test_a_closing_brace_with_a_comment_after_it_still_ends_the_function(self) -> None:
+        (self.worktree / "crates/engine-typed/src/fx/mod.rs").write_text(
+            "// Typed from 00555550\npub fn a(x: u32) -> bool {\n    x == 1\n} // the end\n\npub fn b(x: u32) -> bool {\n"
+            "    x < 2\n}\n", encoding="utf-8")
+        self.assertEqual(fq.function_regions(self.worktree, ["00555550"]),
+                         {"crates/engine-typed/src/fx/mod.rs": [(0, 4)]})
+
     def test_lab_time_limits_and_missing_cases_are_named(self) -> None:
         hidden = self.root / "hidden"
         hidden.mkdir()
