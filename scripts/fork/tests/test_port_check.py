@@ -339,6 +339,43 @@ class Repo(GitRepoCase):
         self.assertEqual(port_check.check_differential(self.root, "fx", Runner({"family_lab": (127, "")}))[0]["rule"], "tool-missing")
 
 
+    def test_differential_for_an_address_runs_the_selection_with_its_time_limit(self):
+        runner = Runner()
+        self.assertEqual(port_check.check_differential(self.root, "fx", runner, ["00123450", "00abc000"], 180), [])
+        self.assertEqual(runner.calls[-1][2:], ["run", "fx", "--address", "00123450", "--address", "00abc000",
+                                                "--timeout", "180"])
+        whole = Runner()
+        port_check.check_differential(self.root, "fx", whole)
+        self.assertEqual(whole.calls[-1][2:], ["run", "fx"])
+
+    def test_a_function_with_no_case_is_its_own_rule(self):
+        out = "# family lab: x\nfamily lab: no case of 00123450 (port_me) in typed_fx.rs\n"
+        found = port_check.check_differential(self.root, "fx", Runner({"family_lab": (4, out)}), ["00123450"])
+        self.assertEqual([(f["rule"], f["file"]) for f in found], [("diff-no-cases", "crates/engine/tests/typed_fx.rs")])
+        self.assertIn("00123450 (port_me)", found[0]["message"])
+        self.assertIn("add a #[test]", found[0]["fix"])
+
+    def test_the_lab_statuses_are_the_family_labs_own(self):
+        import family_lab
+        self.assertEqual((port_check.LAB_NO_CASES, port_check.LAB_TIMED_OUT), (family_lab.NO_CASES, family_lab.TIMED_OUT))
+        found = port_check.check_differential(self.root, "fx", Runner({"family_lab": (4, "")}), ["00123450"])
+        self.assertIn("00123450", found[0]["message"])
+        found = port_check.check_differential(self.root, "fx", Runner({"family_lab": (124, "")}), None, 9)
+        self.assertIn("9s", found[0]["message"])
+
+    def test_a_lab_run_past_its_time_limit_is_its_own_rule(self):
+        found = port_check.check_differential(self.root, "fx", Runner({"family_lab": (124, "family lab: timed out after 180s\n")}),
+                                              ["00123450"], 180)
+        self.assertEqual((found[0]["rule"], found[0]["message"]), ("lab-timeout", "family lab: timed out after 180s"))
+
+    def test_the_gate_passes_addresses_and_the_time_limit_to_the_differential_check(self):
+        runner = Runner(real_git=True)
+        port_check.main(["fx", "--base", "base", "--address", "00123450", "--lab-timeout", "180"], root=self.root,
+                        runner=runner, out=io.StringIO())
+        lab = [c for c in runner.calls if any(a.endswith("family_lab.py") for a in c)]
+        self.assertEqual(lab[-1][2:], ["run", "fx", "--address", "00123450", "--timeout", "180"])
+
+
 class Gate(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

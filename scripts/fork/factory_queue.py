@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """The factory's queue of attempts: implementers submit, one verifier takes the next and sends failures back.
 
-    python3 -I scripts/fork/factory_queue.py submit FAMILY WORKTREE [--queue DIR]
-    python3 -I scripts/fork/factory_queue.py verify [--queue DIR] [--hidden DIR] [--base REF]
+    python3 -I scripts/fork/factory_queue.py submit FAMILY WORKTREE [--queue DIR] [--address ADDR ...]
+    python3 -I scripts/fork/factory_queue.py verify [--queue DIR] [--hidden DIR] [--base REF] [--full] [--lab-timeout S]
     python3 -I scripts/fork/factory_queue.py list [--queue DIR]
     python3 -I scripts/fork/factory_queue.py prompt FAMILY [--feedback FILE]
 
@@ -14,6 +14,11 @@ unchanged), then, when the gate passes, the hidden differential cases and the pl
 back to the same attempt as one line per rule, and the implementer resubmits; after MAX_RETRIES failed retries the
 attempt is rejected. A gate that gives no readable verdict is the verifier's fault, not the implementer's: the
 attempt is queued again without using a retry, up to MAX_INFRA times.
+
+An attempt that names its function (`--address`) is verified on that function's cases and the family lab's smoke
+subset only: the gate's differential check, the hidden cases and the planted-bug control (which then changes only that
+function) all run the selection. `verify --full` runs the whole suite instead, once per candidate before it joins a
+batch. `--lab-timeout` bounds every lab run; a run past it is the rule `lab-timeout`.
 
 The queue is a directory of one JSON file per attempt, written atomically, so it survives a reboot. A claim is a
 file made with O_EXCL; a claim older than the lease (a killed verifier) is taken over.
@@ -46,6 +51,11 @@ FEEDBACK_LINES = 20
 FEEDBACK_WIDTH = 240
 STATES = ("queued", "verifying", "retry", "accepted", "rejected")
 FAMILY_NAME = re.compile(r"^[A-Za-z0-9_]+$")
+ADDRESS = re.compile(r"^(?:0x)?([0-9a-fA-F_]{6,11})$")
+TYPED_MARKER = re.compile(r"// Typed from ([0-9a-fA-F]{8})\b")
+FN_LINE = re.compile(r"^(\s*)(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?(?:unsafe\s+)?fn\s+\w+")
+LAB_NO_CASES = 4  # family_lab.py: the function has no case in the suite
+LAB_TIMED_OUT = 124  # family_lab.py: the run passed its time limit
 DIFF_API = Path("crates") / "engine-core" / "src" / "typed" / "diff.rs"
 MACRO_DOC = Path("crates") / "engine-core" / "src" / "typed" / "mod.rs"
 API_LINE = re.compile(r"^\s*pub (?:fn|struct|enum)\b.*")
@@ -95,20 +105,28 @@ class Queue:
                 continue  # an unreadable file is not an attempt
         return sorted(found, key=lambda a: (a["submitted"], a["id"]))
 
-    def submit(self, family: str, worktree: str | Path, now: float | None = None) -> dict[str, Any]:
-        """A new attempt, or the same one again after feedback (a family with an attempt waiting for a retry)."""
+    def submit(self, family: str, worktree: str | Path, now: float | None = None,
+               addresses: list[str] | None = None) -> dict[str, Any]:
+        """A new attempt, or the same one again after feedback (a family with an attempt waiting for a retry).
+
+        `addresses` are the functions the attempt ports; a resubmission without them keeps the ones it had.
+        """
         if not FAMILY_NAME.match(family):
             raise ValueError(f"not a family name: {family!r}")
+        named = [normal_address(a) for a in addresses or ()]
         stamp = time.time() if now is None else now
         for attempt in self.all():
             if attempt["family"] == family and attempt["state"] == "retry":
                 attempt.update(state="queued", worktree=str(worktree), submitted=stamp)
+                if named:
+                    attempt["addresses"] = named
                 self.save(attempt)
                 return attempt
             if attempt["family"] == family and attempt["state"] in ("queued", "verifying"):
                 raise ValueError(f"{family} is already in the queue")
         fresh: dict[str, Any] = {"id": f"{family}-{uuid.uuid4().hex[:8]}", "family": family, "worktree": str(worktree),
-                   "state": "queued", "retries": 0, "infra": 0, "feedback": [], "submitted": stamp, "history": []}
+                   "state": "queued", "retries": 0, "infra": 0, "feedback": [], "submitted": stamp, "history": [],
+                   "addresses": named}
         self.save(fresh)
         return fresh
 
@@ -133,6 +151,40 @@ class Queue:
 
     def release(self, attempt_id: str) -> None:
         (self.directory / f"{attempt_id}.claim").unlink(missing_ok=True)
+
+
+def normal_address(value: str) -> str:
+    """An exe address as eight lower-case hex digits; ValueError for anything else."""
+    found = ADDRESS.match(value.strip())
+    digits = found.group(1).replace("_", "").lower() if found else ""
+    if not found or len(digits) > 8:
+        raise ValueError(f"not an exe address: {value!r}")
+    return digits.zfill(8)
+
+
+def lab_arguments(addresses: list[str], timeout: int | None) -> list[str]:
+    """`family_lab.py run` options: only these functions' cases, and the time limit."""
+    args = [item for address in addresses for item in ("--address", address)]
+    return args + (["--timeout", str(timeout)] if timeout else [])
+
+
+def function_regions(worktree: Path, addresses: list[str]) -> dict[str, list[tuple[int, int]]]:
+    """{typed source (relative path): [(first line, end line)]}: each function's marker through its closing brace."""
+    wanted = set(addresses)
+    regions: dict[str, list[tuple[int, int]]] = {}
+    for source in sorted((Path(worktree) / "crates" / "engine-typed" / "src").rglob("*.rs")):
+        lines = source.read_text(encoding="utf-8", errors="replace").splitlines()
+        for start, line in enumerate(lines):
+            marker = TYPED_MARKER.search(line)
+            if not marker or marker.group(1).lower() not in wanted:
+                continue
+            end = len(lines)
+            head = next((i for i in range(start + 1, len(lines)) if FN_LINE.match(lines[i])), None)
+            if head is not None:
+                indent = cast(re.Match[str], FN_LINE.match(lines[head])).group(1)
+                end = next((i + 1 for i in range(head + 1, len(lines)) if lines[i].rstrip() == indent + "}"), end)
+            regions.setdefault(source.relative_to(worktree).as_posix(), []).append((start, end))
+    return regions
 
 
 def feedback_lines(verdict: Verdict) -> list[str]:
@@ -160,17 +212,25 @@ def read_verdict(output: str) -> Verdict | None:
     return verdict
 
 
-def mutate_sources(worktree: Path, scratch: Path, only: list[str] | None = None) -> str | None:
+def mutate_sources(worktree: Path, scratch: Path, only: list[str] | None = None,
+                   regions: dict[str, list[tuple[int, int]]] | None = None) -> str | None:
     """Copy one of the attempt's typed sources to `scratch`, mutate one operator in the copy; the mutation, or None.
 
-    `only` limits the candidates to those paths (relative to the worktree): the files the attempt changed.
+    `only` limits the candidates to those paths (relative to the worktree): the files the attempt changed. `regions`
+    limits them further to those line ranges: the functions the attempt ports, whose cases are the ones that run.
     """
     for source in sorted((worktree / "crates" / "engine-typed" / "src").rglob("*.rs")):
-        if only is not None and source.relative_to(worktree).as_posix() not in only:
+        relative = source.relative_to(worktree).as_posix()
+        if only is not None and relative not in only:
+            continue
+        if regions is not None and relative not in regions:
             continue
         text = source.read_text(encoding="utf-8", errors="replace")
         offset = 0
-        for line in text.split("#[cfg(test)]", 1)[0].splitlines(keepends=True):
+        for number, line in enumerate(text.split("#[cfg(test)]", 1)[0].splitlines(keepends=True)):
+            if regions is not None and not any(start <= number < end for start, end in regions[relative]):
+                offset += len(line)
+                continue
             masked = STRING.sub(lambda found: "_" * len(found.group(0)), line)  # same length: positions stay valid
             code = masked.split("//", 1)[0]  # an operator in a comment or a string is no operator
             for old, new in MUTATIONS:
@@ -184,12 +244,15 @@ def mutate_sources(worktree: Path, scratch: Path, only: list[str] | None = None)
     return None
 
 
-def planted_bug_control(worktree: Path, family: str, runner: Runner, base: str = "origin/fork") -> tuple[str, str]:
-    """('failed'|'survived'|'skipped', detail): the family's cases must fail with one operator of the attempt changed."""
+def planted_bug_control(worktree: Path, family: str, runner: Runner, base: str = "origin/fork",
+                        addresses: list[str] | None = None, lab_args: list[str] | None = None) -> tuple[str, str]:
+    """('failed'|'survived'|'skipped'|'timeout', detail): the family's cases must fail with one operator of the attempt
+    changed. With `addresses` the operator is in one of those functions, and `lab_args` select their cases."""
     scratch = Path(worktree) / "target" / "planted-bug"
     shutil.rmtree(scratch, ignore_errors=True)
     code, listing = runner(["git", "diff", "--name-only", f"{base}...HEAD"], cwd=worktree)
-    mutation = mutate_sources(Path(worktree), scratch, None if code else listing.split("\n"))
+    regions = function_regions(Path(worktree), addresses) if addresses else None
+    mutation = mutate_sources(Path(worktree), scratch, None if code else listing.split("\n"), regions)
     if mutation is None:
         return "skipped", "no operator to change in the typed sources"
     originals: dict[Path, str] = {}
@@ -198,17 +261,23 @@ def planted_bug_control(worktree: Path, family: str, runner: Runner, base: str =
             real = Path(worktree) / copy.relative_to(scratch)
             originals[real] = real.read_text(encoding="utf-8")
             real.write_text(copy.read_text(encoding="utf-8"), encoding="utf-8")
-        code, output = runner([sys.executable, "scripts/fork/family_lab.py", "run", family], cwd=worktree)
+        code, output = runner([sys.executable, "scripts/fork/family_lab.py", "run", family, *(lab_args or [])],
+                              cwd=worktree)
     finally:
         for real, text in originals.items():
             real.write_text(text, encoding="utf-8")
         shutil.rmtree(scratch, ignore_errors=True)
+    if code == LAB_TIMED_OUT:
+        return "timeout", f"{mutation}: the lab run passed its time limit"
+    if code == LAB_NO_CASES:
+        return "skipped", f"{mutation}: no case names the function"
     if code and re.search(r"could not compile|error\[E[0-9]+\]", output):
         return "skipped", f"{mutation} did not build, so it says nothing about the cases"
     return ("failed" if code else "survived"), mutation
 
 
-def run_hidden(worktree: Path, family: str, hidden: Path | None, runner: Runner) -> tuple[bool, str]:
+def run_hidden(worktree: Path, family: str, hidden: Path | None, runner: Runner,
+               lab_args: list[str] | None = None) -> tuple[bool, str]:
     """Run the hidden differential cases of the family, kept outside what an implementer can see."""
     source = hidden / f"typed_{family}.rs" if hidden else None
     if source is None or not source.is_file():
@@ -217,22 +286,35 @@ def run_hidden(worktree: Path, family: str, hidden: Path | None, runner: Runner)
     target = Path(worktree) / "crates" / "engine" / "tests" / f"typed_{name}.rs"
     shutil.copyfile(source, target)
     try:
-        code, output = runner([sys.executable, "scripts/fork/family_lab.py", "run", name], cwd=worktree)
+        code, output = runner([sys.executable, "scripts/fork/family_lab.py", "run", name, *(lab_args or [])],
+                              cwd=worktree)
     finally:
         target.unlink(missing_ok=True)
+    if code == LAB_TIMED_OUT:
+        return False, f"lab-timeout hidden-cases {family}: the hidden cases passed the lab's time limit"
+    if code == LAB_NO_CASES:
+        return True, "no hidden case names this function"
     return code == 0, (output.strip().splitlines() or [""])[-1][:FEEDBACK_WIDTH]
 
 
 def verify_next(queue: Queue, runner: Runner = run, hidden: Path | None = None, base: str = "origin/fork",
-                control: bool = True, now: float | None = None) -> dict[str, Any] | None:
-    """Verify the next attempt; returns its updated record, or None when the queue has nothing to verify."""
+                control: bool = True, now: float | None = None, full: bool = False,
+                lab_timeout: int | None = None) -> dict[str, Any] | None:
+    """Verify the next attempt; returns its updated record, or None when the queue has nothing to verify.
+
+    The attempt's own functions' cases only, unless `full` (the whole suite, once per candidate).
+    """
     attempt = queue.claim_next(now)
     if attempt is None:
         return None
     worktree = Path(attempt["worktree"])
+    addresses: list[str] = [] if full else list(attempt.get("addresses") or [])
+    lab_args = lab_arguments(addresses, lab_timeout)
+    gate_args = [item for address in addresses for item in ("--address", address)]
+    gate_args += ["--lab-timeout", str(lab_timeout)] if lab_timeout else []
     try:
-        code, output = runner([sys.executable, "scripts/fork/port_check.py", attempt["family"], "--base", base],
-                              cwd=worktree)
+        code, output = runner([sys.executable, "scripts/fork/port_check.py", attempt["family"], "--base", base,
+                               *gate_args], cwd=worktree)
         verdict = read_verdict(output)
         failures: list[str] = []
         if verdict is None:
@@ -245,11 +327,14 @@ def verify_next(queue: Queue, runner: Runner = run, hidden: Path | None = None, 
         if not verdict["pass"] and not failures:
             failures = ["gate: the gate failed and named no rule -> fix: run port_check.py and read its output"]
         if verdict["pass"]:
-            ok, detail = run_hidden(worktree, attempt["family"], hidden, runner)
+            ok, detail = run_hidden(worktree, attempt["family"], hidden, runner, lab_args)
             if not ok:
-                failures = [f"hidden-cases {attempt['family']}: a hidden differential case fails: {detail}"]
+                failures = [detail if detail.startswith("lab-timeout") else
+                            f"hidden-cases {attempt['family']}: a hidden differential case fails: {detail}"]
         if verdict["pass"] and not failures and control:
-            outcome, detail = planted_bug_control(worktree, attempt["family"], runner, base)
+            outcome, detail = planted_bug_control(worktree, attempt["family"], runner, base, addresses or None, lab_args)
+            if outcome == "timeout":
+                failures = [f"lab-timeout planted-bug {detail} -> fix: make the cases finish when the code is wrong"]
             if outcome == "survived":
                 failures = [(f"planted-bug {detail}: the family's cases still pass with this operator changed "
                              "-> fix: add cases that tell the two apart")]
@@ -320,7 +405,11 @@ def main(argv: list[str] | None = None, root: Path = REPO, runner: Runner = run,
     one = sub.add_parser("submit", parents=[shared])
     one.add_argument("family")
     one.add_argument("worktree")
+    one.add_argument("--address", action="append", dest="addresses", default=None,
+                     help="a function the attempt ports (repeatable): its cases are the ones verified")
     check = sub.add_parser("verify", parents=[shared])
+    check.add_argument("--full", action="store_true", help="the whole suite, once per candidate before a batch")
+    check.add_argument("--lab-timeout", type=int, help="seconds one family lab run may take")
     check.add_argument("--hidden")
     check.add_argument("--base", default="origin/fork")
     check.add_argument("--no-control", action="store_true")
@@ -332,9 +421,10 @@ def main(argv: list[str] | None = None, root: Path = REPO, runner: Runner = run,
     try:
         queue = Queue(args.queue)
         if args.command == "submit":
-            print(json.dumps(queue.submit(args.family, args.worktree), sort_keys=True), file=out)
+            print(json.dumps(queue.submit(args.family, args.worktree, addresses=args.addresses), sort_keys=True), file=out)
         elif args.command == "verify":
-            done = verify_next(queue, runner, Path(args.hidden) if args.hidden else None, args.base, not args.no_control)
+            done = verify_next(queue, runner, Path(args.hidden) if args.hidden else None, args.base, not args.no_control,
+                               full=args.full, lab_timeout=args.lab_timeout)
             print(json.dumps(done, sort_keys=True), file=out)
         elif args.command == "list":
             print(json.dumps([{k: a[k] for k in ("id", "family", "state", "retries")} for a in queue.all()]), file=out)

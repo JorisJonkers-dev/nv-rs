@@ -51,6 +51,9 @@ ALLOW = "port-check: allow"
 # is measured; naming the ignore pattern ourselves keeps every crate source and drops only the toolchain, the
 # registry and test files.
 COVERAGE_IGNORE = r"/rustc/|\.cargo/registry|/tests/"
+# family_lab.py exit statuses: the attempt's function has no case; the run passed its time limit.
+LAB_NO_CASES = 4
+LAB_TIMED_OUT = 124
 FN_SIZE_LIMIT = 150
 FAMILY_LIMIT = 64
 TYPED_SOURCE = Path("crates") / "engine-typed" / "src"
@@ -235,10 +238,25 @@ def check_clippy(root, base, runner):
     return from_tool("clippy", code, output, "fix the warning at that line; do not allow it", "Cargo.toml")
 
 
-def check_differential(root, family, runner):
-    """The family's differential cases through the family lab."""
-    code, output = runner([sys.executable, FORK / "family_lab.py", "run", family], root)
+def lab_arguments(addresses=None, timeout=None):
+    """`family_lab.py run` options: only the cases of these functions, and a time limit."""
+    args = [item for address in addresses or () for item in ("--address", address)]
+    return args + (["--timeout", str(timeout)] if timeout else [])
+
+
+def check_differential(root, family, runner, addresses=None, timeout=None):
+    """The family's differential cases through the family lab: with `addresses`, only those functions' cases and the
+    lab's smoke subset (the whole suite runs once per candidate, without them)."""
+    code, output = runner([sys.executable, FORK / "family_lab.py", "run", family, *lab_arguments(addresses, timeout)],
+                          root)
     suite = f"crates/engine/tests/typed_{family}.rs"
+    said = [line for line in output.splitlines() if line.startswith("family lab: ")]
+    if code == LAB_NO_CASES:
+        return [finding("diff-no-cases", suite, 1, (said or [f"no case of {', '.join(addresses or ())}"])[-1][:300],
+                        "add a #[test] that calls the function through Diff (entry!(0x...)) to the suite")]
+    if code == LAB_TIMED_OUT:
+        return [finding("lab-timeout", suite, 1, (said or [f"the lab ran past {timeout}s"])[-1][:300],
+                        "make the cases finish: a loop that never ends or a case that waits")]
     failed = re.findall(r"^\s*test\s+(.+?)\s+\.\.\.\s+FAILED\b", output, re.MULTILINE)
     if code == 0 and not failed:
         return []
@@ -450,7 +468,7 @@ def relative_to_root(root, found):
             for item in found]
 
 
-def run_checks(root, family, base, mode, runner, review=None, metadata=None):
+def run_checks(root, family, base, mode, runner, review=None, metadata=None, addresses=None, lab_timeout=None):
     """[(check id, findings, seconds)] for the fast path, or for the cargo-free subset."""
     suite = root / "crates" / "engine" / "tests" / f"typed_{family}.rs"
     plan = [
@@ -477,7 +495,7 @@ def run_checks(root, family, base, mode, runner, review=None, metadata=None):
                                               "add a file under .fork/allowed-divergence.d/ (`path  # reason`)",
                                               ".fork/overlay-paths")),
             ("clippy", lambda: check_clippy(root, base, runner)),
-            ("differential", lambda: check_differential(root, family, runner)),
+            ("differential", lambda: check_differential(root, family, runner, addresses, lab_timeout)),
         ]
     if mode == "full":
         plan += [
@@ -514,10 +532,13 @@ def main(argv=None, root=REPO, runner=run, out=sys.stdout):
     parser.add_argument("--base", default="origin/fork", help="the ref the attempt is measured against")
     parser.add_argument("--metadata", help="a saved `cargo metadata --no-deps` for components.py, so no cargo is run")
     parser.add_argument("--out", help="also write the verdict to this file")
+    parser.add_argument("--address", action="append", dest="addresses", default=None,
+                        help="the function the attempt ports: the differential check runs only its cases (repeatable)")
+    parser.add_argument("--lab-timeout", type=int, help="seconds a family lab run may take")
     args = parser.parse_args(argv)
     mode = "static" if args.static else "full" if args.full else "fast"
     result = verdict(args.family, mode, run_checks(Path(root), args.family, args.base, mode, runner, args.review,
-                                                   args.metadata))
+                                                   args.metadata, args.addresses, args.lab_timeout))
     text = json.dumps(result, indent=2, sort_keys=True)
     if args.out:
         Path(args.out).write_text(text + "\n", encoding="utf-8")

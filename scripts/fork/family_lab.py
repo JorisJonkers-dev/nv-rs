@@ -12,7 +12,8 @@ stays in step with the hygiene rule (scripts/fork/tests/test_family_lab.py check
 both).
 
 Usage:
-    python3 scripts/fork/family_lab.py run <family> [libtest filter ...]
+    python3 scripts/fork/family_lab.py run <family> [--address ADDR ...] [--timeout SECONDS] [libtest filter ...]
+    python3 scripts/fork/family_lab.py cases <family> --address ADDR [--address ADDR ...]
     python3 scripts/fork/family_lab.py families
     python3 scripts/fork/family_lab.py generate <family> <out-dir>
 
@@ -22,11 +23,18 @@ needed and owns cargo under the shared limits. The limits are configuration, so
 nothing about one machine is built into this tool. Set NV_FAMILY_LAB_DIRECT=1 to
 run plain cargo with the optional NV_FAMILY_LAB_CARGO wrapper and NV_FAMILY_LAB_LOCK
 instead (see docs/fork/FAMILY-LAB.md).
+
+`--address` narrows a run to one function's cases: the top-level `#[test]` items that
+name the address as a literal or call the typed function by name, plus a fixed smoke
+subset (the first SMOKE other tests in file order), run with `--exact`. `cases` prints
+that selection as JSON without running cargo. A function with no case exits NO_CASES;
+a run past `--timeout` has its process group killed and exits TIMED_OUT.
 """
 import json
 import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import tomllib
@@ -55,6 +63,10 @@ NOT_PARTS = {"engine-core", "engine-typed"}
 # in the lab and reading what it stopped at (`open function ...: not translated yet`).
 SUITE_PARTS = {"draw": ("engine-fallout-interface",)}
 SOURCE_CACHE = {}
+SMOKE = 2
+NO_CASES = 4
+TIMED_OUT = 124
+FN_AFTER_MARKER = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?(?:unsafe\s+)?fn\s+(\w+)", re.MULTILINE)
 
 
 def normal(address):
@@ -393,10 +405,106 @@ def cargo_lock():
     return handle
 
 
+def typed_names(addresses):
+    """Address -> the name of the typed function its `// Typed from` marker introduces (when it has one)."""
+    names = {}
+    for address in (normal(a.removeprefix("0x")) for a in addresses):
+        source = typed_files().get(address)
+        if source is None:
+            continue
+        text = source.read_text(encoding="utf-8", errors="replace")
+        marker = re.search(rf"// Typed from {address}\b", text, re.IGNORECASE)
+        found = FN_AFTER_MARKER.search(text, marker.end()) if marker else None
+        if found:
+            names[address] = found.group(1)
+    return names
+
+
+def select_cases(text, addresses, names):
+    """{addresses, targets, smoke}: the tests that exercise the functions and the fixed smoke subset; None when the
+    suite holds a construct the splitter does not read (the caller then runs the whole suite)."""
+    sys.path.insert(0, str(FORK))
+    import blind_workspace  # the benchmark's own reading of which tests exercise a function
+
+    wanted = [normal(a.removeprefix("0x")) for a in addresses]
+    try:
+        chunks = blind_workspace.items(text)
+    except ValueError:
+        return None
+    targets, others = [], []
+    for chunk in chunks:
+        if not any(blind_workspace.TEST.match(line) for line in chunk.splitlines()):
+            continue
+        found = blind_workspace.NAME.search(chunk)
+        name = found.group(1) if found else "?"
+        hit = any(blind_workspace.exercises(chunk, a, names.get(a, f"fn_{a}")) for a in wanted)
+        (targets if hit else others).append(name)
+    return {"addresses": wanted, "targets": targets, "smoke": others[:SMOKE]}
+
+
+def case_filter(selection):
+    """The libtest arguments that run exactly the selected tests."""
+    return ["--exact", *selection["targets"], *selection["smoke"]]
+
+
+def run_options(args):
+    """(addresses, timeout seconds or None, the remaining libtest arguments)."""
+    addresses, timeout, rest = [], None, []
+    items = iter(args)
+    for item in items:
+        if item not in ("--address", "--timeout"):
+            rest.append(item)
+            continue
+        value = next(items, None)
+        if value is None:
+            raise ValueError(f"{item} needs a value")
+        if item == "--address":
+            addresses.append(value)
+            continue
+        try:
+            timeout = float(value)
+        except ValueError:
+            raise ValueError(f"--timeout takes seconds, not {value!r}") from None
+        if timeout <= 0:
+            raise ValueError("--timeout takes a positive number of seconds")
+    return addresses, timeout, rest
+
+
+def call(argv, timeout):
+    """Run one command; past `timeout` seconds its whole process group is killed and the status is TIMED_OUT."""
+    if timeout is None:
+        return subprocess.call(argv)
+    proc = subprocess.Popen(argv, start_new_session=True)
+    try:
+        return proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (AttributeError, ProcessLookupError, PermissionError):
+            proc.kill()  # no process groups here, or the group is gone already
+        proc.wait()
+        print(f"family lab: timed out after {timeout:g}s", flush=True)
+        return TIMED_OUT
+
+
 def run(argv):
     """Generate one family's lab crate and run its Diff cases in one cargo process."""
-    family, filters = parse_run_args(argv)
+    family, args = parse_run_args(argv)
+    addresses, timeout, filters = run_options(args)
     path = suite(family)
+    if addresses:
+        selection = select_cases(path.read_text(encoding="utf-8"), addresses, typed_names(addresses))
+        if selection is None:
+            print(f"# family lab: {path.name} cannot be split into tests; the run runs the whole suite", flush=True)
+        elif not selection["targets"]:
+            wanted = ", ".join(selection["addresses"])
+            print(f"family lab: no case of {wanted} in {path.name}; add a #[test] that calls the function "
+                  "through Diff (entry!(0x...)) to the suite", flush=True)
+            return NO_CASES
+        else:
+            filters = case_filter(selection) + filters
+            print(f"# family lab: {len(selection['targets'])} case(s) of {', '.join(selection['addresses'])} "
+                  f"and {len(selection['smoke'])} smoke case(s)", flush=True)
     out = REPO / "target" / "family-lab" / family
     manifest_path = generate(path, out)
     print(f"# family lab: {manifest_path}", flush=True)
@@ -407,8 +515,25 @@ def run(argv):
         command += ["--"] + filters
     if os.environ.get("NV_FAMILY_LAB_DIRECT") == "1":
         with cargo_lock():
-            return subprocess.call(cargo_command() + command)
-    return subprocess.call(daemon_command() + command)
+            return call(cargo_command() + command, timeout)
+    return call(daemon_command() + command, timeout)
+
+
+def cases(argv):
+    """Print the per-attempt selection for `cases FAMILY --address ADDR ...` as JSON; no cargo."""
+    family, args = parse_run_args(argv)
+    addresses, _, _ = run_options(args)
+    if not addresses:
+        print("cases needs at least one --address", file=sys.stderr)
+        return 2
+    path = suite(family)
+    selection = select_cases(path.read_text(encoding="utf-8"), addresses, typed_names(addresses))
+    shown = {"family": family, "suite": path.name, "selection": "whole-suite" if selection is None else "exact"}
+    shown.update(selection or {"addresses": addresses, "targets": [], "smoke": []})
+    if selection is not None:
+        shown["filter"] = case_filter(selection)
+    print(json.dumps(shown, indent=2))
+    return 0
 
 
 def main(argv):
@@ -422,6 +547,8 @@ def main(argv):
         return 0
     if len(argv) == 2 and argv[1] == "--list":
         return main(["family_lab.py", "families"])
+    if len(argv) >= 3 and argv[1] == "cases":
+        return cases(argv[2:])
     if len(argv) >= 2 and argv[1] == "run":
         if len(argv) == 3 and argv[2] == "--list":
             return main(["family_lab.py", "families"])
