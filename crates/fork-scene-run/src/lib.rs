@@ -128,6 +128,24 @@ pub enum Step {
     Failed(String),
 }
 
+/// How far `NV_SCENE_SWAY` moves the player from where it stands, in units: about a step, so it stays
+/// in the cell and on this side of a wall it does not stand right at.
+const SWAY: f64 = 16.0;
+/// Units a frame.
+const SWAY_SPEED: f64 = 2.0;
+
+/// The loop `NV_SCENE_SWAY` moves the player along: it starts at `at` and takes each axis both ways.
+fn sway_path(at: [f64; 3]) -> [[f64; 3]; 5] {
+    let by = |x: f64, y: f64, z: f64| [at[0] + x * SWAY, at[1] + y * SWAY, at[2] + z * SWAY];
+    [
+        at,
+        by(1.0, 0.0, 1.0),
+        by(0.0, 1.0, 0.0),
+        by(-1.0, 0.0, 1.0),
+        by(0.0, -1.0, 0.0),
+    ]
+}
+
 /// The frame count `NV_REPEATABLE` is given (the run ends before it, at its last place).
 const REPEATABLE_FRAMES: &str = "100000000";
 
@@ -660,6 +678,17 @@ impl Runner {
                         }
                     }
                 }
+                if self.request.sway && place.path.is_empty() && place.camera.is_none() {
+                    // Up and down too, as in a jump: a walk on level ground leaves the height alone.
+                    let total = self.request.soak_warmup
+                        + self.request.soak_frames.unwrap_or(1) * self.request.soak_passes;
+                    let done = f64::from(total - left);
+                    if let Some(at) = fork_scene::path_point(&sway_path(pos), done * SWAY_SPEED) {
+                        if let Err(e) = w.move_player(at) {
+                            return Step::Failed(format!("scene: place {}: {e}", place.name));
+                        }
+                    }
+                }
                 self.ms.push((now - last) * 1000.0);
                 if left > 1 {
                     self.phase = Phase::Soaking {
@@ -913,6 +942,7 @@ mod tests {
             soak_frames: None,
             soak_warmup: 0,
             soak_passes: 1,
+            sway: false,
         }
     }
 
@@ -1287,6 +1317,46 @@ mod tests {
         }
         let xs: Vec<f64> = w.moves.iter().map(|p| p[0]).collect();
         assert_eq!(xs, [0.0, 2.0, 4.0, 6.0]);
+    }
+
+    /// A soak of `frames` frames at one place that stands at (100, 100, 5); answers the player's moves.
+    fn moves_of_a_soak(frames: u32, sway: bool) -> Vec<[f64; 3]> {
+        let mut req = request(60);
+        req.soak_frames = Some(frames);
+        req.sway = sway;
+        let mut r = Runner::new(req);
+        let mut w = fake(Screen::Menu);
+        send(&mut r, &mut w, 0.0);
+        w.screen = Screen::Play;
+        w.standing = Some(Standing {
+            pos: [100.0, 100.0, 5.0],
+        });
+        let mut t = 1.0;
+        while !matches!(r.step(&mut w, t), Step::Reached { .. }) {
+            t += 0.01;
+            assert!(t < 50.0);
+        }
+        w.moves
+    }
+
+    #[test]
+    fn a_soak_that_sways_moves_the_player_both_ways_on_every_axis_and_stays_near() {
+        let moves = moves_of_a_soak(120, true);
+        assert_eq!(moves.len(), 120);
+        for (axis, at) in [100.0, 100.0, 5.0].into_iter().enumerate() {
+            let steps: Vec<f64> = moves.windows(2).map(|m| m[1][axis] - m[0][axis]).collect();
+            assert!(steps.iter().any(|s| *s > 0.5), "axis {axis} never goes up");
+            assert!(
+                steps.iter().any(|s| *s < -0.5),
+                "axis {axis} never goes down"
+            );
+            assert!(moves.iter().all(|m| (m[axis] - at).abs() <= SWAY));
+        }
+    }
+
+    #[test]
+    fn a_soak_that_does_not_sway_leaves_the_player_where_it_stands() {
+        assert_eq!(moves_of_a_soak(20, false), Vec::<[f64; 3]>::new());
     }
 
     #[test]

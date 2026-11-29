@@ -36,6 +36,7 @@ pub const ACTORS: &str = "NV_SCENE_ACTORS";
 pub const SOAK: &str = "NV_SCENE_SOAK_FRAMES";
 pub const SOAK_WARMUP: &str = "NV_SCENE_SOAK_WARMUP";
 pub const SOAK_PASSES: &str = "NV_SCENE_SOAK_PASSES";
+pub const SWAY: &str = "NV_SCENE_SWAY";
 pub const CAPTURE_FRAMES: &str = "NV_SCENE_CAPTURE_FRAMES";
 
 /// A scene run: which places, where the pictures go, and the ready condition's numbers.
@@ -55,6 +56,8 @@ pub struct Request {
     pub soak_warmup: u32,
     /// Timed passes of `soak_frames` frames each.
     pub soak_passes: u32,
+    /// Move the player round where it stands during a soak (a place with a `path` or a free camera keeps its own).
+    pub sway: bool,
     /// Take the picture this many frames after the place was sent.
     pub capture_frames: Option<u32>,
     /// Build the main menu and send the first place from it (the default); false builds no menu (`NV_SCENE_MENU=0`).
@@ -169,6 +172,7 @@ impl Request {
                     .map_err(|_| format!("{SOAK_WARMUP}={v}: a whole number"))?,
             },
             soak_passes: number(SOAK_PASSES, 1)?.max(1),
+            sway: var(SWAY).as_deref().map(str::trim) == Some("1"),
             menu: var(MENU).as_deref().map(str::trim) != Some("0"),
             skip_intro: var(INTRO).as_deref().map(str::trim) == Some("0"),
             hide_actors: var(ACTORS).as_deref().map(str::trim) != Some("1"),
