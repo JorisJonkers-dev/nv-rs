@@ -184,9 +184,11 @@ def freshen(root, now=None):
     Run after the worktree's target is copied from the seed: then nothing the copy holds for a path package is
     newer than the worktree's own sources, so cargo builds them again instead of replaying another worktree's build.
     """
-    code, listing = run(["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"])
-    if code:
-        raise VerifierError(f"cannot list the files of {root}: {listing.strip()[-200:]}")
+    done = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                          capture_output=True, text=True, errors="replace", check=False)
+    if done.returncode:
+        raise VerifierError(f"cannot list the files of {root}: {done.stderr.strip()[-200:]}")
+    listing = done.stdout  # stdout only: a warning on stderr would run into a file name
     stamp = time.time() if now is None else now
     count = 0
     for name in sorted(set(filter(None, listing.split("\0")))):

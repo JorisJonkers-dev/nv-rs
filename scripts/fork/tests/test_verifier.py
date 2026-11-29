@@ -354,6 +354,23 @@ class Freshen(Repo):
         self.assertEqual(verifier.freshen(repo, now=5000), 1)
         self.assertEqual(os.stat(repo / "a.rs").st_mtime, 5000)
 
+    def test_a_warning_git_prints_on_stderr_never_joins_the_file_list(self):
+        import os
+        import shutil
+        repo = git_repo(Path(self.tmp.name) / "wt", {"a.rs": "1", "b.rs": "2"})
+        for name in ("a.rs", "b.rs"):
+            os.utime(repo / name, (1000, 1000))
+        bin_dir = Path(self.tmp.name) / "bin"
+        bin_dir.mkdir()
+        wrapper = bin_dir / "git"
+        wrapper.write_text(f"#!/bin/sh\nprintf 'warning: noise' >&2\nexec {shutil.which('git')} \"$@\"\n",
+                           encoding="utf-8")
+        wrapper.chmod(0o755)
+        with mock.patch.dict(os.environ, {"PATH": f"{bin_dir}:{os.environ['PATH']}"}):
+            self.assertEqual(verifier.freshen(repo, now=5000), 2)
+        for name in ("a.rs", "b.rs"):
+            self.assertEqual(os.stat(repo / name).st_mtime, 5000)
+
     def test_a_directory_that_is_not_a_worktree_is_an_error(self):
         with self.assertRaisesRegex(verifier.VerifierError, "cannot list"):
             verifier.freshen(Path(self.tmp.name), now=1)
