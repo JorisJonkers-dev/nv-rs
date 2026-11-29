@@ -4,7 +4,7 @@
 
     python3 -I scripts/fork/verifier.py image
     python3 -I scripts/fork/verifier.py run --seed DIR [--memory 12g] [--cache DIR] [--out FILE] -- COMMAND...
-    python3 -I scripts/fork/verifier.py cargo --seed DIR [--seed-lock FILE] [--log FILE] -- CARGO-ARGS...
+    python3 -I scripts/fork/verifier.py cargo --seed DIR [--seed-lock FILE] [--log FILE] [--timeout S] -- CARGO-ARGS...
     python3 -I scripts/fork/verifier.py drop --root WORKTREE
     python3 -I scripts/fork/verifier.py sweep
 
@@ -86,13 +86,16 @@ class VerifierError(Exception):
     """A failure that ends the run."""
 
 
-def run(argv, cwd=".", input=None):
-    """(exit status, combined output); a missing program is status 127."""
+def run(argv, cwd=".", input=None, timeout=None):
+    """(exit status, combined output); a missing program is status 127, one past `timeout` seconds 124."""
     try:
         done = subprocess.run([str(a) for a in argv], cwd=str(cwd), input=input, text=True, errors="replace",
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False, timeout=timeout)
     except OSError as exc:
         return 127, f"{argv[0]}: {exc}"
+    except subprocess.TimeoutExpired as exc:
+        out = exc.stdout.decode(errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+        return 124, f"{out}\nverifier: timed out after {timeout:g}s\n"
     return done.returncode, done.stdout
 
 
@@ -268,12 +271,12 @@ def parse_stats(output):
 
 
 def verify(root, seed, command, memory="12g", cache=None, runner=run, workdir=None, keep=False, seed_lock=None,
-           env=None):
+           env=None, timeout=None):
     """One verifier run; returns the record. Whatever it made is removed, also when it fails.
 
     With `keep` the run uses the worktree's own target (`target_for`), copied from the seed when it does not exist
     yet, and leaves it for the next run of the same task; `drop` removes it. The record's `output` is the whole
-    output of the command.
+    output of the command. A run past `timeout` seconds is stopped (exit 124) and its container removed.
     """
     root = Path(root)
     work = (Path(workdir) if workdir else Path.home() / ".cache" / "nv-workers" / "verifier").resolve()
@@ -295,7 +298,8 @@ def verify(root, seed, command, memory="12g", cache=None, runner=run, workdir=No
             record["freshened_files"] = freshen(root)
             record["freshen_seconds"] = round(time.time() - started, 2)
         started = time.time()
-        code, output = runner(docker_run_args(root, tag, name, target, cache, memory, command, env))
+        argv = docker_run_args(root, tag, name, target, cache, memory, command, env)
+        code, output = runner(argv, timeout=timeout) if timeout else runner(argv)
         record["run_seconds"] = round(time.time() - started, 2)
         record.update(parse_stats(output))
         record["docker_exit"] = code
@@ -323,7 +327,7 @@ def cargo(args, root, runner, out):
     previous = exit_on_terminate()
     try:
         record = verify(worktree, args.seed, ["cargo", *args.argv], args.memory, args.cache, runner, args.workdir,
-                        keep=True, seed_lock=args.seed_lock, env=env)
+                        keep=True, seed_lock=args.seed_lock, env=env, timeout=args.timeout)
     finally:
         signal.signal(signal.SIGTERM, previous)
     output = record.pop("output")
@@ -360,6 +364,7 @@ def main(argv=None, root=REPO, runner=run, out=sys.stdout):
     build.add_argument("--cache")
     build.add_argument("--workdir")
     build.add_argument("--log")
+    build.add_argument("--timeout", type=float, help="stop the command and remove its container after SECONDS")
     build.add_argument("argv", nargs=argparse.REMAINDER)
     gone = sub.add_parser("drop")
     gone.add_argument("--root", required=True)

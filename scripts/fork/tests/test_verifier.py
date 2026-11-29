@@ -504,6 +504,31 @@ class CargoCommand(Repo):
         self.assertIn("CARGO_BUILD_JOBS=4", argv)  # the build daemon's job limit holds in the container too
         self.assertFalse(any("SECRET_TOKEN" in a for a in argv))
 
+    def test_a_cargo_command_past_its_timeout_is_stopped_and_its_container_removed(self):
+        docker = Docker()
+        seen = {}
+
+        def slow(argv, cwd=".", input=None, timeout=None):
+            if argv[:2] == ["docker", "run"]:
+                seen["timeout"] = timeout
+                return 124, "   Compiling x\nverifier: timed out after 7s\n"
+            return docker(argv, cwd, input)
+
+        code, out = self.go("cargo", "--seed", str(self.seed), "--workdir", str(self.work), "--timeout", "7",
+                            "--", "test", docker=slow)
+        self.assertEqual((code, seen["timeout"]), (124, 7.0))
+        self.assertIn("verifier: timed out after 7s", out)
+        self.assertTrue(any(c[:3] == ["docker", "rm", "-f"] for c, _ in docker.calls))
+
+    def test_run_stops_a_command_at_its_timeout(self):
+        code, out = verifier.run(["sleep", "5"], timeout=0.2)
+        self.assertEqual(code, 124)
+        self.assertIn("timed out after 0.2s", out)
+        code, out = verifier.run([sys.executable, "-c", "print('partial', flush=True); import time; time.sleep(5)"],
+                                 timeout=1)
+        self.assertEqual(code, 124)
+        self.assertIn("partial", out)
+
     def test_toplevel_is_the_worktree_root(self):
         repo = git_repo(Path(self.tmp.name) / "wt", {"a/b.rs": "1"})
         self.assertEqual(verifier.toplevel(repo / "a"), repo.resolve())
