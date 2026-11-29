@@ -113,6 +113,14 @@ class HealthTable(Base):
         self.assertEqual(self.health.park("free/a", reason="limited; back in 20021s") - self.clock.now, 20021)
         self.assertEqual(self.health.park("free/b", "model-timeout") - self.clock.now, model_pool.TIMEOUT_PARK)
 
+    def test_a_short_back_in_hint_is_followed_however_many_strikes(self):
+        # the free limiter answers "back in 38s" without calling a provider: hours of doubling parked the whole pool
+        for _ in range(6):
+            self.health.park("free/a")
+        reason = "free limits [limiter refusal, no provider was called]: ... the first is back in 38s"
+        self.assertEqual(self.health.park("free/a", reason=reason) - self.clock.now, model_pool.HINT_FLOOR)
+        self.assertEqual(self.health.park("free/b", reason="back in 900s") - self.clock.now, 900)
+
     def test_a_restart_remembers_parked_models_and_they_come_back(self):
         self.health.park("free/a")
         again = model_pool.Health(self.health.path, self.clock)

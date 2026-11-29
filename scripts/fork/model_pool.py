@@ -60,6 +60,7 @@ UNAVAILABLE = re.compile(  # a bare number is no status: a compiler's `lib.rs:50
     re.IGNORECASE)
 TIMED_OUT = re.compile(r"time.?limit|timed?.?out|stalled|deadline|hung", re.IGNORECASE)
 BACK_IN = re.compile(r"back in (\d+)s")
+HINT_FLOOR = 60  # seconds: a provider's own "back in Ns" is followed, but not sooner than this
 Entry = dict[str, Any]
 Runner = Callable[[list[str], float], tuple[int, str, bool]]
 
@@ -133,8 +134,8 @@ class Health:
         else:
             wait = TIMEOUT_PARK if kind == "model-timeout" else min(BACKOFF * 2 ** (strikes - 1), BACKOFF_CAP)
             hint = BACK_IN.search(reason)
-            if hint:
-                wait = max(wait, int(hint.group(1)))
+            if hint:  # the provider says when: follow it, never less than a minute, and never double past it
+                wait = max(int(hint.group(1)), HINT_FLOOR)
         until = self.clock() + wait
         table[model] = {"until": until, "strikes": strikes, "class": kind, "reason": reason[:300], "client": client}
         self.save(table)
