@@ -163,7 +163,7 @@ class Pieces(Base):
     def test_feedback_with_a_home_path_a_summary_or_no_place_is_a_harness_fault(self):
         good = ["clippy crates/a.rs:3: error: x -> fix: y", "fmt crates/b.rs:1: not formatted -> fix: z"]
         self.assertEqual(fw.feedback_problems(good), [])
-        bad = fw.feedback_problems(["diff /home/u/x.rs:1: y",
+        bad = fw.feedback_problems(["diff /home/someone/x.rs:1: y",
                                     ("clippy a.rs: could not compile `x` due to 2 previous errors"), "diff no place"])
         self.assertEqual([p.split(":")[0] for p in bad], ["home path", "no file", "summary line", "no file", "no file"])
 
@@ -288,7 +288,7 @@ class Tasks(Base):
         self.assertEqual(record["attempts"][0]["detail"], "model-error")
 
     def test_harness_faults_end_the_task_as_infra(self):
-        for verdict in ("timeout", "not json at all", {"state": "retry", "feedback": ["diff /home/x/a.rs:1: y"]}):
+        for verdict in ("timeout", "not json at all", {"state": "retry", "feedback": ["diff /home/someone/a.rs:1: y"]}):
             self.config.attempts = 2
             record = self.worker(Stand([verdict]), Model(edit("x\n"), edit("y\n"))).run_task(TASK)
             self.assertEqual([a["class"] for a in record["attempts"]], ["infra"], verdict)
