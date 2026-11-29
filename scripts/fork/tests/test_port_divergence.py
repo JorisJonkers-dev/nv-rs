@@ -86,6 +86,12 @@ class Declare(Repo):
         got = port_divergence.declare(self.root, self.base, ["00a00010"])
         self.assertEqual(got, {"declared": [], "overlay": [], "file": ".fork/allowed-divergence.d/port-00a00010"})
 
+    def test_a_renamed_file_is_declared_as_the_new_file_it_is(self):
+        git(self.root, "mv", "crates/engine-typed/src/a.rs", "crates/engine-typed/src/b.rs")
+        git(self.root, "commit", "-qm", "rename")
+        got = port_divergence.declare(self.root, self.base, ["00a00010"])
+        self.assertEqual(got["overlay"], ["crates/engine-typed/src/b.rs"])
+
     def test_several_addresses_name_one_file_after_the_first(self):
         self.edit("crates/engine-typed/src/a.rs", "changed\n")
         got = port_divergence.declare(self.root, self.base, ["00a00020", "00a00010"])

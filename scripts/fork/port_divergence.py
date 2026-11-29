@@ -61,11 +61,11 @@ def covered(path: str, listed: list[str]) -> bool:
 
 
 def changed_files(root: Path, base: str) -> list[str]:
-    code, diff = git(root, "diff", "--name-only", "--diff-filter=AM", base)
+    code, diff = git(root, "diff", "--name-only", "--no-renames", "--diff-filter=AM", base)
     if code:
         raise ValueError(f"cannot compare the worktree with {base}")
     untracked = git(root, "ls-files", "--others", "--exclude-standard")[1]
-    names = {line for line in (diff + untracked).splitlines() if line}
+    names = {line for line in diff.splitlines() + untracked.splitlines() if line}
     return sorted(name for name in names if not name.startswith(f"{FORK_LISTS.as_posix()}/"))
 
 
