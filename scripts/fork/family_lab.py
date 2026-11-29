@@ -482,13 +482,18 @@ def call(argv, timeout=None, output=None):
                             bufsize=1, start_new_session=timeout is not None)
     timer = None
     expired = []
+    guard = threading.Lock()
+    finished = []  # set before the process is reaped, so the timer never signals a reused pid
     if timeout is not None:
         def stop():
-            expired.append(True)
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except (AttributeError, ProcessLookupError, PermissionError):
-                proc.kill()  # no process groups here, or the group is gone already
+            with guard:
+                if finished or proc.poll() is not None:
+                    return  # it ended on its own at the limit: its own status stands
+                expired.append(True)
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except (AttributeError, ProcessLookupError, PermissionError):
+                    proc.kill()  # no process groups here, or the group is gone already
         timer = threading.Timer(timeout, stop)
         timer.start()
     try:
@@ -497,6 +502,8 @@ def call(argv, timeout=None, output=None):
             sys.stdout.flush()
             if output is not None:
                 output.append(line)
+        with guard:
+            finished.append(True)
         code = proc.wait()
     finally:
         if timer is not None:
