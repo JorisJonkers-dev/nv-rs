@@ -386,7 +386,7 @@ def work(env):
         if model in cooling(env):
             continue  # parked: never retried in place, the next model runs
         payload = {
-            "workflow": f"porting-{batch}-{family}"[:80], "client": client, "model": model,
+            "workflow": model_pool.unique(f"porting-{batch}-{family}"), "client": client, "model": model,
             "mode": "write", "prompt": prompt, "repo": str(worktree), "base": base,
             "check": "python3 -I scripts/fork/private_integrity.py --check",
             "time_limit_s": int(env.get("NV_PORT_TIME_LIMIT", "1500")), "escalate": False,
@@ -477,7 +477,7 @@ def review(env):
     if len(diff) > MAX_DIFF:
         diff = diff[:MAX_DIFF] + "\n[diff cut]\n"
     prompt = REVIEW_PROMPT.format(family=family, rows=read_rows(env), diff=diff)
-    payload = {"workflow": f"porting-review-{batch}-{family}"[:80], "client": options[0][0], "model": options[0][1],
+    payload = {"workflow": model_pool.unique(f"porting-review-{batch}-{family}"), "client": options[0][0], "model": options[0][1],
                "mode": "read-only", "prompt": prompt, "repo": str(worktree),
                "time_limit_s": int(env.get("NV_PORT_TIME_LIMIT", "1500")), "escalate": False}
     started, result, text, verdict, answers, waited = time.time(), {}, "", "NONE", 0, 0.0
@@ -528,7 +528,7 @@ def probe(env, runner=None, hour=3600):
 
     def one(pair):
         client, model = pair
-        result = runner(env, {"workflow": "porting-probe", "client": client, "model": model,
+        result = runner(env, {"workflow": model_pool.unique("porting-probe"), "client": client, "model": model,
                               "mode": "read-only", "prompt": "Reply with exactly: OK",
                               "time_limit_s": int(env.get("NV_PORT_PROBE_TIME", "120")),
                               "escalate": False})

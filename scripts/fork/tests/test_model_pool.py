@@ -207,6 +207,23 @@ class RunPool(Base):
         self.assertEqual((code, record["class"]), (1, "model-no-change"))  # nobody left who changes anything
         self.assertEqual(sorted(self.health.parked()), ["free/a", "free/b", "free/c"])
 
+    def test_every_try_runs_under_a_workflow_name_of_its_own(self):
+        # the gateway refuses a run that joins a workflow which already ended: a reused name came back empty
+        gateway = Gateway(LIMITED, OK, clock=self.clock)
+        self.run_pool(gateway, request={"workflow": "porting-x", "prompt": "p", "mode": "write"})
+        names = [r["workflow"] for r in gateway.requests]
+        self.assertEqual(len(set(names)), 2)
+        self.assertTrue(all(n.startswith("porting-x-") for n in names))
+        self.assertTrue(all(len(n) <= 80 for n in names + [model_pool.unique("y" * 200)]))
+
+    def test_a_run_refused_for_an_ended_workflow_is_infra_and_parks_nothing(self):
+        ended = {"status": "error", "code": "workflow-ended",
+                 "message": "workflow w has ended: a run may not join it, so start a new workflow"}
+        self.assertEqual(model_pool.classify(ended)[0], "infra")
+        code, record = self.run_pool(Gateway(ended))
+        self.assertEqual((code, record["class"]), (4, "infra"))
+        self.assertEqual(self.health.parked(), {})
+
     def test_the_request_gets_the_model_and_never_escalates(self):
         gateway = Gateway(OK)
         self.run_pool(gateway, timeout=600)

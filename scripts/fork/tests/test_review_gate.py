@@ -93,7 +93,9 @@ class Reviewing(unittest.TestCase):
 
     def test_the_request_is_read_only_with_escalation_off_and_carries_the_diff_and_context(self) -> None:
         request = rg.request("red", POOL[1], "the diff", "the context", "wf")
-        self.assertEqual((request["mode"], request["escalate"], request["workflow"]), ("read-only", False, "wf"))
+        self.assertEqual((request["mode"], request["escalate"]), ("read-only", False))
+        self.assertTrue(request["workflow"].startswith("wf-"))
+        self.assertNotEqual(request["workflow"], rg.request("red", POOL[1], "the diff", "c", "wf")["workflow"])
         self.assertIn("the diff", request["prompt"])
         self.assertIn("the context", request["prompt"])
         self.assertIn("red team", request["prompt"])
