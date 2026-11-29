@@ -18,6 +18,9 @@ Every gateway run ends in exactly one class:
 - `model-timeout`: the provider streamed but the run did not finish within the limit. It is a model failure, never an
   infrastructure one: the model is parked for TIMEOUT_PARK seconds and the run ends.
 - `model-error`: the run failed for another reason of the model's (no answer, an unreadable answer). Nothing is parked.
+- `model-no-change`: a write run answered ok and staged nothing (a free model that prints its tool calls as text does
+  this in seconds). The model is parked like an unavailable one and the next model runs; when every model answered so,
+  the exit status is 1.
 
 A success takes the model out of the table. The table (`--state`, else NV_MODEL_HEALTH, else
 ~/.cache/nv-workers/model-health.json) is written atomically, so a restart remembers parked providers; a missing or
@@ -51,7 +54,7 @@ BACKOFF_CAP = 6 * 3600
 TIMEOUT_PARK = 900
 DEFAULT_TIMEOUT = 900
 GRACE = 120  # seconds past the gateway's own time limit before the run is killed
-CLASSES = ("ok", "model-unavailable", "model-timeout", "model-error")
+CLASSES = ("ok", "model-unavailable", "model-timeout", "model-error", "model-no-change")
 UNAVAILABLE = re.compile(  # a bare number is no status: a compiler's `lib.rs:503:` must not park a model
     r"rate.?limit|is limited|back in \d+s|quota|free usage|usage limit|payment required"
     r"|insufficient (?:credit|balance|funds)|no deployments available|service.?unavailable|overloaded|bad gateway"
@@ -176,9 +179,11 @@ def streamed(result: dict[str, Any]) -> bool:
     return isinstance(output, int) and output > 0
 
 
-def classify(result: dict[str, Any]) -> tuple[str, str]:
-    """(class, reason) of one gateway result."""
+def classify(result: dict[str, Any], mode: str = "") -> tuple[str, str]:
+    """(class, reason) of one gateway result; `mode` is the request's (a write run must stage a change)."""
     if result.get("status") == "ok":
+        if mode == "write" and result.get("staged_files") == []:
+            return "model-no-change", "the run answered ok and staged nothing"
         return "ok", ""
     text = result_text(result)
     reason = " ".join(text.split())[:300]
@@ -259,7 +264,7 @@ def run_pool(pool: list[Entry], request: dict[str, Any], health: Health, timeout
                 parsed = None
             result = (cast(dict[str, Any], parsed) if isinstance(parsed, dict)
                       else {"status": "error", "code": "unparsable", "message": f"exit {code}: {out.strip()[-300:]}"})
-            kind, reason = classify(result)
+            kind, reason = classify(result, str(request.get("mode", "")))
         tries.append({"model": entry["model"], "client": entry["client"], "family": entry["family"],
                       "class": kind, "seconds": seconds, "reason": reason})
         record.update(model=entry["model"], client=entry["client"], family=entry["family"], result=result)
@@ -267,7 +272,8 @@ def run_pool(pool: list[Entry], request: dict[str, Any], health: Health, timeout
         if kind == "ok":
             health.clear(entry["model"])
             return 0, record
-        if kind == "model-unavailable":
+        if kind in ("model-unavailable", "model-no-change"):
+            # a model that answers without changing anything is as unhealthy as one that does not answer
             health.park(entry["model"], kind, reason, client=entry["client"])
             continue  # never retried in place: the next healthy model
         if kind == "model-timeout":
@@ -275,6 +281,8 @@ def run_pool(pool: list[Entry], request: dict[str, Any], health: Health, timeout
         return 1, record
     if not tries:
         record["class"] = "model-unavailable"
+    if record["class"] == "model-no-change":
+        return 1, record  # models answered, none changed anything: a model failure, not a missing model
     return 3, record
 
 
