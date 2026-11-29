@@ -77,7 +77,7 @@ echo "VERIFIER_PEAK=$(cat /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory/memor
 sccache --show-stats 2>/dev/null | sed -n 's/^\(Cache hits\|Cache misses\)  *\([0-9][0-9]*\)$/VERIFIER_SCCACHE \1=\2/p'
 exit $rc
 """
-PASS_ENV = ("RUSTFLAGS", "RUSTDOCFLAGS", "RUST_BACKTRACE")  # what a cargo command may hand the container
+PASS_ENV = ("CARGO_BUILD_JOBS", "RUSTFLAGS", "RUSTDOCFLAGS", "RUST_BACKTRACE")  # what cargo may hand the container
 STAT = re.compile(r"^VERIFIER_(EXIT)=([0-9]+)$|^VERIFIER_(PEAK)=([0-9]*)$|^VERIFIER_SCCACHE (Cache hits|Cache misses)=([0-9]+)$",
                   re.MULTILINE)
 

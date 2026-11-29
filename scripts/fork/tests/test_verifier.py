@@ -479,10 +479,12 @@ class CargoCommand(Repo):
 
     def test_flags_that_cargo_needs_reach_the_container(self):
         docker = Docker()
-        with mock.patch.dict(verifier.os.environ, {"RUSTFLAGS": "-Cdebuginfo=0", "SECRET_TOKEN": "x"}):
+        with mock.patch.dict(verifier.os.environ, {"RUSTFLAGS": "-Cdebuginfo=0", "SECRET_TOKEN": "x",
+                                                    "CARGO_BUILD_JOBS": "4"}):
             self.go("cargo", "--seed", str(self.seed), "--workdir", str(self.work), "--", "test", docker=docker)
         argv = next(c for c, _ in docker.calls if c[:2] == ["docker", "run"])
         self.assertIn("RUSTFLAGS=-Cdebuginfo=0", argv)
+        self.assertIn("CARGO_BUILD_JOBS=4", argv)  # the build daemon's job limit holds in the container too
         self.assertFalse(any("SECRET_TOKEN" in a for a in argv))
 
     def test_toplevel_is_the_worktree_root(self):
