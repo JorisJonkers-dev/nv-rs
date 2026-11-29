@@ -333,6 +333,23 @@ class Repo(GitRepoCase):
         self.assertEqual([(f["file"], f["message"][:10]) for f in found],
                          [("crates/engine/tests/typed_fx.rs", "case one d"), ("crates/engine/tests/typed_fx.rs", "case three")])
 
+    def test_a_failed_case_names_its_own_line_and_what_differed(self):
+        suite = self.root / "crates" / "engine" / "tests" / "typed_fx.rs"
+        suite.parent.mkdir(parents=True, exist_ok=True)
+        suite.write_text("use x;\n\n#[test]\nfn one() {\n}\n", encoding="utf-8")
+        out = ("test one ... FAILED\n\nfailures:\n\n---- one stdout ----\n"
+               f"thread 'one' (12) panicked at {self.root}/crates/engine-core/src/typed/diff.rs:812:9:\n"
+               "assertion `left == right` failed: eax differs\n  left: 0x1\n right: 0x2\n"
+               "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n"
+               "---- two stdout ----\nnothing useful\n\nfailures:\n    one\n    two\n")
+        found = port_check.check_differential(self.root, "fx", Runner({"family_lab": (101, out + "test two ... FAILED\n")}))
+        self.assertEqual((found[0]["line"], found[1]["line"]), (4, 1))  # two has no `fn two(` in the suite
+        self.assertIn("eax differs left: 0x1 right: 0x2", " ".join(found[0]["message"].split()))
+        self.assertIn("at crates/engine-core/src/typed/diff.rs:812", found[0]["message"])
+        self.assertNotIn(str(self.root), found[0]["message"])
+        self.assertTrue(found[1]["message"].startswith("case two differs from the original"))
+        self.assertLessEqual(len(found[0]["message"]), 400)
+
     def test_a_lab_failure_without_cases_is_still_a_failure(self):
         found = port_check.check_differential(self.root, "fx", Runner({"family_lab": (1, "error[E0432]: unresolved import\n")}))
         self.assertEqual((found[0]["rule"], found[0]["file"]), ("diff", "crates/engine/tests/typed_fx.rs"))

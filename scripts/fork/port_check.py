@@ -243,13 +243,38 @@ def check_differential(root, family, runner):
     if code == 0 and not failed:
         return []
     if failed:
-        return [finding("diff", suite, 1, f"case {name} differs from the original", "make the typed code return what the original does")
-                for name in failed]
+        text = (Path(root) / suite).read_text(encoding="utf-8", errors="replace") if (Path(root) / suite).is_file() else ""
+        return [finding("diff", suite, case_line(text, name), case_message(output, name, root),
+                        "make the typed code return what the original does") for name in failed]
     found = from_tool("diff", code, output, "read the lab output above the first error", suite)
     for item in found:  # the lab crate's `tests/typed_X.rs` is the suite, line for line
         if item["file"] == f"tests/typed_{family}.rs":
             item["file"] = suite
     return found
+
+
+def case_line(text, name):
+    """The line of `fn NAME(` in the suite, or 1."""
+    found = re.search(rf"^\s*(?:pub\s+)?fn\s+{re.escape(name.split('::')[-1])}\s*\(", text, re.MULTILINE)
+    return text.count("\n", 0, found.start()) + 1 if found else 1
+
+
+def case_message(output, name, root):
+    """`case NAME differs from the original`, with the first lines of its panic message when libtest printed one."""
+    message = f"case {name} differs from the original"
+    section = re.search(rf"^---- {re.escape(name)} stdout ----\n(.*?)(?=^---- |^failures:|\Z)", output,
+                        re.MULTILINE | re.DOTALL)
+    panic = re.search(r"panicked at (.+?):(\d+):\d+:\n(.*)", section.group(1), re.DOTALL) if section else None
+    if not panic:
+        return message
+    lines = []
+    for line in panic.group(3).splitlines():
+        if not line.strip() or line.startswith("note:"):
+            break
+        lines.append(line.strip())
+    place = panic.group(1).removeprefix(f"{Path(root).resolve()}/").removeprefix(f"{root}/")
+    detail = " ".join(" ".join(lines).split())[:300]
+    return f"{message}: {detail} (panicked at {place}:{panic.group(2)})"[:400]
 
 
 def parse_ranges(diff):
