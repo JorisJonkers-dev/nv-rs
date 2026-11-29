@@ -397,6 +397,20 @@ class Pool(Base):
         self.assertGreater(worker.until_healthy(), 500)
 
 
+class Defaults(Base):
+    def test_a_worktree_finds_its_main_clone_so_task_worktrees_go_beside_it(self):
+        tree = Path(self.tmp.name) / "worktrees" / "clone" / "lead"
+        git(self.clone, "worktree", "add", "-q", str(tree), "-b", "lead", "fork")
+        self.assertEqual(fw.main_clone(tree), self.clone.resolve())
+        self.assertEqual(fw.main_clone(self.clone), self.clone.resolve())
+        self.assertEqual(fw.default_worktrees(self.clone), Path(self.tmp.name) / "worktrees" / "clone")
+        outside = Path(self.tmp.name) / "plain"
+        outside.mkdir()
+        self.assertEqual(fw.main_clone(outside, runner=lambda argv, cwd=None: (128, "fatal")), outside)
+        bare = fw.main_clone(outside, runner=lambda argv, cwd=None: (0, "/srv/repo.git\n"))
+        self.assertEqual(bare, Path("/srv/repo.git"))
+
+
 class Commands(Base):
     def tasks_file(self, *addresses):
         path = Path(self.tmp.name) / "tasks.jsonl"

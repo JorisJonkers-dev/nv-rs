@@ -293,7 +293,8 @@ class Worker:
                                 cwd=worktree, env=self.env)
         if code:
             return {"state": "submit-failed", "output": out[-400:]}, 0.0
-        argv = [*fq, "verify", "--base", base, "--lab-timeout", str(self.config.lab_timeout)] + (["--full"] if full else [])
+        argv = [*fq, "verify", "--base", base, "--lab-timeout", str(self.config.lab_timeout), *self.verify_extra(task)]
+        argv += ["--full"] if full else []
         started = time.time()
         code, out = self.runner(argv, cwd=worktree, env=self.env, timeout=self.config.verify_timeout)
         seconds = round(time.time() - started, 1)
@@ -359,10 +360,11 @@ class Worker:
         accepted = False
         try:
             base = git(cfg.repo, "rev-parse", cfg.base, runner=self.runner).strip()
-            record["base"] = base
             git(cfg.repo, "worktree", "add", "-q", str(worktree), "-b", branch, base, runner=self.runner)
+            task, base = self.prepare(task, record, worktree, base)
+            record["base"] = base
             export_repo(worktree, export, base, self.runner)
-            head = task_head(task, typed_siblings(worktree, task))
+            head = self.head(task, worktree)
             accepted = self.loop(task, record, worktree, export, base, head, task_dir)
             attempts = cast(list[dict[str, Any]], record["attempts"])
             if not accepted and attempts and all(a["class"] == "model-unavailable" for a in attempts):
@@ -390,6 +392,18 @@ class Worker:
             problems = self.leaks(worktree, task_dir)
             if problems:
                 record["attempts"].append({"n": "cleanup", "class": "infra", "detail": "; ".join(problems)})
+
+    def prepare(self, task: Task, record: Record, worktree: Path, base: str) -> tuple[Task, str]:
+        """The task and the attempt base once the worktree exists; an ordinary task uses both as they are."""
+        return task, base
+
+    def head(self, task: Task, worktree: Path) -> str:
+        """The task part of the implementer prompt."""
+        return task_head(task, typed_siblings(worktree, task))
+
+    def verify_extra(self, task: Task) -> list[str]:
+        """More arguments for `factory_queue.py verify` (an ordinary task needs none)."""
+        return []
 
     def loop(self, task: Task, record: Record, worktree: Path, export: Path, base: str, head: str,
              task_dir: Path) -> bool:
@@ -488,6 +502,20 @@ class Worker:
         return records
 
 
+def main_clone(start: Path = REPO, runner: Runner = sh) -> Path:
+    """The main clone of `start`'s repository (a worktree's clone), or `start` when git cannot say."""
+    code, out = runner(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=start)
+    common = Path(out.strip()) if code == 0 and out.strip() else None
+    if common is None:
+        return start
+    return common.parent if common.name == ".git" else common
+
+
+def default_worktrees(clone: Path) -> Path:
+    """Where task worktrees go by default: ~/Projects/OWNER/worktrees/REPO beside the main clone."""
+    return clone.parent / "worktrees" / clone.name
+
+
 def available_gb() -> float:
     """MemAvailable in GB (0 when it cannot be read)."""
     try:
@@ -555,9 +583,10 @@ def main(argv: list[str] | None = None, out: Any = sys.stdout, worker_factory: C
     parser.add_argument("--tasks", required=True)
     parser.add_argument("--pool", required=True)
     parser.add_argument("--health", default=str(model_pool.default_state()))
-    parser.add_argument("--repo", default=str(REPO))
+    clone = main_clone()
+    parser.add_argument("--repo", default=str(clone))
     parser.add_argument("--base", default="origin/fork")
-    parser.add_argument("--worktrees", default=str(REPO.parent / "worktrees" / REPO.name))
+    parser.add_argument("--worktrees", default=str(default_worktrees(clone)))
     parser.add_argument("--work", default=str(Path(tempfile.gettempdir()) / "nv-factory-worker"))
     parser.add_argument("--log", help="the task log (default WORK/worker-log.jsonl)")
     parser.add_argument("--state", help="the done list of `tick` (default WORK/done.txt)")
