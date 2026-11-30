@@ -428,8 +428,8 @@ def check_differential(root, family, runner, addresses=None, timeout=None):
         return []
     if failed:
         text = (Path(root) / suite).read_text(encoding="utf-8", errors="replace") if (Path(root) / suite).is_file() else ""
-        return [finding("diff", suite, case_line(text, name), case_message(output, name, root),
-                        "make the typed code return what the original does") for name in failed]
+        return [finding("diff", suite, case_line(text, name), message, case_fix(message))
+                for name in failed for message in [case_message(output, name, root)]]
     found = from_tool("diff", code, output, "read the lab output above the first error", suite)
     for item in found:  # the lab crate's `tests/typed_X.rs` is the suite, line for line
         if item["file"] == f"tests/typed_{family}.rs":
@@ -441,6 +441,19 @@ def case_line(text, name):
     """The line of `fn NAME(` in the suite, or 1."""
     found = re.search(rf"^\s*(?:pub\s+)?fn\s+{re.escape(name.split('::')[-1])}\s*\(", text, re.MULTILINE)
     return text.count("\n", 0, found.start()) + 1 if found else 1
+
+
+OPEN_CALLEE = re.compile(r"open function ([0-9a-f]{8}): not translated yet")
+
+
+def case_fix(message):
+    """The fix for a failed case: a case stopped at a function with no translation needs that function, which no
+    change to the ported body's result can give."""
+    found = OPEN_CALLEE.search(message)
+    if found:
+        return (f"the case reached {found.group(1)}, which has no translation: port it in the same change with its own "
+                "`// Typed from` marker, or call the function the original calls there instead")
+    return "make the typed code return what the original does"
 
 
 def case_message(output, name, root):

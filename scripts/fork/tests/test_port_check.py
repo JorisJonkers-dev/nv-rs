@@ -373,6 +373,20 @@ class Repo(GitRepoCase):
         self.assertTrue(found[1]["message"].startswith("case two differs from the original"))
         self.assertLessEqual(len(found[0]["message"]), port_check.CASE_MESSAGE)
 
+    def test_a_case_stopped_at_an_untranslated_function_says_to_port_that_function(self):
+        suite = self.root / "crates" / "engine" / "tests" / "typed_fx.rs"
+        suite.parent.mkdir(parents=True, exist_ok=True)
+        suite.write_text("#[test]\nfn one() {\n}\n#[test]\nfn two() {\n}\n", encoding="utf-8")
+        out = ("test one ... FAILED\ntest two ... FAILED\n\nfailures:\n\n---- one stdout ----\n"
+               f"thread 'one' (12) panicked at {self.root}/crates/engine-core/src/engine.rs:1309:13:\n"
+               "open function 0084e3a0: not translated yet (FalloutNV.exe 1.4.0.525, docs/LEDGER.md)\n\n"
+               "---- two stdout ----\nthread 'two' (13) panicked at src/x.rs:3:1:\nmemory differs\n\n"
+               "failures:\n    one\n    two\n")
+        found = port_check.check_differential(self.root, "fx", Runner({"family_lab": (101, out)}))
+        self.assertIn("reached 0084e3a0, which has no translation", found[0]["fix"])
+        self.assertIn("`// Typed from` marker", found[0]["fix"])
+        self.assertEqual(found[1]["fix"], "make the typed code return what the original does")
+
     def test_a_differential_report_keeps_its_first_differences_past_the_head_line(self):
         head = ("24 difference(s) in 24 run(s) (0 with a reference peer), 0 of them stopped alike, under control "
                 "words [027f, 007f]:")
