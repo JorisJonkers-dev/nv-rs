@@ -5395,14 +5395,6 @@ fn ai_set_aggro_radius() {
 }
 
 #[test]
-fn ai_set_mood() {
-    Diff::new(entry!(0x0047_ef80, ai_form::set_mood(u32, u8)))
-        .ai_setter(&[0, 3, 7, 8, 9, 0xff, 0x1_07, 0x1_08])
-        .run()
-        .assert_same();
-}
-
-#[test]
 fn ai_set_service_flags() {
     Diff::new(entry!(
         0x0047_efb0,

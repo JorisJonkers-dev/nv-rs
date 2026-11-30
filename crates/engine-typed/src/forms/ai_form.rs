@@ -221,11 +221,8 @@ pub fn set_aggro_radius(e: &mut Engine, this: u32, value: u32) {
 }
 
 // Typed from 0047ef80
-/// The mood (+8) set and the form marked changed, for a mood below 8; a larger one changes nothing.
 pub fn set_mood(e: &mut Engine, this: u32, value: u8) {
-    if value < MOOD_COUNT {
-        set_byte(e, this, MOOD, value, 1);
-    }
+    todo!("port 0047ef80")
 }
 
 // Typed from 0047efb0
