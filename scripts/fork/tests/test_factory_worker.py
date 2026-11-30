@@ -171,7 +171,7 @@ class Pieces(Base):
     def test_the_class_of_a_verdict(self):
         self.assertEqual(fw.verdict_class({"state": "accepted"}), ("ok", ""))
         self.assertEqual(fw.verdict_class({"state": "retry", "infra": 0, "feedback": ["diff a.rs:3: x"]}),
-                         ("model-wrong", ""))
+                         ("model-wrong", "diff a.rs:3: x"))  # the first line is the detail
         self.assertEqual(fw.verdict_class({"state": "retry", "feedback": ["diff /tmp/a.rs:3: x"]})[0], "infra")
         self.assertEqual(fw.verdict_class({"state": "queued", "infra": 1, "history": ["no-verdict"]})[0], "infra")
         self.assertEqual(fw.verdict_class({"state": "retry", "feedback": "not a list"})[0], "infra")

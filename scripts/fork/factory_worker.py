@@ -245,7 +245,7 @@ def verdict_class(record: dict[str, Any]) -> tuple[str, str]:
         return "ok", ""
     if state in ("retry", "rejected") and not record.get("infra") and feedback:
         problems = feedback_problems(feedback)
-        return ("infra", "; ".join(problems)[:300]) if problems else ("model-wrong", "")
+        return ("infra", "; ".join(problems)[:300]) if problems else ("model-wrong", feedback[0][:300])
     return "infra", f"verify state {state}: {str(record.get('history', record.get('output', '')))[-300:]}"
 
 
