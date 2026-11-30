@@ -362,7 +362,8 @@ class Prompt(Base):
         self.assertIn("Never run cargo", prompt)
         self.assertIn("scope-deletion", prompt)
         self.assertIn("clippy -D warnings", prompt)  # the build and lint rules the model broke most
-        for rule in ("keep the ported function's signature", "remove every import, function and constant",
+        for rule in ("keep the ported function's signature", "remove every import you added or your change leaves unused",
+                     "leave existing functions and constants in place",
                      "never cast or convert a value to the type it already has", "call only functions"):
             self.assertIn(rule, prompt)
         self.assertIn("fmt a.rs:1: x -> fix: y", prompt)
