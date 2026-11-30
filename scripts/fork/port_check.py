@@ -55,6 +55,7 @@ COVERAGE_IGNORE = r"/rustc/|\.cargo/registry|/tests/"
 # family_lab.py exit statuses: the attempt's function has no case; the run passed its time limit.
 LAB_NO_CASES = 4
 LAB_TIMED_OUT = 124
+LAB_BUILD_TIMED_OUT = 125  # family_lab.py: the lab crate's build passed its own limit; no case ran
 FN_SIZE_LIMIT = 150
 FAMILY_LIMIT = 64
 TYPED_SOURCE = Path("crates") / "engine-typed" / "src"
@@ -419,6 +420,9 @@ def check_differential(root, family, runner, addresses=None, timeout=None):
     if code == LAB_TIMED_OUT:
         return [finding("lab-timeout", suite, 1, (said or [f"the lab ran past {timeout}s"])[-1][:300],
                         "make the cases finish: a loop that never ends or a case that waits")]
+    if code == LAB_BUILD_TIMED_OUT:  # the verifier's fault: factory_queue counts it so, never as the code's
+        return [finding("lab-build-timeout", suite, 1, (said or ["the lab build passed its own limit"])[-1][:300],
+                        "nothing in the code: the build was slow, and the verifier tries again")]
     failed = re.findall(r"^\s*test\s+(.+?)\s+\.\.\.\s+FAILED\b", output, re.MULTILINE)
     if code == 0 and not failed:
         return []

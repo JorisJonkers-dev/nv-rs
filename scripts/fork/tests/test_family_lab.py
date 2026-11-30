@@ -585,12 +585,31 @@ class CaseSelection(unittest.TestCase):
 
     def test_a_run_past_its_time_limit_is_killed_and_exits_124(self):
         out = io.StringIO()
+        cases = "import time; time.sleep(1); print('running 3 tests', flush=True); time.sleep(30)"
         with mock.patch("sys.stdout", out):
-            code = family_lab.call([sys.executable, "-c", "import time; time.sleep(30)"], 0.3)
-        self.assertEqual(code, family_lab.TIMED_OUT)
-        self.assertIn("family lab: timed out after 0.3s", out.getvalue())
+            code = family_lab.call([sys.executable, "-c", cases], 0.6, build=10)
+        self.assertEqual(code, family_lab.TIMED_OUT)  # the 1 s before the cases started was the build's, not theirs
+        self.assertIn("family lab: timed out after 0.6s", out.getvalue())
         self.assertEqual(family_lab.call([sys.executable, "-c", "raise SystemExit(3)"], None), 3)
         self.assertEqual(family_lab.call([sys.executable, "-c", "pass"], 10), 0)
+
+    def test_a_build_past_its_own_limit_exits_125_and_never_counts_as_the_cases(self):
+        out = io.StringIO()
+        with mock.patch("sys.stdout", out):
+            code = family_lab.call([sys.executable, "-c", "import time; print('Compiling engine'); time.sleep(30)"],
+                                   60, build=0.5)
+        self.assertEqual(code, family_lab.BUILD_TIMED_OUT)
+        self.assertIn("the build passed its own limit of 0.5s; no case ran", out.getvalue())
+        for line in ("     Running tests/typed_fx.rs (target/debug/deps/typed_fx-1)", "running 12 tests",
+                     "     Running unittests src/lib.rs (target/x)"):
+            self.assertTrue(family_lab.CASES_START.match(line), line)
+        self.assertIsNone(family_lab.CASES_START.match("   Compiling engine v0.1.0"))
+
+    def test_the_build_limit_comes_from_the_environment_or_the_default(self):
+        for value, limit in (("120", 120.0), ("", float(family_lab.BUILD_TIMEOUT)), ("soon", float(family_lab.BUILD_TIMEOUT)),
+                             ("-5", float(family_lab.BUILD_TIMEOUT))):
+            with mock.patch.dict(family_lab.os.environ, {"NV_FAMILY_LAB_BUILD_TIMEOUT": value}):
+                self.assertEqual(family_lab.build_timeout(), limit, value)
 
     def test_the_kill_falls_back_to_the_process_where_there_are_no_groups(self):
         proc = mock.Mock(stdout=iter([]))
@@ -598,11 +617,11 @@ class CaseSelection(unittest.TestCase):
         proc.wait.return_value = 0
 
         class FiringTimer:
-            def __init__(self, seconds, action):
-                self.action = action
+            def __init__(self, seconds, action, args=()):
+                self.action, self.args = action, args
 
             def start(self):
-                self.action()
+                self.action(*self.args)
 
             def cancel(self):
                 pass
@@ -611,7 +630,7 @@ class CaseSelection(unittest.TestCase):
                 mock.patch.object(family_lab.threading, "Timer", FiringTimer), \
                 mock.patch.object(family_lab.os, "killpg", side_effect=ProcessLookupError), \
                 mock.patch("sys.stdout", io.StringIO()):
-            self.assertEqual(family_lab.call(["x"], 1), family_lab.TIMED_OUT)
+            self.assertEqual(family_lab.call(["x"], 1), family_lab.BUILD_TIMED_OUT)  # it fired before any case ran
         proc.kill.assert_called_once_with()
 
     def test_a_limit_reached_after_the_process_ended_keeps_its_own_status(self):
@@ -620,11 +639,11 @@ class CaseSelection(unittest.TestCase):
         proc.wait.return_value = 3
 
         class FiringTimer:
-            def __init__(self, seconds, action):
-                self.action = action
+            def __init__(self, seconds, action, args=()):
+                self.action, self.args = action, args
 
             def start(self):
-                self.action()
+                self.action(*self.args)
 
             def cancel(self):
                 pass
@@ -643,8 +662,8 @@ class CaseSelection(unittest.TestCase):
         timers = []
 
         class LateTimer:
-            def __init__(self, seconds, action):
-                timers.append(action)
+            def __init__(self, seconds, action, args=()):
+                timers.append(lambda: action(*args))
 
             def start(self):
                 pass

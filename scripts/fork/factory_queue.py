@@ -57,6 +57,8 @@ TYPED_MARKER = re.compile(r"// Typed from ([0-9a-fA-F]{8})\b")
 FN_LINE = re.compile(r"^(\s*)(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?(?:unsafe\s+)?fn\s+\w+")
 LAB_NO_CASES = 4  # family_lab.py: the function has no case in the suite
 LAB_TIMED_OUT = 124  # family_lab.py: the run passed its time limit
+LAB_BUILD_TIMED_OUT = 125  # family_lab.py: the lab crate's build passed its own limit; no case ran
+BUILD_TIMEOUT = "lab-build-timeout"  # the rule of a build past its limit: the verifier's fault, so the attempt is infra
 DIFF_API = Path("crates") / "engine-core" / "src" / "typed" / "diff.rs"
 MACRO_DOC = Path("crates") / "engine-core" / "src" / "typed" / "mod.rs"
 API_LINE = re.compile(r"^\s*pub (?:fn|struct|enum)\b.*")
@@ -280,6 +282,8 @@ def planted_bug_control(worktree: Path, family: str, runner: Runner, base: str =
         shutil.rmtree(scratch, ignore_errors=True)
     if code == LAB_TIMED_OUT:
         return "timeout", f"{mutation}: the lab run passed its time limit"
+    if code == LAB_BUILD_TIMED_OUT:
+        return "build-timeout", f"{mutation}: the lab build passed its own limit"
     if code == LAB_NO_CASES:
         return "skipped", f"{mutation}: no case names the function"
     if code and re.search(r"could not compile|error\[E[0-9]+\]", output):
@@ -303,9 +307,21 @@ def run_hidden(worktree: Path, family: str, hidden: Path | None, runner: Runner,
         target.unlink(missing_ok=True)
     if code == LAB_TIMED_OUT:
         return False, f"lab-timeout hidden-cases {family}: the hidden cases passed the lab's time limit"
+    if code == LAB_BUILD_TIMED_OUT:
+        return False, f"{BUILD_TIMEOUT} hidden-cases {family}: the lab build passed its own limit"
     if code == LAB_NO_CASES:
         return True, "no hidden case names this function"
     return code == 0, (output.strip().splitlines() or [""])[-1][:FEEDBACK_WIDTH]
+
+
+def build_timed_out(queue: Queue, attempt: dict[str, Any], detail: str) -> dict[str, Any]:
+    """A lab build passed its own limit: the verifier's fault, not the attempt's. Counted like a gate with no verdict
+    (queued again, rejected after MAX_INFRA), never as feedback for the implementer."""
+    attempt["infra"] += 1
+    attempt["state"] = "rejected" if attempt["infra"] >= MAX_INFRA else "queued"
+    attempt["history"].append({"event": "build-timeout", "detail": detail[:200]})
+    queue.save(attempt)
+    return attempt
 
 
 def verify_next(queue: Queue, runner: Runner = run, hidden: Path | None = None, base: str = "origin/fork",
@@ -336,15 +352,22 @@ def verify_next(queue: Queue, runner: Runner = run, hidden: Path | None = None, 
             queue.save(attempt)
             return attempt
         failures = feedback_lines(verdict)
+        slow = [line for line in failures if line.startswith(BUILD_TIMEOUT)]
+        if slow:
+            return build_timed_out(queue, attempt, slow[0])
         if not verdict["pass"] and not failures:
             failures = ["gate: the gate failed and named no rule -> fix: run port_check.py and read its output"]
         if verdict["pass"]:
             ok, detail = run_hidden(worktree, attempt["family"], hidden, runner, lab_args)
+            if detail.startswith(BUILD_TIMEOUT):
+                return build_timed_out(queue, attempt, detail)
             if not ok:
                 failures = [detail if detail.startswith("lab-timeout") else
                             f"hidden-cases {attempt['family']}: a hidden differential case fails: {detail}"]
         if verdict["pass"] and not failures and control:
             outcome, detail = planted_bug_control(worktree, attempt["family"], runner, base, addresses or None, lab_args)
+            if outcome == "build-timeout":
+                return build_timed_out(queue, attempt, f"{BUILD_TIMEOUT} planted-bug {detail}")
             if outcome == "timeout":
                 failures = [f"lab-timeout planted-bug {detail} -> fix: make the cases finish when the code is wrong"]
             if outcome == "survived":

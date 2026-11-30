@@ -28,7 +28,9 @@ instead (see docs/fork/FAMILY-LAB.md).
 name the address as a literal or call the typed function by name, plus a fixed smoke
 subset (the SMOKE fastest other tests, by the last full run's timings), run with `--exact`. `cases` prints
 that selection as JSON without running cargo. A function with no case exits NO_CASES;
-a run past `--timeout` has its process group killed and exits TIMED_OUT.
+a run past `--timeout` has its process group killed and exits TIMED_OUT. `--timeout` bounds the cases: it starts when
+cargo starts the test binary. The build before has its own limit (BUILD_TIMEOUT, NV_FAMILY_LAB_BUILD_TIMEOUT), and a
+build past it exits BUILD_TIMED_OUT, which is the verifier's fault, never the code's.
 """
 import json
 import os
@@ -69,6 +71,10 @@ SOURCE_CACHE = {}
 SMOKE = 2
 NO_CASES = 4
 TIMED_OUT = 124
+BUILD_TIMED_OUT = 125  # the build of the lab crate passed its own limit: no case ran, nothing is the code's fault
+BUILD_TIMEOUT = 900  # seconds the build may take before the cases start (NV_FAMILY_LAB_BUILD_TIMEOUT overrides)
+# cargo's line as the test binary starts: the build is over, the cases' own time limit starts
+CASES_START = re.compile(r"^\s*Running (?:tests/|unittests |`)|^running \d+ tests?$")
 FN_AFTER_MARKER = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?(?:unsafe\s+)?fn\s+(\w+)", re.MULTILINE)
 
 
@@ -519,40 +525,69 @@ def run_options(args):
     return addresses, timeout, rest
 
 
-def call(argv, timeout=None, output=None):
-    """Run one command, printing its lines as they come and appending them to `output`; its exit status. Past `timeout`
-    seconds its whole process group is killed and the status is TIMED_OUT."""
+def build_timeout():
+    """The build's own limit: NV_FAMILY_LAB_BUILD_TIMEOUT seconds, else BUILD_TIMEOUT."""
+    try:
+        value = float(os.environ.get("NV_FAMILY_LAB_BUILD_TIMEOUT") or BUILD_TIMEOUT)
+    except ValueError:
+        return float(BUILD_TIMEOUT)
+    return value if value > 0 else float(BUILD_TIMEOUT)
+
+
+def call(argv, timeout=None, output=None, build=None):
+    """Run one command, printing its lines as they come and appending them to `output`; its exit status.
+
+    With `timeout`, the limit is the cases' own: it starts when cargo starts the test binary (CASES_START). Until then
+    the build has its own limit, `build` seconds (default `build_timeout()`), so a slow build is never charged to
+    the cases. Past a limit the whole process group is killed: TIMED_OUT past the cases' limit, BUILD_TIMED_OUT past
+    the build's."""
     proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
                             bufsize=1, start_new_session=timeout is not None)
-    timer = None
+    timers = []
     expired = []
     guard = threading.Lock()
-    finished = []  # set before the process is reaped, so the timer never signals a reused pid
-    if timeout is not None:
-        def stop():
-            with guard:
-                if finished or proc.poll() is not None:
-                    return  # it ended on its own at the limit: its own status stands
-                expired.append(True)
-                try:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                except (AttributeError, ProcessLookupError, PermissionError):
-                    proc.kill()  # no process groups here, or the group is gone already
-        timer = threading.Timer(timeout, stop)
+    finished = []  # set before the process is reaped, so a timer never signals a reused pid
+
+    def stop(phase):
+        with guard:
+            if finished or proc.poll() is not None:
+                return  # it ended on its own at the limit: its own status stands
+            expired.append(phase)
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (AttributeError, ProcessLookupError, PermissionError):
+                proc.kill()  # no process groups here, or the group is gone already
+
+    def arm(seconds, phase):
+        timer = threading.Timer(seconds, stop, (phase,))
+        timers.append(timer)
         timer.start()
+
+    limits = {"build": build if build is not None else build_timeout(), "cases": timeout}
+    if timeout is not None:
+        arm(limits["build"], "build")
+    started = timeout is None
     try:
         for line in proc.stdout:
             sys.stdout.write(line)
             sys.stdout.flush()
             if output is not None:
                 output.append(line)
+            if not started and CASES_START.match(line.rstrip("\n")):
+                started = True
+                timers[-1].cancel()  # the build is over: the cases' own limit starts now
+                arm(timeout, "cases")
         with guard:
             finished.append(True)
         code = proc.wait()
     finally:
-        if timer is not None:
+        for timer in timers:
             timer.cancel()
     if expired:
+        phase = expired[0]
+        if phase == "build":
+            print(f"family lab: the build passed its own limit of {limits['build']:g}s; no case ran", flush=True)
+            return BUILD_TIMED_OUT
         print(f"family lab: timed out after {timeout:g}s", flush=True)
         return TIMED_OUT
     return code
@@ -594,7 +629,7 @@ def run(argv):
             code = call(daemon_command() + command, timeout, seen)
         if not filters:
             record_timings(family, "".join(seen))  # a full run: its finishing order picks later smoke cases
-        if code in (0, TIMED_OUT) or not add_run_time_parts(path, "".join(seen)):
+        if code in (0, TIMED_OUT, BUILD_TIMED_OUT) or not add_run_time_parts(path, "".join(seen)):
             return code
     return code
 

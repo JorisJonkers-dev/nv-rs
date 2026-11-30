@@ -487,6 +487,23 @@ class Selection(Base):
         self.assertEqual((done or {})["state"], "retry")
         self.assertTrue((done or {})["feedback"][0].startswith("lab-timeout planted-bug"))
 
+    def test_a_lab_build_past_its_own_limit_is_the_verifiers_fault_wherever_it_happens(self) -> None:
+        slow = json.dumps({"pass": False, "failures": [{"rule": "lab-build-timeout", "file": "crates/engine/tests/typed_fx.rs",
+                                                        "line": 1, "message": "the build passed its own limit", "fix": "-"}]})
+        self.queue.submit("fx", self.worktree, addresses=["00123450"])
+        done = fq.verify_next(self.queue, Script([(1, slow)]), lab_timeout=5)  # in the gate's own lab run
+        self.assertEqual(((done or {})["state"], (done or {})["infra"], (done or {}).get("feedback")), ("queued", 1, []))
+        self.assertEqual((done or {})["history"][-1]["event"], "build-timeout")
+        done = fq.verify_next(self.queue, Script([(0, PASS)], labs=[125]), lab_timeout=5)  # in the planted-bug control
+        self.assertEqual(((done or {})["state"], (done or {})["infra"]), ("queued", 2))
+        hidden = self.root / "hidden"
+        hidden.mkdir()
+        (hidden / "typed_fx.rs").write_text("// hidden\n", encoding="utf-8")
+        (self.worktree / "crates/engine/tests").mkdir(parents=True, exist_ok=True)
+        done = fq.verify_next(self.queue, Script([(0, PASS)], labs=[125]), hidden=hidden, lab_timeout=5)  # hidden cases
+        self.assertEqual(((done or {})["state"], (done or {})["infra"]), ("rejected", fq.MAX_INFRA))
+        self.assertEqual(fq.LAB_BUILD_TIMED_OUT, 125)
+
     def test_the_commands_take_addresses_full_and_the_time_limit(self) -> None:
         queue = str(self.root / "q5")
         out = io.StringIO()
