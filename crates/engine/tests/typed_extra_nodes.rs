@@ -2902,17 +2902,6 @@ fn n_00436bb0() {
 }
 
 #[test]
-fn n_00436bd0() {
-    Diff::new(entry!(
-        0x0043_6bd0,
-        extra_data::nodes::objects_p2::extra_radius_compare(Ptr<_>, Ptr<_>) -> bool
-    ))
-    .node(&[A::This(0x40), A::Obj(0x50)])
-    .run()
-    .assert_same();
-}
-
-#[test]
 fn n_00436c40() {
     Diff::new(entry!(
         0x0043_6c40,

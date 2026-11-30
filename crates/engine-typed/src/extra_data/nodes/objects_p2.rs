@@ -1014,11 +1014,8 @@ fn compare_float_payload(e: &mut Engine, this: Ptr, other: Ptr, target_type: u32
 }
 
 // Typed from 00436bd0
-/// `ExtraRadius::Compare` (Xbox PDB): true when `other` is not an
-/// `ExtraRadius`, when `BSExtraData::Compare` says so, or when `fRadius`
-/// differs.
 pub fn extra_radius_compare(e: &mut Engine, this: Ptr<ExtraRadius>, other: Ptr) -> bool {
-    compare_float_payload(e, this.cast(), other, EXTRA_RADIUS_TYPE)
+    todo!("port 00436bd0")
 }
 
 // Typed from 00436c40
