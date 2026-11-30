@@ -98,6 +98,13 @@ class Times(unittest.TestCase):
         open_ended = {"started": 1000.0, "attempts": [{"n": 1, "model_seconds": 5}]}
         self.assertEqual([t for _, t in fd.attempt_times(open_ended)], [1005.0])
 
+    def test_a_task_that_ends_exactly_on_the_hour_counts_in_the_hour_it_ended_in(self):
+        starts = fd.hour_starts(100 * HOUR)  # the window ends on the hour, at the task's end
+        self.assertEqual((starts[-1], fd.bucket(starts, 100 * HOUR)), (100 * HOUR, 23))
+        self.assertEqual(fd.bucket(starts, 100 * HOUR - 1), 22)
+        ended = task("a", started=100 * HOUR - 600, wall=600)
+        self.assertEqual(fd.replay([ended], fd.hour_starts(fd.replay_end([ended], 100 * HOUR)))["accepted"][23], 1)
+
     def test_hours_buckets_the_replay_window_and_ends_at_the_last_work_when_the_day_was_quiet(self):
         starts = fd.hour_starts(NOW - 10)
         self.assertEqual((len(starts), starts[0], starts[-1]), (24, NOW - 24 * HOUR, NOW - HOUR))
@@ -109,7 +116,7 @@ class Times(unittest.TestCase):
         self.assertEqual(fd.replay_end([], NOW), NOW)
 
     def test_replay_failures_and_race_count_by_hour(self):
-        starts = fd.hour_starts(NOW)
+        starts = fd.hour_starts(NOW - 1)
         records = [task("a", family="x", started=NOW - 1800, wall=60),
                    task("b", family="x", outcome="rejected", started=NOW - 1700, wall=60,
                         attempts=[{"n": 1, "class": "model-wrong"}, {"n": 2, "class": "infra"}, {"n": 3}]),
@@ -341,12 +348,15 @@ class Machine(unittest.TestCase):
         self.proc(10, "/w/factory-slot-3", 1048576)
         tasks = [{"address": "a", "slot": "factory-slot-3", "worktree": "/w/factory-slot-3", "task_dir": "/t/1"},
                  {"address": "b", "slot": None, "worktree": None, "task_dir": None}]
-        runner = lambda argv: ((0, "1|v|/w/factory-slot-3:/w/factory-slot-3\n2|o|/elsewhere\n") if "ps" in argv
-                               else (0, "v|2GiB / 9GiB\no|1GiB / 9GiB\n"))
+        # a container of slot 30 or of task 10 is not slot 3's or task 1's
+        runner = lambda argv: ((0, "1|v|/w/factory-slot-3/crates,cache\n2|o|/elsewhere\n3|s30|/w/factory-slot-30\n"
+                                   "4|t10|/t/10/export\n5|t1|cache, /t/1/export\n") if "ps" in argv
+                               else (0, "v|2GiB / 9GiB\no|1GiB / 9GiB\ns30|1GiB / 9GiB\nt10|1GiB / 9GiB\n"
+                                        "t1|0.5GiB / 9GiB\n"))
         out = fd.task_memory(tasks, True, self.root / "proc", runner, {"DOCKER_HOST": "x"})
-        self.assertEqual((tasks[0]["rss_gb"], tasks[0]["containers_gb"], tasks[1]["containers_gb"]), (1.0, 2.0, 0.0))
-        self.assertEqual((out["unmapped_gb"], out["containers"][0]["slot"], out["containers"][1]["slot"]),
-                         (1.0, "factory-slot-3", None))
+        self.assertEqual((tasks[0]["rss_gb"], tasks[0]["containers_gb"], tasks[1]["containers_gb"]), (1.0, 2.5, 0.0))
+        self.assertEqual([c["slot"] for c in out["containers"]], ["factory-slot-3", None, None, None, "factory-slot-3"])
+        self.assertEqual(out["unmapped_gb"], 3.0)
         self.assertEqual(fd.task_memory([], False)["unmapped_gb"], None)
 
     def test_a_worker_is_running_while_its_pid_is(self):

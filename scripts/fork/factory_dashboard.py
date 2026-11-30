@@ -190,8 +190,9 @@ def model_stats(records: list[Record]) -> list[dict[str, Any]]:
 
 
 def hour_starts(end: float, hours: int = HOURS) -> list[float]:
-    """The starts of the `hours` whole hours that end at `end` (rounded up to the hour)."""
-    top = -(-end // 3600) * 3600
+    """The starts of the last `hours` whole hours, the last one the hour `end` falls in (a time on the hour starts
+    a new hour, so a task that ended exactly then is counted in it, never dropped)."""
+    top = (end // 3600 + 1) * 3600
     return [top - (hours - i) * 3600 for i in range(hours)]
 
 
@@ -568,6 +569,11 @@ def containers(runner: Runner = run_command, env: dict[str, str] | None = None) 
     return parse_docker(ps, stats), ""
 
 
+def under(path: str, root: str) -> bool:
+    """Whether `path` is `root` or inside it (factory-slot-3 is not inside factory-slot-30)."""
+    return bool(root) and (path == root or path.startswith(root.rstrip("/") + "/"))
+
+
 def process_rss(paths: dict[str, list[str]], proc: Path = Path("/proc")) -> dict[str, float]:
     """GiB of resident memory per key, summed over the processes whose working directory is under one of its paths."""
     out = dict.fromkeys(paths, 0.0)
@@ -584,7 +590,7 @@ def process_rss(paths: dict[str, list[str]], proc: Path = Path("/proc")) -> dict
         if not found:
             continue
         for key, roots in paths.items():
-            if any(root and (cwd == root or cwd.startswith(root.rstrip("/") + "/")) for root in roots):
+            if any(under(cwd, root) for root in roots):
                 out[key] += int(found.group(1)) * 1024 / GIB
                 break
     return {key: round(value, 3) for key, value in out.items()}
@@ -643,7 +649,8 @@ def task_memory(tasks: list[dict[str, Any]], live: bool, proc: Path = Path("/pro
         task["rss_gb"] = rss.get(task["address"])
         task["containers_gb"] = 0.0
     for container in found:
-        owner = next((t for t in tasks if any(p and p in container["mounts"] for p in paths[t["address"]])), None)
+        mounts = [m.strip() for m in str(container["mounts"]).split(",") if m.strip()]
+        owner = next((t for t in tasks if any(under(m, root) for m in mounts for root in paths[t["address"]])), None)
         container["slot"] = owner.get("slot") if owner else None
         if owner:
             owner["containers_gb"] = round(owner["containers_gb"] + container["gb"], 3)
