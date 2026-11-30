@@ -389,10 +389,16 @@ class Worker:
         return {}
 
     def record_costs(self, address: str, attempt: int, tries: list[dict[str, Any]]) -> None:
-        """One cost-ledger line per try of the pool; a line that cannot be made or written is said on stderr only."""
+        """One cost-ledger line per try of the pool; a try whose line cannot be made, or lines that cannot be
+        written, are said on stderr only: one bad try never drops the others."""
+        lines: list[dict[str, Any]] = []
+        for t in tries:
+            try:
+                lines.append(cost_ledger.entry("implement", address, t, self.prices, at=t.get("started"),
+                                               attempt=attempt))
+            except (OSError, TypeError, ValueError, OverflowError) as exc:
+                print(f"factory_worker: cost ledger: {exc}", file=sys.stderr)
         try:
-            lines = [cost_ledger.entry("implement", address, t, self.prices, at=t.get("started"), attempt=attempt)
-                     for t in tries]
             cost_ledger.append(self.config.ledger_path(), lines)
         except (OSError, TypeError, ValueError, OverflowError) as exc:
             print(f"factory_worker: cost ledger: {exc}", file=sys.stderr)

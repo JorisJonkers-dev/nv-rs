@@ -927,6 +927,16 @@ class LiveStatus(Base):
             worker.stage("00a00020", stage="model")
         self.assertIn("too big", err.getvalue())
 
+    def test_one_bad_try_does_not_drop_the_good_tries_of_the_same_attempt(self):
+        worker = self.worker(Stand(), Model())
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            worker.record_costs("00a00020", 1, [{"model": "free/a", "class": "ok"},
+                                                {"model": "free/b", "class": "ok", "started": "soon"},
+                                                {"model": "free/c", "class": "ok"}])
+        self.assertEqual(err.getvalue().count("cost ledger"), 1)
+        lines = [json.loads(l) for l in (self.config.work / "cost-ledger.jsonl").read_text().splitlines()]
+        self.assertEqual([l["model"] for l in lines], ["free/a", "free/c"])
+
     def test_a_missing_price_table_makes_every_estimate_unknown(self):
         with mock.patch.object(fw.cost_ledger, "load_prices", side_effect=OSError):
             worker = self.worker(Stand(), Model())

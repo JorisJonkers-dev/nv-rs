@@ -15,7 +15,8 @@ The role says how the run was started: a benchmark run (`bench_run.py`, and ever
 worker run is `NV_FACTORY_ROLE` when that is set, else `production` when its work directory is under STATE/prod (where
 the production factory runs), else `trial`. A path is added once, with the role of its first run: a second run in the
 same work directory adds nothing. Nothing is ever removed, so the page keeps the whole history across runs and
-restarts. Adding never fails a run: an error is one line on stderr.
+restarts. `--role` is for work directories; a benchmark log always has role benchmark, so `add bench-log --role` is
+refused. Adding never fails a run: an error is one line on stderr.
 """
 import argparse
 import fcntl
@@ -149,11 +150,18 @@ def main(argv: list[str] | None = None, out: Any = sys.stdout) -> int:
     add.add_argument("path")
     add.add_argument("--role", choices=ROLES, help="how the run was started (default: from its path)")
     args = parser.parse_args(argv)
+    if args.command == "add" and args.kind == "bench-log" and args.role:
+        parser.error("--role applies to work directories only: a benchmark log is always role benchmark")
     registry = Path(args.registry) if args.registry else registry_path()
     if args.command == "add":
         env = {**os.environ, **({"NV_FACTORY_ROLE": args.role} if args.role else {})}
+        where = str(Path(args.path).expanduser().absolute())
+        known = any(e["kind"] == args.kind and e["path"] == where for e in entries(registry, env))
         added = register(args.kind, Path(args.path), "hand", registry, env=env)
-        print(json.dumps({"registry": str(registry), "added": added}), file=out)
+        result: dict[str, Any] = {"registry": str(registry), "added": added}
+        if known and not added:
+            result["note"] = f"already registered: {where}"
+        print(json.dumps(result), file=out)
         return 0
     works, benches = registered(registry)
     print(json.dumps({"registry": str(registry), "work": [{"path": str(w), "role": r} for w, r in works],

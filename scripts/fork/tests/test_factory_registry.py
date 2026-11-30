@@ -181,6 +181,19 @@ class Command(unittest.TestCase):
         with mock.patch.dict(os.environ, {"NV_FACTORY_STATE": str(self.root)}):
             self.assertEqual(self.main("list")[1]["registry"], str(self.registry))
 
+    def test_a_benchmark_log_refuses_a_role_and_a_known_location_says_so(self):
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as err, self.assertRaises(SystemExit) as raised:
+            self.main("--registry", str(self.registry), "add", "bench-log", str(self.root / "b.jsonl"), "--role",
+                      "trial")
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("--role applies to work directories only", err.getvalue())
+        self.assertEqual(fr.entries(self.registry), [])
+        args = ("--registry", str(self.registry), "add", "work", str(self.root))
+        self.assertNotIn("note", self.main(*args)[1])
+        out = self.main(*args)[1]
+        self.assertEqual(out["added"], False)
+        self.assertEqual(out["note"], f"already registered: {self.root}")
+
     def test_the_script_runs_as_a_command(self):
         done = subprocess.run([sys.executable, "-I", str(HERE.parent / "factory_registry.py"), "--registry",
                                str(self.registry), "list"], capture_output=True, text=True, check=False)
