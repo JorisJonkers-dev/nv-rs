@@ -361,6 +361,10 @@ class Prompt(Base):
         self.assertIn("port_check.py fx --static", prompt)
         self.assertIn("Never run cargo", prompt)
         self.assertIn("scope-deletion", prompt)
+        self.assertIn("clippy -D warnings", prompt)  # the build and lint rules the model broke most
+        for rule in ("keep the ported function's signature", "remove every import, function and constant",
+                     "never cast or convert a value to the type it already has", "call only functions"):
+            self.assertIn(rule, prompt)
         self.assertIn("fmt a.rs:1: x -> fix: y", prompt)
         self.assertNotIn("## The verifier's lines", fq.implementer_prompt(self.root, "fx"))
 
