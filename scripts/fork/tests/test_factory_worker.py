@@ -267,7 +267,36 @@ class Tasks(Base):
         self.assertEqual(self.log()[-1]["address"], "00a00020")
         verify = [c for c in stand.calls if "verify" in c]
         self.assertIn("--lab-timeout", verify[0])
-        self.assertIn("--full", verify[-1])
+        self.assertNotIn("--no-gates", verify[0])  # every attempt meets the coverage and fuzz gates
+        self.assertEqual(verify[-1][-2:], ["--full", "--no-gates"])  # the whole suite once more, recorded
+        self.assertEqual([a["pool"] for a in record["attempts"]], ["pool", "pool"])
+
+    def test_coverage_and_fuzz_findings_feed_the_next_attempt_and_the_failed_gate_is_recorded(self):
+        uncovered = "coverage crates/engine-typed/src/thing.rs:4: changed executable lines 4-6: no test ran it -> fix: x"
+        panics = ("fuzz-regression crates/engine/tests/typed_things.rs:1: saved case regression_0123456789ab fails: "
+                  "index out of bounds -> fix: y")
+        stand = Stand([{"state": "retry", "infra": 0, "gate": "coverage", "gates": {"coverage": "fail"},
+                        "feedback": [uncovered]},
+                       {"state": "retry", "infra": 0, "gate": "fuzz", "gates": {"coverage": "pass", "fuzz": "fail"},
+                        "feedback": [panics]},
+                       {"state": "accepted", "gates": {"coverage": "pass", "fuzz": "pass"}}])
+        model = Model(edit("pub fn one() {}\n"), edit("pub fn two() {}\n"), edit("pub fn three() {}\n"))
+        record = self.worker(stand, model, last_model=model).run_task(TASK)
+        attempts = record["attempts"]
+        self.assertEqual([(a["class"], a.get("gate")) for a in attempts],
+                         [("model-wrong", "coverage"), ("model-wrong", "fuzz"), ("ok", None)])
+        self.assertTrue(attempts[0]["detail"].startswith("coverage gate: coverage crates/engine-typed/src/thing.rs:4"))
+        self.assertTrue(attempts[1]["detail"].startswith("fuzz gate: fuzz-regression"))
+        self.assertEqual(attempts[2]["gates"], {"coverage": "pass", "fuzz": "pass"})
+        self.assertIn(uncovered, model.requests[1]["prompt"])  # the uncovered lines reach the next attempt
+        self.assertIn(panics, model.requests[2]["prompt"])  # and the failing case with its message
+        self.assertEqual([r["base"] for r in model.requests], ["main", "attempt-1", "attempt-2"])  # the code is kept
+        self.assertEqual(record["outcome"], "accepted")
+
+    def test_a_failed_static_gate_is_recorded_as_the_static_gate(self):
+        self.config.attempts = 1
+        record = self.worker(Stand(), Model(("check-failed", edit("x\n"), None))).run_task(TASK)
+        self.assertEqual(record["attempts"][0]["gate"], "static")
 
     def test_unavailable_rounds_use_no_attempt_and_timeouts_and_empty_runs_do(self):
         self.config.attempts, self.config.unavailable_waits = 3, 1
@@ -722,6 +751,88 @@ class Pool(Base):
         self.assertEqual(run_pool.call_args.args[0], [paid])
         fw.model_pool.Health(self.config.health).park("pi-vibe:ds-flash", seconds=600)
         self.assertGreater(worker.until_healthy(), 500)
+
+
+class LastAttempt(Base):
+    """The third attempt of a task runs on the last-attempt pool (Claude Haiku), or on the normal pool."""
+
+    def wrong(self):
+        return {"state": "retry", "infra": 0, "gate": "fast", "feedback": ["diff crates/engine/tests/typed_things.rs:2: x"]}
+
+    def test_the_third_attempt_runs_on_haiku_and_the_first_two_on_the_pool(self):
+        pool = Model(edit("pub fn one() {}\n"), edit("pub fn two() {}\n"))
+        haiku = Model(edit("pub fn three() {}\n"))
+        record = self.worker(Stand([self.wrong(), self.wrong(), {"state": "accepted"}]), pool,
+                             last_model=haiku).run_task(TASK)
+        self.assertEqual([a["pool"] for a in record["attempts"]], ["pool", "pool", "last"])
+        self.assertEqual((len(pool.requests), len(haiku.requests)), (2, 1))
+        self.assertIn("typed_things.rs:2", haiku.requests[0]["prompt"])  # Haiku gets the feedback too
+        self.assertEqual(record["outcome"], "accepted")
+
+    def test_haiku_unavailable_or_refusing_falls_back_to_the_pool(self):
+        for haiku in (Model("model-unavailable"), lambda request: (fw.model_pool.GATEWAY_INFRA, {
+                "class": "infra", "tries": [{"model": "claude-haiku-5-5", "class": "infra",
+                                             "reason": "policy-refused the route"}]})):
+            self.config.attempts = 2
+            pool = Model("model-timeout", edit("pub fn one() {}\n"))
+            record = self.worker(Stand(), pool, last_model=haiku).run_task(TASK)
+            self.assertEqual([(a["pool"], a["class"]) for a in record["attempts"]],
+                             [("pool", "model-timeout"), ("last>pool", "ok")])
+            self.assertEqual(len(pool.requests), 2)
+            self.assertEqual(len(record["attempts"][1]["tries"]), 2)  # both pools' tries are kept
+
+    def test_a_last_pool_that_cannot_be_loaded_falls_back_and_none_can_be_asked_for(self):
+        self.config.last_pool = Path(self.tmp.name) / "missing.json"
+        worker = self.worker(Stand(), Model("model-error"))
+        worker.last_model = worker.last_pool_step
+        self.assertEqual(worker.run_model({"workflow": "w"}, 3)[2], "last>pool")
+        haiku = Model("model-error")
+        worker = self.worker(Stand(), Model(*["model-error"] * 4), last_model=haiku)
+        self.assertEqual([worker.run_model({}, n)[2] for n in (1, 2)], ["pool", "pool"])  # only the last attempt
+        self.config.last_attempt = False
+        self.assertEqual(worker.run_model({}, 3)[2], "pool")
+        self.config.last_attempt, self.config.attempts = True, 1
+        self.assertEqual(worker.run_model({}, 1)[2], "pool")  # a single attempt is no last attempt to fall back on
+        self.assertEqual(haiku.requests, [])
+
+    def test_a_wrong_answer_from_haiku_is_its_own_attempt_not_a_fallback(self):
+        self.config.attempts = 2
+        pool, haiku = Model("model-timeout"), Model("model-no-change")
+        record = self.worker(Stand(), pool, last_model=haiku).run_task(TASK)
+        self.assertEqual([(a["pool"], a["class"]) for a in record["attempts"]],
+                         [("pool", "model-timeout"), ("last", "model-wrong")])
+        self.assertEqual(len(pool.requests), 1)
+
+    def test_the_default_last_pool_is_haiku_on_the_claude_client_allowed_by_name(self):
+        worker = self.worker(Stand(), None)
+        with mock.patch.dict(os.environ, {fw.model_pool.PAID_ENV: ""}):
+            self.assertEqual(worker.last_pool(), [{"client": "claude", "model": "claude-haiku-5-5",
+                                                   "family": "anthropic", "cost_class": "subsidised"}])
+            with mock.patch.object(fw.model_pool, "run_pool", return_value=(0, {"class": "ok"})) as run_pool:
+                self.assertEqual(worker.last_pool_step({"workflow": "w"}), (0, {"class": "ok"}))
+        self.assertEqual(run_pool.call_args.args[0][0]["model"], "claude-haiku-5-5")
+        other = Path(self.tmp.name) / "last.json"
+        other.write_text(json.dumps([{"client": "pi-free", "model": "free/x", "family": "x"}]), encoding="utf-8")
+        worker.config.last_pool = other
+        self.assertEqual(worker.last_pool()[0]["model"], "free/x")
+        other.write_text(json.dumps([{"client": "pi-auto", "model": "free/x", "family": "x"}]), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "never runs pi-auto"):
+            worker.last_pool()
+
+    def test_the_options_choose_the_last_pool(self):
+        made = []
+
+        def factory(config):
+            made.append(config)
+            raise ValueError("stop here")
+
+        tasks = Path(self.tmp.name) / "tasks.jsonl"
+        tasks.write_text("", encoding="utf-8")
+        base = ["run", "--tasks", str(tasks), "--pool", str(self.config.pool)]
+        for extra, want in (([], (True, None)), (["--last-attempt-pool", "p.json"], (True, Path("p.json"))),
+                            (["--no-last-attempt-pool"], (False, None))):
+            self.assertEqual(fw.main([*base, *extra], out=io.StringIO(), worker_factory=factory), 2)
+            self.assertEqual((made[-1].last_attempt, made[-1].last_pool), want)
 
 
 class Defaults(Base):

@@ -52,7 +52,7 @@ class BenchBase(Base):
 
 class Bench(BenchBase):
     def test_a_function_is_ported_blind_scored_on_its_hidden_cases_and_its_branch_dropped(self):
-        stand = Stand([{"state": "retry", "feedback": ["diff crates/engine/tests/typed_things.rs:3: x"]},
+        stand = Stand([{"state": "retry", "gate": "fast", "feedback": ["diff crates/engine/tests/typed_things.rs:3: x"]},
                        {"state": "accepted"}])
         model = Model(edit("// Typed from 00a00010\npub fn typed_one(a: u32) -> u32 {\n    a\n}\n", SOURCE),
                       edit("// Typed from 00a00010\npub fn typed_one(a: u32) -> u32 {\n    a + 1\n}\n", SOURCE))
@@ -74,7 +74,8 @@ class Bench(BenchBase):
         self.assertEqual(bench_run.result_of(record),
                          {"address": "00a00010", "passed": True, "retries": 1, "seconds": record["wall"], "cost": 0,
                           "started": record["started"], "ended": record["started"] + record["wall"],
-                          "outcome": "accepted", "clean": True, "classes": ["model-wrong", "ok"]})
+                          "outcome": "accepted", "clean": True, "classes": ["model-wrong", "ok"],
+                          "gates": ["fast", None], "pools": ["pool", "pool"]})
 
     def test_a_function_outside_the_set_is_skipped_and_one_that_cannot_be_blinded_is_infra(self):
         worker = self.bench(Stand(), Model())
@@ -139,6 +140,7 @@ class Cli(BenchBase):
         self.assertEqual(code, 0, err)
         config, hidden = self.seen
         self.assertEqual((config.allow_paid, config.full, config.n_impl, hidden), (("ds-flash",), False, 1, self.hidden))
+        self.assertEqual((config.last_attempt, config.last_pool), (True, None))  # Haiku on the last attempt
         results = json.loads((self.config.work / "bench-results.json").read_text(encoding="utf-8"))
         self.assertEqual([(r["address"], r["passed"]) for r in results], [("00a00010", True)])
         rows = [json.loads(line) for line in self.log_path.read_text(encoding="utf-8").splitlines()]
@@ -149,6 +151,11 @@ class Cli(BenchBase):
         self.assertEqual(self.main("--address", "00a00010", "--results", str(results_path))[0], 0)
         self.assertTrue(results_path.is_file())
         self.assertEqual(len(self.log_path.read_text(encoding="utf-8").splitlines()), 2)
+        self.assertEqual(rows[0]["attempt_pools"], {"pool": 1})
+        self.main("--address", "00a00010", "--last-attempt-pool", "last.json")
+        self.assertEqual(self.seen[0].last_pool, Path("last.json"))
+        self.main("--address", "00a00010", "--no-last-attempt-pool")
+        self.assertFalse(self.seen[0].last_attempt)
 
     def test_a_run_the_breaker_stopped_records_no_row_and_a_refused_preflight_runs_nothing(self):
         def halting(config, frozen, hidden):

@@ -170,6 +170,15 @@ class Scoring(unittest.TestCase):
         got = pb.summarise(frozen, [{"address": address, "passed": True, "retries": None, "seconds": None, "cost": None}])
         self.assertEqual((got["correct"], got["cost_per_function"], got["retries_per_success"]), (1, 0.0, 0.0))
 
+    def test_the_gates_wrong_attempts_failed_and_the_pools_attempts_ran_on_are_counted(self) -> None:
+        frozen = self.frozen()
+        one, two = frozen["entries"][0]["address"], frozen["entries"][1]["address"]
+        results = [{**result(one), "gates": ["coverage", "fuzz", None], "pools": ["pool", "pool", "last"]},
+                   {**result(two), "gates": ["coverage"], "pools": "not a list"}]
+        got = pb.summarise(frozen, results)
+        self.assertEqual((got["gate_failures"], got["attempt_pools"]), ({"coverage": 2, "fuzz": 1}, {"last": 1, "pool": 2}))
+        self.assertEqual(pb.summarise(frozen, [result(one)])["gate_failures"], {})
+
     def test_a_run_with_no_success_has_no_per_function_figures(self) -> None:
         frozen = self.frozen()
         got = pb.summarise(frozen, [result(frozen["entries"][0]["address"], passed=False)])

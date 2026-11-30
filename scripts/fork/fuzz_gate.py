@@ -2,14 +2,17 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """The fuzz gate of a porting attempt: saved regression cases, findings as byte-literal tests, the fuzz crate.
 
-    python3 -I scripts/fork/fuzz_gate.py check <family>
+    python3 -I scripts/fork/fuzz_gate.py check <family> [--timeout S]
     python3 -I scripts/fork/fuzz_gate.py to-test <family> <input-file> [--suite FILE]
     python3 -I scripts/fork/fuzz_gate.py scaffold <family> <out-dir>
 
 `check` is the per-attempt part: it runs the family's saved regression cases (the tests of its differential suite
 named `regression_*`) through the family lab, which sends cargo to the build daemon, and fails on a failing case or
-on a binary corpus or crash artifact tracked in git. The deterministic comparison sweep is the suite itself
-(`Diff` cases and the float sweep), which `port_check.py` already runs. One JSON verdict on stdout.
+on a binary corpus or crash artifact tracked in git; a failing case's finding carries its panic message. A family whose
+suite defines no `replay_bytes` or saves no regression case passes without a build, and the verdict says why
+(`skipped`). The deterministic comparison sweep is the suite itself (`Diff` cases and the float sweep), which
+`port_check.py` already runs. One JSON verdict on stdout. The factory's verifier runs `check` on every attempt whose
+changed lines the coverage gate found covered.
 
 `to-test` turns one minimised crash input into a byte-literal test appended to the family's suite, named after the
 input's hash, so the same input is never added twice. The suite must define `pub fn replay_bytes(&[u8])`, which
@@ -42,6 +45,9 @@ FUZZ_NIGHTLY = "nightly-2026-11-01"
 CORPUS_PATH = re.compile(r"(^|/)(corpus|artifacts)/")
 TEST_RESULT = re.compile(r"^test result: (ok|FAILED)\. (\d+) passed; (\d+) failed", re.MULTILINE)
 FAILED_CASE = re.compile(r"^\s*test\s+(\S*regression_\S*)\s+\.\.\.\s+FAILED\b", re.MULTILINE)
+REPLAY = re.compile(r"^pub fn replay_bytes\(", re.MULTILINE)
+SAVED_CASE = re.compile(r"^\s*fn regression_\w*\(", re.MULTILINE)
+PANIC_WIDTH = 700  # of a failed case's panic message: the inputs and both sides' results fit
 
 
 def run(argv, cwd):
@@ -74,23 +80,59 @@ def tracked_corpora(root, runner):
             for f in output.splitlines() if CORPUS_PATH.search(f)]
 
 
-def check(root, family, runner=run):
-    """The per-attempt fuzz gate: the saved regression cases, and no tracked corpus."""
+def unsaved_reason(suite):
+    """Why the family has nothing for the gate to replay (no suite, no `replay_bytes`, no saved case), or None."""
+    try:
+        text = Path(suite).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return "no differential suite"
+    if not REPLAY.search(text):
+        return "the suite defines no `pub fn replay_bytes`"
+    if not SAVED_CASE.search(text):
+        return "the suite has no saved regression case"
+    return None
+
+
+def case_panic(output, name, root):
+    """The panic message of the failed case `name` from libtest's output (its `---- NAME stdout ----` block), with
+    the checkout's own path taken out; '' when the output has none."""
+    block = re.search(rf"^---- {re.escape(name)} stdout ----\n(.*?)(?=^---- |^failures:|\Z)", output,
+                      re.MULTILINE | re.DOTALL)
+    if not block:
+        return ""
+    text = " ".join(block.group(1).split())
+    for prefix in (f"{Path(root).resolve()}/", f"{root}/"):
+        text = text.replace(prefix, "")
+    return text[:PANIC_WIDTH]
+
+
+def check(root, family, runner=run, timeout=None):
+    """The per-attempt fuzz gate: the saved regression cases, and no tracked corpus.
+
+    A family with nothing saved to replay passes and says so (`skipped`), without building the lab. `lab_exit` is the
+    lab's own status, so a caller can tell a build past its limit (125) or a run past it (124) from a failing case."""
     suite = suite_path(root, family)
     rel = suite.relative_to(root).as_posix()
     failures = tracked_corpora(root, runner)
-    code, output = runner([sys.executable, FORK / "family_lab.py", "run", family, "regression_"], root)
+    skipped = unsaved_reason(suite)
+    if skipped is not None:
+        return {"family": family, "regression_cases": 0, "pass": not failures, "failures": failures,
+                "skipped": skipped, "lab_exit": None}
+    limit = ["--timeout", str(timeout)] if timeout else []
+    code, output = runner([sys.executable, FORK / "family_lab.py", "run", family, *limit, "regression_"], root)
     totals = [(int(p), int(f)) for _, p, f in TEST_RESULT.findall(output)]
     passed, failed = sum(p for p, _ in totals), sum(f for _, f in totals)
-    failures += [finding("fuzz-regression", rel, 1, f"saved case {name} fails", "fix the typed code; never edit the case")
-                 for name in FAILED_CASE.findall(output)]
+    fix = "fix the typed code so this input gives the original's result without a panic; never edit the case"
+    failures += [finding("fuzz-regression", rel, 1, f"saved case {name} fails" + (f": {panic}" if panic else ""), fix)
+                 for name in FAILED_CASE.findall(output) for panic in [case_panic(output, name, root)]]
     if failed and not failures:  # a FAILED summary counts even when the exit status says 0
-        failures.append(finding("fuzz-regression", rel, 1, f"{failed} saved case(s) fail", "fix the typed code; never edit the case"))
+        failures.append(finding("fuzz-regression", rel, 1, f"{failed} saved case(s) fail", fix))
     if code and not failures:
         last = [x for x in output.strip().splitlines() if x.strip()]
         failures.append(finding("fuzz-regression", rel, 1, last[-1][:300] if last else f"exit status {code}",
                                 "read the lab output above the first error"))
-    return {"family": family, "regression_cases": passed + failed, "pass": not failures, "failures": failures}
+    return {"family": family, "regression_cases": passed + failed, "pass": not failures, "failures": failures,
+            "lab_exit": code}
 
 
 def byte_literal(data):
@@ -168,7 +210,9 @@ def scaffold(root, family, out, lab=family_lab):
 def main(argv=None, root=REPO, runner=run, out=sys.stdout, lab=family_lab):
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("check").add_argument("family")
+    gate = sub.add_parser("check")
+    gate.add_argument("family")
+    gate.add_argument("--timeout", type=int, help="seconds the lab run may take")
     one = sub.add_parser("to-test")
     one.add_argument("family")
     one.add_argument("input")
@@ -179,7 +223,7 @@ def main(argv=None, root=REPO, runner=run, out=sys.stdout, lab=family_lab):
     args = parser.parse_args(argv)
     try:
         if args.command == "check":
-            result = check(root, args.family, runner)
+            result = check(root, args.family, runner, args.timeout)
             print(json.dumps(result, indent=2, sort_keys=True), file=out)
             return 0 if result["pass"] else 1
         if args.command == "to-test":

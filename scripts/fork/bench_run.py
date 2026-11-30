@@ -16,7 +16,8 @@ three differences from an ordinary task:
 - the task head gives only the address, the function, its stub signature, its source and its suite; an accepted
   branch is deleted, since a re-port is a measurement, not a change.
 
-Each function's result (`passed`, `retries`, `seconds`, `cost`, its outcome and attempt classes) goes to `--results`
+Each function's result (`passed`, `retries`, `seconds`, `cost`, its outcome, attempt classes, the gate each wrong
+attempt failed and the pool each attempt ran on) goes to `--results`
 (default WORK/bench-results.json), and `port_benchmark.record` appends the row to `--log`. Retries are the attempts a
 model made past the first (a round no model could take is not one). The prompt of the row is the bench head template
 plus the worker's implementer prompt, so a changed prompt is a different row.
@@ -118,7 +119,8 @@ def result_of(record: fw.Record) -> Entry:
     return {"address": record["address"], "passed": passed, "retries": max(0, len(tried) - (1 if passed else 0)),
             "seconds": float(wall or 0), "started": started if ended is not None else None, "ended": ended,
             "cost": sum(costs), "outcome": record.get("outcome"),
-            "clean": record.get("clean"), "classes": [a.get("class") for a in attempts]}
+            "clean": record.get("clean"), "classes": [a.get("class") for a in attempts],
+            "gates": [a.get("gate") for a in attempts], "pools": [a.get("pool") for a in attempts]}
 
 
 def prompt_identity(root: Path) -> str:
@@ -149,6 +151,7 @@ def main(argv: list[str] | None = None, out: Any = sys.stdout, env: dict[str, st
     parser.add_argument("--model-timeout", type=int, default=fw.MODEL_TIMEOUT)
     parser.add_argument("--lab-timeout", type=int, default=fw.LAB_TIMEOUT)
     parser.add_argument("--unavailable-waits", type=int, default=fw.UNAVAILABLE_WAITS)
+    fw.last_attempt_options(parser)
     args = parser.parse_args(argv)
     work = Path(args.work)
     try:
@@ -166,7 +169,8 @@ def main(argv: list[str] | None = None, out: Any = sys.stdout, env: dict[str, st
                            n_impl=args.n_impl, verify_slots=args.verify_slots, attempts=args.attempts,
                            model_timeout=args.model_timeout,
                            lab_timeout=args.lab_timeout, unavailable_waits=args.unavailable_waits, full=False,
-                           allow_paid=tuple(args.allow_paid))
+                           allow_paid=tuple(args.allow_paid), last_attempt=not args.no_last_attempt_pool,
+                           last_pool=Path(args.last_attempt_pool) if args.last_attempt_pool else None)
         worker = worker_factory(config, frozen, hidden_root(env))
         fw.checked(worker, check)
         results = [result_of(r) for r in worker.run_all([{"address": a} for a in chosen])]
@@ -176,7 +180,8 @@ def main(argv: list[str] | None = None, out: Any = sys.stdout, env: dict[str, st
         if worker.halted is not None:  # a broken harness measures nothing: no row
             print(f"bench_run: stopped, no row recorded: {worker.halted}", file=sys.stderr)
             return fw.HALTED
-        row = pb.record(frozen, [{k: r[k] for k in ("address", "passed", "retries", "seconds", "started", "ended", "cost")}
+        row = pb.record(frozen, [{k: r[k] for k in ("address", "passed", "retries", "seconds", "started", "ended", "cost",
+                                                    "gates", "pools")}
                                  for r in results], args.label, prompt_identity(fw.REPO), args.n_impl)
         log = Path(args.log)
         log.parent.mkdir(parents=True, exist_ok=True)

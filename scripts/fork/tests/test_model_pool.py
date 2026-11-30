@@ -364,6 +364,15 @@ class Pool(Base):
         with mock.patch.dict(os.environ, {model_pool.PAID_ENV: "x, ds-flash,,"}):
             self.assertEqual(model_pool.load_pool(self.write(pool)), pool)
 
+    def test_the_opencode_harness_route_and_the_free_then_paid_route_are_never_in_a_pool(self):
+        for client in ("pi-opencode-go", "pi-auto"):
+            for entry in ({**POOL[0], "client": client}, {**PAID[0], "client": client}):
+                with self.assertRaisesRegex(ValueError, f"never runs {client}"):
+                    model_pool.check_pool([entry], frozenset({"ds-flash"}))
+        flash = [{"client": "pi-free", "model": "free/deepseek-v4.1-flash", "family": "deepseek"},
+                 {"client": "pi-vibe", "model": "deepseek-v4.1-flash", "family": "deepseek", "cost_class": "subsidised"}]
+        self.assertEqual(model_pool.check_pool(flash, frozenset({"deepseek-v4.1-flash"})), flash)
+
     def test_the_allowlist_joins_the_flag_and_the_environment(self):
         self.assertEqual(model_pool.allowed_paid(["a"], {model_pool.PAID_ENV: "b, c ,"}), {"a", "b", "c"})
         self.assertEqual(model_pool.allowed_paid((), {}), frozenset())

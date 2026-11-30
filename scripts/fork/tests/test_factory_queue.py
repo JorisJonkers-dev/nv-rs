@@ -24,20 +24,43 @@ FAIL = json.dumps({"family": "fx", "pass": False, "checks": [], "failures": [
     {"rule": "fmt", "file": "crates/b.rs", "line": 1, "message": "not formatted", "fix": "run rustfmt"}]})
 
 
-class Script:
-    """A runner: the gate answers from `gates` in order, the family lab from `labs` (default: passes)."""
+FUZZ_SKIP = json.dumps({"family": "fx", "pass": True, "failures": [], "regression_cases": 0, "lab_exit": None,
+                        "skipped": "the suite has no saved regression case"})
+UNCOVERED = json.dumps({"family": "fx", "mode": "coverage", "pass": False, "checks": [], "failures": [
+    {"rule": "coverage", "file": "crates/engine-typed/src/fx/mod.rs", "line": 12,
+     "message": "changed executable lines 12-14: no test ran it", "fix": "add a differential case that reaches it"}]})
+FUZZ_FAIL = json.dumps({"family": "fx", "pass": False, "regression_cases": 2, "lab_exit": 101, "failures": [
+    {"rule": "fuzz-regression", "file": "crates/engine/tests/typed_fx.rs", "line": 1,
+     "message": "saved case regression_aaaaaaaaaaaa fails: index out of bounds: the len is 3 but the index is 7",
+     "fix": "fix the typed code; never edit the case"}]})
 
-    def __init__(self, gates: list[tuple[int, str]], labs: list[int] | None = None) -> None:
+
+class Script:
+    """A runner: the gate answers from `gates` in order, the coverage gate from `covers`, the fuzz gate from `fuzzes`
+    and the family lab from `labs` (default: each passes; the fuzz gate has no saved case)."""
+
+    def __init__(self, gates: list[tuple[int, str]], labs: list[int] | None = None,
+                 covers: list[tuple[int, str]] | None = None, fuzzes: list[tuple[int, str]] | None = None) -> None:
         self.gates, self.labs = list(gates), list(labs or [])
+        self.covers, self.fuzzes = list(covers or []), list(fuzzes or [])
         self.calls: list[list[str]] = []
 
     def __call__(self, argv: list[str], cwd: str | Path = ".") -> tuple[int, str]:
         self.calls.append([str(a) for a in argv])
         if argv[0] == "git":
             return 0, "crates/engine-typed/src/fx/mod.rs\n"
+        if str(argv[1]).endswith("port_check.py") and "--coverage" in argv:
+            return self.covers.pop(0) if self.covers else (0, PASS)
         if str(argv[1]).endswith("port_check.py"):
             return self.gates.pop(0) if self.gates else (0, PASS)
+        if str(argv[1]).endswith("fuzz_gate.py"):
+            return self.fuzzes.pop(0) if self.fuzzes else (0, FUZZ_SKIP)
         return (self.labs.pop(0) if self.labs else 0), "lab output\n"
+
+    def stages(self) -> list[str]:
+        """The stages the verification ran, in order."""
+        names = {"port_check.py": "fast", "fuzz_gate.py": "fuzz", "family_lab.py": "lab"}
+        return ["coverage" if "--coverage" in c else names[Path(c[1]).name] for c in self.calls if c[0] != "git"]
 
 
 class Base(unittest.TestCase):
@@ -224,6 +247,86 @@ class Verifying(Base):
         self.assertEqual((done or {})["state"], "accepted")
         self.assertEqual(script.calls[0][1:], ["scripts/fork/port_check.py", "fx", "--base", "origin/fork"])
         self.assertFalse(list(self.queue.directory.glob("*.claim")))
+        self.assertEqual(script.stages(), ["fast", "coverage", "fuzz"])
+        self.assertEqual((done or {})["gates"], {"coverage": "pass",
+                                                  "fuzz": "pass (the suite has no saved regression case)"})
+        self.assertNotIn("gate", done or {})
+
+    def test_coverage_runs_only_after_the_fast_path_and_fuzz_only_after_coverage(self) -> None:
+        self.queue.submit("fx", self.worktree)
+        script = Script([(1, FAIL)])
+        self.assertEqual(((self.verify(script) or {})["gate"], script.stages()), ("fast", ["fast"]))
+        self.queue.submit("fx", self.worktree)
+        script = Script([(0, PASS)], labs=[0])
+        done = self.verify(script, control=True)
+        self.assertEqual(((done or {})["gate"], script.stages()), ("control", ["fast", "lab"]))
+        self.queue.submit("fx", self.worktree)
+        script = Script([(0, PASS)], covers=[(1, UNCOVERED)])
+        done = self.verify(script) or {}
+        self.assertEqual((done["state"], done["gate"], script.stages()), ("retry", "coverage", ["fast", "coverage"]))
+        self.assertEqual(done["gates"], {"coverage": "fail"})
+        self.queue.submit("fx", self.worktree)
+        script = Script([(0, PASS)], fuzzes=[(1, FUZZ_FAIL)])
+        done = self.verify(script) or {}
+        self.assertEqual((done["state"], done["gate"], script.stages()),
+                         ("rejected", "fuzz", ["fast", "coverage", "fuzz"]))  # the fourth failure of one attempt
+        self.assertEqual([h.get("gate") for h in done["history"] if h["event"] == "verdict"],
+                         ["fast", "control", "coverage", "fuzz"])
+
+    def test_coverage_and_fuzz_findings_go_back_as_the_next_attempts_feedback(self) -> None:
+        self.queue.submit("fx", self.worktree)
+        done = self.verify(Script([(0, PASS)], covers=[(1, UNCOVERED)])) or {}
+        self.assertEqual(done["feedback"], ["coverage crates/engine-typed/src/fx/mod.rs:12: changed executable lines "
+                                            "12-14: no test ran it -> fix: add a differential case that reaches it"])
+        self.queue.submit("fx", self.worktree)
+        done = self.verify(Script([(0, PASS)], fuzzes=[(1, FUZZ_FAIL)])) or {}
+        self.assertIn("fuzz-regression crates/engine/tests/typed_fx.rs:1: saved case regression_aaaaaaaaaaaa fails: "
+                      "index out of bounds", done["feedback"][0])
+        self.assertIn(done["feedback"][0], fq.implementer_prompt(prompt_fixture(self.root), "fx", done["feedback"]))
+
+    def test_the_coverage_gate_gets_the_addresses_and_the_fuzz_gate_the_time_limit(self) -> None:
+        self.queue.submit("fx", self.worktree, addresses=["00123450"])
+        script = Script([(0, PASS)])
+        fq.verify_next(self.queue, script, control=False, lab_timeout=90)
+        cover = next(c for c in script.calls if "--coverage" in c)
+        self.assertEqual(cover[2:], ["fx", "--coverage", "--base", "origin/fork", "--address", "00123450"])
+        fuzz = next(c for c in script.calls if c[1].endswith("fuzz_gate.py"))
+        self.assertEqual(fuzz[2:], ["check", "fx", "--timeout", "90"])
+        self.queue.submit("other", self.worktree, addresses=["00123450"])
+        script = Script([(0, PASS)])
+        fq.verify_next(self.queue, script, control=False, full=True)
+        self.assertEqual(next(c for c in script.calls if "--coverage" in c)[-1], "--all-cases")
+
+    def test_no_gates_stops_after_the_control(self) -> None:
+        self.queue.submit("fx", self.worktree)
+        script = Script([(0, PASS)])
+        self.assertEqual((self.verify(script, gates=False) or {})["state"], "accepted")
+        self.assertEqual(script.stages(), ["fast"])
+
+    def test_a_later_gate_with_no_verdict_or_a_slow_build_is_the_verifiers_fault(self) -> None:
+        self.queue.submit("fx", self.worktree)
+        done = self.verify(Script([(0, PASS)], covers=[(0, "Traceback: boom")])) or {}
+        self.assertEqual((done["state"], done["retries"], done["infra"], done["history"][-1]["gate"]),
+                         ("queued", 0, 1, "coverage"))
+        done = self.verify(Script([(0, PASS)], fuzzes=[(0, "nothing")])) or {}
+        self.assertEqual((done["state"], done["infra"], done["history"][-1]["gate"]), ("queued", 2, "fuzz"))
+        slow = json.dumps({"pass": False, "failures": [], "lab_exit": fq.LAB_BUILD_TIMED_OUT})
+        done = self.verify(Script([(0, PASS)], fuzzes=[(1, slow)])) or {}
+        self.assertEqual((done["state"], done["infra"], done["history"][-1]["event"]), ("rejected", 3, "build-timeout"))
+
+    def test_a_fuzz_run_past_its_limit_or_a_gate_naming_nothing_is_still_a_failure(self) -> None:
+        self.queue.submit("fx", self.worktree)
+        late = json.dumps({"pass": False, "failures": [{"rule": "fuzz-regression", "file": "a", "line": 1,
+                                                         "message": "timed out", "fix": "x"}], "lab_exit": 124})
+        done = self.verify(Script([(0, PASS)], fuzzes=[(1, late)])) or {}
+        self.assertTrue(done["feedback"][0].startswith("lab-timeout fuzz fx:"))
+        self.queue.submit("fx", self.worktree)
+        silent = json.dumps({"pass": False, "failures": []})
+        done = self.verify(Script([(0, PASS)], covers=[(1, silent)])) or {}
+        self.assertIn("named no line", done["feedback"][0])
+        self.queue.submit("fx", self.worktree)
+        done = self.verify(Script([(0, PASS)], fuzzes=[(1, silent)])) or {}
+        self.assertIn("named no case", done["feedback"][0])
 
     def test_the_addresses_of_an_attempt_go_to_the_gate(self) -> None:
         attempt = self.queue.submit("fx", self.worktree, addresses=["00401280", "00867d60"])
@@ -370,6 +473,19 @@ class Prompt(Base):
             self.assertIn(rule, prompt)
         self.assertIn("fmt a.rs:1: x -> fix: y", prompt)
         self.assertNotIn("## The verifier's lines", fq.implementer_prompt(self.root, "fx"))
+
+    def test_the_prompt_says_how_to_pass_the_coverage_and_fuzz_gates_right_after_the_compile_rules(self) -> None:
+        prompt = fq.implementer_prompt(self.fixture(), "fx")
+        at = prompt.index(fq.COMPILE_RULES) + len(fq.COMPILE_RULES)
+        self.assertEqual(prompt[at:].lstrip().index(fq.COVERAGE_RULES), 0)
+        self.assertLess(prompt.index(fq.COVERAGE_RULES), prompt.index(fq.FUZZ_RULES))
+        for rule in ("every executable line you add or change must be run by a test in the family's suite",
+                     "each branch, each error path and each early return", "write no branch the original cannot take",
+                     "`#[cfg(not(test))]`", "Once every changed line is covered", "`regression_*`", "`replay_bytes`",
+                     "decoded from arbitrary bytes", "Handle every length and value the original handles",
+                     "never `unwrap` or `expect` a value that comes from the input", "never index out of range"):
+            self.assertIn(rule, prompt)
+        self.assertLess(len(fq.COVERAGE_RULES) + len(fq.FUZZ_RULES), 1000)  # the free routes cap the input
 
     def test_the_prompt_for_this_checkout_has_every_part(self) -> None:
         prompt = fq.implementer_prompt(fq.REPO, "facegen_sizes")

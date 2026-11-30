@@ -22,6 +22,7 @@ import fuzz_gate
 ENV = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.com", GIT_COMMITTER_NAME="t",
            GIT_COMMITTER_EMAIL="t@example.com", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
 SUITE = "// suite\npub fn replay_bytes(_b: &[u8]) {}\n"
+SAVED = "#[test]\nfn regression_aaaaaaaaaaaa() {\n    replay_bytes(&[1]);\n}\n"
 PASSING = "test result: ok. 2 passed; 0 failed; 0 ignored\n"
 FAILING = ("test fx::regression_aaaaaaaaaaaa ... FAILED\ntest fx::regression_bbbbbbbbbbbb ... ok\n"
            "test result: FAILED. 1 passed; 1 failed; 0 ignored\n")
@@ -66,6 +67,10 @@ class Repo(unittest.TestCase):
 
 
 class Check(Repo):
+    def setUp(self):
+        super().setUp()
+        self.suite.write_text(SUITE + SAVED, encoding="utf-8")
+
     def test_passing_regression_cases_pass_and_are_counted(self):
         lab = Lab()
         got = fuzz_gate.check(self.root, "fx", lab)
@@ -75,6 +80,42 @@ class Check(Repo):
     def test_a_family_without_regression_cases_passes_with_none_counted(self):
         got = fuzz_gate.check(self.root, "fx", Lab((0, "running 0 tests\ntest result: ok. 0 passed; 0 failed\n")))
         self.assertEqual((got["pass"], got["regression_cases"]), (True, 0))
+
+    def test_nothing_saved_to_replay_passes_without_a_lab_run_and_says_why(self):
+        for text, why in ((SUITE, "the suite has no saved regression case"),
+                          ("// suite\n" + SAVED, "the suite defines no `pub fn replay_bytes`"), (None, "no differential suite")):
+            if text is None:
+                self.suite.unlink()
+            else:
+                self.suite.write_text(text, encoding="utf-8")
+            lab = Lab((101, FAILING))
+            got = fuzz_gate.check(self.root, "fx", lab)
+            self.assertEqual((got["pass"], got["regression_cases"], got["skipped"], got["lab_exit"]), (True, 0, why, None))
+            self.assertFalse([c for c in lab.calls if c[0] != "git"])
+        self.add_tracked("fuzz/corpus/fx/seed1")  # a tracked corpus still fails
+        self.assertFalse(fuzz_gate.check(self.root, "fx", Lab())["pass"])
+
+    def test_a_failing_case_carries_its_panic_message_without_the_checkouts_path(self):
+        output = (FAILING + "\nfailures:\n\n---- fx::regression_aaaaaaaaaaaa stdout ----\n"
+                  f"thread 'fx::regression_aaaaaaaaaaaa' panicked at {self.root}/crates/engine-typed/src/f.rs:9:5:\n"
+                  "index out of bounds: the len is 3 but the index is 7\n\n"
+                  "---- fx::regression_bbbbbbbbbbbb stdout ----\nother\n\nfailures:\n    fx::regression_aaaaaaaaaaaa\n")
+        got = fuzz_gate.check(self.root, "fx", Lab((101, output)))
+        message = got["failures"][0]["message"]
+        self.assertTrue(message.startswith("saved case fx::regression_aaaaaaaaaaaa fails: thread"), message)
+        self.assertIn("crates/engine-typed/src/f.rs:9:5: index out of bounds: the len is 3 but the index is 7", message)
+        self.assertNotIn(str(self.root), message)
+        self.assertNotIn("other", message)
+        self.assertEqual((got["lab_exit"], fuzz_gate.case_panic("", "x", self.root)), (101, ""))
+
+    def test_the_time_limit_goes_to_the_lab_and_its_status_comes_back(self):
+        lab = Lab((124, "family lab: timed out after 9s\n"))
+        got = fuzz_gate.check(self.root, "fx", lab, timeout=9)
+        self.assertEqual(lab.calls[-1][-4:], ["fx", "--timeout", "9", "regression_"])
+        self.assertEqual((got["pass"], got["lab_exit"]), (False, 124))
+        out = io.StringIO()
+        fuzz_gate.main(["check", "fx", "--timeout", "9"], self.root, lab, out)
+        self.assertEqual(lab.calls[-1][-3:-1], ["--timeout", "9"])
 
     def test_each_failing_saved_case_is_a_finding_in_the_suite(self):
         got = fuzz_gate.check(self.root, "fx", Lab((101, FAILING)))
@@ -251,6 +292,7 @@ class Scaffold(Repo):
 
 class Main(Repo):
     def test_check_prints_the_verdict_and_exits_by_it(self):
+        self.suite.write_text(SUITE + SAVED, encoding="utf-8")
         out = io.StringIO()
         self.assertEqual(fuzz_gate.main(["check", "fx"], self.root, Lab(), out), 0)
         self.assertTrue(json.loads(out.getvalue())["pass"])

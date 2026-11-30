@@ -137,7 +137,18 @@ def summarise(frozen: dict[str, Any], results: list[Entry]) -> dict[str, Any]:
         "correct_low": low, "correct_high": high, **rates(done, len(passed)),
         "cost_per_function": sum(float(r.get("cost") or 0) for r in done) / len(passed) if passed else None,
         "retries_per_success": sum(float(r.get("retries") or 0) for r in done) / len(passed) if passed else None,
+        "gate_failures": tally(r.get("gates") for r in done), "attempt_pools": tally(r.get("pools") for r in done),
     }
+
+
+def tally(lists: Any) -> dict[str, int]:
+    """How often each value appears over the results' lists (a gate that failed, a pool an attempt ran on)."""
+    counts: dict[str, int] = {}
+    for values in lists:
+        for value in values if isinstance(values, list) else []:
+            if value:
+                counts[str(value)] = counts.get(str(value), 0) + 1
+    return dict(sorted(counts.items()))
 
 
 def rates(done: list[Entry], passed: int) -> dict[str, Any]:
