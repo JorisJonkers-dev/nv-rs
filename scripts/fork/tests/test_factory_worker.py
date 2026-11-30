@@ -813,12 +813,94 @@ class Commands(Base):
         self.assertEqual(fw.main(["run", *args, "--allow-paid", "ds-flash"], out=io.StringIO(),
                                  worker_factory=factory), 0)
         self.assertEqual(seen[2].allow_paid, ("ds-flash",))
+        self.assertEqual((seen[0].status, seen[0].ledger), (None, None))
+        self.assertEqual(fw.main(["run", *args, "--status", "/nowhere/s.json", "--cost-ledger", "/nowhere/l.jsonl"],
+                                 out=io.StringIO(), worker_factory=factory), 0)
+        self.assertEqual((seen[3].status, seen[3].ledger), (Path("/nowhere/s.json"), Path("/nowhere/l.jsonl")))
         self.assertEqual(fw.main(["run", "--tasks", "/nowhere", "--pool", "p"], worker_factory=factory), 2)
 
     def test_the_script_runs_as_a_command(self):
         done = subprocess.run([sys.executable, "-I", str(HERE.parent / "factory_worker.py"), "run", "--tasks",
                                "/nowhere", "--pool", "/nowhere"], capture_output=True, text=True, check=False)
         self.assertEqual(done.returncode, 2)
+
+
+class LiveStatus(Base):
+    """The status file a dashboard reads, and the cost of every try."""
+
+    def status(self):
+        return json.loads((self.config.work / "status.json").read_text(encoding="utf-8"))
+
+    def test_the_status_file_follows_each_stage_and_empties_when_the_task_ends(self):
+        seen = {}
+
+        class Watching(Stand):
+            def __call__(inner, argv, cwd=None, env=None, timeout=None, input=None):
+                if "verify" in [str(a) for a in argv] and "verify" not in seen:
+                    seen["verify"] = self.status()
+                return super().__call__(argv, cwd, env, timeout, input)
+
+        tokens = {"input": 2_000_000, "cached": 1_000_000, "output": 1_000_000}
+
+        def answer(request):
+            seen["model"] = self.status()
+            change = edit("pub fn one() {}\n")(request)
+            return 0, {"class": "ok", "model": "free/m", "client": "c", "result": {"status": "ok", "worktree": str(change)},
+                       "tries": [{"model": "free/m", "client": "c", "cost_class": "free", "class": "ok", "seconds": 3,
+                                  "reason": "", "cost_usd": 0.0, "tokens": tokens, "started": 100.0}]}
+
+        record = self.worker(Watching(), answer).run_task(TASK)
+        self.assertEqual(record["outcome"], "accepted")
+        model = seen["model"]
+        task = model["tasks"][0]
+        self.assertEqual((task["address"], task["family"], task["stage"], task["attempt"], task["attempts"]),
+                         ("00a00020", "things", "model", 1, 3))
+        self.assertTrue(task["slot"].startswith("factory-slot-"))
+        self.assertEqual((task["model"], task["client"], task["route_known"]), ("free/m", "c", False))  # the pool's first
+        self.assertEqual((model["modelling"], model["verifying"], model["loop_gb"]), (1, 0, fw.MODEL_GB))
+        self.assertEqual((model["budget_gb"], model["pid"]), (fw.LOOP_BUDGET_GB, os.getpid()))
+        verify = seen["verify"]["tasks"][0]
+        self.assertEqual((verify["stage"], verify["route_known"], seen["verify"]["verifying"]), ("verify", True, 1))
+        self.assertEqual(self.status()["tasks"], [])
+        # the log keeps every field of the try, and each attempt its times
+        attempt = self.log()[0]["attempts"][0]
+        self.assertEqual((attempt["client"], attempt["tries"][0]["tokens"], attempt["tries"][0]["cost_class"]),
+                         ("c", tokens, "free"))
+        self.assertLessEqual(attempt["started"], attempt["ended"])
+        # one ledger line per try, with what the free route reported and its estimate at list price (none for `m`)
+        ledger = [json.loads(line) for line in (self.config.work / "cost-ledger.jsonl").read_text().splitlines()]
+        self.assertEqual([(l["purpose"], l["subject"], l["attempt"], l["cost_usd"], l["at"]) for l in ledger],
+                         [("implement", "00a00020", 1, 0.0, 100.0)])
+        self.assertIsNone(ledger[0]["estimated_usd"])
+
+    def test_the_route_shown_is_the_first_healthy_pool_entry_and_none_when_every_one_is_parked(self):
+        worker = self.worker(Stand(), Model())
+        self.assertEqual(worker.candidate(), {"model": "free/m", "client": "c"})
+        fw.model_pool.Health(self.config.health).park("free/m")
+        self.assertEqual(worker.candidate(), {})
+        self.config.pool.write_text("not json", encoding="utf-8")
+        self.assertEqual(worker.candidate(), {})
+
+    def test_a_status_or_ledger_that_cannot_be_written_never_fails_the_task(self):
+        self.config.work.mkdir(parents=True)
+        (self.config.work / "status.json").mkdir()  # a directory where the file goes
+        (self.config.work / "cost-ledger.jsonl").mkdir()
+        worker = self.worker(Stand(), Model())
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            worker.stage("00a00020", stage="setup")
+            worker.record_costs("00a00020", 1, [{"model": "free/m", "class": "ok"}])
+        self.assertIn("cost ledger", err.getvalue())
+        self.assertEqual([p.name for p in self.config.work.iterdir() if p.name.endswith(".tmp")], [])
+
+    def test_a_missing_price_table_makes_every_estimate_unknown(self):
+        with mock.patch.object(fw.cost_ledger, "load_prices", side_effect=OSError):
+            worker = self.worker(Stand(), Model())
+        self.assertEqual(worker.prices, {"models": {}})
+
+    def test_the_status_and_ledger_paths_follow_the_options(self):
+        config = replace(self.config, status=Path("/s.json"), ledger=Path("/l.jsonl"))
+        self.assertEqual((config.status_path(), config.ledger_path()), (Path("/s.json"), Path("/l.jsonl")))
+        self.assertEqual(self.config.status_path(), self.config.work / "status.json")
 
 
 if __name__ == "__main__":

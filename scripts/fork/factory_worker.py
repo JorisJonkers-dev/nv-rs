@@ -29,7 +29,13 @@ verdict the queue cannot read, a diff that does not apply, feedback that names n
 task is clean when none of its attempts is `infra`. A task that no model could take (every attempt
 `model-unavailable`) is `deferred`, not rejected: `run` tries it again after the pool's first back-in time, and
 `tick` leaves it off the done list, due again at that time (`deferred.json` beside it). The log (`--log`) gets one JSON line per task with the stage
-times (queue wait, model, verifier wait, verify), the attempts, the outcome, the peak memory and the disk.
+times (queue wait, model, verifier wait, verify), the attempts (each with its start and end time and every try of the
+pool: route, cost class, class, seconds, reported cost and tokens), the outcome and the disk. Every try also goes to the
+cost ledger (`--cost-ledger`, default WORK/cost-ledger.jsonl, see `cost_ledger.py`) with its list-price estimate. The
+live status file (`--status`, default WORK/status.json) is replaced atomically on every stage change: each task in
+flight with its slot, stage (queued, setup, waiting-model, model, waiting-verify, verify, full-suite, cleanup),
+attempt, route and times, and the loop's model and verify counts against its budget. It is written in-process, with no
+extra process; while a model runs, its route is the pool's first healthy entry until the pool answers (`route_known`).
 
 Before the first task the build setup is checked (`preflight`), and BREAKER tasks in a row that fail as infra stop
 the run (`halted`, exit HALTED) instead of failing the whole queue. `run` works through every task with `--n-impl`
@@ -67,6 +73,7 @@ FORK = Path(__file__).resolve().parent
 REPO = FORK.parent.parent
 sys.path.insert(0, str(FORK))
 import build_daemon
+import cost_ledger
 import factory_queue
 import model_pool
 import port_divergence
@@ -160,6 +167,14 @@ class Config:
     allow_paid: tuple[str, ...] = ()  # subsidised models the pool may run (with NV_POOL_ALLOW_PAID's)
     checkout: Path = REPO  # where the selector reads the sources and the benchmark set
     verifier_work: Path = field(default_factory=lambda: Path.home() / ".cache" / "nv-workers" / "verifier")
+    status: Path | None = None  # the live status file (default WORK/status.json)
+    ledger: Path | None = None  # the cost ledger (default WORK/cost-ledger.jsonl)
+
+    def status_path(self) -> Path:
+        return self.status or self.work / "status.json"
+
+    def ledger_path(self) -> Path:
+        return self.ledger or self.work / "cost-ledger.jsonl"
 
 
 def task_head(task: Task, siblings: list[str]) -> str:
@@ -275,6 +290,13 @@ def commit_attempt(worktree: Path, base: str, address: str, attempt: int, runner
     return {"formatted": formatted, "declared": declared["declared"], "overlay": declared["overlay"]}
 
 
+def ended(record: Record) -> None:
+    """Stamp the end time on the task's last attempt, once."""
+    attempts = cast(list[dict[str, Any]], record.get("attempts") or [])
+    if attempts and "started" in attempts[-1]:
+        attempts[-1].setdefault("ended", round(time.time(), 1))
+
+
 def lines_of(value: Any) -> list[str]:
     """A list of feedback lines from a queue record's field (anything else: none)."""
     return [str(line) for line in cast(list[Any], value)] if isinstance(value, list) else []
@@ -309,6 +331,67 @@ class Worker:
         self.verify_slots = config.verify_slots or verify_slots_for(self.memory())
         self.infra_streak = 0  # tasks in a row whose every attempt was infra
         self.halted: str | None = None  # why the circuit breaker stopped the run
+        self.status_lock = threading.Lock()
+        self.tasks: dict[str, dict[str, Any]] = {}  # address -> its live status (`stage`)
+        self.since = time.time()
+        try:
+            self.prices: cost_ledger.Prices = cost_ledger.load_prices()
+        except (OSError, ValueError):
+            self.prices = {"models": {}}  # no table: every estimate is unknown, never 0
+
+    def stage(self, address: str, **fields: Any) -> None:
+        """Record a task's new stage (or other live fields) and rewrite the status file; `stage` restarts the clock."""
+        with self.status_lock:
+            task = self.tasks.setdefault(address, {"address": address})
+            if "stage" in fields and fields["stage"] != task.get("stage"):
+                fields["stage_started"] = round(time.time(), 1)
+            task.update(fields)
+            self.write_status()
+
+    def unstage(self, address: str) -> None:
+        with self.status_lock:
+            self.tasks.pop(address, None)
+            self.write_status()
+
+    def write_status(self) -> None:
+        """The live status file, replaced atomically: the tasks in flight and the loop's memory estimate. A write that
+        fails is skipped: the status is for watching, never a reason to fail a task."""
+        status = {"schema": 1, "pid": os.getpid(), "updated": round(time.time(), 1), "since": round(self.since, 1),
+                  "work": str(self.config.work), "n_impl": self.config.n_impl, "attempts": self.config.attempts,
+                  "verify_slots": self.verify_slots, "running": self.running, "modelling": self.modelling,
+                  "verifying": self.verifying, "loop_gb": round(self.loop_gb(self.modelling, self.verifying), 2),
+                  "budget_gb": LOOP_BUDGET_GB, "model_gb": MODEL_GB, "verify_peak_gb": VERIFY_PEAK_GB,
+                  "halted": self.halted,
+                  "tasks": sorted(self.tasks.values(), key=lambda t: (t.get("started") or 0, t["address"]))}
+        path = self.config.status_path()
+        temp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temp.write_text(json.dumps(status, sort_keys=True) + "\n", encoding="utf-8")
+            os.replace(temp, path)
+        except OSError:
+            temp.unlink(missing_ok=True)
+
+    def candidate(self) -> dict[str, Any]:
+        """The pool entry the next model run tries first (the first healthy one), as far as it can be told now."""
+        try:
+            pool = model_pool.load_pool(self.config.pool, model_pool.allowed_paid(self.config.allow_paid))
+            parked = model_pool.Health(self.config.health).parked()
+        except (OSError, ValueError, TypeError):
+            return {}
+        for entry in pool:
+            if model_pool.key(entry) not in parked:
+                return {"model": entry["model"], "client": entry["client"]}
+        return {}
+
+    def record_costs(self, address: str, attempt: int, tries: list[dict[str, Any]]) -> None:
+        """One cost-ledger line per try of the pool; a ledger that cannot be written is said on stderr only."""
+        lines = [cost_ledger.entry("implement", address, t, self.prices, at=t.get("started"), attempt=attempt)
+                 for t in tries]
+        try:
+            cost_ledger.append(self.config.ledger_path(), lines)
+        except OSError as exc:
+            print(f"factory_worker: cost ledger: {exc}", file=sys.stderr)
 
     def pool_step(self, request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         """One request through the model pool."""
@@ -391,7 +474,9 @@ class Worker:
     def verify(self, task: Task, worktree: Path, base: str, queue: Path, full: bool = False,
                entry: dict[str, Any] | None = None) -> tuple[dict[str, Any], float]:
         """Verify the worktree's attempt in a verify slot; (the queue's record, seconds). The wait goes in `entry`."""
+        self.stage(task["address"], stage="waiting-verify")
         waited = self.verify_slot()
+        self.stage(task["address"], stage="full-suite" if full else "verify")
         if entry is not None:
             entry["verify_wait"] = waited
         try:
@@ -454,12 +539,16 @@ class Worker:
         task = checked
         record = {"address": task["address"], "family": task["family"], "lines": task.get("lines"),
                   "insns": task.get("insns"), "started": time.time(), "attempts": [], "outcome": "rejected"}
+        self.stage(task["address"], family=task["family"], stage="queued", started=round(record["started"], 1),
+                   attempts=self.config.attempts)
         record["queue_wait"] = self.dispatch()
+        self.stage(task["address"], stage="setup")
         record["disk_used_before"] = shutil.disk_usage(self.config.worktrees).used
         try:
             self.attempts(task, record)
         finally:
             self.done()
+            self.unstage(task["address"])
         record["disk_used_after"] = shutil.disk_usage(self.config.worktrees).used
         record["wall"] = round(time.time() - record["started"], 1)
         record["clean"] = not any(a["class"] == "infra" for a in record["attempts"])
@@ -516,6 +605,7 @@ class Worker:
             except WorkerError as exc:  # no slot: nothing was made
                 record["attempts"].append({"n": 1, "class": "infra", "detail": str(exc)[:400]})
                 return
+            self.stage(task["address"], slot=worktree.name, worktree=str(worktree))
             self.attempts_in(task, record, worktree)
 
     def attempts_in(self, task: Task, record: Record, worktree: Path) -> None:
@@ -524,6 +614,7 @@ class Worker:
         token = uuid.uuid4().hex[:6]
         task_dir = cfg.work / "tasks" / f"{task['address']}-{token}"
         task_dir.mkdir(parents=True)
+        self.stage(task["address"], task_dir=str(task_dir))
         branch = f"factory/port-{task['address']}-{token}"
         export = task_dir / "export"
         accepted = False
@@ -535,6 +626,7 @@ class Worker:
             export_repo(worktree, export, base, self.runner)
             head = self.head(task, worktree)
             accepted = self.loop(task, record, worktree, export, base, head, task_dir)
+            ended(record)  # the whole-suite run below is the task's, not the attempt's
             attempts = cast(list[dict[str, Any]], record["attempts"])
             if not accepted and attempts and all(a["class"] == "model-unavailable" for a in attempts):
                 # no model could take it: not a rejection; back in the queue after the pool's first back-in time
@@ -550,6 +642,8 @@ class Worker:
             else:
                 attempts.append({"n": len(attempts) + 1, "class": "infra", "detail": str(exc)[:400]})
         finally:
+            ended(record)
+            self.stage(task["address"], stage="cleanup")
             self.runner([sys.executable, "-I", FORK / "verifier.py", "drop", "--root", worktree,
                          "--workdir", cfg.verifier_work])
             self.runner(["git", "worktree", "remove", "--force", str(worktree)], cwd=cfg.repo)
@@ -583,8 +677,11 @@ class Worker:
         attempt = waits = 0
         while attempt < cfg.attempts:
             attempt += 1
-            entry: dict[str, Any] = {"n": attempt}
+            ended(record)
+            entry: dict[str, Any] = {"n": attempt, "started": round(time.time(), 1)}
             record["attempts"].append(entry)
+            # the route shown while the model runs is the first healthy one; the pool's answer corrects it
+            self.stage(task["address"], stage="waiting-model", attempt=attempt, model=None, client=None)
             prompt = head + factory_queue.implementer_prompt(export, task["family"], feedback or None)
             request = {"workflow": f"factory-{task['address']}", "mode": "write", "prompt": prompt,
                        "repo": str(export), "base": export_base, "escalate": False,
@@ -592,6 +689,7 @@ class Worker:
                        "check": f"python3 -I scripts/fork/port_check.py {task['family']} --static --base {export_base}"}
             started = time.time()
             entry["model_wait"] = self.take("model")
+            self.stage(task["address"], stage="model", route_known=False, **self.candidate())
             try:
                 code, pool = self.model(request)
             finally:
@@ -599,8 +697,11 @@ class Worker:
             entry["model_seconds"] = round(time.time() - started, 1)
             tries = cast(list[dict[str, Any]], pool.get("tries") or [])
             entry["model"] = pool.get("model")
+            entry["client"] = pool.get("client")
             entry["cost_usd"] = pool.get("cost_usd")
-            entry["tries"] = [{k: t.get(k) for k in ("model", "class", "seconds", "reason")} for t in tries]
+            entry["tries"] = [dict(t) for t in tries]  # every field the pool keeps: route, class, time, cost, tokens
+            self.record_costs(task["address"], attempt, tries)
+            self.stage(task["address"], model=pool.get("model"), client=pool.get("client"), route_known=True)
             last = str(pool.get("class") or (tries[-1]["class"] if tries else "model-unavailable"))
             if tries and str(tries[-1].get("reason") or "").startswith(("invalid-input", "policy-refused")):
                 last = "infra"  # the gateway refused the request itself: the worker's fault, not the model's
@@ -857,6 +958,8 @@ def main(argv: list[str] | None = None, out: Any = sys.stdout, worker_factory: C
     parser.add_argument("--unavailable-waits", type=int, default=UNAVAILABLE_WAITS)
     parser.add_argument("--no-full", action="store_true", help="skip the whole-suite run of an accepted attempt")
     parser.add_argument("--allow-paid", action="append", default=[], help="a subsidised model the pool may run")
+    parser.add_argument("--status", help="the live status file (default WORK/status.json)")
+    parser.add_argument("--cost-ledger", help="the cost ledger (default WORK/cost-ledger.jsonl)")
     args = parser.parse_args(argv)
     work = Path(args.work)
     config = Config(repo=Path(args.repo), worktrees=Path(args.worktrees), work=work, pool=Path(args.pool),
@@ -864,7 +967,8 @@ def main(argv: list[str] | None = None, out: Any = sys.stdout, worker_factory: C
                     base=args.base, n_impl=args.n_impl, verify_slots=args.verify_slots, attempts=args.attempts,
                     model_timeout=args.model_timeout,
                     lab_timeout=args.lab_timeout, unavailable_waits=args.unavailable_waits, full=not args.no_full,
-                    allow_paid=tuple(args.allow_paid))
+                    allow_paid=tuple(args.allow_paid), status=Path(args.status) if args.status else None,
+                    ledger=Path(args.cost_ledger) if args.cost_ledger else None)
     try:
         tasks = load_tasks(Path(args.tasks))
         worker = worker_factory(config)
