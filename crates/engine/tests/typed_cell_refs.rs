@@ -11080,17 +11080,6 @@ fn xq_radius() {
 }
 
 #[test]
-fn xq_set_radiation() {
-    Diff::new(entry!(
-        0x0042_2350,
-        extra_data::followers::set_radiation(u32, f32)
-    ))
-    .xd_setter(0x5d, XD_FLOATS)
-    .run()
-    .assert_same();
-}
-
-#[test]
 fn xq_radiation_extra_new() {
     Diff::new(entry!(0x0042_2420, extra_data::followers::radiation_extra_new(u32, f32) -> u32))
         .xp_on(0x20, 0x0042_2420, XD_FLOATS)

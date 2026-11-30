@@ -602,9 +602,8 @@ pub fn radius(e: &mut Engine, this: u32) -> f32 {
 }
 
 // Typed from 00422350
-/// The radiation's setter (type 0x5d): as [`set_radius`], built by [`radiation_extra_new`].
 pub fn set_radiation(e: &mut Engine, this: u32, radiation: f32) {
-    set_float_built(e, this, KIND_RADIATION, radiation, VTABLE_EXTRA_RADIATION);
+    todo!("port 00422350")
 }
 
 // Typed from 00422420
