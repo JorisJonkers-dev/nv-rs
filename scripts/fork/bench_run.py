@@ -123,7 +123,8 @@ def prompt_identity(root: Path) -> str:
 
 
 def main(argv: list[str] | None = None, out: Any = sys.stdout, env: dict[str, str] | None = None,
-         worker_factory: Callable[..., BenchWorker] = BenchWorker) -> int:
+         worker_factory: Callable[..., BenchWorker] = BenchWorker,
+         check: Callable[[dict[str, str], int], list[str]] = fw.preflight) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     parser.add_argument("set")
     parser.add_argument("--pool", required=True)
@@ -163,17 +164,21 @@ def main(argv: list[str] | None = None, out: Any = sys.stdout, env: dict[str, st
                            lab_timeout=args.lab_timeout, unavailable_waits=args.unavailable_waits, full=False,
                            allow_paid=tuple(args.allow_paid))
         worker = worker_factory(config, frozen, hidden_root(env))
+        fw.checked(worker, check)
         results = [result_of(r) for r in worker.run_all([{"address": a} for a in chosen])]
         results_path = Path(args.results) if args.results else work / "bench-results.json"
         results_path.parent.mkdir(parents=True, exist_ok=True)
         results_path.write_text(json.dumps(results, indent=1) + "\n", encoding="utf-8")
+        if worker.halted is not None:  # a broken harness measures nothing: no row
+            print(f"bench_run: stopped, no row recorded: {worker.halted}", file=sys.stderr)
+            return fw.HALTED
         row = pb.record(frozen, [{k: r[k] for k in ("address", "passed", "retries", "seconds", "cost")}
                                  for r in results], args.label, prompt_identity(fw.REPO), args.n_impl)
         log = Path(args.log)
         log.parent.mkdir(parents=True, exist_ok=True)
         with open(log, "a", encoding="utf-8") as stream:
             stream.write(json.dumps(row, sort_keys=True) + "\n")
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, fw.WorkerError) as exc:
         print(f"bench_run: {exc}", file=sys.stderr)
         return 2
     for result in results:

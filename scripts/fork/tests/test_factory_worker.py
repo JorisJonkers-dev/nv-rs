@@ -470,6 +470,128 @@ class Slots(Base):
         self.assertFalse(any("add" in c for c in stand.calls if c[0] == "git"))
 
 
+class FakeDaemon:
+    """The build daemon as preflight sees it: its recorded configuration, and whether a stop works."""
+
+    def __init__(self, status, stops=True):
+        self.status, self.stops, self.stopped = status, stops, 0
+        self.prefix = fw.build_daemon.prefix
+
+    def daemon_status(self, env):
+        return self.status
+
+    def Config(self, env):
+        return mock.Mock(describe=lambda: {"cargo": self.prefix(env.get("NV_BUILD_CARGO", "cargo")), "slots": 3,
+                                           "jobs": "4", "mem": "2G", "target_dir": "/t", "lock": "/l"})
+
+    def stop_daemon(self, env):
+        self.stopped += 1
+        return self.stops
+
+
+class Preflight(Base):
+    def env(self, cargo):
+        return {"PATH": os.environ["PATH"], "NV_BUILD_CARGO": cargo, "NV_BUILD_SLOTS": "1"}
+
+    def test_a_cargo_script_that_is_gone_or_a_program_not_on_the_path_stops_the_run_before_any_task(self):
+        with self.assertRaises(fw.WorkerError) as raised:
+            fw.preflight(self.env(f"{sys.executable} /gone/bench-run/scripts/fork/verifier.py cargo --"), 1,
+                         FakeDaemon({"running": False}))
+        self.assertIn("/gone/bench-run/scripts/fork/verifier.py", str(raised.exception))
+        with self.assertRaises(fw.WorkerError) as raised:
+            fw.preflight(self.env("no-such-program-anywhere --x"), 1, FakeDaemon({"running": False}))
+        self.assertIn("not on the PATH: no-such-program-anywhere", str(raised.exception))
+        script = Path(self.tmp.name) / "verifier.py"
+        script.write_text("", encoding="utf-8")
+        self.assertEqual(fw.preflight(self.env(f"{sys.executable} {script} cargo --"), 1,
+                                      FakeDaemon({"running": False})), [])
+        self.assertEqual(fw.preflight({"PATH": os.environ["PATH"]}, 3, FakeDaemon({"running": False})), [])
+
+    def test_a_running_daemon_with_another_configuration_is_stopped_or_refused_and_few_slots_are_a_warning(self):
+        cargo = f"{sys.executable} -c pass"
+        same = FakeDaemon({"config": {"cargo": fw.build_daemon.prefix(cargo), "slots": 3, "jobs": "4", "mem": "2G",
+                                      "target_dir": "/t", "lock": "/l"}})
+        self.assertEqual(fw.preflight(self.env(cargo), 1, same), [])
+        self.assertEqual(same.stopped, 0)
+        old = FakeDaemon({"config": {"cargo": ["python3", "/gone/verifier.py"], "slots": 1, "jobs": "4",
+                                     "mem": "2G", "target_dir": "/t", "lock": "/l"}})
+        warnings = fw.preflight(self.env(cargo), 4, old)
+        self.assertEqual(old.stopped, 1)
+        self.assertIn("another cargo, slots: stopped", warnings[0])
+        self.assertIn("NV_BUILD_SLOTS=1 is below the 4 verify slots", warnings[1])
+        stuck = FakeDaemon({"config": {"cargo": ["x"]}}, stops=False)
+        with self.assertRaises(fw.WorkerError) as raised:
+            fw.preflight(self.env(cargo), 1, stuck)
+        self.assertIn("did not stop", str(raised.exception))
+        self.assertEqual(fw.preflight({"PATH": os.environ["PATH"], "NV_BUILD_SLOTS": "many"}, 3,
+                                      FakeDaemon({"running": False})), [])  # unreadable: the daemon's default, 3
+        self.assertEqual(len(fw.preflight({"PATH": os.environ["PATH"], "NV_BUILD_SLOTS": "many"}, 4,
+                                          FakeDaemon({"running": False}))), 1)
+
+
+class Breaker(Base):
+    def infra(self):
+        return lambda request: (_ for _ in ()).throw(fw.WorkerError("python3: can't open file 'verifier.py'"))
+
+    def test_three_tasks_in_a_row_that_fail_as_infra_stop_the_run_with_the_common_detail(self):
+        worker = self.worker(Stand(), self.infra())
+        records = [worker.run_task({**TASK, "address": f"00a000{i}0"}) for i in range(5)]
+        self.assertEqual([r["outcome"] for r in records], ["rejected"] * 3 + ["halted"] * 2)
+        self.assertIn("3 tasks in a row failed as infra; the last: python3: can't open file", worker.halted)
+        self.assertEqual(records[3]["skipped"], worker.halted)
+        self.assertEqual([r["outcome"] for r in worker.run_all([TASK])], ["halted"])  # and no deferred round
+
+    def test_a_task_that_is_not_all_infra_resets_the_count(self):
+        model = Model(edit("x\n"))
+        worker = self.worker(Stand(), model)
+        worker.infra_streak = 2
+        self.assertEqual(worker.run_task(TASK)["outcome"], "accepted")
+        self.assertEqual((worker.infra_streak, worker.halted), (0, None))
+        worker.count_infra({"attempts": [{"class": "infra"}]})  # no detail at all
+        worker.count_infra({"attempts": [{"class": "infra"}]})
+        worker.count_infra({"attempts": [{"class": "infra"}]})
+        self.assertEqual(worker.halted, "3 tasks in a row failed as infra; the last: no detail")
+
+    def test_a_halted_tick_leaves_its_tasks_in_the_queue_and_the_commands_say_so(self):
+        state = Path(self.tmp.name) / "done.txt"
+        self.config = replace(self.config, n_impl=1)  # one at a time: the breaker trips before the fourth starts
+        worker = self.worker(Stand(), self.infra())
+        out = io.StringIO()
+        worker.infra_streak = 2  # the next task's all-infra failure trips the breaker
+        with mock.patch("sys.stderr", io.StringIO()) as err:
+            code = fw.tick(worker, [{**TASK, "address": "00a00000"}], state, out)
+            again = fw.tick(worker, [{**TASK, "address": "00a00010"}], state, out)
+        self.assertEqual((code, again), (fw.HALTED, fw.HALTED))
+        self.assertIn("stopped: 3 tasks in a row", err.getvalue())
+        self.assertEqual(state.read_text(encoding="utf-8").split(), ["00a00000"])  # the halted one stays queued
+        tasks = Path(self.tmp.name) / "tasks.jsonl"
+        tasks.write_text("".join(json.dumps({**TASK, "address": a}) + "\n"
+                                 for a in ("00a00030", "00a00040", "00a00050", "00a00060")), encoding="utf-8")
+        args = ["--tasks", str(tasks), "--pool",
+                str(self.config.pool), "--work", str(Path(self.tmp.name) / "w"), "--n-impl", "1"]
+        with mock.patch("sys.stderr", io.StringIO()) as err:
+            ran = io.StringIO()
+            self.assertEqual(fw.main(["run", *args], out=ran,
+                                     worker_factory=lambda c: self.worker(Stand(), self.infra()),
+                                     check=lambda env, slots: ["few slots"]), fw.HALTED)
+        self.assertIn("warning: few slots", err.getvalue())
+        with mock.patch("sys.stderr", io.StringIO()) as err:
+            refused = fw.main(["run", *args], out=io.StringIO(), worker_factory=lambda c: self.worker(Stand(), Model()),
+                              check=mock.Mock(side_effect=fw.WorkerError("NV_BUILD_CARGO names a script that does not exist")))
+        self.assertEqual(refused, 2)
+        self.assertIn("does not exist", err.getvalue())
+
+    def test_a_harness_error_in_the_gate_output_is_infra_and_never_model_feedback(self):
+        lines = [("clippy Cargo.toml:1: python3: can't open file 'scripts/fork/verifier.py': [Errno 2] No such file "
+                  "or directory -> fix: fix the warning at that line; do not allow it")]
+        self.assertEqual(fw.verdict_class({"state": "retry", "feedback": lines})[0], "infra")
+        stand = Stand(verdicts=[{"state": "retry", "feedback": lines}])
+        model = Model(edit("x\n"), edit("y\n"))
+        record = self.worker(stand, model).run_task(TASK)
+        self.assertEqual([a["class"] for a in record["attempts"]], ["infra"])
+        self.assertEqual(len(model.requests), 1)  # no second prompt carries the harness's text
+
+
 class Pool(Base):
     def test_the_pool_step_runs_the_free_pool_and_the_wait_follows_the_first_parked_model(self):
         with mock.patch.object(fw.model_pool, "run_pool", return_value=(0, {"class": "ok"})) as run_pool:
