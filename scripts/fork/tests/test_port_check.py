@@ -442,6 +442,15 @@ class Repo(GitRepoCase):
                                               ["00123450"], 180)
         self.assertEqual((found[0]["rule"], found[0]["message"]), ("lab-timeout", "family lab: timed out after 180s"))
 
+    def test_a_lab_build_past_its_own_limit_is_its_own_rule_and_the_family_labs_status(self):
+        import family_lab
+        self.assertEqual(port_check.LAB_BUILD_TIMED_OUT, family_lab.BUILD_TIMED_OUT)
+        said = "family lab: the build passed its own limit of 900s; no case ran\n"
+        found = port_check.check_differential(self.root, "fx", Runner({"family_lab": (125, said)}), ["00123450"], 180)
+        self.assertEqual((found[0]["rule"], found[0]["message"]), ("lab-build-timeout", said.strip()))
+        found = port_check.check_differential(self.root, "fx", Runner({"family_lab": (125, "")}), ["00123450"], 180)
+        self.assertEqual(found[0]["message"], "the lab build passed its own limit")
+
     def test_the_gate_passes_addresses_and_the_time_limit_to_the_differential_check(self):
         runner = Runner(real_git=True)
         port_check.main(["fx", "--base", "base", "--address", "00123450", "--lab-timeout", "180"], root=self.root,
