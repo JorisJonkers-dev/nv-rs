@@ -413,6 +413,39 @@ class BuildTest(Repo):
             self.assertEqual(self.build()["status"], "ready")
             self.assertFalse(lock.exists())
 
+    def test_a_lock_another_build_took_over_meanwhile_is_left_alone(self) -> None:
+        self.plan(self.port("00a00010", appends={SUITE: case("ten", "00a00010")}))
+        lock = self.state / "build.lock"
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        lock.write_text("2147483000")
+        calls = []
+
+        def racing(pid: int) -> bool:  # a second build replaces the stale lock right after it was read
+            calls.append(pid)
+            if len(calls) == 1:
+                lock.write_text(str(os.getpid()))
+                return False
+            return True
+
+        with mock.patch.object(fb, "alive", racing), self.assertRaisesRegex(fb.BatchError, "another build"):
+            self.build()
+        self.assertEqual(lock.read_text(), str(os.getpid()))  # the newer lock was not removed
+        self.assertEqual(sorted(p.name for p in self.state.glob("build.lock*")), ["build.lock"])
+
+    def test_a_stale_lock_that_vanishes_meanwhile_is_no_error(self) -> None:
+        self.plan(self.port("00a00010", appends={SUITE: case("ten", "00a00010")}))
+        lock = self.state / "build.lock"
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        lock.write_text("2147483000")
+
+        def gone(_pid: int) -> bool:  # its owner removes it right after it was read
+            lock.unlink()
+            return False
+
+        with mock.patch.object(fb, "alive", gone):
+            self.assertEqual(self.build()["status"], "ready")
+        self.assertFalse(lock.exists())
+
     def test_no_plan(self) -> None:
         with self.assertRaises(fb.BatchError):
             self.build()
@@ -597,8 +630,9 @@ class PrTest(Repo):
 
     def test_a_cut_short_pull_request_list_fails_closed(self) -> None:
         full = [{"headRefName": "x", "url": "u"}] * fb.OPEN_LIMIT
+        self.assertEqual(fb.open_batches("o/r", self.gh(full)), [])  # exactly the limit: the whole list
         with self.assertRaisesRegex(fb.BatchError, "cannot tell"):
-            fb.open_batches("o/r", self.gh(full))
+            fb.open_batches("o/r", self.gh(full + [{"headRefName": "y", "url": "v"}]))
 
     def test_no_ready_batch(self) -> None:
         with self.assertRaises(fb.BatchError):

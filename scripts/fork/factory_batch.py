@@ -585,21 +585,30 @@ def build(state: Path, repo: Path, worktrees: Path, env: dict[str, str], wait: C
     file with the pid of the building process (a lock of a dead process is taken over)."""
     lock = state / "build.lock"
     lock.parent.mkdir(parents=True, exist_ok=True)
-    while True:
-        try:
-            handle = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        except FileExistsError:
+    # the lock appears with its pid already in it (written aside, then hard-linked into place), so a reader never
+    # sees an empty lock of a live build
+    mine = lock.with_name(f"build.lock.{os.getpid()}")
+    mine.write_text(str(os.getpid()), encoding="utf-8")
+    try:
+        while True:
             try:
-                holder = int(lock.read_text(encoding="utf-8").strip() or 0)
-            except (OSError, ValueError):
-                holder = 0
-            if alive(holder):
-                raise BatchError(f"another build is running (pid {holder})") from None
-            lock.unlink(missing_ok=True)
-            continue
-        os.write(handle, str(os.getpid()).encode())
-        os.close(handle)
-        break
+                os.link(mine, lock)
+                break
+            except FileExistsError:
+                try:
+                    seen = lock.read_text(encoding="utf-8")
+                    holder = int(seen.strip() or 0)
+                except (OSError, ValueError):
+                    seen, holder = None, 0
+                if alive(holder):
+                    raise BatchError(f"another build is running (pid {holder})") from None
+                try:  # take over only the stale lock just read, not one another build put there since
+                    if lock.read_text(encoding="utf-8") == seen or seen is None:
+                        lock.unlink()
+                except FileNotFoundError:
+                    pass
+    finally:
+        mine.unlink(missing_ok=True)
     try:
         return build_batch(state, repo, worktrees, env, wait, tasks, rounds, coverage, runner)
     finally:
@@ -767,13 +776,13 @@ def latest_ready(state: Path, name: str | None) -> Record:
 
 def open_batches(slug: str, runner: Runner = sh) -> list[str]:
     """The open factory batch pull requests (their URLs)."""
-    code, out = runner(["gh", "pr", "list", "-R", slug, "--state", "open", "--limit", str(OPEN_LIMIT), "--json",
+    code, out = runner(["gh", "pr", "list", "-R", slug, "--state", "open", "--limit", str(OPEN_LIMIT + 1), "--json",
                         "headRefName,url"])
     if code:
         raise BatchError(f"gh pr list: {tail(out)}")
     rows = cast(list[dict[str, str]], json.loads(out or "[]"))
-    if len(rows) >= OPEN_LIMIT:  # the list may be cut short: a batch pull request could be missing from it
-        raise BatchError(f"gh pr list returned {OPEN_LIMIT} pull requests: cannot tell whether a batch is open")
+    if len(rows) > OPEN_LIMIT:  # one more than asked for: the list is cut short, a batch could be missing from it
+        raise BatchError(f"more than {OPEN_LIMIT} open pull requests: cannot tell whether a batch is open")
     return [row["url"] for row in rows if row.get("headRefName", "").startswith(BRANCH_PREFIX)]
 
 
