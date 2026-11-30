@@ -851,12 +851,10 @@ DEMO_FAMILIES = {"interface": (719, 275), "forms": (561, 322), "cell_refs": (666
                  "crt": (61, 431), "culling": (28, 334), "draw": (43, 308), "ai_process": (72, 15),
                  "facegen": (14, 252), "save": (6, 123)}
 DEMO_ROUTES = (  # client, model, cost class, chance an answered try is accepted, seconds, tokens in, share of runs
-    ("pi-opencode-go", "deepseek-v4.1-flash", "subsidised", 0.40, 240, 520_000, 0.30),
-    ("pi-vibe", "deepseek-v4.1-flash", "subsidised", 0.36, 260, 560_000, 0.16),
-    ("pi-vibe", "glm-5.3-flash", "subsidised", 0.27, 300, 900_000, 0.16),
-    ("opencode", "mimo-v2.6-flash", "free", 0.22, 200, 640_000, 0.14),
-    ("pi-free", "qwen3.8-flash", "free", 0.17, 180, 700_000, 0.12),
-    ("claude", "claude-haiku-5-5", "subsidised", 0.32, 150, 1_600_000, 0.12))
+    ("pi-auto", "auto/deepseek-v4.1-flash", "free", 0.38, 240, 520_000, 0.40),  # the factory's own routes, no
+    ("pi-vibe", "deepseek-v4.1-flash", "subsidised", 0.34, 260, 560_000, 0.22),  # OpenCode Go (that is the
+    ("pi-vibe", "glm-5.3-flash", "subsidised", 0.26, 300, 900_000, 0.20),        # opencode harness's)
+    ("claude", "claude-haiku-5-5", "subsidised", 0.30, 150, 1_600_000, 0.18))
 DEMO_CLASSES = {"interface": "Interface", "forms": "TESForm", "cell_refs": "TESObjectREFR", "extra_nodes": "ExtraDataList",
                 "pathing": "PathingRequest", "lights": "NiPointLight", "shader": "BSShaderProperty",
                 "dispatch": "TESMain", "crt": "CRT", "culling": "BSCullingProcess", "draw": "BSRenderer",
@@ -864,8 +862,6 @@ DEMO_CLASSES = {"interface": "Interface", "forms": "TESForm", "cell_refs": "TESO
 DEMO_VERBS = ("Get", "Set", "Is", "Update", "Find", "Clear", "Has", "Reset", "Apply", "Load")
 DEMO_NOUNS = ("InMenuMode", "Count", "Flags", "Owner", "Bounds", "Target", "State", "Visible", "Parent", "Radius",
               "Weight", "Handle", "Path", "Color", "Level")
-DEMO_PRICES = {"mimo-v2-6-flash": {"input": 0.1, "cached": 0.01, "output": 0.3, "source": "sample"},
-               "qwen3-8-flash": {"input": 0.05, "cached": 0.005, "output": 0.2, "source": "sample"}}
 DEMO_STAGES = ("model", "model", "model", "waiting-model", "verify", "verify", "waiting-verify", "model", "setup",
                "model", "full-suite", "queued")
 DEMO_WRONG = ("clippy crates/engine-typed/src/{f}/mod.rs:{n}: error[E0308]: mismatched types -> fix: return the field's type",
@@ -904,9 +900,7 @@ def demo_inputs(now: float, seed: int = 7) -> dict[str, Any]:
                    for t in flight["tasks"] if t.get("stage") in ("verify", "full-suite")]
     ram = {"total_gb": 62.7, "available_gb": 21.4, "used_gb": 41.3, "containers": containers_, "unmapped_gb": 0.4,
            "docker_note": ""}
-    table = cost_ledger.load_prices()
-    prices: cost_ledger.Prices = {**table, "version": "sample",
-                                  "models": {**cast(dict[str, Any], table["models"]), **DEMO_PRICES}}
+    prices: cost_ledger.Prices = {**cost_ledger.load_prices(), "version": "sample"}
     runs = cost_runs(records, [], prices)
     runs += [cost_ledger.entry("review", f"nv-rs#{1300 + i}", {"client": "pi-vibe", "model": "glm-5.3-flash",
                                                                "cost_class": "subsidised", "class": "ok",
@@ -917,10 +911,10 @@ def demo_inputs(now: float, seed: int = 7) -> dict[str, Any]:
     health = [{"route": "pi-vibe:glm-5.3-flash", "client": "pi-vibe", "class": "model-unavailable",
                "reason": "429: No deployments available for selected model, try again in 3600 seconds", "strikes": 4,
                "until": now + 2400, "parked": True, "source": "sample"},
-              {"route": "qwen3.8-flash", "client": "pi-free", "class": "model-unavailable",
+              {"route": "auto/deepseek-v4.1-flash", "client": "pi-auto", "class": "model-unavailable",
                "reason": "402: Free plan limit: 100 requests per UTC day, all used", "strikes": 2,
                "until": now + 900, "parked": True, "source": "sample"},
-              {"route": "pi-opencode-go:deepseek-v4.1-flash", "client": "pi-opencode-go", "class": "model-timeout",
+              {"route": "pi-vibe:deepseek-v4.1-flash", "client": "pi-vibe", "class": "model-timeout",
                "reason": "the client outlived its time limit and was stopped", "strikes": 1, "until": now - 3000,
                "parked": False, "source": "sample"},
               {"route": "claude:claude-haiku-5-5", "client": "claude", "class": "model-no-change",
@@ -931,7 +925,7 @@ def demo_inputs(now: float, seed: int = 7) -> dict[str, Any]:
               "attempted_per_hour": aph, "functions_per_hour": fph, "n_impl": n, "prompt": prompt,
               "cost_per_function": None, "span_seconds": 5400.0, "rate_basis": "wall span", "log": "sample"}
              for label, correct, aph, fph, n, prompt in (
-                 ("deepseek-v4.1-flash, free routes first, 10 at once", 9, 11.2, 4.0, 10, "6b3ead3fe3193df0"),
+                 ("auto/deepseek-v4.1-flash, free route first, 10 at once", 9, 11.2, 4.0, 10, "6b3ead3fe3193df0"),
                  ("glm-5.3-flash, 8 at once", 7, 8.4, 2.4, 8, "6b3ead3fe3193df0"),
                  ("claude-haiku-5-5 on the allowance, 8 at once", 8, 9.1, 2.9, 8, "47fda805ce1b7ed5"))]
     family_rows = [{"family": f, "typed": t, "remaining": r} for f, (t, r) in DEMO_FAMILIES.items()]
