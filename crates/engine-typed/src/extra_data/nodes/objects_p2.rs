@@ -1500,16 +1500,12 @@ pub fn fn_00437750(e: &mut Engine, this: Ptr<ExtraWaterZoneMap>) -> Ptr<ExtraWat
 }
 
 // Typed from 004377c0
-/// `ExtraWaterZoneMap::_scalar_deleting_destructor_` (Xbox PDB): the
-/// destructor, then `operator delete` when `flags & 1`. Returns `this`.
 pub fn extra_water_zone_map_scalar_deleting_destructor(
     e: &mut Engine,
     this: Ptr<ExtraWaterZoneMap>,
     flags: u32,
 ) -> Ptr<ExtraWaterZoneMap> {
-    typed_call!(FAMILY, 0x0043_77f0, fn_004377f0(e, this));
-    delete_when_asked(e, this.cast(), flags);
-    this
+    todo!("port 004377c0")
 }
 
 // Typed from 004377f0

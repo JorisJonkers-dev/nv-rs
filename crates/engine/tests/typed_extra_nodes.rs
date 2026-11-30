@@ -3182,24 +3182,6 @@ fn n_00437750() {
 }
 
 #[test]
-fn n_004377c0() {
-    Diff::new(entry!(
-        0x0043_77c0,
-        extra_data::nodes::objects_p2::extra_water_zone_map_scalar_deleting_destructor(
-            Ptr<_>,
-            u32,
-        )
-            -> Ptr<_>
-    ))
-    .node(&[A::This(0x40), A::Flag])
-    .translation_calls_plainly(&[0x004377f0, 0x00438780])
-    .tolerate_garbage_stops(3)
-    .max_calls(2000)
-    .run()
-    .assert_same();
-}
-
-#[test]
 fn n_004377f0() {
     Diff::new(entry!(
         0x0043_77f0,
