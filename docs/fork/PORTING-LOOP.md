@@ -229,10 +229,14 @@ without a module path is left to it.
 
 `scripts/fork/fuzz_gate.py` has three commands.
 
-- `check <family>` is the per-attempt part. It runs the family's saved regression cases (the tests named
-  `regression_*` in `crates/engine/tests/typed_<family>.rs`) through the family lab, and fails on a failing case
-  (`fuzz-regression`) or on a corpus or crash artifact tracked in git (`fuzz-corpus`). The deterministic comparison
-  sweep is the suite's own `Diff` cases and float sweep, which `port_check.py` already runs.
+- `check <family> [--timeout S]` is the per-attempt part; the factory's verifier runs it on every attempt whose
+  changed lines the coverage gate found covered (see "The implementer and verifier split"). It runs the family's saved
+  regression cases (the tests named `regression_*` in `crates/engine/tests/typed_<family>.rs`) through the family lab,
+  and fails on a failing case (`fuzz-regression`, with the case's panic message) or on a corpus or crash artifact
+  tracked in git (`fuzz-corpus`). A suite that defines no `replay_bytes` or saves no regression case passes without a
+  build, and the verdict says why (`skipped`); `lab_exit` carries the lab's own status, so a build or a run past its
+  limit can be told from a failing case. The deterministic comparison sweep is the suite's own `Diff` cases and float
+  sweep, which `port_check.py` already runs.
 - `to-test <family> <input>` turns one minimised crash input (at most 512 bytes; `cargo fuzz tmin` first) into a
   byte-literal test named after the input's hash and appends it to the suite; the same input is added once. The suite
   defines `pub fn replay_bytes(&[u8])`, which decodes the bytes as the fuzz target does and runs the comparison.
@@ -301,7 +305,11 @@ retry. It is the fast path plus three checks:
 | review | the JSON verdict of the two reviews: `{"verdict": "pass" or "fail", "findings": [{"file", "line", "issue", "fix"}]}` | `review` (fail), `review-absent` |
 
 A run with no coverage data is a failure (`coverage-missing-baseline`), as is changed code in a file the run did
-not measure (`coverage-missing`): the gate never reads "nothing measured" as covered. The factory's gate is stricter
+not measure (`coverage-missing`): the gate never reads "nothing measured" as covered. Uncovered changed lines with no
+covered line between them are one finding (`changed executable lines 12-15: no test ran it`). `port_check.py <family>
+--coverage` runs this check alone (after the family check): the factory's verifier runs it on every attempt, on the
+attempt's functions' cases and the smoke subset when the attempt names its functions (`--address`, the selection of
+`family_lab.py cases`), on the whole suite with `--all-cases`. The factory's gate is stricter
 than the CI gate in `.fork/coverage-gate.toml` (70%, fork-owned crates), which is unchanged. `review-absent` (the
 verdict is missing or unreadable, for example after a rate limit) means requeue with a backoff; `review` means send
 the findings back to the implementer. `cargo-llvm-cov` must be on `PATH`, and the `cargo` found first must be the
@@ -321,7 +329,12 @@ python3 -I scripts/fork/factory_queue.py list
 
 - An implementer works in its own worktree and checks it with `port_check.py FAMILY --static` only; it never runs cargo.
   Its prompt carries the rules, a frozen source-only excerpt of the Diff harness API (public items of `diff.rs`, with the
-  hash of the file), the smallest typed suite as a worked example and the accepted `typed_call!` forms.
+  hash of the file), the smallest typed suite as a worked example and the accepted `typed_call!` forms. Right after
+  the build and lint rules (`COMPILE_RULES`) come two short ones for the later gates: `COVERAGE_RULES` (every new or
+  changed executable line run by a test in the family's suite: Diff cases for each branch, error path and early
+  return, no branch the original cannot take, no `#[cfg(not(test))]` or other exclusion) and `FUZZ_RULES` (no panic on
+  any input, also bytes decoded by `replay_bytes`: every length and value the original handles, no `unwrap` or
+  `expect` on an input-derived value, no out-of-range index). They stay short because the free routes cap the input.
 - The queue is a directory of one JSON file per attempt, written atomically, so it survives a reboot. A claim is a file
   made with `O_EXCL`; a claim older than the lease (a killed verifier) is taken over.
 - The verifier runs the fast gate from the attempt's own checkout, then the hidden differential cases (a directory the
@@ -337,8 +350,18 @@ python3 -I scripts/fork/factory_queue.py list
   (which then changes an operator inside that function only) all run it; a function with no case is `diff-no-cases`.
   `verify --full` (the gate's `--all-cases`) runs the whole suite instead, once per candidate before it joins a batch. `verify --lab-timeout S` bounds
   every lab run: past it the lab kills cargo's process group, exits 124 and the gate reports `lab-timeout`.
-- A failure goes back to the same attempt as one line per rule (`rule file:line: message -> fix: ...`); the implementer
-  resubmits it. After 3 failed retries the attempt is rejected. A gate that gives no readable verdict is the
+- After the control the verifier runs two more gates, each only when everything before it passed: the coverage gate
+  (`port_check.py --coverage`: every changed executable line of a crate source run by a case, 100%) and then the fuzz
+  gate (`fuzz_gate.py check`: the family's saved regression cases; a family with none, or with no `replay_bytes`,
+  passes and the record says so). An attempt is accepted only when the fast gate, the hidden cases, the control, the
+  coverage gate and the fuzz gate all pass. The record's `gate` names the stage that failed (`fast`, `hidden`,
+  `control`, `coverage`, `fuzz`), `gates` holds the coverage and fuzz outcomes, and the history has each gate's
+  seconds. A coverage or fuzz gate that prints no verdict, or a fuzz lab build past its limit, is the verifier's fault,
+  like the fast gate's. `verify --no-gates` stops after the control (the worker's whole-suite run of an accepted
+  attempt).
+- A failure goes back to the same attempt as one line per rule (`rule file:line: message -> fix: ...`): for the
+  coverage gate, the uncovered file:line ranges; for the fuzz gate, the failing case and its panic message. The
+  implementer resubmits it. After 3 failed retries the attempt is rejected. A gate that gives no readable verdict is the
   verifier's fault: the attempt is queued again without using a retry, and rejected after 3 such failures.
 
 ## The sandboxed verifier
@@ -475,13 +498,29 @@ For each task:
    `--unavailable-waits` times.
 4. The run's change is applied to the worktree, formatted with rustfmt, its divergence declared (`port_divergence.py`)
    and committed. Only source changes are committed, so a stray file stays untracked for the gate to name.
-5. `factory_queue.py submit` and `verify --lab-timeout` judge the attempt. A rejection's lines go into the next
-   prompt, and the next attempt starts from the model's own code. An accepted attempt runs the whole suite once
-   (`verify --full`) and keeps its branch `factory/port-ADDRESS-TOKEN`.
+5. `factory_queue.py submit` and `verify --lab-timeout` judge the attempt: the fast gate, the hidden cases and the
+   control, then the coverage gate, then the fuzz gate, each only when the one before passed. A rejection's lines
+   (a gate's findings, the uncovered lines, the failing regression case) go into the next prompt, and the next
+   attempt starts from the model's own code. An accepted attempt has passed all of them; it runs the whole suite once
+   more (`verify --full --no-gates`, recorded in `full_suite`, not gating) and keeps its branch
+   `factory/port-ADDRESS-TOKEN`.
 6. The export, the worktree, its kept verifier target and (unless accepted) its branch are removed. A container, a
    sandbox or a target the task leaves behind makes the task fail as `infra`.
 
-Every attempt gets one class: `ok`, `model-wrong`, `model-unavailable`, `model-timeout` or `infra`. `infra` covers a
+Every attempt gets one class: `ok`, `model-wrong`, `model-unavailable`, `model-timeout` or `infra`. A `model-wrong`
+attempt also says which stage failed it in `gate` (`static`, `fast`, `hidden`, `control`, `coverage`, `fuzz`); a
+coverage or fuzz failure's `detail` starts with `coverage gate:` or `fuzz gate:`, and `gates` holds the coverage and
+fuzz outcomes the verifier reported. `bench_run.py` keeps `gates` and `pools` per function, and the benchmark row
+counts them (`gate_failures`, `attempt_pools`).
+
+The last attempt of a task (the third by default) runs on the last-attempt pool: by default Claude Haiku,
+`{"client": "claude", "model": "claude-haiku-5-5", "family": "anthropic", "cost_class": "subsidised"}`, which the
+owner allows for this attempt and which runs on the Claude subscription login, never an API key. The worker allows
+`claude-haiku-5-5` for that pool only; `--last-attempt-pool FILE` replaces the pool (its other subsidised models still
+need `--allow-paid`), `--no-last-attempt-pool` runs every attempt on the normal pool. When the last-attempt pool cannot
+take the attempt (every model unavailable or parked, the gateway refuses the request, or the file cannot be loaded),
+the attempt runs on the normal pool instead of failing. A wrong answer from Haiku is its own attempt, not a fallback.
+Each attempt records `pool`: `pool`, `last`, or `last>pool`, and its `tries` hold both pools' tries. `infra` covers a
 verdict the queue cannot read, a diff that does not apply, and feedback with a home path, a summary line or no place.
 A task is clean when no attempt is `infra`. A task no model could take (every attempt `model-unavailable`) is
 `deferred`, not rejected: it goes back in the queue with its attempts untouched and is due again at the pool's first
@@ -496,7 +535,7 @@ The defaults are the shakedown's measurements:
 | `--verify-slots` | from memory | Verifies at once: the loop budget (40 GB) or the free memory less a 6 GB reserve, whichever is smaller, over one verify's peak (8.5 GB; up to 8.0 GB was measured). With the 40 GB budget that is at most 4 (VERIFY_SLOTS_MAX, 6, only bounds a larger budget). An unreadable free-memory reading sizes by the budget. Give the build daemon as many slots (`NV_BUILD_SLOTS`). |
 | `--model-timeout` | 660 s | Successful write runs took 291 to 584 s. Every run that timed out ran to the limit, so a shorter limit costs nothing. |
 | `--lab-timeout` | 180 s | The longest per-attempt lab run took 123 s. |
-| `--attempts` | 3 | |
+| `--attempts` | 3 | The last one runs on the last-attempt pool (Claude Haiku) when it can. |
 | `--unavailable-waits` | 4 | |
 
 A task works in a stable worktree path, `factory-slot-N` beside the clone, held through a lock file under the
@@ -547,7 +586,8 @@ process. It holds each task in flight: address, family, worktree slot, stage (`q
 `model`, `waiting-verify`, `verify`, `full-suite`, `cleanup`), the stage's start time, attempt n of N and the route
 (client and model). While a model runs, its route is the pool's first healthy entry (`route_known: false`) until the
 pool answers. The file also holds the loop's model and verify counts, its memory estimate against `LOOP_BUDGET_GB`,
-the worker's pid and the time of the last write. A write that fails is skipped; it never fails a task.
+the worker's pid and the time of the last write. A write that fails, or a status that cannot be serialized, is skipped
+with one line on stderr; it never fails a task. The same holds for a ledger line.
 
 Every try of the pool keeps all that the pool records in the worker log: client, model, cost class, class, seconds,
 start time, reported `cost_usd` and `tokens`. Each attempt gets its start and end time. Every try also gets a line in
@@ -572,9 +612,47 @@ python3 -I scripts/fork/cost_ledger.py summary --ledger WORK/cost-ledger.jsonl
 and script inline, no fetch and no external font. It is dark only, like Raul's Toolbox site, and works at phone width.
 
 ```sh
+python3 -I scripts/fork/factory_dashboard.py serve                      # the registered runs, on 127.0.0.1:8765
+python3 -I scripts/fork/factory_dashboard.py snapshot --out page.html   # the same page, written atomically
 python3 -I scripts/fork/factory_dashboard.py build --work WORK [--work WORK2] [--bench-log LOG] --out page.html
-python3 -I scripts/fork/factory_dashboard.py serve --work WORK --port 8765   # rebuilt per request, reloads every 30 s
 python3 -I scripts/fork/factory_dashboard.py build --demo --out demo.html    # sample data, for showing the page
+```
+
+`serve` rebuilds the page on every request, and the page reloads every 30 s. It binds 127.0.0.1 unless `--bind` says
+otherwise. `snapshot` replaces its file atomically, so a server that publishes the file never serves half of it.
+
+**The run registry.** Without `--work`, the page reads the factory's run registry (`scripts/fork/factory_registry.py`).
+The registry is `runs.jsonl` in the factory's state directory: `NV_FACTORY_STATE`, else `$XDG_STATE_HOME/nv-factory`,
+else `~/.local/state/nv-factory`. When it starts, `factory_worker.py` (`run` and `tick`) adds its work directory there.
+`bench_run.py` adds its work directory and its benchmark log. Each location is added once, with its time, its source
+and its role, and nothing is ever removed. The page therefore keeps the whole history across runs and restarts. A
+location that is gone stays listed and reads as empty. `serve` reads the registry again on every request, so a run
+that starts later shows up without a restart. Adding never fails a run: an error is one line on stderr.
+
+```sh
+python3 -I scripts/fork/factory_registry.py list
+python3 -I scripts/fork/factory_registry.py add work DIR --role trial   # an older run, by hand
+```
+
+A run's role is how it was started:
+
+| Role | Run |
+| --- | --- |
+| `benchmark` | `bench_run.py`, and every benchmark log |
+| `production` | a worker run whose work directory is under `STATE/prod`, where the production factory runs, or one started with `NV_FACTORY_ROLE=production` |
+| `trial` | any other worker run (`NV_FACTORY_ROLE` can also say `trial` or `benchmark`) |
+
+The overview, the progress page and the charts of the Runs page count production runs only. The Runs page lists every
+run in a table with its role, tasks, accepted of attempted, rate and time span. The Models and Cost pages count every
+run, since a route's results and the money spent are real whichever run they came from. `--work` directories given by
+hand are read as production.
+
+**Always on.** `scripts/fork/systemd/nv-factory-dashboard.service` runs `serve` on 127.0.0.1:8765 from the clone that
+`NV_FACTORY_REPO` names (`~/.config/nv-factory/env`). Set `NV_FACTORY_STATE` there too if the registry is somewhere
+else. `install-factory-service.sh` copies the unit but never enables it. To run it:
+
+```sh
+systemctl --user enable --now nv-factory-dashboard.service
 ```
 
 `--demo` draws the page from a made-up factory instead of files: seeded, so every build is the same. It shows three
@@ -589,18 +667,22 @@ figure, table and chart lives on one page only; the overview links each headline
 
 | Page | Shows | From |
 | --- | --- | --- |
-| Overview | accepted per hour (last hour, last day) and per day against 42/h and 1000/day; attempted per hour; accepted of attempted; slots running; cost reported. Also the day replay: accepted per hour growing over 30 s, with per-family countdowns of the functions left | worker logs, status files, cost ledger, checkout |
+| Overview | production runs: accepted per hour (last hour, last day) and per day against 42/h and 1000/day; attempted per hour; accepted of attempted; slots running; cost reported. Also the day replay: accepted per hour growing over 30 s, with per-family countdowns of the functions left | worker logs, status files, cost ledger, checkout |
 | Progress | functions native (typed of hand-translated) and today against 1000, as two bars; accepted ports over time against the 1000-a-day line; every family in one chart (typed, accepted by the factory but not merged, remaining); one block per function the factory tried, by state: accepted, model wrong, waiting on a callee, timeout, infra, no model available, in flight, queued | worker logs, status files; `docs/media/fork-progress.json`; `port_tasks.family_progress` |
 | Slots | workers and their loop estimate; each task in flight as a sentence (the function it ports, family, attempt n of N, stage) with its route, elapsed time, time in stage and RAM, marked past 15 min; machine memory and containers by slot | `WORK/status.json`, /proc, `docker stats` |
 | Models | resolved functions per hour against dollars per resolved function (list price or reported), one point per route; one table per route with tries by outcome, success, median try, resolution rate, time to resolve, dollars and tokens per resolved function; pool health | worker logs, price table, health tables |
 | Cost | totals reported and at list price, per accepted function, allowance routes and reviews; per day; per route | cost ledger, else worker-log tries |
-| Runs | attempt outcomes by the hour each attempt ended; the family race (per family and hour, green when every finished port was accepted, red when one was not); benchmark runs | worker logs, benchmark logs |
+| Runs | attempt outcomes by the hour each attempt ended; the family race (per family and hour, green when every finished port was accepted, red when one was not); every run with its role; benchmark runs | worker logs, benchmark logs, run registry |
 
 A function is shown by its name, with its address beside it in small type: the original's name from the engine map
 (`research/engine-map/engine_map.tsv`, such as `Interface::IsInMenuMode`), else the translation's Rust function name,
 else the address alone. Names are looked up when the page is built (cached with the family counts), and only the
 names of functions the page shows go into it. A task in flight reads as one sentence: "Port Interface::IsInMenuMode
 · interface · attempt 2 of 3 · verifying".
+
+A port the factory accepted counts as "accepted, not merged" only while its function is untyped in the checkout: once
+its branch is merged, it is in the typed count. The replay's countdown and the family race's NATIVE stamp use the same
+rule, and a function accepted twice counts once.
 
 A block is "waiting on a callee" when its last judged attempt was rejected with a line naming a function that is not
 translated yet (the family lab's `open function ...: not translated yet`).
@@ -611,7 +693,8 @@ the route of its last try: the one that answered, or was refused last. Each try'
 route, so a route's dollars and tokens per resolved function include its failed tries. The time to resolve a function
 runs from its first attempt to the accepted one, whichever routes ran the earlier attempts. Cost or tokens that any
 try did not report leave the figure unknown, never 0. A slot's RAM is the RSS of the processes whose working
-directory is in the slot's worktree or task directory, plus the containers whose mounts name them (`DOCKER_HOST`,
+directory is in the slot's worktree or task directory, plus the containers that mount one of them, a path inside one
+or a parent of one (`DOCKER_HOST`,
 else the user's rootless socket). Containers no slot claims are summed apart. `--no-live` skips /proc, docker and
 the workers' pids.
 
@@ -695,12 +778,23 @@ Per function it makes a worktree from `--base`, makes it blind with `blind_works
 attempt base, keeps the hidden cases under `NV_BENCH_HIDDEN` (outside every repository), gives the model only the
 address, the function, its stub signature, its source and its suite, and verifies each attempt with
 `factory_queue.py verify --hidden`. The selector's refusal of the set stays for ordinary tasks. An accepted branch is
-deleted: a re-port is a measurement. The results (one entry per function: passed, retries, seconds, cost, outcome and
-attempt classes) go to `--results`, and `port_benchmark.py record` takes them into the row.
+deleted: a re-port is a measurement. The results (one entry per function: passed, retries, seconds, cost, outcome,
+attempt classes, the gate each wrong attempt failed and the pool each attempt ran on) go to `--results`, and
+`port_benchmark.py record` takes them into the row. `--last-attempt-pool` and `--no-last-attempt-pool` work as for the
+worker.
 
 The pool runs free models. A subsidised model runs only when its entry says `"cost_class": "subsidised"` and the model
 is allowed by name (`--allow-paid MODEL`, or `NV_POOL_ALLOW_PAID`, comma-separated); its health is kept per route
-(`client:model`), and each try records the gateway's `cost_usd` and tokens.
+(`client:model`), and each try records the gateway's `cost_usd` and tokens. A factory pool never names the client
+`pi-opencode-go` (kept for the opencode harness) or `pi-auto` (its cost class is free, then paid): `model_pool.py`
+refuses both. The flash pool is `pi-free free/deepseek-v4.1-flash` first, then `pi-vibe deepseek-v4.1-flash`:
+
+```json
+[{"client": "pi-free", "model": "free/deepseek-v4.1-flash", "family": "deepseek"},
+ {"client": "pi-vibe", "model": "deepseek-v4.1-flash", "family": "deepseek", "cost_class": "subsidised"}]
+```
+
+with `--allow-paid deepseek-v4.1-flash`.
 
 ## Claims across machines
 

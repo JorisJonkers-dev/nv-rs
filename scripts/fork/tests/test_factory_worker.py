@@ -19,7 +19,20 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
+import factory_registry
 import factory_worker as fw
+
+STATE = tempfile.TemporaryDirectory()  # the run registry of these tests, never the user's own
+STATE_ENV = mock.patch.dict(os.environ, {"NV_FACTORY_STATE": STATE.name})
+
+
+def setUpModule():
+    STATE_ENV.start()
+
+
+def tearDownModule():
+    STATE_ENV.stop()
+    STATE.cleanup()
 
 ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "t",
        "GIT_COMMITTER_EMAIL": "t@example.invalid", "PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/")}
@@ -267,7 +280,36 @@ class Tasks(Base):
         self.assertEqual(self.log()[-1]["address"], "00a00020")
         verify = [c for c in stand.calls if "verify" in c]
         self.assertIn("--lab-timeout", verify[0])
-        self.assertIn("--full", verify[-1])
+        self.assertNotIn("--no-gates", verify[0])  # every attempt meets the coverage and fuzz gates
+        self.assertEqual(verify[-1][-2:], ["--full", "--no-gates"])  # the whole suite once more, recorded
+        self.assertEqual([a["pool"] for a in record["attempts"]], ["pool", "pool"])
+
+    def test_coverage_and_fuzz_findings_feed_the_next_attempt_and_the_failed_gate_is_recorded(self):
+        uncovered = "coverage crates/engine-typed/src/thing.rs:4: changed executable lines 4-6: no test ran it -> fix: x"
+        panics = ("fuzz-regression crates/engine/tests/typed_things.rs:1: saved case regression_0123456789ab fails: "
+                  "index out of bounds -> fix: y")
+        stand = Stand([{"state": "retry", "infra": 0, "gate": "coverage", "gates": {"coverage": "fail"},
+                        "feedback": [uncovered]},
+                       {"state": "retry", "infra": 0, "gate": "fuzz", "gates": {"coverage": "pass", "fuzz": "fail"},
+                        "feedback": [panics]},
+                       {"state": "accepted", "gates": {"coverage": "pass", "fuzz": "pass"}}])
+        model = Model(edit("pub fn one() {}\n"), edit("pub fn two() {}\n"), edit("pub fn three() {}\n"))
+        record = self.worker(stand, model, last_model=model).run_task(TASK)
+        attempts = record["attempts"]
+        self.assertEqual([(a["class"], a.get("gate")) for a in attempts],
+                         [("model-wrong", "coverage"), ("model-wrong", "fuzz"), ("ok", None)])
+        self.assertTrue(attempts[0]["detail"].startswith("coverage gate: coverage crates/engine-typed/src/thing.rs:4"))
+        self.assertTrue(attempts[1]["detail"].startswith("fuzz gate: fuzz-regression"))
+        self.assertEqual(attempts[2]["gates"], {"coverage": "pass", "fuzz": "pass"})
+        self.assertIn(uncovered, model.requests[1]["prompt"])  # the uncovered lines reach the next attempt
+        self.assertIn(panics, model.requests[2]["prompt"])  # and the failing case with its message
+        self.assertEqual([r["base"] for r in model.requests], ["main", "attempt-1", "attempt-2"])  # the code is kept
+        self.assertEqual(record["outcome"], "accepted")
+
+    def test_a_failed_static_gate_is_recorded_as_the_static_gate(self):
+        self.config.attempts = 1
+        record = self.worker(Stand(), Model(("check-failed", edit("x\n"), None))).run_task(TASK)
+        self.assertEqual(record["attempts"][0]["gate"], "static")
 
     def test_unavailable_rounds_use_no_attempt_and_timeouts_and_empty_runs_do(self):
         self.config.attempts, self.config.unavailable_waits = 3, 1
@@ -724,6 +766,103 @@ class Pool(Base):
         self.assertGreater(worker.until_healthy(), 500)
 
 
+class LastAttempt(Base):
+    """The third attempt of a task runs on the last-attempt pool (Claude Haiku), or on the normal pool."""
+
+    def wrong(self):
+        return {"state": "retry", "infra": 0, "gate": "fast", "feedback": ["diff crates/engine/tests/typed_things.rs:2: x"]}
+
+    def test_the_third_attempt_runs_on_haiku_and_the_first_two_on_the_pool(self):
+        pool = Model(edit("pub fn one() {}\n"), edit("pub fn two() {}\n"))
+        haiku = Model(edit("pub fn three() {}\n"))
+        record = self.worker(Stand([self.wrong(), self.wrong(), {"state": "accepted"}]), pool,
+                             last_model=haiku).run_task(TASK)
+        self.assertEqual([a["pool"] for a in record["attempts"]], ["pool", "pool", "last"])
+        self.assertEqual((len(pool.requests), len(haiku.requests)), (2, 1))
+        self.assertIn("typed_things.rs:2", haiku.requests[0]["prompt"])  # Haiku gets the feedback too
+        self.assertEqual(record["outcome"], "accepted")
+
+    def test_haiku_unavailable_or_refusing_falls_back_to_the_pool(self):
+        for haiku in (Model("model-unavailable"), lambda request: (fw.model_pool.GATEWAY_INFRA, {
+                "class": "infra", "tries": [{"model": "claude-haiku-5-5", "class": "infra",
+                                             "reason": "policy-refused the route"}]})):
+            self.config.attempts = 2
+            pool = Model("model-timeout", edit("pub fn one() {}\n"))
+            record = self.worker(Stand(), pool, last_model=haiku).run_task(TASK)
+            self.assertEqual([(a["pool"], a["class"]) for a in record["attempts"]],
+                             [("pool", "model-timeout"), ("last>pool", "ok")])
+            self.assertEqual(len(pool.requests), 2)
+            self.assertEqual(len(record["attempts"][1]["tries"]), 2)  # both pools' tries are kept
+
+    def test_a_last_pool_that_cannot_be_loaded_falls_back_and_none_can_be_asked_for(self):
+        self.config.last_pool = Path(self.tmp.name) / "missing.json"
+        worker = self.worker(Stand(), Model("model-error"))
+        worker.last_model = worker.last_pool_step
+        self.assertEqual(worker.run_model({"workflow": "w"}, 3)[2], "last>pool")
+        haiku = Model("model-error")
+        worker = self.worker(Stand(), Model(*["model-error"] * 4), last_model=haiku)
+        self.assertEqual([worker.run_model({}, n)[2] for n in (1, 2)], ["pool", "pool"])  # only the last attempt
+        self.config.last_attempt = False
+        self.assertEqual(worker.run_model({}, 3)[2], "pool")
+        self.config.last_attempt, self.config.attempts = True, 1
+        self.assertEqual(worker.run_model({}, 1)[2], "pool")  # a single attempt is no last attempt to fall back on
+        self.assertEqual(haiku.requests, [])
+
+    def test_a_bad_last_pool_file_fails_the_preflight_instead_of_falling_back_on_every_task(self):
+        worker = self.worker(Stand(), None)
+        fw.checked(worker, lambda env, slots: [])  # the default pool is fine
+        for text in ("{not json", "[]", '["x"]'):
+            bad = Path(self.tmp.name) / "bad.json"
+            bad.write_text(text, encoding="utf-8")
+            worker.config.last_pool = bad
+            with self.assertRaisesRegex(fw.WorkerError, "--last-attempt-pool"):
+                fw.checked(worker, lambda env, slots: [])
+        worker.config.last_pool = Path(self.tmp.name) / "missing.json"
+        with self.assertRaises(fw.WorkerError):
+            fw.checked(worker, lambda env, slots: [])
+        worker.config.last_attempt = False  # no last attempt: the file is never read
+        fw.checked(worker, lambda env, slots: [])
+
+    def test_a_wrong_answer_from_haiku_is_its_own_attempt_not_a_fallback(self):
+        self.config.attempts = 2
+        pool, haiku = Model("model-timeout"), Model("model-no-change")
+        record = self.worker(Stand(), pool, last_model=haiku).run_task(TASK)
+        self.assertEqual([(a["pool"], a["class"]) for a in record["attempts"]],
+                         [("pool", "model-timeout"), ("last", "model-wrong")])
+        self.assertEqual(len(pool.requests), 1)
+
+    def test_the_default_last_pool_is_haiku_on_the_claude_client_allowed_by_name(self):
+        worker = self.worker(Stand(), None)
+        with mock.patch.dict(os.environ, {fw.model_pool.PAID_ENV: ""}):
+            self.assertEqual(worker.last_pool(), [{"client": "claude", "model": "claude-haiku-5-5",
+                                                   "family": "anthropic", "cost_class": "subsidised"}])
+            with mock.patch.object(fw.model_pool, "run_pool", return_value=(0, {"class": "ok"})) as run_pool:
+                self.assertEqual(worker.last_pool_step({"workflow": "w"}), (0, {"class": "ok"}))
+        self.assertEqual(run_pool.call_args.args[0][0]["model"], "claude-haiku-5-5")
+        other = Path(self.tmp.name) / "last.json"
+        other.write_text(json.dumps([{"client": "pi-free", "model": "free/x", "family": "x"}]), encoding="utf-8")
+        worker.config.last_pool = other
+        self.assertEqual(worker.last_pool()[0]["model"], "free/x")
+        other.write_text(json.dumps([{"client": "pi-auto", "model": "free/x", "family": "x"}]), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "never runs pi-auto"):
+            worker.last_pool()
+
+    def test_the_options_choose_the_last_pool(self):
+        made = []
+
+        def factory(config):
+            made.append(config)
+            raise ValueError("stop here")
+
+        tasks = Path(self.tmp.name) / "tasks.jsonl"
+        tasks.write_text("", encoding="utf-8")
+        base = ["run", "--tasks", str(tasks), "--pool", str(self.config.pool)]
+        for extra, want in (([], (True, None)), (["--last-attempt-pool", "p.json"], (True, Path("p.json"))),
+                            (["--no-last-attempt-pool"], (False, None))):
+            self.assertEqual(fw.main([*base, *extra], out=io.StringIO(), worker_factory=factory), 2)
+            self.assertEqual((made[-1].last_attempt, made[-1].last_pool), want)
+
+
 class Defaults(Base):
     def test_a_worktree_finds_its_main_clone_so_task_worktrees_go_beside_it(self):
         tree = Path(self.tmp.name) / "worktrees" / "clone" / "lead"
@@ -818,6 +957,9 @@ class Commands(Base):
                                  out=io.StringIO(), worker_factory=factory), 0)
         self.assertEqual((seen[3].status, seen[3].ledger), (Path("/nowhere/s.json"), Path("/nowhere/l.jsonl")))
         self.assertEqual(fw.main(["run", "--tasks", "/nowhere", "--pool", "p"], worker_factory=factory), 2)
+        works = factory_registry.registered(factory_registry.registry_path())[0]
+        mine = [w for w in works if w[0] == Path(self.tmp.name) / "w"]
+        self.assertEqual(mine, [(Path(self.tmp.name) / "w", "trial")])  # registered once, however many runs
 
     def test_the_script_runs_as_a_command(self):
         done = subprocess.run([sys.executable, "-I", str(HERE.parent / "factory_worker.py"), "run", "--tasks",
@@ -891,6 +1033,35 @@ class LiveStatus(Base):
             worker.record_costs("00a00020", 1, [{"model": "free/m", "class": "ok"}])
         self.assertIn("cost ledger", err.getvalue())
         self.assertEqual([p.name for p in self.config.work.iterdir() if p.name.endswith(".tmp")], [])
+
+    def test_a_status_or_ledger_line_that_cannot_be_serialized_is_skipped_with_a_line_on_stderr(self):
+        worker = self.worker(Stand(), Model())
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            worker.stage("00a00020", stage="setup", odd=object())  # not JSON: a TypeError
+            worker.record_costs("00a00020", 1, [{"model": "free/m", "class": object()}])
+            worker.record_costs("00a00020", 1, [{"model": "free/m", "class": "ok", "started": "soon"}])
+            worker.record_costs("00a00020", 1, [{"model": "free/m", "class": "ok",
+                                                 "tokens": {"input": float("inf"), "output": float("nan")}}])
+        self.assertIn("status file skipped", err.getvalue())
+        self.assertEqual(err.getvalue().count("cost ledger"), 2)
+        self.assertFalse((self.config.work / "status.json").exists())
+        self.assertEqual([p.name for p in self.config.work.iterdir() if p.name.endswith(".tmp")], [])
+        lines = [json.loads(l) for l in (self.config.work / "cost-ledger.jsonl").read_text().splitlines()]
+        self.assertEqual([l["tokens"] for l in lines], [None])  # an infinite count is unknown, and the line is kept
+        with mock.patch.object(fw.json, "dumps", side_effect=OverflowError("too big")), \
+                mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            worker.stage("00a00020", stage="model")
+        self.assertIn("too big", err.getvalue())
+
+    def test_one_bad_try_does_not_drop_the_good_tries_of_the_same_attempt(self):
+        worker = self.worker(Stand(), Model())
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            worker.record_costs("00a00020", 1, [{"model": "free/a", "class": "ok"},
+                                                {"model": "free/b", "class": "ok", "started": "soon"},
+                                                {"model": "free/c", "class": "ok"}])
+        self.assertEqual(err.getvalue().count("cost ledger"), 1)
+        lines = [json.loads(l) for l in (self.config.work / "cost-ledger.jsonl").read_text().splitlines()]
+        self.assertEqual([l["model"] for l in lines], ["free/a", "free/c"])
 
     def test_a_missing_price_table_makes_every_estimate_unknown(self):
         with mock.patch.object(fw.cost_ledger, "load_prices", side_effect=OSError):

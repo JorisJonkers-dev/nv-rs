@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 [Unit]
 Description=Porting factory: verify queued attempts, resume after a reboot
-Documentation=file://%h/Projects/JorisJonkers-dev/nv-rs/docs/fork/PORTING-LOOP.md
+Documentation=https://github.com/JorisJonkers-dev/nv-rs/blob/fork/docs/fork/PORTING-LOOP.md
 StartLimitIntervalSec=3600
 StartLimitBurst=5
 

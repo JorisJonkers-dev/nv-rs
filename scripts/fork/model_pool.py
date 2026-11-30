@@ -31,7 +31,8 @@ Its entries are keyed by model id; an older table of `{model: until}` numbers is
 
 The pool is a JSON list of `{client, model, family}` entries of the free cost class, in the order they are tried. An
 entry may carry `cost_class: "subsidised"` only when its model is allowed by name (`--allow-paid MODEL`, repeatable, or
-NV_POOL_ALLOW_PAID, comma-separated); any other cost class is refused. A subsidised entry is kept in the health table
+NV_POOL_ALLOW_PAID, comma-separated); any other cost class is refused, and so is the client `pi-opencode-go` (kept
+for the opencode harness) or `pi-auto` (free, then paid). A subsidised entry is kept in the health table
 as `client:model`, so two routes of one model are parked apart. `run` writes the chosen client and model into the
 request and forces `escalate` to false; it refuses a pool entry or a request that asks to escalate. Every try records
 the gateway's `cost_usd` and `tokens` (null when absent), its start time, the entry's
@@ -245,6 +246,10 @@ def run_gateway(argv: list[str], timeout: float) -> tuple[int, str, bool]:
 
 
 PAID_ENV = "NV_POOL_ALLOW_PAID"
+GATEWAY_INFRA = 4  # run's exit status when the gateway refused the run as infra
+# Clients a factory pool never names, whatever the model: they belong elsewhere or cost more than they say
+RESERVED_CLIENTS = {"pi-opencode-go": "it is reserved for the opencode harness",
+                    "pi-auto": "its cost class is free, then paid"}
 
 
 def allowed_paid(names: list[str] | tuple[str, ...] = (), env: dict[str, str] | None = None) -> frozenset[str]:
@@ -261,8 +266,15 @@ def key(entry: Entry) -> str:
 
 
 def load_pool(path: str | Path, allow_paid: frozenset[str] | None = None) -> list[Entry]:
+    """The pool in a JSON file, checked (`check_pool`)."""
+    return check_pool(json.loads(Path(path).read_text(encoding="utf-8")), allow_paid)
+
+
+def check_pool(data: Any, allow_paid: frozenset[str] | None = None) -> list[Entry]:
+    """The entries of a pool, in order; a ValueError or TypeError for a pool the factory may not run: not a list, an
+    entry without client, model and family, a cost class other than free (or subsidised and allowed by name), an
+    entry that escalates, or a client in RESERVED_CLIENTS."""
     allow = allowed_paid() if allow_paid is None else allow_paid
-    data: Any = json.loads(Path(path).read_text(encoding="utf-8"))
     if not isinstance(data, list) or not data:
         raise ValueError("the pool is a non-empty JSON list of {client, model, family}")
     pool: list[Entry] = []
@@ -272,6 +284,8 @@ def load_pool(path: str | Path, allow_paid: frozenset[str] | None = None) -> lis
         entry = cast(Entry, item)
         if not all(isinstance(entry.get(k), str) and entry.get(k) for k in ("client", "model", "family")):
             raise ValueError(f"a pool entry needs client, model and family: {entry!r}")
+        if entry["client"] in RESERVED_CLIENTS:
+            raise ValueError(f"the factory never runs {entry['client']}: {RESERVED_CLIENTS[entry['client']]}")
         cost = entry.get("cost_class", "free")
         if entry.get("escalate") or not (cost == "free" or (cost == "subsidised" and entry["model"] in allow)):
             raise ValueError(f"only free entries, or subsidised ones allowed by name, that never escalate belong in "
@@ -343,7 +357,7 @@ def run_pool(pool: list[Entry], request: dict[str, Any], health: Health, timeout
             continue  # never retried in place: the next healthy model
         if kind == "model-timeout":
             health.park(name, kind, reason, client=entry["client"])
-        return (4 if kind == "infra" else 1), record
+        return (GATEWAY_INFRA if kind == "infra" else 1), record
     if not tries:
         record["class"] = "model-unavailable"
     if any(t["class"] == "model-no-change" for t in tries):

@@ -804,10 +804,13 @@ class Measuring(Runner):
         super().__init__(**kwargs)
         self.text, self.code = text, code
 
-    def __call__(self, argv, cwd):
+    def __call__(self, argv, cwd, **limit):
         argv = [str(a) for a in argv]
         if "llvm-cov" in argv:
             self.calls.append(argv)
+            self.limits = getattr(self, "limits", []) + [limit]
+            if self.code == port_check.LAB_TIMED_OUT:
+                return self.code, "killed\n"
             if self.text is not None and "--output-path" in argv:
                 Path(argv[argv.index("--output-path") + 1]).write_text(self.text, encoding="utf-8")
             return self.code, "error: tests failed\n" if self.code else ""
@@ -863,6 +866,16 @@ class Measure(unittest.TestCase):
         self.assertEqual([(f["rule"], f["file"], f["line"]) for f in found], [("coverage", LIB, 2)])
         self.assertEqual(port_check.coverage_gaps(self.root, {LIB: {1, 3, 4, 5}}, measured), [])
 
+    def test_uncovered_lines_with_no_covered_line_between_are_one_range(self):
+        write(self.root, LIB, SOURCE)
+        measured = {LIB: {1: 0, 2: 0, 4: 0, 5: 3, 7: 0, 9: 0, 10: 1}}
+        found = port_check.coverage_gaps(self.root, {LIB: {1, 2, 3, 4, 5, 7, 9, 10}}, measured)
+        self.assertEqual([(f["line"], f["message"]) for f in found],
+                         [(1, "changed executable lines 1-4: no test ran it"),
+                          (7, "changed executable lines 7-9: no test ran it")])
+        self.assertIn("each branch, error path and early return", found[0]["fix"])
+        self.assertEqual(port_check.uncovered_runs({3}, {3: 0}), [(3, 3)])
+
     def test_changed_code_in_an_unmeasured_file_is_a_missing_baseline_of_its_own(self):
         write(self.root, LIB, SOURCE)
         found = port_check.coverage_gaps(self.root, {LIB: {4, 5, 2, 99}}, {})
@@ -890,6 +903,36 @@ class Measure(unittest.TestCase):
         for argv in (report, other):
             self.assertEqual(argv[argv.index("--ignore-filename-regex") + 1], port_check.COVERAGE_IGNORE)
         self.assertEqual(other[-2:], ["-p", "engine-core"])
+
+    def test_a_case_filter_goes_to_the_lab_run_only(self):
+        out = self.root / "out"
+        (steps, _), = port_check.coverage_commands(self.root, "fx", ["engine-typed"], out, ["--exact", "a", "b"])
+        run, report = ([str(a) for a in argv] for argv in steps)
+        self.assertEqual(run[-4:], ["--", "--exact", "a", "b"])
+        self.assertNotIn("--exact", report)
+
+    def test_the_cases_of_the_attempts_functions_are_the_labs_selection(self):
+        shown = json.dumps({"targets": ["t1"], "smoke": ["s"], "filter": ["--exact", "t1", "s"]})
+        runner = Runner({"family_lab.py cases": (0, shown)})
+        self.assertEqual(port_check.case_selection(self.root, "fx", ["00123450"], runner), ["--exact", "t1", "s"])
+        self.assertEqual(runner.calls[-1][-4:], ["cases", "fx", "--address", "00123450"])
+        self.assertEqual(port_check.case_selection(self.root, "fx", [], runner), [])
+        whole = (0, json.dumps({"targets": [], "selection": "whole-suite"}))
+        self.assertEqual(port_check.case_selection(self.root, "fx", ["00123450"], Runner({"cases": whole})), [])
+        for answer in ((2, "usage"), (0, "{not json"), (0, "[1]"), (0, json.dumps({"targets": ["t"], "filter": "nope"}))):
+            self.assertIsNone(port_check.case_selection(self.root, "fx", ["00123450"], Runner({"cases": answer})), answer)
+
+
+class RunTimeouts(unittest.TestCase):
+    def test_a_command_past_its_timeout_is_killed_with_the_lab_timeout_status(self):
+        code, output = port_check.run([sys.executable, "-c", "import time; time.sleep(30)"], ".", timeout=0.3)
+        self.assertEqual(code, port_check.LAB_TIMED_OUT)
+        self.assertIn("killed after 0.3s", output)
+        self.assertEqual(port_check.run([sys.executable, "-c", "print('x')"], ".", timeout=30), (0, "x\n"))
+        self.assertEqual(port_check.run(["no-such-program-here"], ".")[0], 127)
+        with mock.patch.object(port_check.os, "killpg", side_effect=ProcessLookupError):
+            code, _ = port_check.run([sys.executable, "-c", "import time; time.sleep(30)"], ".", timeout=0.3)
+        self.assertEqual(code, port_check.LAB_TIMED_OUT)
 
 
 class Full(GitRepoCase):
@@ -919,6 +962,26 @@ class Full(GitRepoCase):
         self.commit(LIB, SOURCE)
         found = port_check.check_coverage(self.root, "fx", "base", Measuring(None, code=101, real_git=True))
         self.assertEqual((found[0]["rule"], found[0]["message"]), ("coverage", "error: tests failed"))
+
+    def test_a_lab_that_cannot_select_the_cases_fails_the_coverage_gate_instead_of_widening_it(self):
+        self.commit(LIB, SOURCE)
+        runner = Measuring(None, real_git=True, answers={"family_lab.py cases": (2, "usage")})
+        found = port_check.check_coverage(self.root, "fx", "base", runner, ["00123450"])
+        self.assertEqual((found[0]["rule"], "could not select" in found[0]["message"]), ("coverage", True))
+        self.assertFalse([c for c in runner.calls if "llvm-cov" in c])
+
+    def test_the_lab_timeout_bounds_each_cargo_step_and_a_run_past_it_is_a_lab_timeout(self):
+        self.commit(LIB, SOURCE)
+        runner = Measuring(lcov(self.abs, {1: 1, 2: 1, 3: 1}), real_git=True)
+        self.assertEqual(port_check.check_coverage(self.root, "fx", "base", runner, None, 30), [])
+        bound = 30 + port_check.family_lab.build_timeout()
+        self.assertEqual(set(tuple(x.items()) for x in runner.limits), {(("timeout", bound),)})
+        runner = Measuring(None, code=port_check.LAB_TIMED_OUT, real_git=True)
+        found = port_check.check_coverage(self.root, "fx", "base", runner, None, 30)
+        self.assertEqual((found[0]["rule"], f"{bound:g}s" in found[0]["message"]), ("lab-timeout", True))
+        runner = Measuring(lcov(self.abs, {1: 1, 2: 1, 3: 1}), real_git=True)
+        port_check.check_coverage(self.root, "fx", "base", runner)
+        self.assertEqual(runner.limits[0], {})  # no limit asked for: none passed
 
     def test_a_failing_lab_generation_stops_the_coverage_check(self):
         self.commit(LIB, SOURCE)
@@ -1063,6 +1126,26 @@ class Full(GitRepoCase):
         self.assertEqual((by_rule["coverage"]["file"], by_rule["coverage"]["line"]), (LIB, 3))
         self.assertEqual(by_rule["quality-unwrap"]["line"], 2)
         self.assertIn("review-absent", by_rule)
+
+    def test_the_coverage_mode_runs_the_family_check_and_coverage_on_the_attempts_cases_only(self):
+        git(self.root, "checkout", "-qb", "feature")
+        self.commit(LIB, SOURCE)
+        shown = json.dumps({"targets": ["t1"], "filter": ["--exact", "t1"]})
+        runner = Measuring(lcov(self.abs, {1: 1, 2: 0, 3: 0}), real_git=True, answers={"family_lab.py cases": (0, shown)})
+        stream = io.StringIO()
+        code = port_check.main(["fx", "--coverage", "--base", "base", "--address", "00123450"], root=self.root,
+                               runner=runner, out=stream)
+        got = json.loads(stream.getvalue())
+        self.assertEqual((code, got["mode"], [c["id"] for c in got["checks"]]), (1, "coverage", ["family", "coverage"]))
+        self.assertEqual([(f["rule"], f["line"], f["message"]) for f in got["failures"]],
+                         [("coverage", 2, "changed executable lines 2-3: no test ran it")])
+        lab_run = next(c for c in runner.calls if "--no-report" in c)
+        self.assertEqual(lab_run[-3:], ["--", "--exact", "t1"])
+        runner = Measuring(lcov(self.abs, {1: 1, 2: 1, 3: 1}), real_git=True)
+        stream = io.StringIO()
+        self.assertEqual(port_check.main(["fx", "--coverage", "--base", "base", "--address", "00123450", "--all-cases"],
+                                         root=self.root, runner=runner, out=stream), 0)
+        self.assertFalse([c for c in runner.calls if "cases" in c])  # the whole suite
 
     def test_the_modes_are_exclusive(self):
         with self.assertRaises(SystemExit):

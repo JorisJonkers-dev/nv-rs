@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The factory's live progress page on http://127.0.0.1:8765/, read from the run registry (docs/fork/PORTING-LOOP.md,
+# "The progress page"). Not installed by install-factory-service.sh; to use it:
+#   install -m 0644 scripts/fork/systemd/nv-factory-dashboard.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now nv-factory-dashboard.service
+[Unit]
+Description=Porting factory: the live progress page on 127.0.0.1:8765
+Documentation=https://github.com/JorisJonkers-dev/nv-rs/blob/fork/docs/fork/PORTING-LOOP.md
+StartLimitIntervalSec=3600
+StartLimitBurst=5
+
+[Service]
+Type=simple
+Slice=nv-factory.slice
+# NV_FACTORY_REPO (the clone whose scripts and progress counts are used) and, if the registry is not in the default
+# state directory, NV_FACTORY_STATE are set in ~/.config/nv-factory/env.
+EnvironmentFile=-%E/nv-factory/env
+ExecStart=/usr/bin/env python3 -I ${NV_FACTORY_REPO}/scripts/fork/factory_dashboard.py serve --bind 127.0.0.1 --port 8765
+Restart=on-failure
+RestartSec=30
+Nice=10
+
+[Install]
+WantedBy=default.target

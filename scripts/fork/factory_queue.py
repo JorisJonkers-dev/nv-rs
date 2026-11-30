@@ -4,13 +4,18 @@
 
     python3 -I scripts/fork/factory_queue.py submit FAMILY WORKTREE [--queue DIR] [--address ADDR ...]
     python3 -I scripts/fork/factory_queue.py verify [--queue DIR] [--hidden DIR] [--base REF] [--full] [--lab-timeout S]
+                                                    [--no-gates]
     python3 -I scripts/fork/factory_queue.py list [--queue DIR]
     python3 -I scripts/fork/factory_queue.py prompt FAMILY [--feedback FILE]
 
 An implementer writes code in its own worktree and checks it with `port_check.py --static` only: it never runs
 cargo, because compiling belongs to the verifier. It submits the worktree. `verify` takes the oldest queued attempt,
 runs the fast gate (`port_check.py`, from the attempt's own checkout, whose checker files the gate itself keeps
-unchanged), then, when the gate passes, the hidden differential cases and the planted-bug control. A failure goes
+unchanged), then, when the gate passes, the hidden differential cases and the planted-bug control, then the coverage
+gate (`port_check.py --coverage`: every changed executable line run by a case) and, only once the changed lines are
+covered, the fuzz gate (`fuzz_gate.py check`: the family's saved regression cases; a family with none passes and the
+record says so). Each stage runs only when every stage before it passed, and `gate` in the record names the stage
+that failed (`fast`, `hidden`, `control`, `coverage`, `fuzz`); `verify --no-gates` stops after the control. A failure goes
 back to the same attempt as one line per rule, and the implementer resubmits; after MAX_RETRIES failed retries the
 attempt is rejected. A gate that gives no readable verdict is the verifier's fault, not the implementer's: the
 attempt is queued again without using a retry, up to MAX_INFRA times.
@@ -324,12 +329,80 @@ def build_timed_out(queue: Queue, attempt: dict[str, Any], detail: str) -> dict[
     return attempt
 
 
+def no_verdict(queue: Queue, attempt: dict[str, Any], code: int, output: str, gate: str) -> dict[str, Any]:
+    """A gate that printed no readable verdict: the verifier's fault, queued again without using a retry, rejected
+    after MAX_INFRA."""
+    attempt["infra"] += 1
+    attempt["state"] = "rejected" if attempt["infra"] >= MAX_INFRA else "queued"
+    attempt["history"].append({"event": "no-verdict", "gate": gate, "exit": code, "tail": output.strip()[-200:]})
+    queue.save(attempt)
+    return attempt
+
+
+def coverage_gate(worktree: Path, family: str, base: str, runner: Runner,
+                  gate_args: list[str]) -> tuple[Verdict | None, str, float]:
+    """The changed-line coverage gate (`port_check.py --coverage`): (its verdict or None, its output, seconds)."""
+    started = time.time()  # the verdict says pass or fail; no verdict is the verifier's fault
+    _, output = runner([sys.executable, "scripts/fork/port_check.py", family, "--coverage", "--base", base,
+                        *gate_args], cwd=worktree)
+    return read_verdict(output), output, round(time.time() - started, 1)
+
+
+def fuzz_gate(worktree: Path, family: str, runner: Runner,
+              lab_timeout: int | None) -> tuple[Verdict | None, str, float]:
+    """The fuzz gate (`fuzz_gate.py check`): (its verdict or None, its output, seconds)."""
+    started = time.time()
+    limit = ["--timeout", str(lab_timeout)] if lab_timeout else []
+    _, output = runner([sys.executable, "scripts/fork/fuzz_gate.py", "check", family, *limit], cwd=worktree)
+    return read_verdict(output), output, round(time.time() - started, 1)
+
+
+def later_gates(queue: Queue, attempt: dict[str, Any], runner: Runner, base: str, gate_args: list[str],
+                lab_timeout: int | None) -> tuple[list[str], dict[str, Any] | None]:
+    """The coverage gate, and only when it passes the fuzz gate: (feedback lines, or the attempt when a gate gave
+    no verdict or a lab build passed its limit, which is the verifier's fault). Each gate's outcome goes in
+    `attempt["gates"]`, and `attempt["gate"]` names the one that failed."""
+    worktree, family = Path(attempt["worktree"]), attempt["family"]
+    gates: dict[str, Any] = attempt.setdefault("gates", {})
+    found, output, seconds = coverage_gate(worktree, family, base, runner, gate_args)
+    if found is None:
+        return [], no_verdict(queue, attempt, 0, output, "coverage")
+    attempt["history"].append({"event": "coverage", "pass": found["pass"], "seconds": seconds})
+    lines = feedback_lines(found) or ([] if found["pass"] else
+                                      [("coverage: the coverage gate failed and named no line -> fix: run "
+                                       f"port_check.py {family} --coverage and read its output")])
+    gates["coverage"] = "pass" if not lines else "fail"
+    if lines:
+        attempt["gate"] = "coverage"
+        return lines, None
+    found, output, seconds = fuzz_gate(worktree, family, runner, lab_timeout)
+    if found is None:
+        return [], no_verdict(queue, attempt, 0, output, "fuzz")
+    if found.get("lab_exit") == LAB_BUILD_TIMED_OUT:
+        return [], build_timed_out(queue, attempt, f"{BUILD_TIMEOUT} fuzz {family}: the lab build passed its own limit")
+    skipped = found.get("skipped")
+    attempt["history"].append({"event": "fuzz", "pass": found["pass"], "seconds": seconds,
+                               "cases": found.get("regression_cases"), **({"skipped": skipped} if skipped else {})})
+    lines = feedback_lines(found)
+    if found.get("lab_exit") == LAB_TIMED_OUT:
+        lines = [(f"lab-timeout fuzz {family}: the saved regression cases passed the lab's time limit -> fix: make "
+                 "the code finish on every input the original finishes on")]
+    lines = lines or ([] if found["pass"] else
+                      [f"fuzz: the fuzz gate failed and named no case -> fix: run fuzz_gate.py check {family}"])
+    gates["fuzz"] = "fail" if lines else f"pass ({skipped})" if skipped else "pass"
+    if lines:
+        attempt["gate"] = "fuzz"
+    return lines, None
+
+
 def verify_next(queue: Queue, runner: Runner = run, hidden: Path | None = None, base: str = "origin/fork",
                 control: bool = True, now: float | None = None, full: bool = False,
-                lab_timeout: int | None = None) -> dict[str, Any] | None:
+                lab_timeout: int | None = None, gates: bool = True) -> dict[str, Any] | None:
     """Verify the next attempt; returns its updated record, or None when the queue has nothing to verify.
 
-    The attempt's own functions' cases only, unless `full` (the whole suite, once per candidate).
+    The attempt's own functions' cases only, unless `full` (the whole suite, once per candidate). In order, each only
+    when everything before it passed: the fast gate, the hidden cases, the planted-bug control and, with `gates`,
+    the coverage gate and the fuzz gate. `gate` in the record names the stage that failed.
     """
     attempt = queue.claim_next(now)
     if attempt is None:
@@ -345,23 +418,24 @@ def verify_next(queue: Queue, runner: Runner = run, hidden: Path | None = None, 
                                *gate_args], cwd=worktree)
         verdict = read_verdict(output)
         failures: list[str] = []
+        attempt.pop("gate", None)
+        attempt["gates"] = {}
         if verdict is None:
-            attempt["infra"] += 1
-            attempt["state"] = "rejected" if attempt["infra"] >= MAX_INFRA else "queued"
-            attempt["history"].append({"event": "no-verdict", "exit": code, "tail": output.strip()[-200:]})
-            queue.save(attempt)
-            return attempt
+            return no_verdict(queue, attempt, code, output, "fast")
         failures = feedback_lines(verdict)
         slow = [line for line in failures if line.startswith(BUILD_TIMEOUT)]
         if slow:
             return build_timed_out(queue, attempt, slow[0])
         if not verdict["pass"] and not failures:
             failures = ["gate: the gate failed and named no rule -> fix: run port_check.py and read its output"]
+        if failures:
+            attempt["gate"] = "fast"
         if verdict["pass"]:
             ok, detail = run_hidden(worktree, attempt["family"], hidden, runner, lab_args)
             if detail.startswith(BUILD_TIMEOUT):
                 return build_timed_out(queue, attempt, detail)
             if not ok:
+                attempt["gate"] = "hidden"
                 failures = [detail if detail.startswith("lab-timeout") else
                             f"hidden-cases {attempt['family']}: a hidden differential case fails: {detail}"]
         if verdict["pass"] and not failures and control:
@@ -373,14 +447,24 @@ def verify_next(queue: Queue, runner: Runner = run, hidden: Path | None = None, 
             if outcome == "survived":
                 failures = [(f"planted-bug {detail}: the family's cases still pass with this operator changed "
                              "-> fix: add cases that tell the two apart")]
+            if failures:
+                attempt["gate"] = "control"
             attempt["history"].append({"event": "control", "outcome": outcome, "detail": detail})
+        if verdict["pass"] and not failures and gates:
+            coverage_args = [item for address in addresses for item in ("--address", address)]
+            coverage_args += ["--all-cases"] if full and addresses else []
+            coverage_args += ["--lab-timeout", str(lab_timeout)] if lab_timeout else []
+            failures, stopped = later_gates(queue, attempt, runner, base, coverage_args, lab_timeout)
+            if stopped is not None:
+                return stopped
         if not failures:
             attempt["state"] = "accepted"
         else:
             attempt["feedback"] = failures
             attempt["retries"] += 1
             attempt["state"] = "rejected" if attempt["retries"] > MAX_RETRIES else "retry"
-        attempt["history"].append({"event": "verdict", "pass": not failures, "failures": len(failures)})
+        attempt["history"].append({"event": "verdict", "pass": not failures, "failures": len(failures),
+                                   "gate": attempt.get("gate")})
         queue.save(attempt)
         return attempt
     finally:
@@ -430,6 +514,20 @@ COMPILE_RULES = (
     "of a `u32`, `.into()` to the same type); keep private items private and define each name once.")
 
 
+# After the build, the lint and the cases pass, the verifier runs two more gates, in this order: coverage (every new
+# or changed executable line run by a case of the family's suite) and fuzz (the suite's saved regression cases).
+COVERAGE_RULES = (
+    "Once the build, the lint and the cases pass, the verifier measures coverage: every executable line you add or "
+    "change must be run by a test in the family's suite, or the attempt fails with the uncovered lines. Add Diff "
+    "cases whose inputs reach each branch, each error path and each early return; write no branch the original "
+    "cannot take; never hide a line from the measurement (`#[cfg(not(test))]`, `#[coverage(off)]`, an exclusion).")
+FUZZ_RULES = (
+    "Once every changed line is covered, the verifier runs the suite's saved fuzz regression cases (`regression_*`, "
+    "which call `replay_bytes` where the suite has it): the port must not panic on any input, including ones decoded "
+    "from arbitrary bytes. Handle every length and value the original handles, never `unwrap` or `expect` a value "
+    "that comes from the input, and never index out of range (use `.get()` or check the length first).")
+
+
 def implementer_prompt(root: Path, family: str, feedback: list[str] | None = None) -> str:
     """What an implementer is given for one family: the rules, the frozen harness excerpt, an example, the forms."""
     parts = [
@@ -443,6 +541,8 @@ def implementer_prompt(root: Path, family: str, feedback: list[str] | None = Non
          "rewriting other existing code fails the gate's `scope-deletion` rule, and a stray file (a `.new` or `.bak` "
          "copy too) fails `untracked-junk`."),
         COMPILE_RULES,
+        COVERAGE_RULES,
+        FUZZ_RULES,
         "## The differential harness (public items of diff.rs, frozen)", api_excerpt(root),
         "## A worked example", worked_example(root),
         "## typed_call! forms", typed_call_forms(root),
@@ -470,6 +570,8 @@ def main(argv: list[str] | None = None, root: Path = REPO, runner: Runner = run,
     check.add_argument("--hidden")
     check.add_argument("--base", default="origin/fork")
     check.add_argument("--no-control", action="store_true")
+    check.add_argument("--no-gates", action="store_true",
+                       help="skip the coverage and fuzz gates (the whole-suite run of an accepted attempt)")
     sub.add_parser("list", parents=[shared])
     ask = sub.add_parser("prompt", parents=[shared])
     ask.add_argument("family")
@@ -481,7 +583,7 @@ def main(argv: list[str] | None = None, root: Path = REPO, runner: Runner = run,
             print(json.dumps(queue.submit(args.family, args.worktree, addresses=args.address), sort_keys=True), file=out)
         elif args.command == "verify":
             done = verify_next(queue, runner, Path(args.hidden) if args.hidden else None, args.base, not args.no_control,
-                               full=args.full, lab_timeout=args.lab_timeout)
+                               full=args.full, lab_timeout=args.lab_timeout, gates=not args.no_gates)
             print(json.dumps(done, sort_keys=True), file=out)
         elif args.command == "list":
             print(json.dumps([{k: a[k] for k in ("id", "family", "state", "retries")} for a in queue.all()]), file=out)
