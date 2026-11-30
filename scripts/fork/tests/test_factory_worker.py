@@ -612,6 +612,34 @@ class Breaker(Base):
                       "\"scripts/fork/family_lab.py\", line 3 -> fix: x")):
             self.assertEqual(fw.verdict_class({"state": "retry", "feedback": [line]})[0], "infra", line)
 
+    def test_a_real_traceback_of_our_scripts_is_infra_as_the_gate_reports_it(self):
+        import factory_queue
+        import port_check
+        # a script of ours that cannot import its sibling: the gate keeps only the last line of the output
+        script = "import sys; sys.path.insert(0, '/nowhere/scripts/fork'); import verifier"
+        done = subprocess.run([sys.executable, "-I", "-c", script], capture_output=True, text=True, check=False,
+                              cwd=self.tmp.name)
+        found = port_check.from_tool("clippy", 1, done.stderr, "fix the warning at that line; do not allow it",
+                                     "Cargo.toml")
+        lines = factory_queue.feedback_lines({"failures": found})
+        self.assertIn("ModuleNotFoundError: No module named 'verifier'", lines[0])
+        self.assertEqual(fw.verdict_class({"state": "retry", "feedback": lines})[0], "infra")
+
+    def test_each_line_of_a_split_traceback_of_ours_is_infra_and_others_stay_feedback(self):
+        ours = ["Traceback (most recent call last): File \"/x/scripts/fork/family_lab.py\", line 3",
+                "clippy Cargo.toml:1: File \"/x/scripts/fork/port_check.py\", line 80, in run -> fix: x",
+                ("clippy Cargo.toml:1: FileNotFoundError: [Errno 2] No such file or directory: '/x/scripts/fork/"
+                 "verifier.py' -> fix: x"),
+                "clippy Cargo.toml:1: ModuleNotFoundError: No module named 'build_daemon' -> fix: x",
+                "clippy Cargo.toml:1: ModuleNotFoundError: No module named 'model_pool.sub' -> fix: x"]
+        for line in ours:
+            self.assertTrue(fw.harness_error(line), line)
+        theirs = ["clippy crates/engine-typed/src/a.rs:3: Traceback (most recent call last): in a doc comment -> fix: x",
+                  "clippy Cargo.toml:1: ModuleNotFoundError: No module named 'numpy' -> fix: x",
+                  "clippy crates/engine-typed/src/a.rs:3: error: couldn't read `x`: No such file or directory -> fix: x"]
+        for line in theirs:
+            self.assertFalse(fw.harness_error(line), line)
+
     def test_a_harness_error_in_the_gate_output_is_infra_and_never_model_feedback(self):
         lines = [("clippy Cargo.toml:1: python3: can't open file 'scripts/fork/verifier.py': [Errno 2] No such file "
                   "or directory -> fix: fix the warning at that line; do not allow it")]

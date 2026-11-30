@@ -93,8 +93,13 @@ BREAKER = 3  # tasks in a row whose every attempt is infra before the run stops
 # A gate's output that is the harness failing, not the code: never feedback for a model
 # Only forms the harness itself prints: a build's own "No such file or directory" or "Permission denied" (an
 # include_str! of a missing file, a bad path in the code) is the model's to fix and stays feedback.
+# The gate keeps one line of a failed tool's output, its last: for a traceback that is the exception line, so the
+# header and the `File` lines rarely come along; each form is matched on its own line.
 HARNESS = re.compile(r"python[0-9.]*: can't open file|(?:^|[\s:])(?:verifier|build daemon|build_daemon\.py): |"
-                     r"build daemon did not start|Traceback \(most recent call last\).*scripts/fork/")
+                     r"build daemon did not start|Traceback \(most recent call last\).*scripts/fork/|"
+                     r"File \"[^\"]*scripts/fork/|\b\w+(?:Error|Exception): .*scripts/fork/")
+MISSING_MODULE = re.compile(r"ModuleNotFoundError: No module named '([\w.]+)'")
+OUR_MODULES = frozenset(path.stem for path in FORK.glob("*.py"))  # a missing one is the harness's fault
 DEFER_ROUNDS = 3  # `run` tries a deferred task again at most this often
 HOME_PATH = re.compile(r"/home/|/Users/|~/|/tmp/")
 PLACED = re.compile(r"^[a-z][a-z0-9-]* [^ /~][^ ]*:\d+: ")
@@ -189,6 +194,12 @@ def typed_siblings(root: Path, task: Task) -> list[str]:
     return sorted(hits, key=lambda name: (-hits[name], name))[:3]
 
 
+def harness_error(line: str) -> bool:
+    """Whether a feedback line is a form only the harness prints (HARNESS), or a missing module of scripts/fork."""
+    missing = MISSING_MODULE.search(line)
+    return bool(HARNESS.search(line)) or (missing is not None and missing.group(1).split(".")[0] in OUR_MODULES)
+
+
 def feedback_problems(lines: list[str]) -> list[str]:
     """What makes retry feedback a harness fault: a home path, a summary line, a compile finding with no place."""
     problems: list[str] = []
@@ -199,7 +210,7 @@ def feedback_problems(lines: list[str]) -> list[str]:
             problems.append(f"summary line: {line[:160]}")
         if line.startswith(("clippy ", "diff ")) and not PLACED.match(line):
             problems.append(f"no file:line: {line[:160]}")
-        if HARNESS.search(line):
+        if harness_error(line):
             problems.append(f"harness error: {line[:160]}")
     return problems
 
