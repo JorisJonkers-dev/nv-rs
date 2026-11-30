@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -81,10 +82,23 @@ class Ledger(unittest.TestCase):
         self.assertEqual((line["at"], line["attempt"], line["seconds"], line["cost_class"]), (5.0, 2, 12.0, "subsidised"))
         bare = cl.entry("review", "nv-rs#1", {"client": "claude", "model": "x"}, PRICES)
         self.assertEqual((bare["cost_usd"], bare["tokens"], bare["estimated_usd"], bare["allowance"], bare["cost_class"]),
-                         (None, None, None, True, "free"))
+                         (None, None, None, True, None))  # an unsaid cost class is unknown, never free
         self.assertNotIn("attempt", bare)
         with self.assertRaises(ValueError):
             cl.entry("lunch", "x", {}, PRICES)
+
+    def test_the_lines_are_on_disk_before_the_lock_is_released(self):
+        seen = []
+        real = cl.fcntl.flock
+
+        def flock(handle, op):
+            if op == cl.fcntl.LOCK_UN:
+                seen.append(self.path.read_text(encoding="utf-8"))
+            real(handle, op)
+
+        with mock.patch.object(cl.fcntl, "flock", side_effect=flock):
+            cl.append(self.path, [{"a": 1}])
+        self.assertEqual(seen, ['{"a": 1}\n'])
 
     def test_lines_are_appended_and_read_back_skipping_what_is_not_a_line(self):
         cl.append(self.path, [])

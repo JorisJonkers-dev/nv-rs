@@ -13,7 +13,8 @@ never changed, and a later price goes into a new version of the price table, not
 
 - `at` (seconds since the epoch), `purpose` (`implement` or `review`), `subject` (a function address or a pull
   request, e.g. `nv-rs#1234`), `attempt` (implement only);
-- the route: `client`, `model`, `cost_class` (`free`, `subsidised` or `paid`), the run's `class` and `seconds`;
+- the route: `client`, `model`, `cost_class` (`free`, `subsidised` or `paid`; null when the run did not say), the
+  run's `class` and `seconds`;
 - what the run reported: `cost_usd` and `tokens` {input, cached, output}, each null when the run did not say;
 - `estimated_usd`: the tokens at the list prices of `model-prices.json` (`price_version` names the table), null when
   the tokens are unknown or the model has no price. Unknown is never written as 0: a subsidised route that reports
@@ -116,7 +117,7 @@ def entry(purpose: str, subject: str, run: dict[str, Any], prices: Prices, at: f
         raise ValueError(f"purpose is one of {', '.join(PURPOSES)}, not {purpose!r}")
     model = run.get("model")
     client = run.get("client")
-    cost_class = run.get("cost_class") or "free"
+    cost_class = run.get("cost_class") or None  # never guessed: a run that does not say is unknown
     line: dict[str, Any] = {
         "at": round(time.time() if at is None else at, 3), "purpose": purpose, "subject": subject,
         "client": client, "model": model, "cost_class": cost_class, "class": run.get("class"),
@@ -129,7 +130,8 @@ def entry(purpose: str, subject: str, run: dict[str, Any], prices: Prices, at: f
 
 
 def append(path: Path, lines: list[dict[str, Any]]) -> None:
-    """Append lines under the ledger's lock, so two workers never interleave a line."""
+    """Append lines under the ledger's lock, so two workers never interleave a line: the text is written and flushed
+    while the lock is held."""
     if not lines:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -138,6 +140,7 @@ def append(path: Path, lines: list[dict[str, Any]]) -> None:
         fcntl.flock(out, fcntl.LOCK_EX)
         try:
             out.write(text)
+            out.flush()
         finally:
             fcntl.flock(out, fcntl.LOCK_UN)
 
