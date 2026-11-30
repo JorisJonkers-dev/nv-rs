@@ -18,13 +18,17 @@ is dispatched (its size, and never an address of the frozen benchmark). Per task
    (`port_divergence.py`) and committed: source changes only, so a stray file stays untracked for the gate to name;
 4. `factory_queue.py submit` and `verify --lab-timeout` verify the attempt; their cargo goes wherever the caller's
    build-daemon variables send it (the sandboxed verifier, `verifier.py cargo`, see docs/fork/PORTING-LOOP.md);
-5. a rejected attempt's feedback goes into the next prompt, up to `--attempts`; an accepted one runs the whole suite
-   once (`verify --full`) and keeps its branch;
+5. a rejected attempt's feedback goes into the next prompt, up to `--attempts`, the code kept: the fast gate's lines,
+   the coverage gate's uncovered lines or the fuzz gate's failing case (the verifier runs them in that order, each only
+   when the one before passed, so an accepted attempt passed all three); an accepted one runs the whole suite once
+   more (`verify --full --no-gates`, recorded, not gating) and keeps its branch. The last attempt runs on the
+   last-attempt pool (`--last-attempt-pool`, default claude-haiku-5-5 through the claude client), or on the normal
+   pool when that one cannot take it; `pool` in the attempt says which (`pool`, `last`, `last>pool`);
 6. the export, the worktree, its kept verifier target and (unless accepted) its branch are removed, and the task fails
    as `infra` when a container, a sandbox or a target of its own is left.
 
 Every attempt gets exactly one class: `ok`, `model-wrong` (the gate or the cases reject it, or the model changed
-nothing), `model-unavailable`, `model-timeout` or `infra` (a harness, gate, sandbox, cleanup or feedback fault: a
+nothing; `gate` says which stage: `static`, `fast`, `hidden`, `control`, `coverage` or `fuzz`), `model-unavailable`, `model-timeout` or `infra` (a harness, gate, sandbox, cleanup or feedback fault: a
 verdict the queue cannot read, a diff that does not apply, feedback that names no place or carries a home path). A
 task is clean when none of its attempts is `infra`. A task that no model could take (every attempt
 `model-unavailable`) is `deferred`, not rejected: `run` tries it again after the pool's first back-in time, and
@@ -114,6 +118,12 @@ HOME_PATH = re.compile(r"/home/|/Users/|~/|/tmp/")
 PLACED = re.compile(r"^[a-z][a-z0-9-]* [^ /~][^ ]*:\d+: ")
 SUMMARY = re.compile(r"could not compile .* due to \d+ previous error|aborting due to")
 SOURCES = ("crates/engine-typed/src/", "crates/engine/tests/")
+# The pool of a task's last attempt (`--last-attempt-pool` replaces it): Claude Haiku through the `claude` client, which
+# runs on the Claude subscription login, never an API key. The owner allows this model by name for the last attempt.
+LAST_ATTEMPT_POOL: tuple[dict[str, str], ...] = (
+    {"client": "claude", "model": "claude-haiku-5-5", "family": "anthropic", "cost_class": "subsidised"},)
+LAST_ATTEMPT_PAID = ("claude-haiku-5-5",)
+REFUSED = ("invalid-input", "policy-refused")  # a gateway reason: it refused the request, not the model
 
 Task = dict[str, Any]
 Record = dict[str, Any]
@@ -167,6 +177,8 @@ class Config:
     unavailable_waits: int = UNAVAILABLE_WAITS
     full: bool = True
     allow_paid: tuple[str, ...] = ()  # subsidised models the pool may run (with NV_POOL_ALLOW_PAID's)
+    last_attempt: bool = True  # the last attempt runs on the last-attempt pool first
+    last_pool: Path | None = None  # that pool's file; None: LAST_ATTEMPT_POOL
     checkout: Path = REPO  # where the selector reads the sources and the benchmark set
     verifier_work: Path = field(default_factory=lambda: Path.home() / ".cache" / "nv-workers" / "verifier")
     status: Path | None = None  # the live status file (default WORK/status.json)
@@ -321,9 +333,11 @@ class Worker:
 
     def __init__(self, config: Config, runner: Runner = sh, model: ModelStep | None = None,
                  sleep: Callable[[float], None] = time.sleep, memory: Callable[[], float] | None = None,
-                 env: dict[str, str] | None = None) -> None:
+                 env: dict[str, str] | None = None, last_model: ModelStep | None = None) -> None:
         self.config, self.runner, self.sleep = config, runner, sleep
         self.model: ModelStep = model or self.pool_step
+        # a model step that stands in for the pool leaves no last-attempt pool, unless one is given too
+        self.last_model: ModelStep | None = last_model or (None if model else self.last_pool_step)
         self.memory: Callable[[], float] = memory or available_gb
         self.env = dict(env if env is not None else os.environ)
         self.lock = threading.Lock()
@@ -408,6 +422,37 @@ class Worker:
         pool = model_pool.load_pool(self.config.pool, model_pool.allowed_paid(self.config.allow_paid))
         return model_pool.run_pool(pool, request, model_pool.Health(self.config.health),
                                    timeout=self.config.model_timeout, workdir=self.config.work)
+
+    def last_pool(self) -> list[dict[str, Any]]:
+        """The last attempt's pool, checked; its subsidised models are allowed with LAST_ATTEMPT_PAID's."""
+        allow = model_pool.allowed_paid((*self.config.allow_paid, *LAST_ATTEMPT_PAID))
+        if self.config.last_pool is not None:
+            return model_pool.load_pool(self.config.last_pool, allow)
+        return model_pool.check_pool([dict(entry) for entry in LAST_ATTEMPT_POOL], allow)
+
+    def last_pool_step(self, request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        """One request through the last attempt's pool."""
+        return model_pool.run_pool(self.last_pool(), request, model_pool.Health(self.config.health),
+                                   timeout=self.config.model_timeout, workdir=self.config.work)
+
+    def run_model(self, request: dict[str, Any], attempt: int) -> tuple[int, dict[str, Any], str]:
+        """(exit status, pool record, the pool it ran on: `pool`, `last`, or `last>pool` when the last attempt's pool
+        could not take it). The last attempt tries the last-attempt pool first; when none of its models is available,
+        it refuses the request, or it cannot be loaded, the attempt runs on the normal pool instead of failing."""
+        last = self.last_model
+        if attempt < self.config.attempts or not self.config.last_attempt or self.config.attempts < 2 or last is None:
+            code, pool = self.model(request)
+            return code, pool, "pool"
+        try:
+            code, pool = last(request)
+        except (OSError, ValueError, TypeError) as exc:
+            code, pool = LIMITED, {"class": "model-unavailable", "tries": [], "reason": str(exc)[:300]}
+        if not unavailable(code, pool):
+            return code, pool, "last"
+        first = cast(list[dict[str, Any]], pool.get("tries") or [])
+        code, pool = self.model(request)
+        pool["tries"] = [*first, *cast(list[dict[str, Any]], pool.get("tries") or [])]
+        return code, pool, "last>pool"
 
     def until_healthy(self) -> float:
         """Seconds until the first parked model of the pool is back, between 30 and 900."""
@@ -503,7 +548,7 @@ class Worker:
         if code:
             return {"state": "submit-failed", "output": out[-400:]}, 0.0
         argv = [*fq, "verify", "--base", base, "--lab-timeout", str(self.config.lab_timeout), *self.verify_extra(task)]
-        argv += ["--full"] if full else []
+        argv += ["--full", "--no-gates"] if full else []
         started = time.time()
         code, out = self.runner(argv, cwd=worktree, env=self.env, timeout=self.config.verify_timeout)
         seconds = round(time.time() - started, 1)
@@ -641,7 +686,7 @@ class Worker:
             if not accepted and attempts and all(a["class"] == "model-unavailable" for a in attempts):
                 # no model could take it: not a rejection; back in the queue after the pool's first back-in time
                 record["outcome"], record["retry_after"] = "deferred", round(time.time() + self.until_healthy(), 1)
-            if accepted and cfg.full:
+            if accepted and cfg.full:  # the gates passed on the attempt; this is the whole suite once more
                 full, seconds = self.verify(task, worktree, base, task_dir / "queue", full=True)
                 record["full_suite"] = {"state": full.get("state"), "seconds": seconds,
                                         "feedback": (full.get("feedback") or [])[:4]}
@@ -701,7 +746,7 @@ class Worker:
             entry["model_wait"] = self.take("model")
             self.stage(task["address"], stage="model", route_known=False, **self.candidate())
             try:
-                code, pool = self.model(request)
+                code, pool, entry["pool"] = self.run_model(request, attempt)
             finally:
                 self.give("model")
             entry["model_seconds"] = round(time.time() - started, 1)
@@ -713,7 +758,7 @@ class Worker:
             self.record_costs(task["address"], attempt, tries)
             self.stage(task["address"], model=pool.get("model"), client=pool.get("client"), route_known=True)
             last = str(pool.get("class") or (tries[-1]["class"] if tries else "model-unavailable"))
-            if tries and str(tries[-1].get("reason") or "").startswith(("invalid-input", "policy-refused")):
+            if tries and str(tries[-1].get("reason") or "").startswith(REFUSED):
                 last = "infra"  # the gateway refused the request itself: the worker's fault, not the model's
             if code == LIMITED or last == "model-unavailable":
                 entry["class"] = "model-unavailable"
@@ -743,6 +788,7 @@ class Worker:
                 export_base = self.carry(export, export_base, attempt, diff)
                 feedback = lines
                 entry["feedback"] = lines[:6]
+                entry["gate"] = "static"
                 entry["class"], entry["detail"] = "model-wrong", f"static gate: {lines[0][:280]}"
                 continue
             (task_dir / f"attempt-{attempt}.diff").write_text(diff, encoding="utf-8")
@@ -760,6 +806,12 @@ class Worker:
             feedback = lines_of(verdict.get("feedback"))
             entry["feedback"] = feedback[:6]
             entry["class"], detail = verdict_class(verdict)
+            if verdict.get("gates"):
+                entry["gates"] = verdict["gates"]
+            if verdict.get("gate") and entry["class"] == "model-wrong":
+                entry["gate"] = verdict["gate"]  # the stage that failed: fast, hidden, control, coverage or fuzz
+                if verdict["gate"] in ("coverage", "fuzz"):
+                    detail = f"{verdict['gate']} gate: {detail}"[:300]
             if detail:
                 entry["detail"] = detail
             if entry["class"] == "ok":
@@ -944,6 +996,26 @@ def checked(worker: Worker, check: Callable[[dict[str, str], int], list[str]]) -
     """The preflight of a run: its warnings on stderr; a WorkerError when the setup cannot work."""
     for warning in check(worker.env, worker.verify_slots):
         print(f"factory_worker: warning: {warning}", file=sys.stderr)
+    if worker.config.last_attempt and worker.config.last_pool is not None:
+        try:
+            worker.last_pool()  # a bad pool file fails the run here, not as a silent fall-back on every task
+        except (OSError, ValueError, TypeError) as exc:
+            raise WorkerError(f"--last-attempt-pool {worker.config.last_pool}: {exc}") from exc
+
+
+def last_attempt_options(parser: argparse.ArgumentParser) -> None:
+    """The options of the last attempt's pool (the worker's and the benchmark run's)."""
+    parser.add_argument("--last-attempt-pool", help="the pool of a task's last attempt (default: claude-haiku-5-5 "
+                        "through the claude client); when it cannot take the attempt, the normal pool does")
+    parser.add_argument("--no-last-attempt-pool", action="store_true", help="every attempt on the normal pool")
+
+
+def unavailable(code: int, pool: dict[str, Any]) -> bool:
+    """Whether a pool run found no model to take the request: every model unavailable or parked, or the gateway
+    refused the request itself (an infra exit, an invalid or refused request)."""
+    tries = cast(list[dict[str, Any]], pool.get("tries") or [])
+    refused = bool(tries) and str(tries[-1].get("reason") or "").startswith(REFUSED)
+    return code in (LIMITED, model_pool.GATEWAY_INFRA) or pool.get("class") in ("model-unavailable", "infra") or refused
 
 
 def main(argv: list[str] | None = None, out: Any = sys.stdout, worker_factory: Callable[[Config], Worker] = Worker,
@@ -970,6 +1042,7 @@ def main(argv: list[str] | None = None, out: Any = sys.stdout, worker_factory: C
     parser.add_argument("--allow-paid", action="append", default=[], help="a subsidised model the pool may run")
     parser.add_argument("--status", help="the live status file (default WORK/status.json)")
     parser.add_argument("--cost-ledger", help="the cost ledger (default WORK/cost-ledger.jsonl)")
+    last_attempt_options(parser)
     args = parser.parse_args(argv)
     work = Path(args.work)
     config = Config(repo=Path(args.repo), worktrees=Path(args.worktrees), work=work, pool=Path(args.pool),
@@ -978,7 +1051,8 @@ def main(argv: list[str] | None = None, out: Any = sys.stdout, worker_factory: C
                     model_timeout=args.model_timeout,
                     lab_timeout=args.lab_timeout, unavailable_waits=args.unavailable_waits, full=not args.no_full,
                     allow_paid=tuple(args.allow_paid), status=Path(args.status) if args.status else None,
-                    ledger=Path(args.cost_ledger) if args.cost_ledger else None)
+                    ledger=Path(args.cost_ledger) if args.cost_ledger else None, last_attempt=not args.no_last_attempt_pool,
+                    last_pool=Path(args.last_attempt_pool) if args.last_attempt_pool else None)
     try:
         tasks = load_tasks(Path(args.tasks))
         worker = worker_factory(config)

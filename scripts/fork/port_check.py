@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """The fast-path gate of one porting attempt: one command, one JSON verdict.
 
-    python3 -I scripts/fork/port_check.py <family> [--static | --full] [--base REF] [--metadata FILE] [--review FILE]
-                                             [--out FILE]
+    python3 -I scripts/fork/port_check.py <family> [--static | --full | --coverage] [--base REF] [--metadata FILE]
+                                             [--review FILE] [--out FILE]
 
 The checks are the fork's own tools, run as they are (components.py check, private_integrity.py
 --check, public_text.py, verify-sync.sh), two source scans (a plain call of a registered typed
@@ -12,6 +12,8 @@ and the family's differential cases. Cargo runs only through the build daemon; `
 every check that needs cargo or the network, so a worker can run the rest without compiling. `--full`, once per
 candidate before it joins a batch, adds the changed-line coverage gate (every changed executable line run by a test,
 measured with cargo-llvm-cov through the build daemon), the quality scans and the review verdict (`--review FILE`).
+`--coverage` runs the coverage gate alone: the factory's verifier runs it on every attempt the fast path accepted, on
+the attempt's functions' cases (`--address`) unless `--all-cases`.
 
 The verdict is JSON on stdout (and in --out): `pass`, the checks that ran and, for every failure,
 the rule id, file:line, what is wrong and the fix. A tool that is missing or prints nothing
@@ -21,6 +23,7 @@ import argparse
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -30,6 +33,7 @@ FORK = Path(__file__).resolve().parent
 REPO = FORK.parent.parent
 sys.path.insert(0, str(FORK))
 import coverage_report
+import family_lab
 
 FAMILY_NAME = re.compile(r"^[A-Za-z0-9_]+$")
 MARKER = re.compile(r"^\s*// Typed from ([0-9a-fA-F]{8})\b")
@@ -48,6 +52,8 @@ STRING = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)\'')
 UNSAFE = re.compile(r"\bunsafe\b")
 UNWRAP = re.compile(r"\.unwrap\(\)|\.expect\(")
 ALLOW = "port-check: allow"
+COVERAGE_FIX = ("add a differential case to the family's suite that reaches it (each branch, error path and early "
+                "return); a branch no input of the original reaches does not belong in the port")
 # cargo-llvm-cov leaves out files outside the workspace by default, which hides the typed crate when its lab crate
 # is measured; naming the ignore pattern ourselves keeps every crate source and drops only the toolchain, the
 # registry and test files.
@@ -82,14 +88,24 @@ def finding(rule, file, line, message, fix):
     return {"rule": rule, "file": str(file), "line": int(line), "message": message, "fix": fix}
 
 
-def run(argv, cwd):
-    """Run a command; (exit status, combined output). A missing program is status 127."""
+def run(argv, cwd, timeout=None):
+    """Run a command; (exit status, combined output). A missing program is status 127. Past `timeout` seconds its
+    process group is killed and the status is LAB_TIMED_OUT."""
     try:
-        done = subprocess.run([str(a) for a in argv], cwd=str(cwd), text=True, errors="replace",
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+        proc = subprocess.Popen([str(a) for a in argv], cwd=str(cwd), text=True, errors="replace",
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
     except OSError as exc:
         return 127, f"{argv[0]}: {exc}"
-    return done.returncode, done.stdout
+    try:
+        output, _ = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            proc.kill()
+        output, _ = proc.communicate()
+        return LAB_TIMED_OUT, (output or "") + f"\nport_check: killed after {timeout:g}s\n"
+    return proc.returncode, output
 
 
 def code_lines(path):
@@ -532,24 +548,39 @@ def coverage_gaps(root, ranges, measured):
                                    "changed code in a file the coverage run did not measure",
                                    "run the file's tests in the coverage run (name its crate or family)"))
             continue
-        out += [finding("coverage", file, n, "changed executable line no test ran",
-                        "add a differential case or unit test that runs this line")
-                for n in sorted(numbers) if data.get(n) == 0]
+        for first, last in uncovered_runs(numbers, data):
+            lines = f"line {first}" if first == last else f"lines {first}-{last}"
+            out.append(finding("coverage", file, first, f"changed executable {lines}: no test ran it",
+                               COVERAGE_FIX))
     return out
 
 
-def coverage_commands(root, family, packages, out_dir):
+def uncovered_runs(numbers, data):
+    """[(first, last)] of the changed lines no test ran, one run per stretch with no line a test ran between."""
+    runs = []
+    for number in sorted(n for n in numbers if data.get(n) == 0):
+        last = runs[-1][1] if runs else None
+        if last is not None and not any(data.get(n, 0) > 0 for n in range(last + 1, number)):
+            runs[-1] = (runs[-1][0], number)
+        else:
+            runs.append((number, number))
+    return runs
+
+
+def coverage_commands(root, family, packages, out_dir, filters=()):
     """[([argv, ...], lcov path)]: the family's lab crate, and every other touched crate on its own tests.
 
     The lab crate is its own workspace, so cargo-llvm-cov instruments a crate it depends on only when that crate
     is named with --dep-coverage, and a report made in the same command as --dep-coverage came out empty in
     every run. The lab is therefore measured in two steps: run (no report), then report with the ignore pattern.
+    `filters` (libtest arguments) limit the lab's run to the cases they select.
     """
     daemon = [sys.executable, FORK / "build_daemon.py", "run", "--", "llvm-cov"]
     ignore = ["--ignore-filename-regex", COVERAGE_IGNORE]
     lab = root / "target" / "family-lab" / family / "Cargo.toml"
     named = [arg for package in packages for arg in ("--dep-coverage", package)]
-    steps = [daemon + ["test", "--no-report", "--manifest-path", lab, "--test", f"typed_{family}", *named],
+    cases = ["--", *filters] if filters else []
+    steps = [daemon + ["test", "--no-report", "--manifest-path", lab, "--test", f"typed_{family}", *named, *cases],
              daemon + ["report", "--manifest-path", lab, *ignore, "--lcov", "--output-path", out_dir / "lab.info"]]
     commands = [(steps, out_dir / "lab.info")]
     for package in packages:
@@ -559,8 +590,31 @@ def coverage_commands(root, family, packages, out_dir):
     return commands
 
 
-def check_coverage(root, family, base, runner):
-    """100% of the changed executable lines of crate sources run by a test; no measurement is a failure."""
+def case_selection(root, family, addresses, runner):
+    """The libtest arguments of the cases of `addresses` and the lab's smoke subset (`family_lab.py cases`, no
+    cargo); none (the whole suite) without addresses, or when the suite cannot be split; None when the lab could not
+    say (an error is never read as "the whole suite")."""
+    if not addresses:
+        return []
+    argv = [sys.executable, FORK / "family_lab.py", "cases", family]
+    code, output = runner(argv + [item for address in addresses for item in ("--address", address)], root)
+    try:
+        shown = json.loads(output[output.find("{"):]) if code == 0 and "{" in output else None
+    except ValueError:
+        shown = None
+    if not isinstance(shown, dict):
+        return None
+    if not shown.get("targets"):
+        return []
+    selected = shown.get("filter")
+    return [str(item) for item in selected] if isinstance(selected, list) else None
+
+
+def check_coverage(root, family, base, runner, addresses=None, lab_timeout=None):
+    """100% of the changed executable lines of crate sources run by a test; no measurement is a failure.
+
+    With `addresses` the lab runs those functions' cases and the smoke subset, as the differential check does.
+    With `lab_timeout`, each cargo step may take that long plus the lab's build allowance."""
     ranges = changed_ranges(root, base, runner)
     if ranges is None:
         return [finding("git", ".", 1, f"cannot diff against {base}", "pass --base with a ref that exists")]
@@ -573,11 +627,21 @@ def check_coverage(root, family, base, runner):
     if code:
         return from_tool("coverage", code, output, "generate the family's lab crate first", f"crates/engine/tests/typed_{family}.rs")
     packages = touched_packages(root, list(ranges))
+    filters = case_selection(root, family, addresses, runner)
+    if filters is None:
+        return [finding("coverage", f"crates/engine/tests/typed_{family}.rs", 1,
+                        "the lab could not select the attempt's cases (family_lab.py cases failed)",
+                        "run `family_lab.py cases` for the family and fix what it reports")]
+    limit = {"timeout": lab_timeout + family_lab.build_timeout()} if lab_timeout else {}
     paths = []
-    for steps, lcov in coverage_commands(root, family, packages, out_dir):
+    for steps, lcov in coverage_commands(root, family, packages, out_dir, filters):
         lcov.unlink(missing_ok=True)
         for argv in steps:
-            code, output = runner(argv, root)
+            code, output = runner(argv, root, **limit)
+            if code == LAB_TIMED_OUT and limit:
+                return [finding("lab-timeout", f"crates/engine/tests/typed_{family}.rs", 1,
+                                f"the coverage run passed its limit of {limit['timeout']:g}s",
+                                "make the cases finish: a loop that never ends or a case that waits")]
             if code:
                 return from_tool("coverage", code, output, "make the covered tests pass; coverage needs a green run", "Cargo.toml")
         paths.append(lcov)
@@ -697,7 +761,10 @@ def run_checks(root, family, base, mode, runner, review=None, metadata=None, add
         ("untracked", lambda: check_untracked(root, runner)),
         ("fmt", lambda: check_format(root, base, runner)),
     ]
-    if mode != "static":
+    if mode == "coverage":  # the coverage gate on its own, after the fast path has passed
+        plan = plan[:1] + [("coverage", lambda: check_coverage(root, family, base, runner,
+                                                                None if all_cases else addresses, lab_timeout))]
+    elif mode != "static":
         plan += [
             ("verify-sync", lambda: from_result("verify-sync", runner(["bash", FORK / "verify-sync.sh"], root),
                                               "list a new fork-only file in .fork/overlay-paths; for an edit to a file upstream has too, "
@@ -709,7 +776,7 @@ def run_checks(root, family, base, mode, runner, review=None, metadata=None, add
         ]
     if mode == "full":
         plan += [
-            ("coverage", lambda: check_coverage(root, family, base, runner)),
+            ("coverage", lambda: check_coverage(root, family, base, runner, None, lab_timeout)),
             ("quality", lambda: check_quality(root, base, runner)),
             ("review", lambda: check_review(review)),
         ]
@@ -738,6 +805,8 @@ def main(argv=None, root=REPO, runner=run, out=sys.stdout):
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--static", action="store_true", help="skip every check that needs cargo or the network")
     modes.add_argument("--full", action="store_true", help="add coverage, quality and the review verdict")
+    modes.add_argument("--coverage", action="store_true",
+                       help="only the changed-line coverage gate (the factory runs it once the fast path passed)")
     parser.add_argument("--review", help="the review verdict JSON (--full)")
     parser.add_argument("--base", default="origin/fork", help="the ref the attempt is measured against")
     parser.add_argument("--metadata", help="a saved `cargo metadata --no-deps` for components.py, so no cargo is run")
@@ -748,7 +817,7 @@ def main(argv=None, root=REPO, runner=run, out=sys.stdout):
     parser.add_argument("--all-cases", action="store_true",
                         help="run the whole differential suite even when --address names the functions (once per candidate)")
     args = parser.parse_args(argv)
-    mode = "static" if args.static else "full" if args.full else "fast"
+    mode = "static" if args.static else "full" if args.full else "coverage" if args.coverage else "fast"
     addresses = sorted(target_addresses(args.address, os.environ))
     result = verdict(args.family, mode, run_checks(Path(root), args.family, args.base, mode, runner, args.review,
                                                    args.metadata, addresses, args.lab_timeout, args.all_cases))
