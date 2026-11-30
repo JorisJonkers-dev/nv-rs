@@ -370,7 +370,19 @@ class Repo(GitRepoCase):
         self.assertIn("at crates/engine-core/src/typed/diff.rs:812", found[0]["message"])
         self.assertNotIn(str(self.root), found[0]["message"])
         self.assertTrue(found[1]["message"].startswith("case two differs from the original"))
-        self.assertLessEqual(len(found[0]["message"]), 400)
+        self.assertLessEqual(len(found[0]["message"]), port_check.CASE_MESSAGE)
+
+    def test_a_differential_report_keeps_its_first_differences_past_the_head_line(self):
+        head = ("24 difference(s) in 24 run(s) (0 with a reference peer), 0 of them stopped alike, under control "
+                "words [027f, 007f]:")
+        first = "  case [0x1, 0x1], control word 027f: the return value: the original 0x00000007, the typed code 0x0"
+        out = ("test one ... FAILED\n---- one stdout ----\nthread 'one' panicked at src/x.rs:3:1:\n"
+               f"{head}\n{first}\n" + "  case [0x2, 0x2], control word 007f: memory at 0x1000: 1 against 2\n" * 30)
+        message = port_check.case_message(out, "one", self.root)
+        self.assertIn("the original 0x00000007, the typed code 0x0", message)  # past the 300 characters kept before
+        self.assertLessEqual(len(message), port_check.CASE_MESSAGE)
+        self.assertTrue(message.endswith(" (panicked at src/x.rs:3)"))  # a long detail is cut, the place stays
+        self.assertTrue(message.startswith("case one differs from the original: 24 difference(s)"))
 
     def test_a_panic_message_that_runs_to_the_end_of_the_output_is_kept_whole(self):
         out = "test one ... FAILED\n---- one stdout ----\nthread 'one' panicked at src/x.rs:3:1:\nmemory differs"

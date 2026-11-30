@@ -30,7 +30,12 @@ task is clean when none of its attempts is `infra`. A task that no model could t
 `tick` leaves it off the done list, due again at that time (`deferred.json` beside it). The log (`--log`) gets one JSON line per task with the stage
 times (queue wait, model, verifier wait, verify), the attempts, the outcome, the peak memory and the disk.
 
-`run` works through every task with `--n-impl` tasks at a time. `tick` is one round for `factory_service.py` (its
+`run` works through every task with `--n-impl` tasks at a time. A task holds a model slot while its model runs and a
+verify slot while its attempt is verified: at most `--verify-slots` verifies run at once (default: as many as the
+memory allows, see `verify_slots_for`). A slot is taken only while the loop's estimate (MODEL_GB per model run,
+VERIFY_PEAK_GB per verify) stays within LOOP_BUDGET_GB and the machine keeps RESERVE_GB free beyond the new run, so
+model runs, which cost little memory, can be many while the verifies, which cost much, are few. Give the build daemon
+at least as many slots (`NV_BUILD_SLOTS`) as there are verify slots, or the verifies queue there. `tick` is one round for `factory_service.py` (its
 `--tick`): the next `--n-impl` tasks not in the done list (`--state`), printing `null` when none is left and exiting 3
 when no model could take any of them, so the service backs off.
 """
@@ -62,13 +67,17 @@ import port_tasks
 import porting_agent
 import verifier
 
-N_IMPL = 2
+N_IMPL = 6  # tasks in flight: each holds a model slot while its model runs
 ATTEMPTS = 3
 MODEL_TIMEOUT = 660
 LAB_TIMEOUT = 180
 VERIFY_TIMEOUT = 1200
 UNAVAILABLE_WAITS = 4
-RAM_FLOOR_GB = 12.0
+LOOP_BUDGET_GB = 40.0  # what the loop's own model runs and verifies may hold at once
+MODEL_GB = 2.0  # one model run's sandbox (measured: 1.8 GB)
+VERIFY_PEAK_GB = 8.5  # one verify's container at its peak (measured: up to 8.0 GB, the test build)
+RESERVE_GB = 6.0  # what the machine keeps free whatever the loop's estimate says
+VERIFY_SLOTS_MAX = 6
 LIMITED = 3
 DEFER_ROUNDS = 3  # `run` tries a deferred task again at most this often
 HOME_PATH = re.compile(r"/home/|/Users/|~/|/tmp/")
@@ -120,6 +129,7 @@ class Config:
     log: Path
     base: str = "origin/fork"
     n_impl: int = N_IMPL
+    verify_slots: int = 0  # 0: sized from the memory budget when the worker starts
     attempts: int = ATTEMPTS
     model_timeout: int = MODEL_TIMEOUT
     lab_timeout: int = LAB_TIMEOUT
@@ -231,7 +241,7 @@ def verdict_class(record: dict[str, Any]) -> tuple[str, str]:
         return "ok", ""
     if state in ("retry", "rejected") and not record.get("infra") and feedback:
         problems = feedback_problems(feedback)
-        return ("infra", "; ".join(problems)[:300]) if problems else ("model-wrong", "")
+        return ("infra", "; ".join(problems)[:300]) if problems else ("model-wrong", feedback[0][:300])
     return "infra", f"verify state {state}: {str(record.get('history', record.get('output', '')))[-300:]}"
 
 
@@ -247,6 +257,8 @@ class Worker:
         self.env = dict(env if env is not None else os.environ)
         self.lock = threading.Lock()
         self.running = 0
+        self.verifying = 0
+        self.verify_slots = config.verify_slots or verify_slots_for(self.memory())
 
     def pool_step(self, request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         """One request through the model pool."""
@@ -262,12 +274,17 @@ class Worker:
         back = [until for model, until in parked.items() if model in names]
         return max(30.0, min(900.0, min(back) - time.time())) if back else 30.0
 
+    def loop_gb(self, models: int, verifies: int) -> float:
+        """The loop's estimated memory with `models` model runs and `verifies` verifies at once."""
+        return models * MODEL_GB + verifies * VERIFY_PEAK_GB
+
     def dispatch(self) -> float:
-        """Wait for a slot and for memory; the seconds waited."""
+        """Wait for a task slot (a model slot) and for memory; the seconds waited."""
         started = time.time()
         while True:
             with self.lock:
-                if self.running < self.config.n_impl and self.memory() >= RAM_FLOOR_GB:
+                fits = self.loop_gb(self.running + 1 - self.verifying, self.verifying) <= LOOP_BUDGET_GB
+                if self.running < self.config.n_impl and fits and self.memory() >= MODEL_GB + RESERVE_GB:
                     self.running += 1
                     return round(time.time() - started, 1)
             self.sleep(15)
@@ -275,6 +292,22 @@ class Worker:
     def done(self) -> None:
         with self.lock:
             self.running -= 1
+
+    def verify_slot(self) -> float:
+        """Wait for a verify slot: fewer than `verify_slots` verifies, the budget and the machine's free memory hold
+        one more at its peak. The task's model slot becomes its verify slot. The seconds waited."""
+        started = time.time()
+        while True:
+            with self.lock:
+                fits = self.loop_gb(self.running - self.verifying - 1, self.verifying + 1) <= LOOP_BUDGET_GB
+                if self.verifying < self.verify_slots and fits and self.memory() >= VERIFY_PEAK_GB + RESERVE_GB:
+                    self.verifying += 1
+                    return round(time.time() - started, 1)
+            self.sleep(5)
+
+    def verify_done(self) -> None:
+        with self.lock:
+            self.verifying -= 1
 
     def check(self, task: Task) -> Task | str:
         """The task as the selector sizes it now, or why it is refused."""
@@ -286,7 +319,19 @@ class Worker:
             return str(verdict.get("refused", f"selector exit {code}"))
         return {**task, **{k: verdict[k] for k in ("lines", "insns", "bytes", "family") if k in verdict}}
 
-    def verify(self, task: Task, worktree: Path, base: str, queue: Path, full: bool = False) -> tuple[dict[str, Any], float]:
+    def verify(self, task: Task, worktree: Path, base: str, queue: Path, full: bool = False,
+               entry: dict[str, Any] | None = None) -> tuple[dict[str, Any], float]:
+        """Verify the worktree's attempt in a verify slot; (the queue's record, seconds). The wait goes in `entry`."""
+        waited = self.verify_slot()
+        if entry is not None:
+            entry["verify_wait"] = waited
+        try:
+            return self.verify_now(task, worktree, base, queue, full)
+        finally:
+            self.verify_done()
+
+    def verify_now(self, task: Task, worktree: Path, base: str, queue: Path, full: bool = False
+                   ) -> tuple[dict[str, Any], float]:
         """Submit and verify the worktree's attempt; (the queue's record, seconds)."""
         fq = [sys.executable, "-I", worktree / "scripts" / "fork" / "factory_queue.py", "--queue", queue]
         code, out = self.runner([*fq, "submit", task["family"], worktree, "--address", task["address"]],
@@ -457,7 +502,7 @@ class Worker:
             if code:
                 raise WorkerError(f"the attempt does not apply to the worktree: {out[-200:]}")
             entry.update(commit_attempt(worktree, base, task["address"], attempt, self.runner))
-            verdict, seconds = self.verify(task, worktree, base, task_dir / "queue")
+            verdict, seconds = self.verify(task, worktree, base, task_dir / "queue", entry=entry)
             entry["verify_seconds"] = seconds
             entry["state"] = verdict.get("state")
             feedback = lines_of(verdict.get("feedback"))
@@ -514,6 +559,13 @@ def main_clone(start: Path = REPO, runner: Runner = sh) -> Path:
 def default_worktrees(clone: Path) -> Path:
     """Where task worktrees go by default: ~/Projects/OWNER/worktrees/REPO beside the main clone."""
     return clone.parent / "worktrees" / clone.name
+
+
+def verify_slots_for(available: float) -> int:
+    """Verify slots the memory allows: the budget or the machine's free memory less the reserve, whichever is
+    smaller, over one verify's peak; between 1 and VERIFY_SLOTS_MAX."""
+    room = min(LOOP_BUDGET_GB, available - RESERVE_GB)
+    return max(1, min(VERIFY_SLOTS_MAX, int(room // VERIFY_PEAK_GB)))
 
 
 def available_gb() -> float:
@@ -591,6 +643,7 @@ def main(argv: list[str] | None = None, out: Any = sys.stdout, worker_factory: C
     parser.add_argument("--log", help="the task log (default WORK/worker-log.jsonl)")
     parser.add_argument("--state", help="the done list of `tick` (default WORK/done.txt)")
     parser.add_argument("--n-impl", type=int, default=N_IMPL)
+    parser.add_argument("--verify-slots", type=int, default=0, help="verifies at once (default: from memory)")
     parser.add_argument("--attempts", type=int, default=ATTEMPTS)
     parser.add_argument("--model-timeout", type=int, default=MODEL_TIMEOUT)
     parser.add_argument("--lab-timeout", type=int, default=LAB_TIMEOUT)
@@ -601,7 +654,8 @@ def main(argv: list[str] | None = None, out: Any = sys.stdout, worker_factory: C
     work = Path(args.work)
     config = Config(repo=Path(args.repo), worktrees=Path(args.worktrees), work=work, pool=Path(args.pool),
                     health=Path(args.health), log=Path(args.log) if args.log else work / "worker-log.jsonl",
-                    base=args.base, n_impl=args.n_impl, attempts=args.attempts, model_timeout=args.model_timeout,
+                    base=args.base, n_impl=args.n_impl, verify_slots=args.verify_slots, attempts=args.attempts,
+                    model_timeout=args.model_timeout,
                     lab_timeout=args.lab_timeout, unavailable_waits=args.unavailable_waits, full=not args.no_full,
                     allow_paid=tuple(args.allow_paid))
     try:

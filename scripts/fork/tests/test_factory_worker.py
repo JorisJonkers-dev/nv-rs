@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -170,7 +171,7 @@ class Pieces(Base):
     def test_the_class_of_a_verdict(self):
         self.assertEqual(fw.verdict_class({"state": "accepted"}), ("ok", ""))
         self.assertEqual(fw.verdict_class({"state": "retry", "infra": 0, "feedback": ["diff a.rs:3: x"]}),
-                         ("model-wrong", ""))
+                         ("model-wrong", "diff a.rs:3: x"))  # the first line is the detail
         self.assertEqual(fw.verdict_class({"state": "retry", "feedback": ["diff /tmp/a.rs:3: x"]})[0], "infra")
         self.assertEqual(fw.verdict_class({"state": "queued", "infra": 1, "history": ["no-verdict"]})[0], "infra")
         self.assertEqual(fw.verdict_class({"state": "retry", "feedback": "not a list"})[0], "infra")
@@ -363,14 +364,57 @@ class Tasks(Base):
             self.assertEqual(self.worker(Stand(), Model()).check(TASK), "selector exit 2")
 
     def test_dispatch_waits_for_a_slot_and_for_memory(self):
-        free = iter([2.0, 40.0])
+        free = iter([40.0, 2.0, 40.0])  # the first reading sizes the verify slots
         slept = []
         worker = fw.Worker(self.config, runner=Stand(), model=Model(), sleep=slept.append,
                            memory=lambda: next(free), env=ENV)
+        self.assertEqual(worker.verify_slots, 4)
         self.assertEqual(worker.dispatch() >= 0, True)
         self.assertEqual(slept, [15])
         worker.done()
         self.assertEqual(worker.running, 0)
+
+    def test_a_task_slot_waits_while_the_loop_budget_is_spent(self):
+        slept = []
+        worker = fw.Worker(replace(self.config, n_impl=30, verify_slots=2), runner=Stand(), model=Model(),
+                           sleep=slept.append, memory=lambda: 40.0, env=ENV)
+        worker.running, worker.verifying = 13, 2  # 11 model runs (22 GB) and 2 verifies (17 GB): 39 GB
+        steps = iter([lambda: None, lambda: setattr(worker, "verifying", 1)])
+
+        def wait(seconds):
+            slept.append(seconds)
+            next(steps)()
+        worker.sleep = wait
+        worker.running = 14  # one more model run would make 43 GB; with one verify fewer 36.5 GB
+        worker.dispatch()
+        self.assertEqual((slept, worker.running), ([15, 15], 15))
+
+    def test_a_verify_slot_waits_for_a_free_slot_for_the_budget_and_for_memory(self):
+        free = iter([12.0, 40.0])
+        slept = []
+        worker = fw.Worker(replace(self.config, verify_slots=2), runner=Stand(), model=Model(), sleep=slept.append,
+                           memory=lambda: next(free), env=ENV)
+        worker.running = 1
+        self.assertGreaterEqual(worker.verify_slot(), 0)  # 12 GB free is below one peak and the reserve
+        self.assertEqual((slept, worker.verifying), ([5], 1))
+        worker.verify_done()
+        worker.running, worker.verifying = 3, 2  # both slots taken
+        released = iter([lambda: setattr(worker, "verifying", 1)])
+        worker.memory = lambda: 40.0
+        worker.sleep = lambda s: (slept.append(s), next(released)())
+        worker.verify_slot()
+        self.assertEqual((slept, worker.verifying), ([5, 5], 2))
+        worker.verifying, worker.running = 0, 18  # 17 model runs (34 GB) and a verify (8.5 GB) pass the budget
+        worker.verify_slots = 6
+        budget = iter([lambda: setattr(worker, "running", 16)])
+        worker.sleep = lambda s: (slept.append(s), next(budget)())
+        worker.verify_slot()
+        self.assertEqual((slept[-1], worker.verifying), (5, 1))
+
+    def test_the_verify_slots_follow_the_memory(self):
+        self.assertEqual([fw.verify_slots_for(gb) for gb in (0.0, 13.5, 24.0, 34.0, 46.0, 200.0)], [1, 1, 2, 3, 4, 4])
+        with mock.patch.object(fw, "VERIFY_PEAK_GB", 1.0):
+            self.assertEqual(fw.verify_slots_for(200.0), fw.VERIFY_SLOTS_MAX)
 
 
 class Pool(Base):
@@ -478,7 +522,8 @@ class Commands(Base):
         self.assertEqual(fw.main(["run", *args], out=out, worker_factory=factory), 0)
         self.assertEqual(json.loads(out.getvalue())["outcome"], "accepted")
         self.assertEqual((seen[0].n_impl, seen[0].attempts, seen[0].model_timeout, seen[0].lab_timeout),
-                         (2, 3, 660, 180))
+                         (6, 3, 660, 180))
+        self.assertEqual(seen[0].verify_slots, 0)
         self.assertEqual(fw.main(["tick", *args, "--no-full"], out=io.StringIO(), worker_factory=factory), 0)
         self.assertFalse(seen[1].full)
         self.assertEqual(seen[0].allow_paid, ())

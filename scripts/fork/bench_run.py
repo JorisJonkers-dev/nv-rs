@@ -139,6 +139,7 @@ def main(argv: list[str] | None = None, out: Any = sys.stdout, env: dict[str, st
     parser.add_argument("--worktrees", default=str(fw.default_worktrees(clone)))
     parser.add_argument("--work", default=str(Path(tempfile.gettempdir()) / "nv-bench-run"))
     parser.add_argument("--n-impl", type=int, default=fw.N_IMPL)
+    parser.add_argument("--verify-slots", type=int, default=0)
     parser.add_argument("--attempts", type=int, default=fw.ATTEMPTS)
     parser.add_argument("--model-timeout", type=int, default=fw.MODEL_TIMEOUT)
     parser.add_argument("--lab-timeout", type=int, default=fw.LAB_TIMEOUT)
@@ -157,7 +158,8 @@ def main(argv: list[str] | None = None, out: Any = sys.stdout, env: dict[str, st
             raise ValueError(f"not in the set: {', '.join(unknown)}")
         config = fw.Config(repo=Path(args.repo), worktrees=Path(args.worktrees), work=work, pool=Path(args.pool),
                            health=Path(args.health), log=work / "worker-log.jsonl", base=args.base,
-                           n_impl=args.n_impl, attempts=args.attempts, model_timeout=args.model_timeout,
+                           n_impl=args.n_impl, verify_slots=args.verify_slots, attempts=args.attempts,
+                           model_timeout=args.model_timeout,
                            lab_timeout=args.lab_timeout, unavailable_waits=args.unavailable_waits, full=False,
                            allow_paid=tuple(args.allow_paid))
         worker = worker_factory(config, frozen, hidden_root(env))
