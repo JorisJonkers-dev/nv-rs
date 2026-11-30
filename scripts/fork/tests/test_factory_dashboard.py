@@ -100,14 +100,15 @@ class Times(unittest.TestCase):
 
     def test_a_task_that_ends_exactly_on_the_hour_counts_in_the_hour_it_ended_in(self):
         starts = fd.hour_starts(100 * HOUR)  # the window ends on the hour, at the task's end
-        self.assertEqual((starts[-1], fd.bucket(starts, 100 * HOUR)), (100 * HOUR, 23))
-        self.assertEqual(fd.bucket(starts, 100 * HOUR - 1), 22)
+        self.assertEqual((starts[-1], fd.bucket(starts, 100 * HOUR)), (99 * HOUR, 23))
+        self.assertEqual((fd.bucket(starts, 99 * HOUR), fd.bucket(starts, 99 * HOUR + 1)), (22, 23))
+        self.assertIsNone(fd.bucket(starts, 76 * HOUR))  # the window's own start is outside, as in the header
         ended = task("a", started=100 * HOUR - 600, wall=600)
         self.assertEqual(fd.replay([ended], fd.hour_starts(fd.replay_end([ended], 100 * HOUR)))["accepted"][23], 1)
 
     def test_hours_buckets_the_replay_window_and_ends_at_the_last_work_when_the_day_was_quiet(self):
         starts = fd.hour_starts(NOW - 10)
-        self.assertEqual((len(starts), starts[0], starts[-1]), (24, NOW - 24 * HOUR, NOW - HOUR))
+        self.assertEqual((len(starts), starts[0], starts[-1]), (24, NOW - 10 - 24 * HOUR, NOW - 10 - HOUR))
         self.assertEqual((fd.bucket(starts, NOW - HOUR), fd.bucket(starts, NOW), fd.bucket(starts, 0)), (23, None, None))
         self.assertIsNone(fd.bucket([], NOW))
         old = [task("a", started=NOW - 3 * 86400, wall=60)]
@@ -192,6 +193,13 @@ class Resolution(unittest.TestCase):
         free = [task("f", attempts=[{"n": 1, "class": "ok", "tries": [{"model": "a", "class": "ok", "cost_usd": 0}]}])]
         row = fd.resolution(free, self.PRICES)[0]
         self.assertEqual((row["resolved_per_dollar_reported"], row["resolved_per_hour"]), (None, None))  # no time
+
+
+class SameWindow(unittest.TestCase):
+    def test_the_replay_counts_the_same_ports_as_the_headers_last_24_hours(self):
+        records = [task(f"a{i}", started=NOW - i * 997.0, wall=300.0) for i in range(100)]
+        day = fd.tiles(records, NOW, NOW - 6 * HOUR)["day"]["accepted"]
+        self.assertEqual(sum(fd.replay(records, fd.hour_starts(fd.replay_end(records, NOW)))["accepted"]), day)
 
 
 class Blocks(unittest.TestCase):
@@ -449,6 +457,37 @@ class Repository(unittest.TestCase):
         self.assertEqual(len(fd.dedupe([task("a"), task("a"), task("a", started=1.0)])), 2)
 
 
+class Names(unittest.TestCase):
+    def test_the_engine_maps_name_wins_then_the_translations_and_a_bare_address_name_is_none(self):
+        def scan(root):
+            return set(), {"a.rs": [{"address": "00a00010", "function": "interface_is_in_menu_mode"},
+                                    {"address": "00a00020", "function": "fn_00a00020"},
+                                    {"address": "00a00030", "function": "draw_frame"}]}
+
+        def rows(root):
+            return {"00a00010": (12, "Interface::IsInMenuMode"), "00a00030": (9, " "), "00a00040": (5, "sub_00a00040"),
+                    "00a00050": (5, "TESForm::GetFormID")}
+
+        self.assertEqual(fd.function_names(Path("/repo"), scan, rows),
+                         {"00a00010": "Interface::IsInMenuMode", "00a00030": "draw_frame",
+                          "00a00050": "TESForm::GetFormID"})
+
+        def broken(root):
+            raise OSError("no checkout")
+
+        self.assertEqual(fd.function_names(Path("/repo"), broken, broken), {})
+
+    def test_the_page_names_the_functions_it_shows_and_only_those(self):
+        data = {"slots": {"tasks": [{"address": "a"}, {"address": "z"}]},
+                "blocks": {"rows": [{"cells": [{"a": "a"}, {"a": "b"}]}]},
+                "replay": {"events": [{"address": "b"}]}}
+        out = fd.named(data, {"a": "A::One", "b": "B::Two", "c": "C::Unused"})
+        self.assertEqual([t["name"] for t in out["slots"]["tasks"]], ["A::One", None])
+        self.assertEqual([c["nm"] for c in out["blocks"]["rows"][0]["cells"]], ["A::One", "B::Two"])
+        self.assertEqual(out["replay"]["events"][0]["name"], "B::Two")
+        self.assertNotIn("C::Unused", json.dumps(out))
+
+
 class Demo(unittest.TestCase):
     def test_the_sample_is_deterministic_marked_and_fills_every_panel(self):
         data = fd.demo(NOW)
@@ -477,6 +516,11 @@ class Demo(unittest.TestCase):
         self.assertTrue(cost["total"]["estimated"] and cost["allowance"]["runs"] and cost["reviews"]["runs"])
         self.assertGreaterEqual(len(cost["days"]), 3)
         self.assertTrue(data["ram"]["containers"] and data["ram"]["total_gb"])
+        cells = [c for r in data["blocks"]["rows"] for c in r["cells"]]
+        named_cells = [c for c in cells if c["nm"]]
+        self.assertTrue(len(cells) > len(named_cells) > len(cells) * 0.8)  # most named, a few by address only
+        self.assertTrue(all("::" in c["nm"] for c in named_cells))
+        self.assertTrue(any(t["name"] for t in data["slots"]["tasks"]))
 
     def test_the_command_builds_the_sample_and_needs_work_or_demo(self):
         out_path = Path(tempfile.mkdtemp()) / "demo.html"
@@ -511,6 +555,8 @@ class Page(unittest.TestCase):
         self.assertIsNone(re.search(r"src\s*=|href\s*=\s*[\"'](?!#)|@import|url\((?!#)|fetch\(|https?://|XMLHttpRequest", text))
         self.assertIn("prefers-reduced-motion", text)
         self.assertIn("could not be read", text)  # unreadable data shows an error line, never an empty page
+        self.assertIn("<th>Task</th>", text)  # a task in flight is a sentence: what it ports, its family, attempt, stage
+        self.assertNotIn("<th>Slot</th><th>Function</th>", text)
         pages = re.findall(r'data-page="([a-z]+)"', text)
         self.assertEqual(pages, ["overview", "progress", "slots", "models", "cost", "runs"])
         for page in pages:  # every page has its tab, and the router knows it

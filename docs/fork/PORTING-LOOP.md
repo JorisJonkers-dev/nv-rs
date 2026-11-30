@@ -590,10 +590,16 @@ figure, table and chart lives on one page only; the overview links each headline
 | --- | --- | --- |
 | Overview | accepted per hour (last hour, last day) and per day against 42/h and 1000/day; attempted per hour; accepted of attempted; slots running; cost reported. Also the day replay: accepted per hour growing over 30 s, with per-family countdowns of the functions left | worker logs, status files, cost ledger, checkout |
 | Progress | functions native (typed of hand-translated) and today against 1000, as two bars; accepted ports over time against the 1000-a-day line; every family in one chart (typed, accepted by the factory but not merged, remaining); one block per function the factory tried, by state: accepted, model wrong, waiting on a callee, timeout, infra, no model available, in flight, queued | worker logs, status files; `docs/media/fork-progress.json`; `port_tasks.family_progress` |
-| Slots | workers and their loop estimate; each task in flight (slot, function, family, stage, attempt n of N, route, elapsed, time in stage, RAM), marked past 15 min; machine memory and containers by slot | `WORK/status.json`, /proc, `docker stats` |
+| Slots | workers and their loop estimate; each task in flight as a sentence (the function it ports, family, attempt n of N, stage) with its route, elapsed time, time in stage and RAM, marked past 15 min; machine memory and containers by slot | `WORK/status.json`, /proc, `docker stats` |
 | Models | resolved functions per hour against dollars per resolved function (list price or reported), one point per route; one table per route with tries by outcome, success, median try, resolution rate, time to resolve, dollars and tokens per resolved function; pool health | worker logs, price table, health tables |
 | Cost | totals reported and at list price, per accepted function, allowance routes and reviews; per day; per route | cost ledger, else worker-log tries |
 | Runs | attempt outcomes by the hour each attempt ended; the family race (per family and hour, green when every finished port was accepted, red when one was not); benchmark runs | worker logs, benchmark logs |
+
+A function is shown by its name, with its address beside it in small type: the original's name from the engine map
+(`research/engine-map/engine_map.tsv`, such as `Interface::IsInMenuMode`), else the translation's Rust function name,
+else the address alone. Names are looked up when the page is built (cached with the family counts), and only the
+names of functions the page shows go into it. A task in flight reads as one sentence: "Port Interface::IsInMenuMode
+· interface · attempt 2 of 3 · verifying".
 
 A block is "waiting on a callee" when its last judged attempt was rejected with a line naming a function that is not
 translated yet (the family lab's `open function ...: not translated yet`).

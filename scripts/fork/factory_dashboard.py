@@ -191,16 +191,18 @@ def model_stats(records: list[Record]) -> list[dict[str, Any]]:
 
 
 def hour_starts(end: float, hours: int = HOURS) -> list[float]:
-    """The starts of the last `hours` whole hours, the last one the hour `end` falls in (a time on the hour starts
-    a new hour, so a task that ended exactly then is counted in it, never dropped)."""
-    top = (end // 3600 + 1) * 3600
-    return [top - (hours - i) * 3600 for i in range(hours)]
+    """The starts of the `hours` one-hour buckets of the window that ends at `end`: the same rolling window as the
+    header's "last 24 hours", so the replay and the header count the same ports."""
+    return [end - (hours - i) * 3600 for i in range(hours)]
 
 
 def bucket(starts: list[float], at: float) -> int | None:
-    if not starts or at < starts[0] or at >= starts[-1] + 3600:
+    """The bucket of a time: each one runs (start, start + 1 h], as the header's window does, so a task that ended
+    exactly at the window's end is in the last bucket and one that ended exactly at its start is outside."""
+    if not starts:
         return None
-    return int((at - starts[0]) // 3600)
+    index = -int(-(at - starts[0]) // 3600) - 1
+    return index if 0 <= index < len(starts) else None
 
 
 def replay_end(records: list[Record], now: float) -> float:
@@ -704,6 +706,45 @@ def families(repo: Path, progress: Callable[[Path], dict[str, dict[str, int]]] =
     return sorted(rows, key=lambda r: (-r["remaining"], r["family"]))
 
 
+PLACEHOLDER = re.compile(r"(?:fn|sub|fun|func|unk)_?[0-9a-f]{6,8}", re.IGNORECASE)  # a name that is only the address
+
+
+def function_names(repo: Path, scan: Callable[[Path], Any] = port_tasks.scan,
+                   rows: Callable[[Path], dict[str, tuple[int, str]]] = port_tasks.map_rows) -> dict[str, str]:
+    """Address -> the best name the checkout has for the function: the original's name from the engine map
+    (`Interface::IsInMenuMode`), else the translation's Rust function name; an address without either has none."""
+    names: dict[str, str] = {}
+    try:
+        _, translations = scan(repo)
+    except (OSError, ValueError):
+        translations = {}
+    for functions in cast(dict[str, list[Record]], translations).values():
+        for function in functions:
+            if not PLACEHOLDER.fullmatch(str(function["function"])):
+                names.setdefault(str(function["address"]), str(function["function"]))
+    try:
+        mapped = rows(repo)
+    except (OSError, ValueError):
+        mapped = {}
+    for address, (_, name) in mapped.items():
+        if name.strip() and not PLACEHOLDER.fullmatch(name.strip()):
+            names[address] = name.strip()
+    return names
+
+
+def named(data: dict[str, Any], names: dict[str, str]) -> dict[str, Any]:
+    """The page's data with a name beside every function address it shows (tasks in flight, blocks, replay events);
+    only the names in use go into the page."""
+    for task in cast(list[dict[str, Any]], data["slots"]["tasks"]):
+        task["name"] = names.get(str(task.get("address")))
+    for row in cast(list[dict[str, Any]], data["blocks"]["rows"]):
+        for cell in cast(list[dict[str, Any]], row["cells"]):
+            cell["nm"] = names.get(str(cell["a"]))
+    for event in cast(list[dict[str, Any]], data["replay"]["events"]):
+        event["name"] = names.get(str(event.get("address")))
+    return data
+
+
 def with_accepted(rows: list[dict[str, Any]] | None, records: list[Record]) -> list[dict[str, Any]] | None:
     """The family rows with the ports the logs accepted for each."""
     if rows is None:
@@ -775,10 +816,10 @@ def collect(works: list[Path], benches: list[Path], healths: list[Path], repo: P
             meminfo = None
     cached = family_cache if family_cache is not None else {}
     if "rows" not in cached or now - cached.get("at", 0) > 300:  # counting the checkout takes a second or two
-        cached.update(rows=families(repo), at=now)
-    return assemble(records, runs, flight, {**(meminfo or {}), **memory}, cached["rows"], overall(repo),
-                    [row for path in health_paths(works, healths) for row in health_rows(path, now)],
-                    bench_rows(benches), sources, prices, now, live, target)
+        cached.update(rows=families(repo), names=function_names(repo), at=now)
+    return named(assemble(records, runs, flight, {**(meminfo or {}), **memory}, cached["rows"], overall(repo),
+                          [row for path in health_paths(works, healths) for row in health_rows(path, now)],
+                          bench_rows(benches), sources, prices, now, live, target), cached.get("names") or {})
 
 
 def assemble(records: list[Record], runs: list[Record], flight: dict[str, Any], ram: dict[str, Any],
@@ -816,6 +857,13 @@ DEMO_ROUTES = (  # client, model, cost class, chance an answered try is accepted
     ("opencode", "mimo-v2.6-flash", "free", 0.22, 200, 640_000, 0.14),
     ("pi-free", "qwen3.8-flash", "free", 0.17, 180, 700_000, 0.12),
     ("claude", "claude-haiku-5-5", "subsidised", 0.32, 150, 1_600_000, 0.12))
+DEMO_CLASSES = {"interface": "Interface", "forms": "TESForm", "cell_refs": "TESObjectREFR", "extra_nodes": "ExtraDataList",
+                "pathing": "PathingRequest", "lights": "NiPointLight", "shader": "BSShaderProperty",
+                "dispatch": "TESMain", "crt": "CRT", "culling": "BSCullingProcess", "draw": "BSRenderer",
+                "ai_process": "MiddleHighProcess", "facegen": "BSFaceGenModel", "save": "BGSSaveGameManager"}
+DEMO_VERBS = ("Get", "Set", "Is", "Update", "Find", "Clear", "Has", "Reset", "Apply", "Load")
+DEMO_NOUNS = ("InMenuMode", "Count", "Flags", "Owner", "Bounds", "Target", "State", "Visible", "Parent", "Radius",
+              "Weight", "Handle", "Path", "Color", "Level")
 DEMO_PRICES = {"mimo-v2-6-flash": {"input": 0.1, "cached": 0.01, "output": 0.3, "source": "sample"},
                "qwen3-8-flash": {"input": 0.05, "cached": 0.005, "output": 0.2, "source": "sample"}}
 DEMO_STAGES = ("model", "model", "model", "waiting-model", "verify", "verify", "waiting-verify", "model", "setup",
@@ -887,7 +935,9 @@ def demo_inputs(now: float, seed: int = 7) -> dict[str, Any]:
                  ("glm-5.3-flash, 8 at once", 7, 8.4, 2.4, 8, "6b3ead3fe3193df0"),
                  ("claude-haiku-5-5 on the allowance, 8 at once", 8, 9.1, 2.9, 8, "47fda805ce1b7ed5"))]
     family_rows = [{"family": f, "typed": t, "remaining": r} for f, (t, r) in DEMO_FAMILIES.items()]
-    return {"records": records, "runs": runs, "flight": flight, "ram": ram, "family_rows": family_rows,
+    names = {a: f"{DEMO_CLASSES[f]}::{rng.choice(DEMO_VERBS)}{rng.choice(DEMO_NOUNS)}" for a, f in tried
+             if rng.random() < 0.9}  # a few keep only their address, as functions the map does not name
+    return {"names": names, "records": records, "runs": runs, "flight": flight, "ram": ram, "family_rows": family_rows,
             "native": {"typed": 3586, "total": 47733, "source": "sample"}, "health": health, "bench": bench,
             "sources": [{"label": "sample data", "records": len(records), "ledger": len(runs), "status": True}],
             "prices": prices}
@@ -979,8 +1029,9 @@ def demo_status(rng: random.Random, label: str, now: float, tasks: list[tuple[st
 def demo(now: float, seed: int = 7) -> dict[str, Any]:
     """The page's data for the sample factory."""
     data = demo_inputs(now, seed)
-    return assemble(data["records"], data["runs"], data["flight"], data["ram"], data["family_rows"], data["native"],
-                    data["health"], data["bench"], data["sources"], data["prices"], now, live=True, sample=True)
+    return named(assemble(data["records"], data["runs"], data["flight"], data["ram"], data["family_rows"],
+                          data["native"], data["health"], data["bench"], data["sources"], data["prices"], now,
+                          live=True, sample=True), data["names"])
 
 
 def render(data: dict[str, Any], refresh: int | None = None, template: Path = TEMPLATE) -> str:
