@@ -578,7 +578,7 @@ python3 -I scripts/fork/factory_dashboard.py build --demo --out demo.html    # s
 ```
 
 `--demo` draws the page from a made-up factory instead of files: seeded, so every build is the same. It shows three
-days with a rising rate, three workers with twelve tasks in flight, four routes (pi-auto's free DeepSeek, pi-vibe's DeepSeek and GLM, and
+days with a rising rate, three workers with twelve tasks in flight, four routes (pi-free's free DeepSeek, pi-vibe's DeepSeek and GLM, and
 Haiku on the claude allowance) with tokens and costs, parked routes,
 about 150 tried functions in fourteen families, and benchmark rows. It goes through the same aggregation as real data,
 and the navbar and footer mark it "Sample data"; it never reads a work directory. The page takes the look of Raul's

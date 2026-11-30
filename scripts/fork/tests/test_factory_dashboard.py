@@ -503,7 +503,7 @@ class Demo(unittest.TestCase):
         self.assertEqual((len(data["slots"]["tasks"]), len(data["slots"]["workers"])), (12, 3))
         self.assertTrue(all(t["rss_gb"] for t in data["slots"]["tasks"] if t["stage"] != "queued"))
         routes = {m["route"] for m in data["models"]}
-        self.assertEqual(routes, {"pi-auto:auto/deepseek-v4.1-flash", "pi-vibe:deepseek-v4.1-flash",
+        self.assertEqual(routes, {"pi-free:free/deepseek-v4.1-flash", "pi-vibe:deepseek-v4.1-flash",
                                   "pi-vibe:glm-5.3-flash", "claude:claude-haiku-5-5"})  # no OpenCode Go route
         self.assertTrue(all(m["per_resolved_estimated"] is not None and m["resolved"] for m in data["models"]))
         self.assertTrue(any(h["parked"] for h in data["health"]))

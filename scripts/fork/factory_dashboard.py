@@ -851,7 +851,7 @@ DEMO_FAMILIES = {"interface": (719, 275), "forms": (561, 322), "cell_refs": (666
                  "crt": (61, 431), "culling": (28, 334), "draw": (43, 308), "ai_process": (72, 15),
                  "facegen": (14, 252), "save": (6, 123)}
 DEMO_ROUTES = (  # client, model, cost class, chance an answered try is accepted, seconds, tokens in, share of runs
-    ("pi-auto", "auto/deepseek-v4.1-flash", "free", 0.38, 240, 520_000, 0.40),  # the factory's own routes, no
+    ("pi-free", "free/deepseek-v4.1-flash", "free", 0.38, 240, 520_000, 0.40),  # the factory's own routes, no
     ("pi-vibe", "deepseek-v4.1-flash", "subsidised", 0.34, 260, 560_000, 0.22),  # OpenCode Go (that is the
     ("pi-vibe", "glm-5.3-flash", "subsidised", 0.26, 300, 900_000, 0.20),        # opencode harness's)
     ("claude", "claude-haiku-5-5", "subsidised", 0.30, 150, 1_600_000, 0.18))
@@ -911,7 +911,7 @@ def demo_inputs(now: float, seed: int = 7) -> dict[str, Any]:
     health = [{"route": "pi-vibe:glm-5.3-flash", "client": "pi-vibe", "class": "model-unavailable",
                "reason": "429: No deployments available for selected model, try again in 3600 seconds", "strikes": 4,
                "until": now + 2400, "parked": True, "source": "sample"},
-              {"route": "auto/deepseek-v4.1-flash", "client": "pi-auto", "class": "model-unavailable",
+              {"route": "free/deepseek-v4.1-flash", "client": "pi-free", "class": "model-unavailable",
                "reason": "402: Free plan limit: 100 requests per UTC day, all used", "strikes": 2,
                "until": now + 900, "parked": True, "source": "sample"},
               {"route": "pi-vibe:deepseek-v4.1-flash", "client": "pi-vibe", "class": "model-timeout",
@@ -925,7 +925,7 @@ def demo_inputs(now: float, seed: int = 7) -> dict[str, Any]:
               "attempted_per_hour": aph, "functions_per_hour": fph, "n_impl": n, "prompt": prompt,
               "cost_per_function": None, "span_seconds": 5400.0, "rate_basis": "wall span", "log": "sample"}
              for label, correct, aph, fph, n, prompt in (
-                 ("auto/deepseek-v4.1-flash, free route first, 10 at once", 9, 11.2, 4.0, 10, "6b3ead3fe3193df0"),
+                 ("free/deepseek-v4.1-flash, free route first, 10 at once", 9, 11.2, 4.0, 10, "6b3ead3fe3193df0"),
                  ("glm-5.3-flash, 8 at once", 7, 8.4, 2.4, 8, "6b3ead3fe3193df0"),
                  ("claude-haiku-5-5 on the allowance, 8 at once", 8, 9.1, 2.9, 8, "47fda805ce1b7ed5"))]
     family_rows = [{"family": f, "typed": t, "remaining": r} for f, (t, r) in DEMO_FAMILIES.items()]
