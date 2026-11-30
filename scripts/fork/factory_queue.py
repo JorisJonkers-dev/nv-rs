@@ -416,16 +416,17 @@ def typed_call_forms(root: Path) -> str:
 
 
 # The verifier builds with `clippy -D warnings`. These are the mistakes that failed most attempts of the second full
-# benchmark (28 of 55 wrong attempts were build or lint errors): mismatched types, names that do not exist, items a
+# benchmark (28 of 53 wrong attempts were build or lint errors): mismatched types, names that do not exist, items a
 # change left unused, and casts or conversions to the type a value already has.
 COMPILE_RULES = (
     "The verifier builds the crate and its suite with `clippy -D warnings`, so the change must compile without one "
     "warning: keep the ported function's signature exactly as it is (the suite and the rest of the crate call it); "
     "give each new test the argument and return types the function has; call only functions, constants and imports "
     "that exist (look each one up before you use it, and add a callee you need with its own `// Typed from` marker); "
-    "remove every import, function and constant your change leaves unused; never cast or convert a value to the type "
-    "it already has (`x as u32` of a `u32`, `.into()` to the same type); keep private items private and define "
-    "each name once.")
+    "remove every import you added or your change leaves unused, and every function or constant you added that "
+    "nothing calls; leave existing functions and constants in place even when your port stops calling them "
+    "(deleting one fails `scope-deletion`); never cast or convert a value to the type it already has (`x as u32` "
+    "of a `u32`, `.into()` to the same type); keep private items private and define each name once.")
 
 
 def implementer_prompt(root: Path, family: str, feedback: list[str] | None = None) -> str:
