@@ -434,6 +434,9 @@ def implementer_prompt(root: Path, family: str, feedback: list[str] | None = Non
     """What an implementer is given for one family: the rules, the frozen harness excerpt, an example, the forms."""
     parts = [
         f"Port the `{family}` family. Edit only crates/engine-typed/src and its typed_* suite.",
+        (f"Add the tests to the family's own suite, crates/engine/tests/typed_{family}.rs: a new file under "
+         "crates/engine/tests (a draft or a second suite) fails the `components` rule, and editing "
+         ".fork/components.toml to register one is outside the change."),
         "Check your work with `python3 -I scripts/fork/port_check.py " + family + " --static` until it passes.",
         "Never run cargo: compiling belongs to the verifier, which sends back one line per failed rule.",
         ("Change only the function you are porting (its `// Typed from` marker and body) and add its tests: deleting or "

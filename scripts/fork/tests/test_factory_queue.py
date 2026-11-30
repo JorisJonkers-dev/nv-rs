@@ -361,6 +361,7 @@ class Prompt(Base):
         self.assertIn("port_check.py fx --static", prompt)
         self.assertIn("Never run cargo", prompt)
         self.assertIn("scope-deletion", prompt)
+        self.assertIn("crates/engine/tests/typed_fx.rs: a new file under crates/engine/tests", prompt)
         self.assertIn("clippy -D warnings", prompt)  # the build and lint rules the model broke most
         for rule in ("keep the ported function's signature", "remove every import you added or your change leaves unused",
                      "leave existing functions and constants in place",
