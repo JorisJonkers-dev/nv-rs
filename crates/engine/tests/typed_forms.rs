@@ -6919,23 +6919,6 @@ const OB_PAIRS: &[u32] = &[
 const OB_COMPONENTS: &[u32] = &[0, 0x0003_0007, 0xfff0_0010, 0x1234_edcb, 0x0000_6000];
 
 #[test]
-fn ob_bound_size() {
-    Diff::new(entry!(0x0050_ebf0, object::bound_size(u32) -> f32))
-        .ob_root()
-        .inputs(&[
-            Input::Of(OB_PAIRS),
-            Input::Of(OB_PAIRS),
-            Input::Of(OB_PAIRS),
-        ])
-        .setup(|e, case| {
-            ob_world(e);
-            vec![ob_box(e, [case.word(0), case.word(1), case.word(2)])]
-        })
-        .run()
-        .assert_same();
-}
-
-#[test]
 fn ob_point_difference() {
     Diff::new(entry!(0x0050_ec30, object::point_difference(u32, u32, u32) -> u32))
         .ob()

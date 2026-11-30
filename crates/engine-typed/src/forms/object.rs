@@ -429,23 +429,8 @@ pub fn bound_max_as_floats(e: &mut Engine, this: u32, result: u32) -> u32 {
 }
 
 // Typed from 0050ebf0
-/// `TESBoundObject::GetBoundSize` (Xbox PDB): the length of `minimum - maximum` (a point in a
-/// temporary), times 0.5, stored as a float.
 pub fn bound_size(e: &mut Engine, this: u32) -> f32 {
-    let length = e.with_stack(6, |e, difference| {
-        let difference = typed_call!(
-            FAMILY,
-            0x0050_ec30,
-            point_difference(
-                e,
-                at(this, BOUND_MIN),
-                difference.addr(),
-                at(this, BOUND_MAX)
-            )
-        );
-        typed_call!(FAMILY, 0x0050_ec80, point_length(e, difference))
-    });
-    as_float(length * HALF)
+    todo!("port 0050ebf0")
 }
 
 // Typed from 0050ec30
