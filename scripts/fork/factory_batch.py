@@ -26,7 +26,8 @@ family all append to the same suite file, so merging the branches one by one con
    clippy -D warnings on the touched crates, rustfmt and the family's whole differential suite), with `--full`
    (changed-line coverage and the quality scans) when the build daemon's cargo has `llvm-cov`. The review rules of
    `--full` are not judged here: the batch's reviews happen on the pull request. A failing line is traced with
-   `git blame` to the port that wrote it (or to the only port that touched the file); those ports are dropped and
+   `git blame` to the port that wrote it (a line of the base is no port's; the only port that touched the file stands in
+   only where blame cannot say); those ports are dropped and
    the batch is built again without them, up to `--rounds` times. A failure no port can be blamed for fails the
    batch, and nothing is dropped. Every check waits while the factory worker's loop estimate (its status file) plus
    one verify (VERIFY_PEAK_GB) would pass its budget, or the machine has less than that plus RESERVE_GB free.
@@ -34,7 +35,8 @@ family all append to the same suite file, so merging the branches one by one con
    functions`, every function by its engine-map name and address, the checks with their results, the mechanical
    conflict resolutions and the dropped ports. It refuses while another factory batch pull request is open. It never
    merges. `--dry-run` prints the title, labels and body instead.
-4. `forget NAME` gives a batch's ports back to `plan` (a batch that will not be opened).
+4. `forget NAME` gives a batch's ports back to `plan` (a batch that will not be opened; refused once it has
+   its pull request).
 
 The checks use the build daemon variables of the worker's own environment file (`--env-file`, read, never written).
 Exit status: 0 done; 1 nothing to do (plan: too few functions; build: the batch failed or emptied; pr: refused);
@@ -45,6 +47,7 @@ import json
 import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import time
@@ -70,6 +73,9 @@ POLL = 30.0
 IGNORED_RULES = frozenset({"review", "review-absent"})  # the batch's reviews are on the pull request
 NO_ROOM = 3
 TAIL = 600
+NOTHING = "the port changes nothing"
+ALREADY = "its change is already on the base"
+NOT_REQUEUED = frozenset({NOTHING, ALREADY})  # a retry would give the same: they do not go back to the worker
 ADDRESS = re.compile(r"^[0-9a-f]{8}$")
 TYPED = re.compile(r"Typed from ([0-9a-f]{8})")
 
@@ -90,16 +96,21 @@ def sh(argv: list[Any], cwd: str | Path | None = None, env: dict[str, str] | Non
        timeout: float | None = None) -> tuple[int, str]:
     """(exit status, combined output) of one command; a missing program is 127, a timeout 124."""
     try:
-        done = subprocess.run([str(a) for a in argv], cwd=None if cwd is None else str(cwd), env=env, text=True,
-                              errors="replace", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,
-                              timeout=timeout)
-    except subprocess.TimeoutExpired as exc:
-        out = exc.stdout
-        text = out.decode(errors="replace") if isinstance(out, bytes) else (out or "")
-        return 124, text
+        child = subprocess.Popen([str(a) for a in argv], cwd=None if cwd is None else str(cwd), env=env, text=True,
+                                 errors="replace", stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                 start_new_session=True)
     except OSError as exc:
         return 127, f"{argv[0]}: {exc}"
-    return done.returncode, done.stdout
+    try:
+        out, _ = child.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(child.pid, signal.SIGKILL)  # the whole group: a daemon's cargo and its children too
+        except ProcessLookupError:
+            pass
+        out, _ = child.communicate()
+        return 124, out or ""
+    return child.returncode, out
 
 
 def git(cwd: Path, *args: str, runner: Runner = sh) -> str:
@@ -353,12 +364,12 @@ def merge_file(worktree: Path, port: Port, path: str, binary: bool, runner: Runn
 def apply_port(worktree: Path, port: Port, runner: Runner = sh) -> str | None:
     """Apply one port onto the batch and commit it; why it cannot be applied (the batch is left as it was) or None.
     Sets the port's `files`, `commit` and `resolved` (files whose conflicts were resolved by keeping both)."""
-    rows = git(worktree, "diff", "--numstat", "--no-renames", port["base"], port["branch"], runner=runner)
-    changes = [(row.split("\t", 2)[2], row.startswith("-\t-\t")) for row in rows.splitlines() if row.count("\t") >= 2]
+    rows = git(worktree, "diff", "--numstat", "-z", "--no-renames", port["base"], port["branch"], runner=runner)
+    changes = [(row.split("\t", 2)[2], row.startswith("-\t-\t")) for row in rows.split("\0") if row.count("\t") >= 2]
     resolved_in: list[str] = []
     port["files"], port["resolved"] = [path for path, _ in changes], resolved_in
     if not changes:
-        return "the port changes nothing"
+        return NOTHING
     for path, binary in changes:
         why, resolved = merge_file(worktree, port, path, binary, runner)
         if why:
@@ -368,7 +379,7 @@ def apply_port(worktree: Path, port: Port, runner: Runner = sh) -> str | None:
         if resolved:
             resolved_in.append(path)
     if runner(["git", "diff", "--cached", "--quiet"], cwd=worktree)[0] == 0:
-        return "its change is already on the base"
+        return ALREADY
     message = f"feat(engine-typed): native {port.get('name') or port['address']} ({port['address']})"
     body = f"Family {port['family']}, port branch {port['branch']}."
     if resolved_in:
@@ -408,7 +419,7 @@ def alive(pid: int) -> bool:
 
 def no_room(status: Path, need: float, is_alive: Callable[[int], bool] = alive,
             free: Callable[[], float] = factory_worker.available_gb) -> str | None:
-    """Why a check of `need` GB may not start now, or None. The factory worker's loop estimate plus `need` must stay
+    """Why a check of `need` GB may not start now, or None (free memory that cannot be read counts as none). The factory worker's loop estimate plus `need` must stay
     within its budget while it runs, and the machine must keep RESERVE_GB free beyond `need`."""
     data = read_json(status, None)
     if isinstance(data, dict):
@@ -417,7 +428,7 @@ def no_room(status: Path, need: float, is_alive: Callable[[int], bool] = alive,
         if is_alive(int(worker.get("pid") or 0)) and loop + need > budget:
             return f"the factory worker holds {loop:g} GB of its {budget:g} GB budget"
     available = free()
-    if 0 < available < need + factory_worker.RESERVE_GB:
+    if available < need + factory_worker.RESERVE_GB:
         return f"{available:.1f} GB free, a check needs {need + factory_worker.RESERVE_GB:g}"
     return None
 
@@ -463,16 +474,39 @@ def check_family(worktree: Path, family: str, base: str, addresses: list[str], f
 
 
 def blame(worktree: Path, finding: dict[str, Any], ports: list[Port], runner: Runner = sh) -> Port | None:
-    """The port a failing line came from: `git blame` of the line, else the only port that touched the file."""
+    """The port a failing line came from: `git blame` of the line. A line blame gives to the base, or to no port, is
+    nobody's (None). Only when there is no line, or blame itself fails, the only port that touched the file."""
     path, line = str(finding.get("file") or ""), int(finding.get("line") or 0)
     if path and line > 0:
         code, out = runner(["git", "blame", "--porcelain", "-L", f"{line},{line}", "HEAD", "--", path], cwd=worktree)
-        commit = out.split(" ", 1)[0] if code == 0 else ""
-        for port in ports:
-            if port.get("commit") == commit:
-                return port
+        if code == 0:
+            commit = out.split(" ", 1)[0]
+            return next((port for port in ports if port.get("commit") == commit), None)
     touching = [port for port in ports if path in port.get("files", [])]
     return touching[0] if len(touching) == 1 else None
+
+
+def counted(verdict: dict[str, Any]) -> list[dict[str, Any]]:
+    """The failures of a verdict that count here: not the review rules."""
+    return [f for f in cast(list[dict[str, Any]], verdict["failures"]) if f.get("rule") not in IGNORED_RULES]
+
+
+def inconsistent(result: Record) -> str | None:
+    """Why a verdict with no counted failure still is no pass, or None. The gate's contract (port_check.verdict): pass
+    is `no failures at all`, a check is ok when it found none, the exit status is 0 exactly when it passes. Only the
+    review rules, which are judged on the pull request, may fail a batch's gate."""
+    verdict = cast(dict[str, Any], result["verdict"])
+    if counted(verdict):
+        return None
+    failed = [str(c.get("id")) for c in cast(list[dict[str, Any]], verdict.get("checks") or [])
+              if c.get("id") != "review" and not c.get("ok", True)]
+    if failed:
+        return f"checks {', '.join(failed)} failed with no failure to blame"
+    if verdict["failures"] == [] and not verdict["pass"]:
+        return "the verdict is no pass and lists no failure"
+    if (result["exit"] == 0) != verdict["pass"]:
+        return f"exit {result['exit']} does not match the verdict (pass {verdict['pass']})"
+    return None
 
 
 def judge(worktree: Path, results: list[Record], ports: list[Port], runner: Runner = sh
@@ -485,9 +519,10 @@ def judge(worktree: Path, results: list[Record], ports: list[Port], runner: Runn
         if verdict is None:
             orphans.append(f"{result['family']}: the gate gave no verdict (exit {result['exit']}): {result['tail']}")
             continue
-        for finding in cast(list[dict[str, Any]], verdict["failures"]):
-            if finding.get("rule") in IGNORED_RULES:
-                continue
+        odd = inconsistent(result)
+        if odd:
+            orphans.append(f"{result['family']}: {odd}")
+        for finding in counted(verdict):
             where = f"{finding.get('rule')} {finding.get('file')}:{finding.get('line')}"
             what = f"{where}: {str(finding.get('message', ''))[:300]}"
             port = blame(worktree, finding, ports, runner)
@@ -505,9 +540,9 @@ def summary(result: Record) -> Record:
     if verdict is None:
         out.update({"pass": False, "tail": result["tail"]})
         return out
-    failures = [f for f in cast(list[dict[str, Any]], verdict["failures"]) if f.get("rule") not in IGNORED_RULES]
+    failures = counted(verdict)
     checks = [c for c in cast(list[dict[str, Any]], verdict.get("checks") or []) if c.get("id") != "review"]
-    out.update({"pass": not failures, "checks": checks, "failures": failures[:20]})
+    out.update({"pass": not failures and inconsistent(result) is None, "checks": checks, "failures": failures[:20]})
     return out
 
 
@@ -516,6 +551,8 @@ def requeue_rows(dropped: list[Record], tasks: Path) -> list[Record]:
     rows = {str(row.get("address")): row for row in read_lines(tasks)} if dropped else {}
     out: list[Record] = []
     for drop in dropped:
+        if drop["reason"] in NOT_REQUEUED:
+            continue
         row = dict(rows.get(drop["address"]) or {"address": drop["address"], "family": drop["family"]})
         row["requeued"] = drop["reason"]
         out.append(row)
@@ -738,10 +775,15 @@ def pr(state: Path, repo: Path, name: str | None, slug: str, assignee: str, part
 def forget(state: Path, name: str) -> int:
     """Give a batch's ports back to `plan`; the number given back."""
     taken = batched(state)
+    opened = {str(row["pr"]) for row in taken.values() if row.get("batch") == name and row.get("pr")}
+    record = read_json(state / "batches" / f"{name}.json", None)
+    if isinstance(record, dict) and cast(Record, record).get("pr"):
+        opened.add(str(cast(Record, record)["pr"]))
+    if opened:
+        raise BatchError(f"batch {name} has its pull request ({', '.join(sorted(opened))}): close it first")
     kept = {branch: row for branch, row in taken.items() if row.get("batch") != name}
     write_json(state / "batched.json", kept)
     record_path = state / "batches" / f"{name}.json"
-    record = read_json(record_path, None)
     if isinstance(record, dict):
         cast(Record, record)["status"] = "forgotten"
         write_json(record_path, record)

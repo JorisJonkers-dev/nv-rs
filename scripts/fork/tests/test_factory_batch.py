@@ -7,9 +7,11 @@ Real git on temporary repositories with a local bare remote; the gate, the build
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr
 from pathlib import Path
@@ -360,6 +362,76 @@ class BuildTest(Repo):
         runner = Fake()
         self.assertIs(fb.blame(Path(self.tmp.name), {"file": "a.rs", "line": 0}, [port], runner), port)
         self.assertIsNone(fb.blame(Path(self.tmp.name), {"file": "b.rs", "line": 3}, [port], runner))
+        failing = lambda argv, cwd=None: (128, "fatal")  # blame itself fails: the file's only port stands in
+        self.assertIs(fb.blame(Path(self.tmp.name), {"file": "a.rs", "line": 3}, [port], failing), port)
+
+    def test_a_base_line_blames_nobody(self) -> None:
+        one = self.port("00a00010", appends={SUITE: case("ten", "00a00010")})
+        self.plan(one)
+        record = self.build()
+        # line 1 of the suite is the base's; the only port touching the file must not take the blame for it
+        finding = {"rule": "clippy", "file": SUITE, "line": 1, "message": "base"}
+        self.assertIsNone(fb.blame(self.worktree(record), finding, record["ports"]))
+        added = {"rule": "diff", "file": SUITE, "line": 4, "message": "port"}
+        self.assertIs(fb.blame(self.worktree(record), added, record["ports"]), record["ports"][0])
+
+    def test_a_failing_gate_without_failure_rows_fails_the_batch(self) -> None:
+        cases = {
+            "pass false": {"pass": False, "failures": [], "checks": []},
+            "failed check": {"pass": True, "failures": [], "checks": [{"id": "fmt", "ok": False}]},
+            "exit mismatch": {"pass": True, "failures": [], "checks": [], "exit": 1},
+            "exit mismatch pass false": {"pass": False, "failures": [{"rule": "review", "file": "x", "line": 1}],
+                                         "checks": [], "exit": 0},
+        }
+        for label, verdict in cases.items():
+            with self.subTest(label):
+                shutil.rmtree(self.state, ignore_errors=True)
+                record = self.port("00a00010", appends={SUITE: case("ten", "00a00010")})
+                fb.plan([self.log(record)], self.state, self.repo, "origin/fork", 1, 100, now=1796000000.0 + len(label))
+                code = verdict.pop("exit", None)
+
+                def gate(w: Path, f: str, a: list[str], v: dict[str, Any] = verdict) -> dict[str, Any]:
+                    return v
+                fake = Fake(gate)
+                if code is not None:
+                    inner = fake.__call__
+
+                    def odd(argv: list[Any], cwd: Any = None, env: Any = None, timeout: Any = None,
+                            inner: Any = inner, code: int = code) -> tuple[int, str]:
+                        return (code, inner(argv, cwd, env, timeout)[1]) if "port_check.py" in " ".join(
+                            map(str, argv)) else inner(argv, cwd, env, timeout)
+                    fake = odd  # type: ignore[assignment]
+                record = self.build(fake, coverage=False)
+                self.assertEqual((record["status"], record["dropped"]), ("failed", []), label)
+                self.assertFalse(record["rounds"][0]["checks"][0]["pass"], label)
+                self.assertEqual(len(record["rounds"][0]["unblamed"]), 1, label)
+                self.assertEqual(fb.batched(self.state), {})
+
+    def test_review_failures_alone_are_no_failure(self) -> None:
+        self.plan(self.port("00a00010", appends={SUITE: case("ten", "00a00010")}))
+        verdict = {"pass": False, "failures": [{"rule": "review-absent", "file": ".", "line": 1}],
+                   "checks": [{"id": "fmt", "ok": True}, {"id": "review", "ok": False}]}
+        self.assertEqual(self.build(Fake(lambda w, f, a: verdict), coverage=False)["status"], "ready")
+
+    def test_nothing_to_retry_is_not_requeued(self) -> None:
+        empty = self.port("00a00010")
+        twin = self.port("00a00020", appends={SUITE: case("twenty", "00a00020")})
+        same = self.port("00a00030", appends={SUITE: case("twenty", "00a00020")})
+        self.plan(empty, twin, same)
+        record = self.build()
+        reasons = {d["address"]: d["reason"] for d in record["dropped"]}
+        self.assertEqual(reasons, {"00a00010": fb.NOTHING, "00a00030": fb.ALREADY})
+        self.assertEqual(record["status"], "ready")
+        self.assertEqual(fb.read_lines(self.state / "requeue.jsonl"), [])
+        self.assertEqual({r["address"] for r in fb.read_lines(self.state / "dropped.jsonl")}, {"00a00010", "00a00030"})
+
+    def test_paths_with_odd_characters(self) -> None:
+        name = 'crates/engine-typed/src/caf\u00e9 "x".rs'
+        self.plan(self.port("00a00010", edits={name: "pub fn odd() {}\n"}))
+        record = self.build(coverage=False)
+        self.assertEqual(record["status"], "ready")
+        self.assertEqual(record["ports"][0]["files"], [name])
+        self.assertTrue((self.worktree(record) / name).is_file())
 
 
 class BudgetTest(unittest.TestCase):
@@ -378,7 +450,7 @@ class BudgetTest(unittest.TestCase):
         self.status.write_text(json.dumps({"pid": 42, "loop_gb": 30.0}))
         self.assertIsNone(fb.no_room(self.status, 8.5, lambda pid: True, free))
         self.assertEqual(fb.no_room(self.status, 8.5, lambda pid: True, lambda: 10.0), "10.0 GB free, a check needs 14.5")
-        self.assertIsNone(fb.no_room(self.status, 8.5, lambda pid: True, lambda: 0.0))  # unreadable: the budget decides
+        self.assertIn("0.0 GB free", fb.no_room(self.status, 8.5, lambda pid: True, lambda: 0.0) or "")  # none, or unreadable
 
     def test_alive(self) -> None:
         self.assertTrue(fb.alive(os.getpid()))
@@ -466,6 +538,21 @@ class PrTest(Repo):
         self.assertEqual(fb.read_json(self.state / "batches" / f"{record['name']}.json", {})["status"], "forgotten")
         self.assertEqual(fb.forget(self.state, "unknown"), 0)
 
+    def test_forget_refuses_a_batch_with_its_pull_request(self) -> None:
+        record = self.ready()
+        path = self.state / "batches" / f"{record['name']}.json"
+        path.write_text(json.dumps({**record, "pr": "https://example.test/pull/1"}))
+        with self.assertRaisesRegex(fb.BatchError, "has its pull request"):
+            fb.forget(self.state, record["name"])
+        self.assertEqual(len(fb.batched(self.state)), 2)
+        path.write_text(json.dumps(record))
+        taken = fb.batched(self.state)
+        for row in taken.values():
+            row["pr"] = "https://example.test/pull/2"
+        fb.write_json(self.state / "batched.json", taken)
+        with self.assertRaisesRegex(fb.BatchError, "pull/2"):
+            fb.forget(self.state, record["name"])
+
     def test_title(self) -> None:
         def ports(*families: str) -> list[dict[str, str]]:
             return [{"family": f} for f in families]
@@ -527,8 +614,28 @@ class ShTest(unittest.TestCase):
         self.assertEqual(fb.sh(["true"]), (0, ""))
         self.assertEqual(fb.sh(["sh", "-c", "echo hi; sleep 5"], timeout=0.5)[0], 124)
         self.assertEqual(fb.sh(["/nonexistent/program"])[0], 127)
-        with mock.patch.object(fb.subprocess, "run", side_effect=subprocess.TimeoutExpired("x", 1, output="o")):
-            self.assertEqual(fb.sh(["x"]), (124, "o"))
+
+    def test_timeout_kills_the_whole_group(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pid_file = Path(tmp) / "grandchild"
+            code, _ = fb.sh(["sh", "-c", f"sleep 30 & echo $! > {pid_file}; wait"], timeout=1)
+            self.assertEqual(code, 124)
+            pid = int(pid_file.read_text())
+            for _ in range(50):
+                if not fb.alive(pid):
+                    break
+                time.sleep(0.1)
+            try:
+                os.waitpid(pid, os.WNOHANG)
+            except ChildProcessError:
+                pass
+            self.assertFalse(fb.alive(pid))
+
+    def test_timeout_when_the_group_is_gone(self) -> None:
+        with mock.patch.object(fb.os, "killpg", side_effect=ProcessLookupError):
+            self.assertEqual(fb.sh(["sh", "-c", "sleep 1"], timeout=0.2)[0], 124)
+
+    def test_git_error(self) -> None:
         with self.assertRaises(fb.BatchError):
             fb.git(Path("/"), "rev-parse", "--verify", "nothing-here")
 
