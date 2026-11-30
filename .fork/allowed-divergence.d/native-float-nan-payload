@@ -15,3 +15,15 @@ crates/engine-typed/src/pathing/point.rs  # native float maths gives the x87's N
 crates/engine-typed/src/pathing/pov.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009); drop when upstream does the same
 crates/engine-typed/src/pathing/search.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009); drop when upstream does the same
 crates/engine-typed/src/scene_node/node.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/anim_keys/float_keys.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/anim_keys/pos_keys.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/anim_keys/quaternion.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/anim_keys/rot_keys.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/animation/blend.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/animation/blend_float.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/animation/controllers.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/animation/interp.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/animation/sequence.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/animation/weights.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/culling/particles.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/scene_node/visible.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009); drop when upstream does the same

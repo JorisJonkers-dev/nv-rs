@@ -569,7 +569,7 @@ python3 -I scripts/fork/cost_ledger.py summary --ledger WORK/cost-ledger.jsonl
 ### The progress page
 
 `scripts/fork/factory_dashboard.py` turns the factory's own files into one self-contained HTML page: data as JSON, CSS
-and script inline, no fetch and no external font. It reads light and dark and works at phone width.
+and script inline, no fetch and no external font. It is dark only, like Raul's Toolbox site, and works at phone width.
 
 ```sh
 python3 -I scripts/fork/factory_dashboard.py build --work WORK [--work WORK2] [--bench-log LOG] --out page.html

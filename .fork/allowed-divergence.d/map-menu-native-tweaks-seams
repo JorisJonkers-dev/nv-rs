@@ -1,0 +1,2 @@
+crates/engine-typed/src/interface/map_menu_p3.rs  # lStewieAl's Tweaks' rows S0208 and S0182 in the native UpdatePlayingSounds, as the translation has them (the fork keeps Tweaks built in)
+crates/engine/tests/typed_interface.rs  # the differential test of the native UpdatePlayingSounds with Tweaks' rows S0208 and S0182 on

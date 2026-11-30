@@ -1,3 +1,1 @@
-crates/engine/tests/typed_ai_middle_low_process.rs  # clippy allow on a test with an always-true comparison; upstream does not run clippy on tests
-crates/engine/tests/typed_ai_process.rs  # clippy allow on a helper nothing calls (upstream defines it and does not use it either)
-crates/engine/tests/typed_ai_low_process.rs  # an unused closure binding renamed with an underscore
+crates/engine/tests/typed_pathing.rs  # dead_code allow on a test helper nothing calls (upstream defines it and does not use it either)
