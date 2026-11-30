@@ -255,6 +255,7 @@ footer{max-width:1264px;margin:0 auto;color:var(--dim);font-size:.84rem;padding:
     <div class="fh"><div><h2 class="ft">Family race</h2><p class="fs">One row per family, one cell per hour: green when every port that finished in it was accepted, red when one was not (hover for counts). Stamped when a family has no function left.</p></div></div>
     <div class="race" id="race"></div>
   </section>
+  <section class="fig"><div class="fh"><div><h2 class="ft" id="every-title">Every run</h2><p class="fs">Every work directory the factory registered, newest first, kept across runs and restarts. The headline, the progress page and the charts above count production runs only; benchmarks and trials are listed here. Models and cost count every run.</p></div></div><div class="scroll" id="every"></div></section>
   <section class="fig" id="bench-sec"><div class="fh"><div><h2 class="ft">Benchmark runs</h2></div></div><div class="scroll" id="bench"></div></section>
 </div>
 
@@ -305,7 +306,7 @@ const stale = D.generated - end > 3600;
 $('ov-title').textContent = stale ? 'No port finished in the last 24 hours' : `${plural(T.day?.accepted || 0, 'port', 'ports')} accepted in the last 24 hours`;
 $('ov-lede').innerHTML = stale
   ? `Over the whole log the factory accepted <b>${fmt(T.span?.accepted_per_hour, 1)}</b> an hour against <b>${fmt(target)}</b>; the replay shows the last day with work, up to ${esc(hm(end))}.`
-  : `That is <b>${fmt(T.per_day)}</b> a day at this rate, against a target of <b>${fmt(D.target_per_day)}</b>. Each card opens the page with its detail.`;
+  : `That is <b>${fmt(T.per_day)}</b> a day at this rate, against a target of <b>${fmt(D.target_per_day)}</b>. Production runs only; benchmarks and trials are on <a href="#runs">Runs</a>. Each card opens the page with its detail.`;
 const rateChip = v => below(v) ? chip(`target ${fmt(target)} / h`, 'bad') : chip('on target', 'good');
 $('ov-figs').innerHTML = [
   kpi('progress', 'accepted / hour · last hour', fmt(T.hour?.accepted_per_hour, 1), rateChip(T.hour?.accepted_per_hour), true),
@@ -328,8 +329,8 @@ function drawChart() {
   let s = '<defs><linearGradient id="gb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3DD6C6"/><stop offset="1" stop-color="#1FA99C"/></linearGradient></defs>';
   ticks(top, 4).forEach(v => { s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="#242B34"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`; });
   shown.forEach((v, i) => {
-    const landedHere = R.events.filter(e => e.t > H[i] && e.t <= H[i] + 3600).map(e => esc(fnText(e.name, e.address)));
-    const x = m.l + i * bw + 1.5, w = Math.max(bw - 3, 1), tip = `${esc(hm(H[i]))}–${esc(hm(H[i] + 3600))}\n${R.accepted[i]} accepted of ${R.attempted[i]} attempted${landedHere.length ? '\n' + landedHere.slice(0, 5).join('\n') + (landedHere.length > 5 ? `\n… ${landedHere.length - 5} more` : '') : ''}`;
+    const landedHere = R.events.filter(e => e.t > H[i] && e.t <= H[i] + 3600 && e.t <= clockAt).map(e => esc(fnText(e.name, e.address)));
+    const x = m.l + i * bw + 1.5, w = Math.max(bw - 3, 1), tip = `${esc(hm(H[i]))}–${esc(hm(H[i] + 3600))}${clockAt < H[i] + 3600 ? ' (played to ' + esc(hm(clockAt)) + ')' : ''}\n${v} accepted${clockAt < H[i] + 3600 ? '' : ` of ${R.attempted[i]} attempted`}${landedHere.length ? '\n' + landedHere.slice(0, 5).join('\n') + (landedHere.length > 5 ? `\n… ${landedHere.length - 5} more` : '') : ''}`;
     s += `<rect x="${x}" y="${m.t}" width="${w}" height="${y(0) - m.t}" fill="transparent" data-tip="${tip}"/>`;
     if (v > 0) s += `<rect x="${x}" y="${y(v)}" width="${w}" height="${y(0) - y(v)}" rx="2" fill="url(#gb)" style="filter:drop-shadow(0 0 6px rgba(61,214,198,.35))" data-tip="${tip}"/>`;
     if (i % (W < 520 ? 6 : 3) === 0) s += `<text x="${x}" y="${Hh - 4}">${esc(hm(H[i]))}</text>`;
@@ -348,9 +349,10 @@ const downFams = replayFams.length ? replayFams : (FAM || []).slice(0, 6).map(f 
 $('downh').textContent = FAM ? 'Functions left per family' : 'Accepted per family';
 function drawDown() {
   const got = {};
-  R.events.slice(0, landed).forEach(e => { got[e.family] = (got[e.family] || 0) + 1; });
+  const open = {};  // only a port not merged yet takes one off the checkout's functions left
+  R.events.slice(0, landed).forEach(e => { got[e.family] = (got[e.family] || 0) + 1; if (e.pending !== false) open[e.family] = (open[e.family] || 0) + 1; });
   $('down').innerHTML = downFams.slice(0, 6).map(f => {
-    const left = famIndex[f] ? Math.max(famIndex[f].remaining - (got[f] || 0), 0) : null;
+    const left = famIndex[f] ? Math.max(famIndex[f].remaining - (open[f] || 0), 0) : null;
     const ported = R.events.slice(0, landed).filter(e => e.family === f).map(e => esc(fnText(e.name, e.address)));
     return `<li data-tip="${esc(f)}${ported.length ? '\nported in the replay:\n' + ported.slice(0, 6).join('\n') + (ported.length > 6 ? `\n… ${ported.length - 6} more` : '') : '\nnothing ported in the replay'}"><span>${esc(f)}${left === 0 ? '<span class="stamp">NATIVE</span>' : ''}<div class="d">${fmt(got[f] || 0)} accepted in the replay</div></span><span class="n">${left == null ? fmt(got[f] || 0) : fmt(left)}</span></li>`;
   }).join('') || '<li><span class="d">No accepted port in the replay.</span></li>';
@@ -358,7 +360,7 @@ function drawDown() {
 function drawRace(upto) {
   const left = {};
   (FAM || []).forEach(f => { left[f.family] = f.remaining; });
-  R.events.slice(0, landed).forEach(e => { if (e.family in left) left[e.family]--; });
+  R.events.slice(0, landed).forEach(e => { if (e.family in left && e.pending !== false) left[e.family]--; });
   $('race').innerHTML = (D.race || []).map(r => `<span>${esc(r.family)}${left[r.family] === 0 ? '<span class="stamp">NATIVE</span>' : ''}</span><span class="cells">${r.cells.map(([a, n], i) => { const k = i > upto ? 'hide' : !n ? '' : a === n ? 'p' : 'f'; return `<span class="${k}" data-tip="${esc(r.family)} ${esc(hm(H[i]))}\n${n ? fmt(a) + ' of ' + fmt(n) + ' accepted' : 'nothing finished'}">${k === 'p' ? '✓' : k === 'f' ? '✕' : ''}</span>`; }).join('')}</span>`).join('') || '<div class="empty">No task finished in these hours.</div>';
 }
 function frame(t) {
@@ -543,6 +545,11 @@ const fmax = Math.max(1, ...H.map((_, i) => OUT.reduce((s2, k) => s2 + (F[k]?.[i
 $('fails').innerHTML = H.map((h, i) => `<div class="c" data-tip="${esc(hm(h))}–${esc(hm(h + 3600))}\n${OUT.map(k => NAMES[k] + ': ' + (F[k]?.[i] || 0)).join('\n')}">${OUT.filter(k => F[k]?.[i]).map(k => `<span style="height:${100 * F[k][i] / fmax}%;background:${color(k)}"></span>`).join('')}</div>`).join('');
 $('failaxis').innerHTML = H.map((h, i) => `<span>${i % 3 === 0 ? esc(hm(h)) : ''}</span>`).join('');
 drawRace(H.length);
+const SRC = (D.sources || []).slice().sort((a, b) => (b.last ?? -1) - (a.last ?? -1));
+const ROLE = {production: 'good', benchmark: 'info', trial: ''};
+const when = t => t == null ? '–' : new Date(t * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'});
+$('every-title').textContent = SRC.length ? `Every run: ${plural(SRC.filter(r => r.role === 'production').length, 'production run', 'production runs')}, ${plural(SRC.filter(r => r.role === 'benchmark').length, 'benchmark', 'benchmarks')}, ${plural(SRC.filter(r => r.role === 'trial').length, 'trial', 'trials')}` : 'Every run';
+$('every').innerHTML = SRC.length ? `<table><thead><tr><th>Run</th><th>Role</th><th class="n">Tasks</th><th class="n">Accepted</th><th class="n">Accepted / h</th><th>From</th><th>To</th></tr></thead><tbody>${SRC.map(r => `<tr><td>${esc(r.label)}${r.status ? '<div class="sub">live status</div>' : ''}</td><td>${chip(r.role || 'production', ROLE[r.role] ?? '')}</td><td class="n">${fmt(r.records)}</td><td class="n">${fmt(r.accepted)} of ${fmt(r.attempted)}</td><td class="n">${fmt(r.accepted_per_hour, 1)}</td><td>${esc(when(r.first))}</td><td>${esc(when(r.last))}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No run registered yet.</div>';
 const B = D.bench || [];
 $('bench-sec').hidden = !B.length;
 $('bench').innerHTML = `<table><thead><tr><th>Run</th><th class="n">Correct</th><th class="n">Rate</th><th class="n">95% range</th><th class="n">Accepted / h</th><th class="n">Attempted / h</th><th class="n">Tasks at once</th><th>Prompt</th></tr></thead><tbody>${B.map(b => `<tr><td>${esc(b.label)}<div class="sub">${esc(b.log)}</div></td><td class="n">${fmt(b.correct)} of ${fmt(b.attempted)}</td><td class="n">${pct(b.correct_rate)}</td><td class="n">${pct(b.correct_low)}–${pct(b.correct_high)}</td><td class="n">${fmt(b.functions_per_hour, 1)}</td><td class="n">${fmt(b.attempted_per_hour, 1)}</td><td class="n">${fmt(b.n_impl)}</td><td class="mono">${esc(b.prompt)}</td></tr>`).join('')}</tbody></table>`;

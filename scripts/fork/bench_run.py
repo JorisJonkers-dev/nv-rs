@@ -20,7 +20,8 @@ Each function's result (`passed`, `retries`, `seconds`, `cost`, its outcome, att
 attempt failed and the pool each attempt ran on) goes to `--results`
 (default WORK/bench-results.json), and `port_benchmark.record` appends the row to `--log`. Retries are the attempts a
 model made past the first (a round no model could take is not one). The prompt of the row is the bench head template
-plus the worker's implementer prompt, so a changed prompt is a different row.
+plus the worker's implementer prompt, so a changed prompt is a different row. The work directory and the log are
+added to the factory's run registry (`factory_registry.py`), where the progress page finds them.
 """
 import argparse
 import json
@@ -35,6 +36,7 @@ FORK = Path(__file__).resolve().parent
 sys.path.insert(0, str(FORK))
 import blind_workspace
 import factory_queue
+import factory_registry
 import factory_worker as fw
 import model_pool
 import port_benchmark as pb
@@ -173,6 +175,9 @@ def main(argv: list[str] | None = None, out: Any = sys.stdout, env: dict[str, st
                            last_pool=Path(args.last_attempt_pool) if args.last_attempt_pool else None)
         worker = worker_factory(config, frozen, hidden_root(env))
         fw.checked(worker, check)
+        values = dict(os.environ if env is None else env)  # so the progress page finds this run and its rows
+        factory_registry.register("work", work, "bench_run", env=values)
+        factory_registry.register("bench-log", Path(args.log), "bench_run", env=values)
         results = [result_of(r) for r in worker.run_all([{"address": a} for a in chosen])]
         results_path = Path(args.results) if args.results else work / "bench-results.json"
         results_path.parent.mkdir(parents=True, exist_ok=True)

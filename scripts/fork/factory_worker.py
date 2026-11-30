@@ -40,6 +40,7 @@ live status file (`--status`, default WORK/status.json) is replaced atomically o
 flight with its slot, stage (queued, setup, waiting-model, model, waiting-verify, verify, full-suite, cleanup),
 attempt, route and times, and the loop's model and verify counts against its budget. It is written in-process, with no
 extra process; while a model runs, its route is the pool's first healthy entry until the pool answers (`route_known`).
+The work directory is added to the factory's run registry (`factory_registry.py`), where the progress page finds it.
 
 Before the first task the build setup is checked (`preflight`), and BREAKER tasks in a row that fail as infra stop
 the run (`halted`, exit HALTED) instead of failing the whole queue. `run` works through every task with `--n-impl`
@@ -79,6 +80,7 @@ sys.path.insert(0, str(FORK))
 import build_daemon
 import cost_ledger
 import factory_queue
+import factory_registry
 import model_pool
 import port_divergence
 import port_tasks
@@ -380,11 +382,13 @@ class Worker:
         path = self.config.status_path()
         temp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
         try:
+            text = json.dumps(status, sort_keys=True) + "\n"
             path.parent.mkdir(parents=True, exist_ok=True)
-            temp.write_text(json.dumps(status, sort_keys=True) + "\n", encoding="utf-8")
+            temp.write_text(text, encoding="utf-8")
             os.replace(temp, path)
-        except OSError:
+        except (OSError, TypeError, ValueError, OverflowError) as exc:
             temp.unlink(missing_ok=True)
+            print(f"factory_worker: status file skipped: {exc}", file=sys.stderr)
 
     def candidate(self) -> dict[str, Any]:
         """The pool entry the next model run tries first (the first healthy one), as far as it can be told now."""
@@ -399,12 +403,18 @@ class Worker:
         return {}
 
     def record_costs(self, address: str, attempt: int, tries: list[dict[str, Any]]) -> None:
-        """One cost-ledger line per try of the pool; a ledger that cannot be written is said on stderr only."""
-        lines = [cost_ledger.entry("implement", address, t, self.prices, at=t.get("started"), attempt=attempt)
-                 for t in tries]
+        """One cost-ledger line per try of the pool; a try whose line cannot be made, or lines that cannot be
+        written, are said on stderr only: one bad try never drops the others."""
+        lines: list[dict[str, Any]] = []
+        for t in tries:
+            try:
+                lines.append(cost_ledger.entry("implement", address, t, self.prices, at=t.get("started"),
+                                               attempt=attempt))
+            except (OSError, TypeError, ValueError, OverflowError) as exc:
+                print(f"factory_worker: cost ledger: {exc}", file=sys.stderr)
         try:
             cost_ledger.append(self.config.ledger_path(), lines)
-        except OSError as exc:
+        except (OSError, TypeError, ValueError, OverflowError) as exc:
             print(f"factory_worker: cost ledger: {exc}", file=sys.stderr)
 
     def pool_step(self, request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -1047,6 +1057,7 @@ def main(argv: list[str] | None = None, out: Any = sys.stdout, worker_factory: C
         tasks = load_tasks(Path(args.tasks))
         worker = worker_factory(config)
         checked(worker, check)
+        factory_registry.register("work", work, "factory_worker")  # so the progress page finds this run
         if args.command == "tick":
             return tick(worker, tasks, Path(args.state) if args.state else work / "done.txt", out)
         for record in worker.run_all(tasks):

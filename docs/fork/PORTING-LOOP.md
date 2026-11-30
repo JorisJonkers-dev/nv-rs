@@ -586,7 +586,8 @@ process. It holds each task in flight: address, family, worktree slot, stage (`q
 `model`, `waiting-verify`, `verify`, `full-suite`, `cleanup`), the stage's start time, attempt n of N and the route
 (client and model). While a model runs, its route is the pool's first healthy entry (`route_known: false`) until the
 pool answers. The file also holds the loop's model and verify counts, its memory estimate against `LOOP_BUDGET_GB`,
-the worker's pid and the time of the last write. A write that fails is skipped; it never fails a task.
+the worker's pid and the time of the last write. A write that fails, or a status that cannot be serialized, is skipped
+with one line on stderr; it never fails a task. The same holds for a ledger line.
 
 Every try of the pool keeps all that the pool records in the worker log: client, model, cost class, class, seconds,
 start time, reported `cost_usd` and `tokens`. Each attempt gets its start and end time. Every try also gets a line in
@@ -611,9 +612,47 @@ python3 -I scripts/fork/cost_ledger.py summary --ledger WORK/cost-ledger.jsonl
 and script inline, no fetch and no external font. It is dark only, like Raul's Toolbox site, and works at phone width.
 
 ```sh
+python3 -I scripts/fork/factory_dashboard.py serve                      # the registered runs, on 127.0.0.1:8765
+python3 -I scripts/fork/factory_dashboard.py snapshot --out page.html   # the same page, written atomically
 python3 -I scripts/fork/factory_dashboard.py build --work WORK [--work WORK2] [--bench-log LOG] --out page.html
-python3 -I scripts/fork/factory_dashboard.py serve --work WORK --port 8765   # rebuilt per request, reloads every 30 s
 python3 -I scripts/fork/factory_dashboard.py build --demo --out demo.html    # sample data, for showing the page
+```
+
+`serve` rebuilds the page on every request, and the page reloads every 30 s. It binds 127.0.0.1 unless `--bind` says
+otherwise. `snapshot` replaces its file atomically, so a server that publishes the file never serves half of it.
+
+**The run registry.** Without `--work`, the page reads the factory's run registry (`scripts/fork/factory_registry.py`).
+The registry is `runs.jsonl` in the factory's state directory: `NV_FACTORY_STATE`, else `$XDG_STATE_HOME/nv-factory`,
+else `~/.local/state/nv-factory`. When it starts, `factory_worker.py` (`run` and `tick`) adds its work directory there.
+`bench_run.py` adds its work directory and its benchmark log. Each location is added once, with its time, its source
+and its role, and nothing is ever removed. The page therefore keeps the whole history across runs and restarts. A
+location that is gone stays listed and reads as empty. `serve` reads the registry again on every request, so a run
+that starts later shows up without a restart. Adding never fails a run: an error is one line on stderr.
+
+```sh
+python3 -I scripts/fork/factory_registry.py list
+python3 -I scripts/fork/factory_registry.py add work DIR --role trial   # an older run, by hand
+```
+
+A run's role is how it was started:
+
+| Role | Run |
+| --- | --- |
+| `benchmark` | `bench_run.py`, and every benchmark log |
+| `production` | a worker run whose work directory is under `STATE/prod`, where the production factory runs, or one started with `NV_FACTORY_ROLE=production` |
+| `trial` | any other worker run (`NV_FACTORY_ROLE` can also say `trial` or `benchmark`) |
+
+The overview, the progress page and the charts of the Runs page count production runs only. The Runs page lists every
+run in a table with its role, tasks, accepted of attempted, rate and time span. The Models and Cost pages count every
+run, since a route's results and the money spent are real whichever run they came from. `--work` directories given by
+hand are read as production.
+
+**Always on.** `scripts/fork/systemd/nv-factory-dashboard.service` runs `serve` on 127.0.0.1:8765 from the clone that
+`NV_FACTORY_REPO` names (`~/.config/nv-factory/env`). Set `NV_FACTORY_STATE` there too if the registry is somewhere
+else. `install-factory-service.sh` copies the unit but never enables it. To run it:
+
+```sh
+systemctl --user enable --now nv-factory-dashboard.service
 ```
 
 `--demo` draws the page from a made-up factory instead of files: seeded, so every build is the same. It shows three
@@ -628,18 +667,22 @@ figure, table and chart lives on one page only; the overview links each headline
 
 | Page | Shows | From |
 | --- | --- | --- |
-| Overview | accepted per hour (last hour, last day) and per day against 42/h and 1000/day; attempted per hour; accepted of attempted; slots running; cost reported. Also the day replay: accepted per hour growing over 30 s, with per-family countdowns of the functions left | worker logs, status files, cost ledger, checkout |
+| Overview | production runs: accepted per hour (last hour, last day) and per day against 42/h and 1000/day; attempted per hour; accepted of attempted; slots running; cost reported. Also the day replay: accepted per hour growing over 30 s, with per-family countdowns of the functions left | worker logs, status files, cost ledger, checkout |
 | Progress | functions native (typed of hand-translated) and today against 1000, as two bars; accepted ports over time against the 1000-a-day line; every family in one chart (typed, accepted by the factory but not merged, remaining); one block per function the factory tried, by state: accepted, model wrong, waiting on a callee, timeout, infra, no model available, in flight, queued | worker logs, status files; `docs/media/fork-progress.json`; `port_tasks.family_progress` |
 | Slots | workers and their loop estimate; each task in flight as a sentence (the function it ports, family, attempt n of N, stage) with its route, elapsed time, time in stage and RAM, marked past 15 min; machine memory and containers by slot | `WORK/status.json`, /proc, `docker stats` |
 | Models | resolved functions per hour against dollars per resolved function (list price or reported), one point per route; one table per route with tries by outcome, success, median try, resolution rate, time to resolve, dollars and tokens per resolved function; pool health | worker logs, price table, health tables |
 | Cost | totals reported and at list price, per accepted function, allowance routes and reviews; per day; per route | cost ledger, else worker-log tries |
-| Runs | attempt outcomes by the hour each attempt ended; the family race (per family and hour, green when every finished port was accepted, red when one was not); benchmark runs | worker logs, benchmark logs |
+| Runs | attempt outcomes by the hour each attempt ended; the family race (per family and hour, green when every finished port was accepted, red when one was not); every run with its role; benchmark runs | worker logs, benchmark logs, run registry |
 
 A function is shown by its name, with its address beside it in small type: the original's name from the engine map
 (`research/engine-map/engine_map.tsv`, such as `Interface::IsInMenuMode`), else the translation's Rust function name,
 else the address alone. Names are looked up when the page is built (cached with the family counts), and only the
 names of functions the page shows go into it. A task in flight reads as one sentence: "Port Interface::IsInMenuMode
 · interface · attempt 2 of 3 · verifying".
+
+A port the factory accepted counts as "accepted, not merged" only while its function is untyped in the checkout: once
+its branch is merged, it is in the typed count. The replay's countdown and the family race's NATIVE stamp use the same
+rule, and a function accepted twice counts once.
 
 A block is "waiting on a callee" when its last judged attempt was rejected with a line naming a function that is not
 translated yet (the family lab's `open function ...: not translated yet`).
@@ -650,7 +693,8 @@ the route of its last try: the one that answered, or was refused last. Each try'
 route, so a route's dollars and tokens per resolved function include its failed tries. The time to resolve a function
 runs from its first attempt to the accepted one, whichever routes ran the earlier attempts. Cost or tokens that any
 try did not report leave the figure unknown, never 0. A slot's RAM is the RSS of the processes whose working
-directory is in the slot's worktree or task directory, plus the containers whose mounts name them (`DOCKER_HOST`,
+directory is in the slot's worktree or task directory, plus the containers that mount one of them, a path inside one
+or a parent of one (`DOCKER_HOST`,
 else the user's rootless socket). Containers no slot claims are summed apart. `--no-live` skips /proc, docker and
 the workers' pids.
 

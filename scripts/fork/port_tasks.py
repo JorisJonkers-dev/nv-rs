@@ -153,8 +153,9 @@ def file_families(translations: dict[str, list[Task]], families: dict[str, set[s
     return {path: min(named.items(), key=lambda item: (-item[1], item[0]))[0] for path, named in by_file.items()}
 
 
-def family_progress(root: Path) -> dict[str, dict[str, int]]:
-    """Family -> {typed, remaining}: the translated functions of its files with and without a typed version."""
+def family_progress(root: Path) -> tuple[dict[str, dict[str, int]], set[str]]:
+    """(family -> {typed, remaining}, the typed addresses): the translated functions of each family's files with and
+    without a typed version, and every address that has one (a port merged since a log accepted it is typed now)."""
     typed, translations = scan(root)
     owner = file_families(translations, suite_families(root, typed))
     out: dict[str, dict[str, int]] = {}
@@ -162,7 +163,7 @@ def family_progress(root: Path) -> dict[str, dict[str, int]]:
         counts = out.setdefault(family, {"typed": 0, "remaining": 0})
         for function in translations[path]:
             counts["typed" if function["address"] in typed else "remaining"] += 1
-    return out
+    return out, set(typed)
 
 
 def candidates(root: Path, max_lines: int = MAX_LINES, max_insns: int = MAX_INSNS) -> tuple[list[Task], list[Task]]:

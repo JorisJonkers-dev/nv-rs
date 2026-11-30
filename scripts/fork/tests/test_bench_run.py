@@ -21,6 +21,7 @@ sys.path.insert(0, str(HERE))
 from test_factory_worker import ENV, Base, Model, Stand, edit, git
 
 import bench_run
+import factory_registry
 import factory_worker as fw
 import port_benchmark as pb
 
@@ -119,7 +120,8 @@ class Cli(BenchBase):
             code = bench_run.main([str(set_path), "--pool", str(self.config.pool), "--label", "lab", "--log",
                                    str(self.log_path), "--work", str(self.config.work), "--repo", str(self.clone),
                                    "--worktrees", str(self.config.worktrees), "--health", str(self.config.health),
-                                   "--base", "fork", *argv], out=out, env={"NV_BENCH_HIDDEN": str(self.hidden)},
+                                   "--base", "fork", *argv], out=out, env={"NV_BENCH_HIDDEN": str(self.hidden),
+                                                         "NV_FACTORY_STATE": str(self.state)},
                                   worker_factory=factory or self.factory, check=check or (lambda env, slots: []))
         return code, out.getvalue(), err.getvalue()
 
@@ -134,6 +136,7 @@ class Cli(BenchBase):
     def setUp(self):
         super().setUp()
         self.log_path = Path(self.tmp.name) / "docs" / "log.jsonl"
+        self.state = Path(self.tmp.name) / "state"
 
     def test_a_run_writes_the_results_and_appends_one_row(self):
         code, out, err = self.main("--address", "0x00a0_0010", "--allow-paid", "ds-flash", "--n-impl", "1")
@@ -152,6 +155,8 @@ class Cli(BenchBase):
         self.assertTrue(results_path.is_file())
         self.assertEqual(len(self.log_path.read_text(encoding="utf-8").splitlines()), 2)
         self.assertEqual(rows[0]["attempt_pools"], {"pool": 1})
+        self.assertEqual(factory_registry.registered(self.state / "runs.jsonl"),
+                         ([(self.config.work, "benchmark")], [self.log_path]))  # the progress page finds the run and its rows
         self.main("--address", "00a00010", "--last-attempt-pool", "last.json")
         self.assertEqual(self.seen[0].last_pool, Path("last.json"))
         self.main("--address", "00a00010", "--no-last-attempt-pool")
