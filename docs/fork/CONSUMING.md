@@ -77,3 +77,5 @@ When this repository changes any of the following, the consumer makes the matchi
 - the two `codegen-units` lines of the release profile,
 - the Rust toolchain version or the cooldown,
 - the `+crt-static` flag.
+
+The engine as a program with a versioned contract, for a launcher that updates the engine on its own, is [ENGINE-CONTRACT.md](ENGINE-CONTRACT.md) (defined, not yet built).

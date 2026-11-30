@@ -11,6 +11,7 @@ defines and versions them, and the Toolbox snapshots each version a Known-good s
 | --- | --- | --- |
 | `capabilities.json` | `.fork/schemas/nv-rs-capabilities.v1.json` | per built-in script extender (xNVSE, JIP LN): implemented and total command counts, and the implemented command names |
 | `release-manifest.json` | `.fork/schemas/nv-rs-release-manifest.v1.json` | the version, the upstream base commit, the commit and tree the binaries were built from, the expected hashes of the supported `FalloutNV.exe` sections, the play-patch entry, the installation check, and whether a plugins.txt ordering switch exists (`false`) |
+| (printed by the engine program, not written by the release build) | `.fork/schemas/raul-engine-describe.v1.json` | what `nv-rs-engine describe --json` prints; see [ENGINE-CONTRACT.md](ENGINE-CONTRACT.md) |
 
 ## Where the numbers come from
 

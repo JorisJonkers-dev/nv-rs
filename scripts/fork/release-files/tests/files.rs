@@ -33,7 +33,11 @@ fn errors(schema: &Value, instance: &Value) -> Vec<String> {
 
 #[test]
 fn the_schemas_are_valid_json_schemas() {
-    for name in ["nv-rs-capabilities.v1", "nv-rs-release-manifest.v1"] {
+    for name in [
+        "nv-rs-capabilities.v1",
+        "nv-rs-release-manifest.v1",
+        "raul-engine-describe.v1",
+    ] {
         let schema = load(&format!(".fork/schemas/{name}.json"));
         assert!(
             jsonschema::meta::is_valid(&schema),
