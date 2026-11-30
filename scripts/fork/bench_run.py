@@ -112,8 +112,12 @@ def result_of(record: fw.Record) -> Entry:
     tried = [a for a in attempts if a.get("class") not in ("model-unavailable", None) and a.get("n") != "cleanup"]
     passed = record.get("outcome") == "accepted"
     costs = [float(a["cost_usd"]) for a in attempts if isinstance(a.get("cost_usd"), (int, float))]
+    started = record.get("started")
+    wall = record.get("wall")
+    ended = float(started) + float(wall) if isinstance(started, (int, float)) and isinstance(wall, (int, float)) else None
     return {"address": record["address"], "passed": passed, "retries": max(0, len(tried) - (1 if passed else 0)),
-            "seconds": float(record.get("wall") or 0), "cost": sum(costs), "outcome": record.get("outcome"),
+            "seconds": float(wall or 0), "started": started if ended is not None else None, "ended": ended,
+            "cost": sum(costs), "outcome": record.get("outcome"),
             "clean": record.get("clean"), "classes": [a.get("class") for a in attempts]}
 
 
@@ -172,7 +176,7 @@ def main(argv: list[str] | None = None, out: Any = sys.stdout, env: dict[str, st
         if worker.halted is not None:  # a broken harness measures nothing: no row
             print(f"bench_run: stopped, no row recorded: {worker.halted}", file=sys.stderr)
             return fw.HALTED
-        row = pb.record(frozen, [{k: r[k] for k in ("address", "passed", "retries", "seconds", "cost")}
+        row = pb.record(frozen, [{k: r[k] for k in ("address", "passed", "retries", "seconds", "started", "ended", "cost")}
                                  for r in results], args.label, prompt_identity(fw.REPO), args.n_impl)
         log = Path(args.log)
         log.parent.mkdir(parents=True, exist_ok=True)

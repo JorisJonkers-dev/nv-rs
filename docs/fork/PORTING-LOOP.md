@@ -404,7 +404,10 @@ address two ways (`0x004385a0` and `0x0043_85a0`). The 25 functions are the same
   function's name is still used in it (a nested test or a helper would show here). The source and the suite are read line by line, so a block comment or a raw string in either is refused rather than miscounted. Tests in more than one suite are refused: the queue scores one hidden suite per family. The workspace also gets
   `.fork/allowed-divergence.d/bench-ADDRESS` for the source and the suite: a re-port is never byte-equal to upstream's text,
   and verify-sync would otherwise fail every attempt on that rule alone.
-- `record` appends one line to a versioned, append-only log: correct rate with a 95% Wilson interval, functions per hour,
+- `record` appends one line to a versioned, append-only log: correct rate with a 95% Wilson interval, functions per hour
+  (accepted, `functions_per_hour`, and attempted, `attempted_per_hour`, both over the run's wall span from the first
+  start to the last end, `rate_basis: "wall span"`; older rows, whose results carry no times, took the accepted count
+  over the summed per-function seconds, which undercounts concurrent runs, and say `"summed seconds"` or nothing),
   dollars per accepted function and retries per success, with the label of the run (model and route as the operator names
   them), the hash of the prompt, the number of implementers and the hash of the set. A function with no result counts as
   not correct.
