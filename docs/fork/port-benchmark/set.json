@@ -48,7 +48,6 @@
    "address": "004330e0",
    "source": "crates/engine-typed/src/extra_data/nodes/objects.rs",
    "suites": [
-    "crates/engine/tests/typed_extra_nodes.rs",
     "crates/engine/tests/typed_extra_nodes.rs"
    ]
   },
@@ -71,7 +70,6 @@
    "source": "crates/engine-typed/src/extra_data/nodes/objects_p3.rs",
    "suites": [
     "crates/engine/tests/typed_cell_refs.rs",
-    "crates/engine/tests/typed_extra_nodes.rs",
     "crates/engine/tests/typed_extra_nodes.rs"
    ]
   },
@@ -182,6 +180,6 @@
    ]
   }
  ],
- "hash": "034771a29a52f4640ee6b66aa3a3524cb964eb6c7d627707738082bcd07fde58",
+ "hash": "8dea1fef5ccf7ab1b378d80c4f920b1fcbcf66286e684320273840c4066eb91c",
  "version": 1
 }

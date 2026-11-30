@@ -384,7 +384,10 @@ The set was frozen again (hash `034771a2…`, replacing `404d0c70…`) when the 
 exercises: in the first set, `0092cd90` listed only `typed_ai_middle_low_process.rs`, which names the address outside
 any test, so every run failed it as `infra` before a model saw it. Frozen again from the current tree, its entry now
 lists `typed_ai_process.rs`, whose tests call it; two other entries changed with the tree (`004317c0` and `00a92470`
-out, `00680050` and `007a31e0` in). Rows of the log carry the set's hash, so rows of the two sets are never compared.
+out, `00680050` and `007a31e0` in). Rows of the log carry the set's hash, so rows of the two sets are never compared. It was frozen once more (hash `8dea1fef…`) when `ported` learned to list a
+suite once per address: `004330e0` and `004385a0` listed `typed_extra_nodes.rs` twice, because the suite spells the
+address two ways (`0x004385a0` and `0x0043_85a0`). The 25 functions are the same; on the same tree the old rule gives
+`034771a2…` again.
 
 - A blind attempt sees only the address, the original-side harness and the rules. `hide SET ADDRESS` lists the files a blind
   workspace must not contain: the typed source with the function's `// Typed from` marker and every suite that names it.

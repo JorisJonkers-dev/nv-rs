@@ -459,8 +459,8 @@ def case_message(output, name, root):
     place = panic.group(1).removeprefix(f"{Path(root).resolve()}/").removeprefix(f"{root}/")
     message = message[:CASE_HEAD]  # a long case name never takes the detail's room
     where = f" (panicked at {place[-CASE_PLACE:]}:{panic.group(2)})"  # the file's end and its line stay
-    detail = " ".join(" ".join(lines).split())[:CASE_MESSAGE - len(message) - len(where) - 2]
-    return f"{message}: {detail}{where}"  # at most CASE_MESSAGE: a long detail is cut, the place stays
+    detail = " ".join(" ".join(lines).split())[:max(0, CASE_MESSAGE - len(message) - len(where) - 2)]
+    return f"{message}: {detail}{where}"[:CASE_MESSAGE]  # a long detail is cut, the place stays (the bounds leave room)
 
 
 def parse_ranges(diff):

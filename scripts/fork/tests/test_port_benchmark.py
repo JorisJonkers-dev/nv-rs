@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -41,6 +42,22 @@ def test_a_function_no_test_exercises_is_never_chosen(tmp_path: Path) -> None:
     chosen = {e["address"] for e in pb.select(tmp_path, 25)["entries"]}
     assert "00400020" not in chosen
     assert len(chosen) == 25
+
+
+def test_two_spellings_of_one_address_in_a_suite_list_the_suite_once(tmp_path: Path) -> None:
+    checkout(tmp_path)
+    suite = tmp_path / "crates/engine/tests/typed_fam.rs"
+    suite.write_text(suite.read_text(encoding="utf-8") + "const AGAIN: u32 = 0x00400020;\n", encoding="utf-8")
+    entry = next(e for e in pb.ported(tmp_path) if e["address"] == "00400020")
+    assert entry["suites"] == ["crates/engine/tests/typed_fam.rs"]
+
+
+def test_select_puts_its_directory_on_the_path_only_when_missing(tmp_path: Path) -> None:
+    checkout(tmp_path)
+    here = str(Path(pb.__file__).resolve().parent)
+    with mock.patch.object(sys, "path", [p for p in sys.path if p != here]):
+        assert len(pb.select(tmp_path, 25)["entries"]) == 25  # `blind_workspace` is already imported
+        assert sys.path.count(here) == 1
 
 
 def frozen_set(root: Path, count: int = 25) -> dict[str, Any]:

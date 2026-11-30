@@ -131,6 +131,16 @@ class HealthTable(Base):
             self.assertEqual(self.health.park("free/x", reason=reason) - self.clock.now, seconds, reason)
         self.assertIsNone(model_pool.back_in("try again in a moment"))
 
+    def test_days_weeks_and_hours_are_read_as_such_and_a_providers_time_is_capped_at_a_day(self):
+        cases = {"try again in 2 days": model_pool.HINT_CAP, "back in 1 week": model_pool.HINT_CAP,
+                 "retry after 3 hrs": 3 * 3600, "try again in 1 hr": 3600, "try again in 5 mins": 300,
+                 "Retry-After: 30, then": 30, "back in 26h": model_pool.HINT_CAP, "try again in 1d": model_pool.HINT_CAP}
+        for reason, seconds in cases.items():
+            self.assertEqual(model_pool.back_in(reason), seconds, reason)
+        self.assertEqual(model_pool.HINT_CAP, 24 * 3600)
+        self.assertIsNone(model_pool.back_in("try again in 2 dayz"))  # an unknown word after the number: no time
+        self.assertIsNone(model_pool.back_in("back in 5x"))
+
     def test_a_short_back_in_hint_is_followed_however_many_strikes(self):
         # the free limiter answers "back in 38s" without calling a provider: hours of doubling parked the whole pool
         for _ in range(6):

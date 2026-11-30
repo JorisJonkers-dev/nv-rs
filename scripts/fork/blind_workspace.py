@@ -34,7 +34,8 @@ from pathlib import Path
 from typing import Any
 
 FORK = Path(__file__).resolve().parent
-sys.path.insert(0, str(FORK))
+if str(FORK) not in sys.path:
+    sys.path.insert(0, str(FORK))
 import port_benchmark as pb
 
 ENV = "NV_BENCH_HIDDEN"
@@ -180,7 +181,8 @@ def plan(root: Path, entry: dict[str, Any], wanted: str, suites: list[str]
     tests in more than one suite."""
     new, signature = stub((root / entry["source"]).read_text(encoding="utf-8"), wanted)
     found = NAME.search(signature)
-    assert found is not None  # `stub` only returns a signature that has `fn`
+    if found is None:
+        raise ValueError(f"{wanted}: the signature names no function: {signature[:80]}")
     function = found.group(1)
     cuts: dict[str, tuple[str, str, list[str]]] = {}
     for suite in suites:
@@ -199,7 +201,7 @@ def scorable(root: Path, entry: dict[str, Any]) -> bool:
     """Whether a blind workspace can be built for the entry and its hidden cases can score it (`plan` says why not)."""
     try:
         plan(root, entry, entry["address"], list(dict.fromkeys(entry["suites"])))
-    except (OSError, ValueError):
+    except (OSError, ValueError, KeyError):
         return False
     return True
 

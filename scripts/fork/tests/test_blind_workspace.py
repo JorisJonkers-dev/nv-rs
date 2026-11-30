@@ -343,6 +343,31 @@ class Building(unittest.TestCase):
         self.assertFalse(self.hidden.exists())
 
 
+class Guards(unittest.TestCase):
+    def test_a_signature_with_no_function_and_an_entry_with_no_suites_are_not_scorable(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.rs").write_text("// Typed from 00400000\npub fn f() {}\n", encoding="utf-8")
+            entry = {"address": "00400000", "source": "a.rs", "suites": []}
+            with mock.patch.object(bw, "stub", return_value=("x", "pub const F: u32 = 1;")), \
+                    self.assertRaises(ValueError) as raised:
+                bw.plan(root, entry, "00400000", [])
+            self.assertIn("names no function", str(raised.exception))
+            self.assertFalse(bw.scorable(root, {"address": "00400000", "source": "a.rs"}))  # no suites: KeyError
+
+    def test_the_script_directory_goes_on_the_path_once(self) -> None:
+        import importlib
+        here = str(bw.FORK)
+        before = sys.path.count(here)
+        importlib.reload(bw)  # already on the path: not added again
+        self.assertEqual(sys.path.count(here), before)
+        # the same directory spelled another way finds the module, but is not the script directory's own entry
+        with mock.patch.object(sys, "path", [here + "/" if p == here else p for p in sys.path]):
+            importlib.reload(bw)
+            self.assertEqual(sys.path.count(here), 1)  # added once, where it was missing
+        importlib.reload(bw)
+
+
 class Command(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()

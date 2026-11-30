@@ -53,8 +53,9 @@ def ported(root: Path) -> list[Entry]:
     """Every typed function that a suite names by its address: {address, source, suites}."""
     suites: dict[str, list[str]] = {}
     for suite in sorted((root / SUITES).glob("typed_*.rs")):
-        for literal in set(LITERAL.findall(suite.read_text(encoding="utf-8", errors="replace"))):
-            suites.setdefault(normal(literal), []).append(suite.relative_to(root).as_posix())
+        # one per address: `0x004385a0` and `0x0043_85a0` in one suite are one address
+        for address in {normal(literal) for literal in LITERAL.findall(suite.read_text(encoding="utf-8", errors="replace"))}:
+            suites.setdefault(address, []).append(suite.relative_to(root).as_posix())
     found: dict[str, Entry] = {}
     for source in sorted((root / TYPED).rglob("*.rs")):
         for address in sorted(set(MARKER.findall(source.read_text(encoding="utf-8", errors="replace")))):
@@ -69,7 +70,9 @@ def select(root: Path, count: int) -> dict[str, Any]:
     workspace can be built for and scored on (a test in one suite exercises the function)."""
     if not MIN_SET <= count <= MAX_SET:
         raise ValueError(f"a benchmark has {MIN_SET} to {MAX_SET} functions, not {count}")
-    sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python3 -I` puts no script directory on the path
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)  # `python3 -I` puts no script directory on the path
     import blind_workspace  # here, not at the top: it imports this module
 
     pool = [entry for entry in ported(root) if blind_workspace.scorable(root, entry)]

@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -396,6 +397,13 @@ class Repo(GitRepoCase):
         self.assertLessEqual(len(message), port_check.CASE_MESSAGE)
         self.assertTrue(message.endswith("deep/diff.rs:812)"))  # the end of the path and the line survive
         self.assertIn("the return value differs " * 10, message)  # the detail keeps its room
+
+    def test_a_message_never_passes_its_bound_even_when_the_parts_leave_no_room(self):
+        out = ("test one ... FAILED\n---- one stdout ----\nthread 'one' panicked at src/x.rs:3:1:\n"
+               + "the return value differs " * 10 + "\n")
+        with mock.patch.object(port_check, "CASE_MESSAGE", 40):
+            message = port_check.case_message(out, "one", self.root)
+        self.assertEqual(message, "case one differs from the original:  (pa")  # no detail; the final cut holds
 
     def test_a_panic_message_that_runs_to_the_end_of_the_output_is_kept_whole(self):
         out = "test one ... FAILED\n---- one stdout ----\nthread 'one' panicked at src/x.rs:3:1:\nmemory differs"
