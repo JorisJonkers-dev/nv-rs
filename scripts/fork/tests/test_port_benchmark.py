@@ -25,9 +25,22 @@ def checkout(root: Path, count: int = 30) -> None:
     for part, name in ((range(count // 2), "a.rs"), (range(count // 2, count), "b.rs")):
         (typed / name).write_text("".join(f"// Typed from {0x00400000 + 16 * i:08x}\npub fn f{i}() {{}}\n" for i in part), encoding="utf-8")
     (typed / "lonely.rs").write_text("// Typed from 00999999\npub fn lone() {}\n", encoding="utf-8")
-    (suites / "typed_fam.rs").write_text("".join(f"entry!(0x{0x00400000 + 16 * i:08x}, f{i});\n".replace("0x0040", "0x0040_")
-                                                for i in range(count)), encoding="utf-8")
+    (suites / "typed_fam.rs").write_text("".join(f"#[test]\nfn t{i}() {{\n    entry!(0x{0x00400000 + 16 * i:08x}, f{i});\n}}\n"
+                                                .replace("0x0040", "0x0040_") for i in range(count)), encoding="utf-8")
     (suites / "typed_other.rs").write_text("const X: u32 = 0x0040_0010;\n", encoding="utf-8")
+
+
+def test_a_function_no_test_exercises_is_never_chosen(tmp_path: Path) -> None:
+    checkout(tmp_path)
+    assert "00400020" in {e["address"] for e in pb.select(tmp_path, 25)["entries"]}  # chosen while a test calls it
+    # f2's address is then named only outside a test: the suite names it, but nothing could score it
+    suite = tmp_path / "crates/engine/tests/typed_fam.rs"
+    text = suite.read_text(encoding="utf-8").replace("#[test]\nfn t2() {\n    entry!(0x0040_0020, f2);\n}\n",
+                                                     "const F2: u32 = 0x0040_0020;\n")
+    suite.write_text(text, encoding="utf-8")
+    chosen = {e["address"] for e in pb.select(tmp_path, 25)["entries"]}
+    assert "00400020" not in chosen
+    assert len(chosen) == 25
 
 
 def frozen_set(root: Path, count: int = 25) -> dict[str, Any]:

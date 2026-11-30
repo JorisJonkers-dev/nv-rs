@@ -376,8 +376,15 @@ run is faster only because sccache held the compiles of the first.
 ## The porting benchmark
 
 `scripts/fork/port_benchmark.py` measures the loop on a frozen set: 25 already-typed functions (`docs/fork/port-benchmark/set.json`),
-chosen by a fixed rule (the lowest hashes of their addresses among the functions a suite names) and frozen with a hash
-over the entries. `check` fails when the set no longer matches its hash: that is another benchmark.
+chosen by a fixed rule (the lowest hashes of their addresses among the functions a test in one suite exercises, so a
+blind workspace can be built and scored for each) and frozen with a hash over the entries. `check` fails when the set
+no longer matches its hash: that is another benchmark.
+
+The set was frozen again (hash `034771a2…`, replacing `404d0c70…`) when the rule learned to leave out a function no test
+exercises: in the first set, `0092cd90` listed only `typed_ai_middle_low_process.rs`, which names the address outside
+any test, so every run failed it as `infra` before a model saw it. Frozen again from the current tree, its entry now
+lists `typed_ai_process.rs`, whose tests call it; two other entries changed with the tree (`004317c0` and `00a92470`
+out, `00680050` and `007a31e0` in). Rows of the log carry the set's hash, so rows of the two sets are never compared.
 
 - A blind attempt sees only the address, the original-side harness and the rules. `hide SET ADDRESS` lists the files a blind
   workspace must not contain: the typed source with the function's `// Typed from` marker and every suite that names it.
