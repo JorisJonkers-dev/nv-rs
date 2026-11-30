@@ -24,7 +24,7 @@ use super::FamilyId;
 use crate::Engine;
 
 /// The map family's bit (`engine_typed::forms::map::FORM_MAP`).
-pub const FAMILY: FamilyId = FamilyId::new(49);
+pub const FAMILY: FamilyId = FamilyId::new(56);
 
 /// The map object's K1 stub: the record is the map's layout in the slab, the moved field the bucket
 /// table (+8), the spare word the item count (+0xc).

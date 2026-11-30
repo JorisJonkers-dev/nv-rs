@@ -417,6 +417,7 @@ impl World {
                 e.mem.set_u32(block, n + 1);
                 e.mem.set_u32(block + 0x24, a.first().copied().unwrap_or(0));
                 e.mem.set_u32(block + 0x28, a.get(1).copied().unwrap_or(0));
+                e.mem.set_u32(block + 0x2c, a.get(3).copied().unwrap_or(0));
                 let answer = e.mem.u32(block + 4 + 4 * (n % 8));
                 let next = e.mem.u32(block + 4 + 4 * ((n + 1) % 8));
                 let (bytes, moves) = match kind {
@@ -785,16 +786,6 @@ impl World {
         self.objects[0]
     }
 
-    /// The process, then `n` seeded words.
-    #[allow(dead_code)]
-    fn process_and(&mut self, n: usize) -> Vec<u32> {
-        let mut words = vec![self.process()];
-        for _ in 0..n {
-            words.push(self.word());
-        }
-        words
-    }
-
     /// An actor value code: small, the last ones and some past them.
     fn code(&mut self) -> u32 {
         self.pick(&[0, 1, 5, 0x20, 0x4c, 0xff, 0x100, 0x3fe, 0xffff_ffff])
@@ -1018,8 +1009,6 @@ fn reaches(
 /// The worlds the seeds make reach the deep branches, checked on the translations (so a change to
 /// the world that loses one shows here, not as a weaker comparison).
 #[test]
-// The one comparison below (`& 0xff != 0x100`) is always true; kept as upstream wrote it (docs/fork/divergence.d/upstream-test-lints.md).
-#[allow(clippy::bad_bit_mask)]
 fn the_seeds_reach_every_branch() {
     const ADJUST: u32 = 0x0093_7480;
     reaches(
@@ -1030,8 +1019,8 @@ fn the_seeds_reach_every_branch() {
         |e, _, _| {
             vec![
                 calls(e, ADJUST) == 0,
-                calls(e, ADJUST) > 0 && e.mem.u32(block(double(ADJUST)) + 0x28) & 0xff != 0x100,
-                calls(e, 0x0066_eea0) > 0,
+                calls(e, ADJUST) > 0 && e.mem.u32(block(double(ADJUST)) + 0x2c) == 0,
+                calls(e, ADJUST) > 0 && e.mem.u32(block(double(ADJUST)) + 0x2c) == 1,
             ]
         },
     );

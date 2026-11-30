@@ -16,10 +16,19 @@
 //! `NV_DIGESTS_MERGE=1` (or `sort`, or `pass`: also across blended draws) adds a replay with the
 //! held draws merged (and sorted): its digests as the game gave the draws equal the first
 //! replay's, and as given to the pass the same within each Present (merged in place, `1`: in the
-//! same order).
+//! same order). Each draw's holding (given, held, held after) in the game's order is saved beside
+//! the digests (`NV_DIGESTS_SAVE=FILE` writes FILE.holds) and compared with a saved one
+//! (`NV_DIGESTS_REF=FILE` reads FILE.holds when it is there): the two-build compare of the holding
+//! rules, which the order given to the pass cannot be (a sort orders wgpu's objects, which differ
+//! from run to run).
 //! `NV_DIGESTS_ITEMS=1`: a check run's recording (`NV_DRAW_ITEMS=check`) replayed as its old form
 //! and as its items (`d3d9_stream::Kept`, records on): the old form's digests equal the first
 //! replay's, and the items' equal the old form's (every item gave wgpu what its draw gave it).
+//! `NV_DIGESTS_NATIVE=1` (or `pass`: with the held draws merged and sorted across blended draws, as
+//! `NV_DIGESTS_MERGE=pass`) adds two replays with records on and the digests naming the registers'
+//! bytes, not their places in the ring: as the commands came, and with every run of the commands a
+//! native section takes turned into its packets (`d3d9_stream::native::Transcoder`, the Direct3D 9
+//! removal's stage 1): the two alike draw for draw (and, merged, each draw's holding alike).
 //! `NV_WGPU_CACHE=DIR` as the game's host.
 fn replay(bytes: &[u8], records: bool, storage: bool, from: u64, to: u64) -> Vec<(u64, u64)> {
     let cache = std::env::var_os("NV_WGPU_CACHE").map(Into::into);
@@ -54,6 +63,27 @@ fn compare(what: &str, a: &[(u64, u64)], b: &[(u64, u64)]) -> bool {
     }
 }
 
+/// A saved list: pairs of little-endian words.
+fn read_pairs(path: &std::path::Path) -> Vec<(u64, u64)> {
+    std::fs::read(path)
+        .expect("read the saved digests")
+        .chunks_exact(16)
+        .map(|c| {
+            let w = |k: usize| u64::from_le_bytes(c[k..k + 8].try_into().expect("8 bytes"));
+            (w(0), w(8))
+        })
+        .collect()
+}
+
+/// Writes `pairs` as [`read_pairs`] reads them.
+fn write_pairs(path: &std::path::Path, pairs: &[(u64, u64)]) {
+    let out: Vec<u8> = pairs
+        .iter()
+        .flat_map(|&(d, p)| d.to_le_bytes().into_iter().chain(p.to_le_bytes()))
+        .collect();
+    std::fs::write(path, out).expect("write the digests");
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let bytes = std::fs::read(&a[0]).expect("read the command file");
@@ -67,16 +97,13 @@ fn main() {
         eprintln!("NV_DIGESTS_SAVE and NV_DIGESTS_REF name the same file: give two");
         std::process::exit(2);
     }
-    let saved: Option<Vec<(u64, u64)>> = reference.map(|path| {
-        std::fs::read(path)
-            .expect("read the saved digests")
-            .chunks_exact(16)
-            .map(|c| {
-                let w = |k: usize| u64::from_le_bytes(c[k..k + 8].try_into().expect("8 bytes"));
-                (w(0), w(8))
-            })
-            .collect()
+    let reference_holds = reference.as_ref().map(|path| {
+        let mut p = path.clone();
+        p.push(".holds");
+        std::path::PathBuf::from(p)
     });
+    let saved: Option<Vec<(u64, u64)>> =
+        reference.map(|path| read_pairs(std::path::Path::new(&path)));
     let off = replay(&bytes, false, false, from, to);
     let on = replay(&bytes, true, false, from, to);
     let presents = off.last().map_or(0, |&(_, p)| p + 1);
@@ -96,7 +123,7 @@ fn main() {
         let across = how == "pass";
         let sort = how == "sort" || across;
         let cache = std::env::var_os("NV_WGPU_CACHE").map(Into::into);
-        let (drawn, mut given) =
+        let (drawn, mut given, holds) =
             d3d9_wgpu::replay_merged_digests(&bytes, sort, across, from, to, cache)
                 .expect("a command file")
                 .expect("a GPU adapter that can read the registers from storage");
@@ -124,6 +151,18 @@ fn main() {
             &given,
         );
         println!("merged (sort {sort}, across blended draws {across}): {moved} draws given at another place");
+        // Each draw's holding in the game's order, across builds: FILE.holds beside the saved digests.
+        let held = holds.iter().filter(|&&(h, _)| h != 0).count();
+        println!("merged: {held} draws held (of {})", holds.len());
+        if let Some(path) = reference_holds.as_ref().filter(|p| p.exists()) {
+            let saved = read_pairs(path);
+            ok &= compare("saved and merged (each draw's holding)", &saved, &holds);
+        }
+        if let Some(path) = save.as_ref() {
+            let mut p = path.clone();
+            p.push(".holds");
+            write_pairs(std::path::Path::new(&p), &holds);
+        }
     }
     if std::env::var_os("NV_DIGESTS_ITEMS").is_some() {
         let cache = || std::env::var_os("NV_WGPU_CACHE").map(Into::into);
@@ -137,16 +176,43 @@ fn main() {
         ok &= compare("records off and the check run's old form", &off, &old);
         ok &= compare("the check run's old form and its items", &old, &items);
     }
+    if let Some(how) = std::env::var_os("NV_DIGESTS_NATIVE") {
+        let merge = (how == "pass").then_some((true, true));
+        let cache = || std::env::var_os("NV_WGPU_CACHE").map(Into::into);
+        let replay = |native| {
+            d3d9_wgpu::replay_native_digests(&bytes, native, merge, from, to, cache())
+                .expect("a command file")
+                .expect("a GPU adapter")
+        };
+        let (plain, plain_given, plain_holds) = replay(false);
+        let (native, native_given, native_holds) = replay(true);
+        ok &= compare(
+            "commands and native packets (by the registers' bytes)",
+            &plain,
+            &native,
+        );
+        if merge.is_some() {
+            ok &= compare(
+                "commands and native packets (each draw's holding)",
+                &plain_holds,
+                &native_holds,
+            );
+            let (mut a, mut b) = (plain_given, native_given);
+            a.sort_unstable_by_key(|&(d, p)| (p, d));
+            b.sort_unstable_by_key(|&(d, p)| (p, d));
+            ok &= compare(
+                "commands and native packets (as given to the pass, sorted within each Present)",
+                &a,
+                &b,
+            );
+        }
+    }
     if let Some(saved) = saved {
         ok &= compare("saved and records off", &saved, &off);
         ok &= compare("saved and records on", &saved, &on);
     }
     if let Some(path) = save {
-        let out: Vec<u8> = off
-            .iter()
-            .flat_map(|&(d, p)| d.to_le_bytes().into_iter().chain(p.to_le_bytes()))
-            .collect();
-        std::fs::write(&path, out).expect("write the digests");
+        write_pairs(std::path::Path::new(&path), &off);
         println!("saved {} digests", off.len());
     }
     if !ok {
