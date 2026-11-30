@@ -329,7 +329,7 @@ args = ["-p engine --test typed_facegen_pass --test typed_after_draw --test type
 config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
 [[component.job]]
 name = "typed runtime 3/5: HUD, setup, scripts"
-args = ["-p engine --test typed_hud --test typed_setup --test typed_scripts --test typed_ai_queries --test typed_archives --test typed_cell_refs"]
+args = ["-p engine --test typed_hud --test typed_setup --test typed_scripts --test typed_ai_queries --test typed_archives --test typed_cell_refs --test typed_game_update"]
 config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
 [[component.job]]
 # 4/5 and 5/5 were one job, the longest of a push run (19 to 26 min on Windows: 13 to 19 min of tests one binary after
@@ -344,7 +344,7 @@ args = ["-p engine --test typed_facegen --test typed_save --test typed_script_li
 config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
 [[component.job]]
 name = "typed AI processes"
-args = ["-p engine --test typed_ai_process --test typed_ai_low_process --test typed_ai_middle_low_process"]
+args = ["-p engine --test typed_ai_process --test typed_ai_low_process --test typed_ai_middle_low_process --test typed_ai_process_lists"]
 config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
 [[component.job]]
 name = "typed interface"
