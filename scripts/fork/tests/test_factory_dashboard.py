@@ -11,8 +11,11 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
 from unittest import mock
 
@@ -21,6 +24,19 @@ sys.path.insert(0, str(HERE.parent))
 
 import cost_ledger
 import factory_dashboard as fd
+import factory_registry
+
+STATE = tempfile.TemporaryDirectory()  # the run registry of these tests, never the user's own
+STATE_ENV = mock.patch.dict(os.environ, {"NV_FACTORY_STATE": STATE.name})
+
+
+def setUpModule():
+    STATE_ENV.start()
+
+
+def tearDownModule():
+    STATE_ENV.stop()
+    STATE.cleanup()
 
 NOW = 1_800_000_000.0  # on the hour
 HOUR = 3600.0
@@ -133,6 +149,15 @@ class Times(unittest.TestCase):
         rows = {r["family"]: r["cells"] for r in fd.race(records, starts)}
         self.assertEqual((rows["x"][23], rows["y"][19], rows["y"][23]), ([1, 2], [1, 1], [0, 0]))
         self.assertNotIn("z", rows)
+
+    def test_a_replay_port_merged_since_or_accepted_again_takes_nothing_off_the_functions_left(self):
+        starts = fd.hour_starts(NOW)
+        records = [task("a", family="x", started=NOW - 3 * HOUR, wall=60),
+                   task("m", family="x", started=NOW - 2 * HOUR, wall=60),  # merged since: typed in the checkout
+                   task("a", family="x", started=NOW - HOUR, wall=60)]  # the same function accepted again
+        events = fd.replay(records, starts, typed={"m"})["events"]
+        self.assertEqual([(e["address"], e["pending"]) for e in events], [("a", True), ("m", False), ("a", False)])
+        self.assertTrue(all(e["pending"] for e in fd.replay(records[:2], starts)["events"]))
 
 
 class Resolution(unittest.TestCase):
@@ -374,6 +399,17 @@ class Machine(unittest.TestCase):
         self.assertEqual(out["unmapped_gb"], 3.0)
         self.assertEqual(fd.task_memory([], False)["unmapped_gb"], None)
 
+    def test_a_container_that_mounts_a_parent_of_a_slots_path_is_the_slots(self):
+        tasks = [{"address": "a", "worker": "w", "slot": "factory-slot-3", "worktree": "/w/factory-slot-3",
+                  "task_dir": "/t/1"}]
+        # the parent of the worktree, the parent of the task directory; a sibling whose name starts alike is not
+        runner = lambda argv: ((0, "1|up|/w\n2|tasks|/t/\n3|s30|/w/factory-slot-30\n4|t10|/t/10\n") if "ps" in argv
+                               else (0, "up|1GiB / 9GiB\ntasks|2GiB / 9GiB\ns30|4GiB / 9GiB\nt10|8GiB / 9GiB\n"))
+        out = fd.task_memory(tasks, True, self.root / "proc", runner, {"DOCKER_HOST": "x"})
+        self.assertEqual([c["slot"] for c in out["containers"]], ["factory-slot-3", "factory-slot-3", None, None])
+        self.assertEqual((tasks[0]["containers_gb"], out["unmapped_gb"]), (3.0, 12.0))
+        self.assertTrue(fd.under("/w/factory-slot-3", "/w") and not fd.under("/w/factory-slot-30", "/w/factory-slot-3"))
+
     def test_a_worker_is_running_while_its_pid_is(self):
         self.assertTrue(fd.alive(os.getpid()))
         self.assertFalse(fd.alive(0))
@@ -417,9 +453,9 @@ class Repository(unittest.TestCase):
         self.assertIsNone(fd.overall(self.root))
 
     def test_family_rows_sort_by_remaining_and_carry_the_logs_accepted_ports(self):
-        rows = fd.families(self.root, lambda root: {"x": {"typed": 3, "remaining": 1},
-                                                    "y": {"typed": 0, "remaining": 9}})
-        self.assertEqual([r["family"] for r in rows], ["y", "x"])
+        rows, typed = fd.families(self.root, lambda root: ({"x": {"typed": 3, "remaining": 1},
+                                                            "y": {"typed": 0, "remaining": 9}}, {"m"}))
+        self.assertEqual(([r["family"] for r in rows], typed), (["y", "x"], {"m"}))
 
         def broken(root):
             raise OSError("no checkout")
@@ -429,6 +465,13 @@ class Repository(unittest.TestCase):
                                       task("c", family="elsewhere")])
         self.assertEqual({r["family"]: r["accepted"] for r in out}, {"x": 1, "y": 0})
         self.assertIsNone(fd.with_accepted(None, []))
+
+    def test_an_accepted_port_merged_since_is_not_counted_as_waiting_on_its_branch(self):
+        rows = [{"family": "x", "typed": 3, "remaining": 2}]
+        records = [task("a", family="x"), task("a", family="x", started=NOW - 100),  # accepted twice: one function
+                   task("m", family="x")]  # merged since: typed in the checkout
+        self.assertEqual(fd.with_accepted(rows, records, {"m"})[0]["accepted"], 1)
+        self.assertEqual(fd.with_accepted(rows, records)[0]["accepted"], 2)
 
     def test_health_benchmarks_labels_and_duplicates(self):
         health = self.root / "trial" / "health.json"
@@ -522,14 +565,14 @@ class Demo(unittest.TestCase):
         self.assertTrue(all("::" in c["nm"] for c in named_cells))
         self.assertTrue(any(t["name"] for t in data["slots"]["tasks"]))
 
-    def test_the_command_builds_the_sample_and_needs_work_or_demo(self):
+    def test_the_command_builds_the_sample(self):
         out_path = Path(tempfile.mkdtemp()) / "demo.html"
-        self.assertEqual(fd.main(["build", "--demo", "--now", str(NOW), "--out", str(out_path)], out=io.StringIO()), 0)
+        out = io.StringIO()
+        self.assertEqual(fd.main(["build", "--demo", "--now", str(NOW), "--out", str(out_path)], out=out), 0)
         found = re.search(r'<script id="data" type="application/json">(.*?)</script>',
                           out_path.read_text(encoding="utf-8"), re.S)
         self.assertTrue(json.loads(found.group(1))["sample"])
-        with mock.patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
-            fd.main(["build", "--out", str(out_path)], out=io.StringIO())
+        self.assertEqual(json.loads(out.getvalue())["work"], [])
 
 
 class Page(unittest.TestCase):
@@ -584,7 +627,9 @@ class Page(unittest.TestCase):
         self.assertEqual(data["overall"]["typed"], 1)
         self.assertEqual([t["address"] for t in data["slots"]["tasks"]], ["00a00030"])
         self.assertNotIn("worktree", data["slots"]["tasks"][0])  # paths stay out of the page
-        self.assertEqual(data["sources"], [{"label": "run", "records": 2, "ledger": 0, "status": True}])
+        self.assertEqual(data["sources"], [{"label": "run", "role": "production", "records": 2, "ledger": 0,
+                                            "status": True, "attempted": 2, "accepted": 1, "first": NOW - 1800,
+                                            "last": NOW - 1200, "accepted_per_hour": 6.0}])
         self.assertEqual(data["cost"]["total"]["runs"], 2)
         self.assertIn("rows", cache)
         self.assertEqual(json.loads(json.dumps(data)), data)
@@ -597,6 +642,40 @@ class Page(unittest.TestCase):
                           proc=self.root / "proc", runner=lambda argv: (1, ""))
         self.assertEqual((live["ram"]["total_gb"], live["families"]), (1.0, None))
 
+    def test_the_headline_counts_production_runs_and_every_run_is_listed_with_its_role(self):
+        trial = self.root / "try" / "work"
+        trial.mkdir(parents=True)
+        lines = [task("00b00010", started=NOW - 900, wall=300), task("00b00020", started=NOW - 800, wall=300)]
+        (trial / "worker-log.jsonl").write_text("".join(json.dumps(l) + "\n" for l in lines), encoding="utf-8")
+        gone = self.root / "cleaned" / "work"  # a run whose directory is gone still has its row
+        data = fd.collect([self.work, trial, gone], [], [], self.root, NOW, live=False,
+                          roles={trial: "trial", gone: "benchmark"})
+        self.assertEqual((data["tiles"]["span"]["attempted"], data["tiles"]["day"]["accepted"]), (2, 1))
+        self.assertEqual(sum(r["tries"] for r in data["models"]), 4)  # routes count every run
+        self.assertEqual(data["cost"]["per_accepted"]["accepted"], 3)
+        self.assertEqual([(s["label"], s["role"], s["accepted"], s["accepted_per_hour"]) for s in data["sources"]],
+                         [("run", "production", 1, 6.0), ("try", "trial", 2, 18.0), ("cleaned", "benchmark", 0, None)])
+        self.assertEqual(fd.demo(NOW)["sources"][1]["role"], "trial")
+
+    def test_an_unreadable_checkout_is_counted_again_on_the_next_build(self):
+        cache = {}
+        counted = iter([None, ([{"family": "x", "typed": 1, "remaining": 2}], {"00a00010"})])
+        with mock.patch.object(fd, "families", side_effect=lambda repo: next(counted)), \
+                mock.patch.object(fd, "function_names", return_value={}):
+            first = fd.collect([self.work], [], [], self.root, NOW, live=False, family_cache=cache)
+            self.assertEqual((first["families"], cache), (None, {}))  # nothing kept
+            second = fd.collect([self.work], [], [], self.root, NOW + 1, live=False, family_cache=cache)
+            third = fd.collect([self.work], [], [], self.root, NOW + 2, live=False, family_cache=cache)  # cached
+        self.assertEqual(second["families"], [{"family": "x", "typed": 1, "remaining": 2, "accepted": 0}])
+        self.assertEqual((third["families"], cache["typed"], cache["at"]), (second["families"], {"00a00010"}, NOW + 1))
+        self.assertEqual([e["pending"] for e in second["replay"]["events"]], [False])  # 00a00010 is typed: merged
+
+    def test_the_replay_plays_only_what_its_clock_reached_and_counts_down_unmerged_ports(self):
+        text = fd.TEMPLATE.read_text(encoding="utf-8")
+        tooltip = re.search(r"const landedHere = (.*);", text).group(1)
+        self.assertIn("e.t <= clockAt", tooltip)  # a bar's tooltip lists only the ports already played
+        self.assertEqual(text.count("e.pending !== false"), 2)  # the countdown and the race stamp
+
     def test_the_command_builds_a_page(self):
         out_path = self.root / "out" / "page.html"
         out = io.StringIO()
@@ -607,6 +686,102 @@ class Page(unittest.TestCase):
         self.assertIn("Porting factory", out_path.read_text(encoding="utf-8"))
         with mock.patch.object(fd, "collect", side_effect=OSError("disk")):
             self.assertEqual(fd.main(["build", "--work", str(self.work), "--out", str(out_path)], out=out), 2)
+
+    def registry(self):
+        """The runs these tests register: self.work, and a benchmark log."""
+        registry = self.root / "state" / "runs.jsonl"
+        bench = self.root / "bench" / "bench-log.jsonl"
+        bench.parent.mkdir()
+        bench.write_text(json.dumps({"label": "L", "correct": 1, "attempted": 2}) + "\n", encoding="utf-8")
+        factory_registry.register("work", self.work, "test", registry)
+        factory_registry.register("bench-log", bench, "test", registry)
+        return registry, bench
+
+    def page_data(self, text):
+        return json.loads(re.search(r'<script id="data" type="application/json">(.*?)</script>', text, re.S).group(1))
+
+    def test_without_work_the_page_reads_the_run_registry(self):
+        registry, bench = self.registry()
+        args = fd.parser().parse_args(["build", "--registry", str(registry), "--out", "x"])
+        self.assertEqual(fd.inputs(args), ([(self.work, "trial")], [bench]))
+        extra = self.root / "extra.jsonl"
+        args = fd.parser().parse_args(["build", "--registry", str(registry), "--bench-log", str(extra),
+                                       "--bench-log", str(bench), "--out", "x"])
+        self.assertEqual(fd.inputs(args), ([(self.work, "trial")], [bench, extra]))  # given logs join, once
+        args = fd.parser().parse_args(["build", "--registry", str(registry), "--work", str(self.root), "--out", "x"])
+        self.assertEqual(fd.inputs(args), ([(self.root, "production")], []))  # explicit: no registry
+        with mock.patch.dict(os.environ, {"NV_FACTORY_STATE": str(registry.parent)}):  # the default registry
+            out_path, out = self.root / "out" / "page.html", io.StringIO()
+            code = fd.main(["build", "--repo", str(self.root), "--no-live", "--now", str(NOW), "--out", str(out_path)],
+                           out=out)
+        self.assertEqual((code, json.loads(out.getvalue())["work"]), (0, [{"path": str(self.work), "role": "trial"}]))
+        data = self.page_data(out_path.read_text(encoding="utf-8"))
+        self.assertEqual(([s["label"] for s in data["sources"]], [b["label"] for b in data["bench"]]), (["run"], ["L"]))
+        empty = self.root / "empty" / "runs.jsonl"  # no run registered yet: a page with no source, not an error
+        self.assertEqual(fd.main(["build", "--registry", str(empty), "--no-live", "--out", str(out_path)],
+                                 out=io.StringIO()), 0)
+        self.assertEqual(self.page_data(out_path.read_text(encoding="utf-8"))["sources"], [])
+
+    def test_a_snapshot_writes_the_registered_runs_page_atomically(self):
+        registry, _ = self.registry()
+        out_path = self.root / "public" / "factory.html"
+        code = fd.main(["snapshot", "--registry", str(registry), "--repo", str(self.root), "--no-live", "--now",
+                        str(NOW), "--out", str(out_path)], out=io.StringIO())
+        self.assertEqual(code, 0)
+        self.assertEqual([s["label"] for s in self.page_data(out_path.read_text(encoding="utf-8"))["sources"]], ["run"])
+        self.assertEqual([p.name for p in out_path.parent.iterdir()], ["factory.html"])  # no temporary file left
+        with mock.patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
+            fd.main(["snapshot", "--work", str(self.work), "--out", str(out_path)])  # a snapshot is the registry's
+        before = out_path.read_text(encoding="utf-8")
+        with mock.patch.object(fd.os, "replace", side_effect=OSError("read-only")), \
+                mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            self.assertEqual(fd.main(["snapshot", "--registry", str(registry), "--no-live", "--out", str(out_path)],
+                                     out=io.StringIO()), 2)
+        self.assertIn("read-only", err.getvalue())
+        self.assertEqual((out_path.read_text(encoding="utf-8"), [p.name for p in out_path.parent.iterdir()]),
+                         (before, ["factory.html"]))  # the old page stays whole
+
+    def test_the_live_server_reads_the_registry_on_every_request(self):
+        registry = self.root / "state" / "runs.jsonl"
+        args = fd.parser().parse_args(["serve", "--registry", str(registry), "--repo", str(self.root), "--no-live",
+                                       "--port", "0"])
+        self.assertEqual(args.bind, "127.0.0.1")  # local by default
+        server = fd.make_server(args)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = f"http://127.0.0.1:{server.server_address[1]}"
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # straight to the local server
+
+        def page():
+            with opener.open(url + "/", timeout=30) as response:
+                self.assertEqual(response.headers["Cache-Control"], "no-store")
+                return response.read().decode("utf-8")
+
+        first = page()
+        self.assertIn('<meta http-equiv="refresh" content="30">', first)
+        self.assertEqual(self.page_data(first)["sources"], [])  # nothing registered yet
+        factory_registry.register("work", self.work, "test", registry)  # a run starts: no restart needed
+        self.assertEqual([s["label"] for s in self.page_data(page())["sources"]], ["run"])
+        with opener.open(url + "/index.html", timeout=30) as response:
+            self.assertEqual(response.status, 200)
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            opener.open(url + "/other", timeout=30)
+        self.assertEqual(caught.exception.code, 404)
+        caught.exception.close()
+        with mock.patch.object(fd, "build", side_effect=RuntimeError("<checkout> gone")), \
+                mock.patch("sys.stderr", new_callable=io.StringIO) as err, \
+                self.assertRaises(urllib.error.HTTPError) as caught:
+            opener.open(url + "/", timeout=30)
+        body = caught.exception.read().decode("utf-8")
+        caught.exception.close()
+        self.assertEqual(caught.exception.code, 500)  # a whole error page, not a broken response
+        self.assertIn("The progress page could not be built", body)
+        self.assertIn("RuntimeError: &lt;checkout&gt; gone", body)  # escaped
+        self.assertIn('http-equiv="refresh"', body)  # it tries again
+        self.assertIn("could not be built", err.getvalue())
+        self.assertEqual([s["label"] for s in self.page_data(page())["sources"]], ["run"])  # and recovers
 
     def test_the_script_runs_as_a_command(self):
         done = subprocess.run([sys.executable, "-I", str(HERE.parent / "factory_dashboard.py"), "build", "--work",
