@@ -31,7 +31,9 @@ task is clean when none of its attempts is `infra`. A task that no model could t
 `tick` leaves it off the done list, due again at that time (`deferred.json` beside it). The log (`--log`) gets one JSON line per task with the stage
 times (queue wait, model, verifier wait, verify), the attempts, the outcome, the peak memory and the disk.
 
-`run` works through every task with `--n-impl` tasks at a time. A task holds a model slot while its model runs and a
+Before the first task the build setup is checked (`preflight`), and BREAKER tasks in a row that fail as infra stop
+the run (`halted`, exit HALTED) instead of failing the whole queue. `run` works through every task with `--n-impl`
+tasks at a time. A task holds a model slot while its model runs and a
 verify slot while its attempt is verified: at most `--verify-slots` verifies run at once (default: as many as the
 memory allows, see `verify_slots_for`). A slot is taken only while the loop's estimate (MODEL_GB per model run going
 on, VERIFY_PEAK_GB per verify going on; a task between the two holds neither) stays within LOOP_BUDGET_GB and the
@@ -64,6 +66,7 @@ from typing import Any, cast
 FORK = Path(__file__).resolve().parent
 REPO = FORK.parent.parent
 sys.path.insert(0, str(FORK))
+import build_daemon
 import factory_queue
 import model_pool
 import port_divergence
@@ -85,6 +88,11 @@ VERIFY_SLOTS_MAX = 6
 SLOT_WAIT = 1800  # seconds a model or verify slot is waited for before the attempt is an infra failure
 WORKTREE_SLOTS = 64  # stable worktree paths: at most this many tasks of all workers on the machine at once
 LIMITED = 3
+HALTED = 4  # the circuit breaker stopped the run: BREAKER tasks in a row failed as infra
+BREAKER = 3  # tasks in a row whose every attempt is infra before the run stops
+# A gate's output that is the harness failing, not the code: never feedback for a model
+HARNESS = re.compile(r"can't open file|No such file or directory|command not found|Traceback \(most recent call|"
+                     r"ModuleNotFoundError|build daemon(?: did not start|: )|Permission denied", re.IGNORECASE)
 DEFER_ROUNDS = 3  # `run` tries a deferred task again at most this often
 HOME_PATH = re.compile(r"/home/|/Users/|~/|/tmp/")
 PLACED = re.compile(r"^[a-z][a-z0-9-]* [^ /~][^ ]*:\d+: ")
@@ -189,6 +197,8 @@ def feedback_problems(lines: list[str]) -> list[str]:
             problems.append(f"summary line: {line[:160]}")
         if line.startswith(("clippy ", "diff ")) and not PLACED.match(line):
             problems.append(f"no file:line: {line[:160]}")
+        if HARNESS.search(line):
+            problems.append(f"harness error: {line[:160]}")
     return problems
 
 
@@ -266,6 +276,8 @@ class Worker:
         self.modelling = 0  # model runs going on
         self.verifying = 0  # verifies going on
         self.verify_slots = config.verify_slots or verify_slots_for(self.memory())
+        self.infra_streak = 0  # tasks in a row whose every attempt was infra
+        self.halted: str | None = None  # why the circuit breaker stopped the run
 
     def pool_step(self, request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         """One request through the model pool."""
@@ -397,7 +409,11 @@ class Worker:
         return problems
 
     def run_task(self, task: Task) -> Record:
-        """One task end to end; its log record."""
+        """One task end to end; its log record. Once the circuit breaker has stopped the run, a task is not started:
+        its record is `halted`, with the reason."""
+        if self.halted is not None:
+            return {"address": task["address"], "outcome": "halted", "skipped": self.halted, "attempts": [],
+                    "clean": True, "started": time.time()}
         checked = self.check(task)
         if isinstance(checked, str):
             record: Record = {"address": task["address"], "skipped": checked, "started": time.time(), "clean": True,
@@ -417,7 +433,21 @@ class Worker:
         record["wall"] = round(time.time() - record["started"], 1)
         record["clean"] = not any(a["class"] == "infra" for a in record["attempts"])
         self.write(record)
+        self.count_infra(record)
         return record
+
+    def count_infra(self, record: Record) -> None:
+        """The circuit breaker: BREAKER tasks in a row whose every attempt was infra stop the run, so a broken harness
+        (a verifier path that is gone, a daemon with another configuration) does not fail the whole queue."""
+        attempts = cast(list[dict[str, Any]], record["attempts"])
+        with self.lock:
+            if attempts and all(a.get("class") == "infra" for a in attempts):
+                self.infra_streak += 1
+                if self.infra_streak >= BREAKER and self.halted is None:
+                    detail = next((str(a["detail"]) for a in reversed(attempts) if a.get("detail")), "no detail")
+                    self.halted = f"{BREAKER} tasks in a row failed as infra; the last: {detail[:300]}"
+            else:
+                self.infra_streak = 0
 
     @contextlib.contextmanager
     def worktree_slot(self) -> Iterator[Path]:
@@ -605,13 +635,52 @@ class Worker:
             records = list(pool.map(self.run_task, tasks))
         for _ in range(rounds):
             later = [i for i, r in enumerate(records) if r.get("outcome") == "deferred"]
-            if not later:
+            if not later or self.halted is not None:
                 break
             self.sleep(max(0.0, min(float(records[i]["retry_after"]) for i in later) - time.time()))
             again = self.run_all([tasks[i] for i in later], rounds=0)
             for i, record in zip(later, again):
                 records[i] = record
         return records
+
+
+def preflight(env: dict[str, str], verify_slots: int, daemon: Any = build_daemon) -> list[str]:
+    """Check the build setup before any task runs; the warnings. A WorkerError when it cannot work:
+
+    - every script NV_BUILD_CARGO names (a `.py` word) exists, and its program is on the PATH;
+    - a build daemon that is already running was started with the same configuration as the variables now say (its
+      cargo command, slots, jobs, memory, target and lock): one that differs is stopped, so the first build starts
+      one from the variables, and a daemon that does not stop is refused;
+    - NV_BUILD_SLOTS below the verify slots is a warning: the verifies would queue in the daemon."""
+    warnings: list[str] = []
+    cargo = env.get("NV_BUILD_CARGO")
+    if cargo:
+        words = daemon.prefix(cargo)
+        gone = [word for word in words if word.endswith(".py") and not Path(word).is_file()]
+        if gone:
+            raise WorkerError(f"NV_BUILD_CARGO names a script that does not exist: {', '.join(gone)}")
+        if words and shutil.which(words[0], path=env.get("PATH")) is None:
+            raise WorkerError(f"NV_BUILD_CARGO names a program that is not on the PATH: {words[0]}")
+    status = daemon.daemon_status(env)
+    if status.get("running", True):
+        want = daemon.Config(env).describe()
+        have = cast(dict[str, Any], status.get("config") or {})
+        keys = ("cargo", "slots", "jobs", "mem", "target_dir", "lock")
+        differ = [key for key in keys if have.get(key) != want.get(key)]
+        if differ:
+            if not daemon.stop_daemon(env):
+                raise WorkerError(f"the running build daemon has another {', '.join(differ)} than the variables say, "
+                                  "and it did not stop: stop it (build_daemon.py stop) and run again")
+            warnings.append(f"the running build daemon had another {', '.join(differ)}: stopped, the first build "
+                            "starts one from the variables")
+    try:
+        slots = int(env.get("NV_BUILD_SLOTS", "3"))
+    except ValueError:
+        slots = 3
+    if slots < verify_slots:
+        warnings.append(f"NV_BUILD_SLOTS={slots} is below the {verify_slots} verify slots: the verifies queue in "
+                        "the build daemon")
+    return warnings
 
 
 def main_clone(start: Path = REPO, runner: Runner = sh) -> Path:
@@ -684,6 +753,8 @@ def tick(worker: Worker, tasks: list[Task], state: Path, out: Any, now: float | 
     later = load_deferred(state)
     with open(state, "a", encoding="utf-8") as done:
         for record in records:
+            if record.get("outcome") == "halted":
+                continue  # never started: it stays in the queue
             if record.get("outcome") == "deferred":
                 later[record["address"]] = float(record["retry_after"])
             else:
@@ -692,11 +763,21 @@ def tick(worker: Worker, tasks: list[Task], state: Path, out: Any, now: float | 
     deferred_path(state).write_text(json.dumps(later, sort_keys=True), encoding="utf-8")
     for record in records:
         print(json.dumps({k: record.get(k) for k in ("address", "outcome", "clean", "wall")}), file=out)
+    if worker.halted is not None:
+        print(f"factory_worker: stopped: {worker.halted}", file=sys.stderr)
+        return HALTED
     unavailable = all(a["class"] == "model-unavailable" for r in records for a in r["attempts"])
     return LIMITED if unavailable and any(r["attempts"] for r in records) else 0
 
 
-def main(argv: list[str] | None = None, out: Any = sys.stdout, worker_factory: Callable[[Config], Worker] = Worker) -> int:
+def checked(worker: Worker, check: Callable[[dict[str, str], int], list[str]]) -> None:
+    """The preflight of a run: its warnings on stderr; a WorkerError when the setup cannot work."""
+    for warning in check(worker.env, worker.verify_slots):
+        print(f"factory_worker: warning: {warning}", file=sys.stderr)
+
+
+def main(argv: list[str] | None = None, out: Any = sys.stdout, worker_factory: Callable[[Config], Worker] = Worker,
+         check: Callable[[dict[str, str], int], list[str]] = preflight) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     parser.add_argument("command", choices=("run", "tick"))
     parser.add_argument("--tasks", required=True)
@@ -728,13 +809,17 @@ def main(argv: list[str] | None = None, out: Any = sys.stdout, worker_factory: C
     try:
         tasks = load_tasks(Path(args.tasks))
         worker = worker_factory(config)
+        checked(worker, check)
         if args.command == "tick":
             return tick(worker, tasks, Path(args.state) if args.state else work / "done.txt", out)
         for record in worker.run_all(tasks):
             print(json.dumps({k: record.get(k) for k in ("address", "outcome", "clean", "wall")}), file=out)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, WorkerError) as exc:
         print(f"factory_worker: {exc}", file=sys.stderr)
         return 2
+    if worker.halted is not None:
+        print(f"factory_worker: stopped: {worker.halted}", file=sys.stderr)
+        return HALTED
     return 0
 
 

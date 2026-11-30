@@ -106,7 +106,7 @@ class Bench(BenchBase):
 
 
 class Cli(BenchBase):
-    def main(self, *argv, factory=None):
+    def main(self, *argv, factory=None, check=None):
         set_path = Path(self.tmp.name) / "set.json"
         set_path.write_text(json.dumps(self.frozen), encoding="utf-8")
         out, err = io.StringIO(), io.StringIO()
@@ -115,7 +115,7 @@ class Cli(BenchBase):
                                    str(self.log_path), "--work", str(self.config.work), "--repo", str(self.clone),
                                    "--worktrees", str(self.config.worktrees), "--health", str(self.config.health),
                                    "--base", "fork", *argv], out=out, env={"NV_BENCH_HIDDEN": str(self.hidden)},
-                                  worker_factory=factory or self.factory)
+                                  worker_factory=factory or self.factory, check=check or (lambda env, slots: []))
         return code, out.getvalue(), err.getvalue()
 
     def factory(self, config, frozen, hidden):
@@ -145,6 +145,21 @@ class Cli(BenchBase):
         self.assertEqual(self.main("--address", "00a00010", "--results", str(results_path))[0], 0)
         self.assertTrue(results_path.is_file())
         self.assertEqual(len(self.log_path.read_text(encoding="utf-8").splitlines()), 2)
+
+    def test_a_run_the_breaker_stopped_records_no_row_and_a_refused_preflight_runs_nothing(self):
+        def halting(config, frozen, hidden):
+            worker = self.factory(config, frozen, hidden)
+            worker.halted = "3 tasks in a row failed as infra; the last: python3: can't open file"
+            return worker
+        code, _, err = self.main("--address", "00a00010", factory=halting)
+        self.assertEqual(code, fw.HALTED)
+        self.assertIn("stopped, no row recorded: 3 tasks in a row", err)
+        self.assertFalse(self.log_path.exists())
+        code, _, err = self.main("--address", "00a00010",
+                                 check=mock.Mock(side_effect=fw.WorkerError("NV_BUILD_CARGO names a script that "
+                                                                            "does not exist: /gone/verifier.py")))
+        self.assertEqual(code, 2)
+        self.assertIn("bench_run: NV_BUILD_CARGO names a script", err)
 
     def test_every_function_of_the_set_runs_by_default(self):
         ran = []
