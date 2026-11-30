@@ -470,8 +470,12 @@ class Slots(Base):
         self.assertFalse(any("add" in c for c in stand.calls if c[0] == "git"))
 
 
+SETTINGS = {"jobs": "4", "mem": "2G", "target_dir": "/t", "lock": "/l", "wrapper": "", "sccache_dir": "",
+            "flock": True, "capped": True, "slots": 3}
+
+
 class FakeDaemon:
-    """The build daemon as preflight sees it: its recorded configuration, and whether a stop works."""
+    """The build daemon as preflight sees it: its status, and whether a stop works."""
 
     def __init__(self, status, stops=True):
         self.status, self.stops, self.stopped = status, stops, 0
@@ -481,8 +485,8 @@ class FakeDaemon:
         return self.status
 
     def Config(self, env):
-        return mock.Mock(describe=lambda: {"cargo": self.prefix(env.get("NV_BUILD_CARGO", "cargo")), "slots": 3,
-                                           "jobs": "4", "mem": "2G", "target_dir": "/t", "lock": "/l"})
+        return mock.Mock(describe=lambda: {**SETTINGS, "cargo": self.prefix(env.get("NV_BUILD_CARGO", "cargo")),
+                                           "warnings": ["derived, never compared"]})
 
     def stop_daemon(self, env):
         self.stopped += 1
@@ -490,8 +494,8 @@ class FakeDaemon:
 
 
 class Preflight(Base):
-    def env(self, cargo):
-        return {"PATH": os.environ["PATH"], "NV_BUILD_CARGO": cargo, "NV_BUILD_SLOTS": "1"}
+    def env(self, cargo, slots="1"):
+        return {"PATH": os.environ["PATH"], "NV_BUILD_CARGO": cargo, "NV_BUILD_SLOTS": slots}
 
     def test_a_cargo_script_that_is_gone_or_a_program_not_on_the_path_stops_the_run_before_any_task(self):
         with self.assertRaises(fw.WorkerError) as raised:
@@ -507,26 +511,40 @@ class Preflight(Base):
                                       FakeDaemon({"running": False})), [])
         self.assertEqual(fw.preflight({"PATH": os.environ["PATH"]}, 3, FakeDaemon({"running": False})), [])
 
-    def test_a_running_daemon_with_another_configuration_is_stopped_or_refused_and_few_slots_are_a_warning(self):
+    def test_slots_that_are_no_positive_number_are_refused_and_few_slots_are_a_warning(self):
+        for raw in ("many", "0", "-2"):
+            with self.assertRaises(fw.WorkerError) as raised:
+                fw.preflight(self.env("cargo", raw), 1, FakeDaemon({"running": False}))
+            self.assertIn(f"NV_BUILD_SLOTS={raw!r} is not a positive number", str(raised.exception))
+        warnings = fw.preflight({"PATH": os.environ["PATH"], "NV_BUILD_SLOTS": "1"}, 4, FakeDaemon({"running": False}))
+        self.assertEqual(warnings, [("NV_BUILD_SLOTS=1 is below the 4 verify slots: the verifies queue in the build "
+                                     "daemon")])
+
+    def test_a_running_daemon_is_compared_on_every_setting_and_stopped_only_when_idle(self):
         cargo = f"{sys.executable} -c pass"
-        same = FakeDaemon({"config": {"cargo": fw.build_daemon.prefix(cargo), "slots": 3, "jobs": "4", "mem": "2G",
-                                      "target_dir": "/t", "lock": "/l"}})
-        self.assertEqual(fw.preflight(self.env(cargo), 1, same), [])
+        mine = {**SETTINGS, "cargo": fw.build_daemon.prefix(cargo), "warnings": ["other words"]}
+        same = FakeDaemon({"config": mine, "active": 0, "queued": 0})
+        self.assertEqual(fw.preflight(self.env(cargo), 1, same), [])  # the warnings are never compared
         self.assertEqual(same.stopped, 0)
-        old = FakeDaemon({"config": {"cargo": ["python3", "/gone/verifier.py"], "slots": 1, "jobs": "4",
-                                     "mem": "2G", "target_dir": "/t", "lock": "/l"}})
-        warnings = fw.preflight(self.env(cargo), 4, old)
-        self.assertEqual(old.stopped, 1)
-        self.assertIn("another cargo, slots: stopped", warnings[0])
-        self.assertIn("NV_BUILD_SLOTS=1 is below the 4 verify slots", warnings[1])
-        stuck = FakeDaemon({"config": {"cargo": ["x"]}}, stops=False)
+        for key, other in (("cargo", ["python3", "/gone/verifier.py"]), ("sccache_dir", "/elsewhere"),
+                           ("capped", False), ("wrapper", "sccache")):
+            idle = FakeDaemon({"config": {**mine, key: other}, "active": 0, "queued": 0})
+            warnings = fw.preflight(self.env(cargo), 1, idle)
+            self.assertEqual(idle.stopped, 1, key)
+            self.assertIn(f"another {key}: it was idle and is stopped", warnings[0])
+        busy = FakeDaemon({"config": {**mine, "slots": 1}, "active": 1, "queued": 2})
+        with self.assertRaises(fw.WorkerError) as raised:
+            fw.preflight(self.env(cargo), 1, busy)
+        self.assertIn("another slots than the variables say and 3 build(s) in hand", str(raised.exception))
+        self.assertEqual(busy.stopped, 0)  # another worker's builds are never cut off
+        stuck = FakeDaemon({"config": {**mine, "jobs": "8"}}, stops=False)
         with self.assertRaises(fw.WorkerError) as raised:
             fw.preflight(self.env(cargo), 1, stuck)
         self.assertIn("did not stop", str(raised.exception))
-        self.assertEqual(fw.preflight({"PATH": os.environ["PATH"], "NV_BUILD_SLOTS": "many"}, 3,
-                                      FakeDaemon({"running": False})), [])  # unreadable: the daemon's default, 3
-        self.assertEqual(len(fw.preflight({"PATH": os.environ["PATH"], "NV_BUILD_SLOTS": "many"}, 4,
-                                          FakeDaemon({"running": False}))), 1)
+        for unknown in ({}, {"running": True}, {"config": "text"}):
+            with self.assertRaises(fw.WorkerError) as raised:
+                fw.preflight(self.env(cargo), 1, FakeDaemon(unknown))
+            self.assertIn("a status without its configuration", str(raised.exception))
 
 
 class Breaker(Base):
@@ -580,6 +598,19 @@ class Breaker(Base):
                               check=mock.Mock(side_effect=fw.WorkerError("NV_BUILD_CARGO names a script that does not exist")))
         self.assertEqual(refused, 2)
         self.assertIn("does not exist", err.getvalue())
+
+    def test_a_builds_own_missing_file_or_permission_error_stays_the_models_feedback(self):
+        for line in (("clippy crates/engine-typed/src/a.rs:3: error: couldn't read `data.bin`: No such file or directory "
+                      "(os error 2) -> fix: fix the warning at that line; do not allow it"),
+                     ("diff crates/engine/tests/typed_fx.rs:9: case one differs from the original: Permission denied "
+                      "-> fix: make the typed code return what the original does"),
+                     "clippy crates/engine-typed/src/a.rs:4: sh: frob: command not found -> fix: fix the warning"):
+            self.assertEqual(fw.verdict_class({"state": "retry", "feedback": [line]})[0], "model-wrong", line)
+        for line in ("clippy Cargo.toml:1: verifier: no exit status from the container (docker exit 125) -> fix: x",
+                     "clippy Cargo.toml:1: build daemon: request failed: OSError() -> fix: x",
+                     ("diff crates/engine/tests/typed_fx.rs:1: Traceback (most recent call last): File "
+                      "\"scripts/fork/family_lab.py\", line 3 -> fix: x")):
+            self.assertEqual(fw.verdict_class({"state": "retry", "feedback": [line]})[0], "infra", line)
 
     def test_a_harness_error_in_the_gate_output_is_infra_and_never_model_feedback(self):
         lines = [("clippy Cargo.toml:1: python3: can't open file 'scripts/fork/verifier.py': [Errno 2] No such file "
