@@ -71,8 +71,9 @@ ATTEMPT_TREES = ("crates/engine-typed/src/", "crates/engine/tests/")
 # How much of a failed case's panic message a finding keeps: a differential report's head line (how many runs
 # differed) is about 200 characters, and the first difference after it (the case's inputs, what the original and
 # the typed code did) is what a retry needs, so the message keeps several of them.
-CASE_DETAIL = 900
 CASE_MESSAGE = 1000
+CASE_HEAD = 300  # at most this much of `case NAME differs from the original`
+CASE_PLACE = 160  # at most this much of the panic's file path (its end)
 
 
 def finding(rule, file, line, message, fix):
@@ -452,10 +453,10 @@ def case_message(output, name, root):
             break
         lines.append(line.strip())
     place = panic.group(1).removeprefix(f"{Path(root).resolve()}/").removeprefix(f"{root}/")
-    where = f" (panicked at {place}:{panic.group(2)})"
-    room = max(0, min(CASE_DETAIL, CASE_MESSAGE - len(message) - len(where) - 2))
-    detail = " ".join(" ".join(lines).split())[:room]
-    return f"{message}: {detail}{where}"[:CASE_MESSAGE]  # the place stays; a long detail is cut
+    message = message[:CASE_HEAD]  # a long case name never takes the detail's room
+    where = f" (panicked at {place[-CASE_PLACE:]}:{panic.group(2)})"  # the file's end and its line stay
+    detail = " ".join(" ".join(lines).split())[:CASE_MESSAGE - len(message) - len(where) - 2]
+    return f"{message}: {detail}{where}"  # at most CASE_MESSAGE: a long detail is cut, the place stays
 
 
 def parse_ranges(diff):
