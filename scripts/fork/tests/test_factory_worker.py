@@ -363,56 +363,68 @@ class Tasks(Base):
         with mock.patch.object(fw.port_tasks, "main", return_value=2):
             self.assertEqual(self.worker(Stand(), Model()).check(TASK), "selector exit 2")
 
-    def test_dispatch_waits_for_a_slot_and_for_memory(self):
-        free = iter([40.0, 2.0, 40.0])  # the first reading sizes the verify slots
+    def test_dispatch_waits_only_for_a_task_slot(self):
         slept = []
-        worker = fw.Worker(self.config, runner=Stand(), model=Model(), sleep=slept.append,
-                           memory=lambda: next(free), env=ENV)
+        worker = fw.Worker(replace(self.config, n_impl=1), runner=Stand(), model=Model(), sleep=slept.append,
+                           memory=lambda: 40.0, env=ENV)
         self.assertEqual(worker.verify_slots, 4)
-        self.assertEqual(worker.dispatch() >= 0, True)
-        self.assertEqual(slept, [15])
+        worker.running = 1
+        worker.sleep = lambda s: (slept.append(s), setattr(worker, "running", 0))
+        self.assertGreaterEqual(worker.dispatch(), 0)
+        self.assertEqual((slept, worker.running), ([15], 1))
         worker.done()
         self.assertEqual(worker.running, 0)
 
-    def test_a_task_slot_waits_while_the_loop_budget_is_spent(self):
+    def test_a_model_slot_counts_only_the_model_runs_and_verifies_going_on(self):
         slept = []
-        worker = fw.Worker(replace(self.config, n_impl=30, verify_slots=2), runner=Stand(), model=Model(),
-                           sleep=slept.append, memory=lambda: 40.0, env=ENV)
-        worker.running, worker.verifying = 13, 2  # 11 model runs (22 GB) and 2 verifies (17 GB): 39 GB
-        steps = iter([lambda: None, lambda: setattr(worker, "verifying", 1)])
-
-        def wait(seconds):
-            slept.append(seconds)
-            next(steps)()
-        worker.sleep = wait
-        worker.running = 14  # one more model run would make 43 GB; with one verify fewer 36.5 GB
-        worker.dispatch()
-        self.assertEqual((slept, worker.running), ([15, 15], 15))
+        worker = fw.Worker(replace(self.config, verify_slots=2), runner=Stand(), model=Model(), sleep=slept.append,
+                           memory=lambda: 40.0, env=ENV)
+        worker.running = 30  # tasks waiting between their model run and their verify hold no memory
+        worker.modelling, worker.verifying = 11, 2  # 22 GB and 17 GB: one more model run makes 41 GB
+        worker.sleep = lambda s: (slept.append(s), setattr(worker, "verifying", 1))
+        self.assertGreaterEqual(worker.take("model"), 0)
+        self.assertEqual((slept, worker.modelling), ([5], 12))
+        worker.give("model")
+        self.assertEqual(worker.modelling, 11)
 
     def test_a_verify_slot_waits_for_a_free_slot_for_the_budget_and_for_memory(self):
         free = iter([12.0, 40.0])
         slept = []
         worker = fw.Worker(replace(self.config, verify_slots=2), runner=Stand(), model=Model(), sleep=slept.append,
                            memory=lambda: next(free), env=ENV)
-        worker.running = 1
         self.assertGreaterEqual(worker.verify_slot(), 0)  # 12 GB free is below one peak and the reserve
         self.assertEqual((slept, worker.verifying), ([5], 1))
         worker.verify_done()
-        worker.running, worker.verifying = 3, 2  # both slots taken
-        released = iter([lambda: setattr(worker, "verifying", 1)])
+        worker.verifying = 2  # both slots taken
         worker.memory = lambda: 40.0
-        worker.sleep = lambda s: (slept.append(s), next(released)())
+        worker.sleep = lambda s: (slept.append(s), setattr(worker, "verifying", 1))
         worker.verify_slot()
         self.assertEqual((slept, worker.verifying), ([5, 5], 2))
-        worker.verifying, worker.running = 0, 18  # 17 model runs (34 GB) and a verify (8.5 GB) pass the budget
-        worker.verify_slots = 6
-        budget = iter([lambda: setattr(worker, "running", 16)])
-        worker.sleep = lambda s: (slept.append(s), next(budget)())
+        worker.verifying, worker.modelling, worker.verify_slots = 0, 17, 6  # 34 GB and a verify pass the budget
+        worker.sleep = lambda s: (slept.append(s), setattr(worker, "modelling", 15))
         worker.verify_slot()
         self.assertEqual((slept[-1], worker.verifying), (5, 1))
 
+    def test_a_slot_not_had_in_time_is_an_infra_failure_and_unreadable_memory_leaves_it_to_the_budget(self):
+        clock = iter([0.0, 0.0, fw.SLOT_WAIT + 1.0])
+        worker = fw.Worker(replace(self.config, verify_slots=1), runner=Stand(), model=Model(), sleep=lambda s: None,
+                           memory=lambda: 3.0, env=ENV)
+        with mock.patch.object(fw.time, "time", lambda: next(clock)), self.assertRaises(fw.WorkerError) as raised:
+            worker.verify_slot()
+        self.assertIn("no verify slot within", str(raised.exception))
+        worker.memory = lambda: 0.0  # /proc/meminfo unreadable
+        self.assertGreaterEqual(worker.verify_slot(), 0)
+        self.assertEqual(fw.verify_slots_for(0.0), 4)  # the budget over one peak
+
+    def test_a_model_slot_never_had_makes_the_attempt_infra(self):
+        worker = self.worker(Stand(), Model(edit("x\n")))
+        with mock.patch.object(worker, "take", side_effect=fw.WorkerError("no model slot within 1800s")):
+            record = worker.run_task(TASK)
+        self.assertEqual([(a["class"], a.get("detail")) for a in record["attempts"]],
+                         [("infra", "no model slot within 1800s")])
+
     def test_the_verify_slots_follow_the_memory(self):
-        self.assertEqual([fw.verify_slots_for(gb) for gb in (0.0, 13.5, 24.0, 34.0, 46.0, 200.0)], [1, 1, 2, 3, 4, 4])
+        self.assertEqual([fw.verify_slots_for(gb) for gb in (1.0, 13.5, 24.0, 34.0, 46.0, 200.0)], [1, 1, 2, 3, 4, 4])
         with mock.patch.object(fw, "VERIFY_PEAK_GB", 1.0):
             self.assertEqual(fw.verify_slots_for(200.0), fw.VERIFY_SLOTS_MAX)
 
@@ -435,6 +447,19 @@ class Slots(Base):
         record = self.worker(Stand(), Model(edit("x\n"))).run_task(TASK)
         self.assertEqual((record["outcome"], record["clean"]), ("accepted", True))
         self.assertFalse((left / "junk.txt").exists())
+
+    def test_a_slot_path_that_cannot_be_removed_is_skipped_and_the_locks_sit_beside_the_slots(self):
+        stuck = self.config.worktrees / "factory-slot-0"
+        stuck.mkdir()
+        with mock.patch.object(fw.shutil, "rmtree"), self.worker(Stand(), Model()).worktree_slot() as path:
+            self.assertEqual(path.name, "factory-slot-1")
+        self.assertTrue((self.config.worktrees / ".factory-slot-locks" / "slot-1.lock").is_file())
+
+    def test_a_harness_error_inside_the_slot_is_the_attempts_own_not_a_missing_slot(self):
+        worker = self.worker(Stand(), Model())
+        with mock.patch.object(worker, "attempts_in", side_effect=fw.WorkerError("inner")), \
+                self.assertRaises(fw.WorkerError):
+            worker.attempts(TASK, {"attempts": []})
 
     def test_no_free_slot_is_an_infra_failure_that_makes_nothing(self):
         with mock.patch.object(fw, "WORKTREE_SLOTS", 1), self.worker(Stand(), Model()).worktree_slot():
