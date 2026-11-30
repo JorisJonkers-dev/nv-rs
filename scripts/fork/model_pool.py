@@ -70,9 +70,12 @@ UNAVAILABLE = re.compile(  # a bare number is no status: a compiler's `lib.rs:50
     re.IGNORECASE)
 TIMED_OUT = re.compile(r"time.?limit|timed?.?out|stalled|deadline|hung", re.IGNORECASE)
 # A provider's own word on when to come back: "back in 38s", "try again in 2 minutes", "retry after 90", "Retry-After: 30"
-BACK_IN = re.compile(r"(?:back in|try again in|retry[- ]after:?)\s*(\d+)\s*(s|sec|secs|seconds?|m|mins?|minutes?|h|hours?)?\b",
+# A unit, or no letter at all after the number ("retry after 90", "Retry-After: 30"): "2 days" is never read as 2 s
+BACK_IN = re.compile(r"(?:back in|try again in|retry[- ]after:?)\s*(\d+)"
+                     r"(?:\s*(s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|weeks?)\b|(?!\s*[a-z]))",
                      re.IGNORECASE)
-UNIT = {"m": 60, "h": 3600}
+UNIT = {"m": 60, "h": 3600, "d": 86400, "w": 7 * 86400}
+HINT_CAP = 24 * 3600  # seconds: a provider's own time is followed up to a day; the route is tried again after that
 HINT_FLOOR = 60  # seconds: a provider's own "back in Ns" is followed, but not sooner than this
 Entry = dict[str, Any]
 Runner = Callable[[list[str], float], tuple[int, str, bool]]
@@ -176,7 +179,7 @@ def back_in(reason: str) -> int | None:
     if not found:
         return None
     unit = (found.group(2) or "s").lower()[0]
-    return int(found.group(1)) * UNIT.get(unit, 1)
+    return min(int(found.group(1)) * UNIT.get(unit, 1), HINT_CAP)
 
 
 def result_text(result: dict[str, Any]) -> str:

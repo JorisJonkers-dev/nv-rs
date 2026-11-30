@@ -537,12 +537,12 @@ def build_timeout():
 def call(argv, timeout=None, output=None, build=None):
     """Run one command, printing its lines as they come and appending them to `output`; its exit status.
 
-    With `timeout`, the limit is the cases' own: it starts when cargo starts the test binary (CASES_START). Until then
-    the build has its own limit, `build` seconds (default `build_timeout()`), so a slow build is never charged to
-    the cases. Past a limit the whole process group is killed: TIMED_OUT past the cases' limit, BUILD_TIMED_OUT past
+    Until cargo starts the test binary (CASES_START) the build has its own limit, `build` seconds (default
+    `build_timeout()`), with or without `timeout`, so a build never runs unbounded. `timeout` is the cases' own
+    limit and starts with the test binary, so a slow build is never charged to the cases. Past a limit the whole process group is killed: TIMED_OUT past the cases' limit, BUILD_TIMED_OUT past
     the build's."""
     proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
-                            bufsize=1, start_new_session=timeout is not None)
+                            bufsize=1, start_new_session=True)  # the limits kill the whole group
     timers = []
     expired = []
     guard = threading.Lock()
@@ -564,9 +564,8 @@ def call(argv, timeout=None, output=None, build=None):
         timer.start()
 
     limits = {"build": build if build is not None else build_timeout(), "cases": timeout}
-    if timeout is not None:
-        arm(limits["build"], "build")
-    started = timeout is None
+    arm(limits["build"], "build")  # always: a run with no case limit still has a bounded build
+    started = False
     try:
         for line in proc.stdout:
             sys.stdout.write(line)
@@ -576,7 +575,8 @@ def call(argv, timeout=None, output=None, build=None):
             if not started and CASES_START.match(line.rstrip("\n")):
                 started = True
                 timers[-1].cancel()  # the build is over: the cases' own limit starts now
-                arm(timeout, "cases")
+                if timeout is not None:
+                    arm(timeout, "cases")
         with guard:
             finished.append(True)
         code = proc.wait()

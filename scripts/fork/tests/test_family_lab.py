@@ -605,6 +605,15 @@ class CaseSelection(unittest.TestCase):
             self.assertTrue(family_lab.CASES_START.match(line), line)
         self.assertIsNone(family_lab.CASES_START.match("   Compiling engine v0.1.0"))
 
+    def test_the_build_is_bounded_even_without_a_case_limit(self):
+        out = io.StringIO()
+        with mock.patch("sys.stdout", out):
+            code = family_lab.call([sys.executable, "-c", "import time; time.sleep(30)"], None, build=0.5)
+            self.assertEqual(code, family_lab.BUILD_TIMED_OUT)
+            started = family_lab.call([sys.executable, "-c", "import time; print('running 1 test', flush=True); "
+                                       "time.sleep(1)"], None, build=0.5)
+        self.assertEqual(started, 0)  # the cases started in time and have no limit of their own
+
     def test_the_build_limit_comes_from_the_environment_or_the_default(self):
         for value, limit in (("120", 120.0), ("", float(family_lab.BUILD_TIMEOUT)), ("soon", float(family_lab.BUILD_TIMEOUT)),
                              ("-5", float(family_lab.BUILD_TIMEOUT))):
