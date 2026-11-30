@@ -565,6 +565,7 @@ class Page(unittest.TestCase):
         for token in ("--accent:#3DD6C6", "--brand:#F59E3B", "--raise:#181C22"):  # raul's own tokens
             self.assertIn(token, text)
         self.assertIn('id="sample-chip"', text)
+        self.assertIn("[hidden]{display:none!important}", text)  # the sample chip stays hidden on real data
         self.assertIn("color-scheme:dark", text)  # dark only, as raul's own site
 
     def test_the_data_goes_inside_the_page_and_cannot_close_its_script(self):
