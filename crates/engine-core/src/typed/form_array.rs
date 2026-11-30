@@ -17,7 +17,7 @@ use super::FamilyId;
 use crate::Engine;
 
 /// The registry array family's bit (`engine_typed::forms::array::FAMILY`).
-pub const FAMILY: FamilyId = FamilyId::new(48);
+pub const FAMILY: FamilyId = FamilyId::new(55);
 
 /// The array object's K1 stub: the record is the array's layout in the slab, the moved field the
 /// element block (+4), the spare word the grow-by (+0x14).

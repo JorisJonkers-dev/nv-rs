@@ -6,3 +6,4 @@
 - Decision: keep while the fork moves families out of guest memory ahead of upstream.
 - Reason: nv-rs#951 (parent nv-rs#916), first step.
 - Evidence: `crates/engine/tests/typed_form_array.rs`.
+- Family number: 55 since the sync to `66660ef1` (it was 48, which upstream's `game_update` family takes, slaterain/nv-rs#1265; a fork-only family keeps to the numbers above 54 so that upstream's next ones do not clash).
