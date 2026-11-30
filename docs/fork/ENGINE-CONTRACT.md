@@ -43,6 +43,9 @@ next to the binaries with the other schemas.
     "name": "nv-rs",
     "version": "2026-11-30.1",
     "kind": "release",
+    "channels": ["stable", "rolling"],
+    "released_at": "2026-11-30T09:00:00Z",
+    "release_notes": ["Tells when the LOD is out of date"],
     "target": "x86_64-unknown-linux-gnu",
     "commit": "0123456789abcdef0123456789abcdef01234567",
     "api_version": 1
@@ -53,7 +56,10 @@ next to the binaries with the other schemas.
 ```
 
 `engine.version` is the same string as `version` in `release-manifest.json`. `engine.kind` is `release`, `dev` or
-`preview` as the release is marked. The numbers in the example are made up.
+`preview` as the release is marked. Only a `release` is supported for players. `engine.channels` says which Toolbox
+channels may offer it: `stable` (only once the Toolbox's tests have passed it) and `rolling` for a `release`, `rolling`
+alone for `dev` and `preview`. `engine.release_notes` is the "What's new" list, one plain sentence per item, the same as
+`release_notes` in `release-manifest.json`; both are optional for a reader. The numbers in the example are made up.
 
 ## Capability ids
 
