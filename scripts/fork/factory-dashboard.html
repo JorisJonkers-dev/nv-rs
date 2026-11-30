@@ -124,6 +124,7 @@ tr.mark td:first-child{box-shadow:inset 3px 0 0 var(--bad)}
 .hbar{height:8px;background:var(--accent);min-width:1px}
 .hbar.est{background:transparent;border:1px solid var(--accent);height:8px;margin-top:2px}
 .empty{padding:12px 0;color:var(--muted);border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.error{border:1px solid var(--bad);color:var(--bad);padding:8px 12px;font-weight:600}
 .tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:6px 9px;max-width:300px;z-index:9;white-space:pre-line}
 footer{color:var(--muted);font-size:13px;border-top:1px solid var(--rule);padding-block:16px 28px}
 @media(max-width:600px){table{font-size:13px}th,td{padding:5px 4px}.stack-t thead{display:none}.stack-t tr{display:grid;padding-block:6px;border-bottom:1px solid var(--rule)}.stack-t td{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 12px;border:0;padding:2px 0;text-align:right}.stack-t td::before{content:attr(data-l);color:var(--muted);text-align:left;flex-shrink:0;max-width:45%}.stack-t td>*{min-width:0}.stack-t td>.sub{flex-basis:100%;text-align:right}.stack-t td .stack{flex:1;max-width:55%}nav .brand{display:none}.axis span:nth-child(6n+4){visibility:hidden}.fam .r,.blocks .r{grid-template-columns:minmax(0,1fr) auto}.fam .bar,.blocks .cells{grid-column:1/-1;grid-row:2}.fam .r{padding-bottom:4px}.race{grid-template-columns:minmax(4.5em,6.5em) minmax(0,1fr)}.figs .v{font-size:26px}}
@@ -261,7 +262,19 @@ footer{color:var(--muted);font-size:13px;border-top:1px solid var(--rule);paddin
 <script id="data" type="application/json">/*__DATA__*/null</script>
 <script>
 {
-const D = JSON.parse(document.getElementById('data').textContent) || {};
+let D = {};
+try { D = JSON.parse(document.getElementById('data').textContent) || {}; } catch (err) {
+  const box = document.createElement('p');
+  box.className = 'error';
+  box.textContent = `The page's data could not be read (${err.message}); rebuild it with scripts/fork/factory_dashboard.py.`;
+  document.querySelector('main .wrap').prepend(box);
+}
+if (!D.schema && !document.querySelector('.error')) {
+  const box = document.createElement('p');
+  box.className = 'error';
+  box.textContent = 'This page holds no data: build it with scripts/fork/factory_dashboard.py.';
+  document.querySelector('main .wrap').prepend(box);
+}
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
 const fmt = (v, d = 0) => v == null || !isFinite(v) ? '–' : Number(v).toLocaleString(undefined, {minimumFractionDigits: d, maximumFractionDigits: d});
@@ -270,6 +283,8 @@ const usd = v => v == null ? 'unknown' : '$' + (Math.abs(v) < 1 && v !== 0 ? Num
 const hm = t => new Date(t * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
 const dur = s => s == null ? '–' : s < 90 ? Math.round(s) + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : fmt(s / 3600, 1) + ' h';
 const plural = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many}`;
+const atLeast = (v, known, n) => v != null ? usd(v) : known != null ? `≥ ${usd(known)}` : 'unknown';
+const unknownNote = n => n ? `, ${plural(n, 'run', 'runs')} unknown` : '';
 const tok = v => v == null ? 'unknown' : v >= 1e6 ? fmt(v / 1e6, 2) + 'M' : v >= 1e3 ? fmt(v / 1e3, 0) + 'k' : fmt(v);
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const OUT = D.outcomes || [];
@@ -297,7 +312,7 @@ const figs = [
   ['runs', 'Attempted / h', fmt(T.day?.attempted_per_hour, 1), `whole log ${fmt(T.span?.attempted_per_hour, 1)}`],
   ['models', 'Accepted of attempted', pct(T.rate), `first try ${pct(T.first_try)}`],
   ['slots', 'Slots running', fmt(S.active || 0), plural(S.workers.filter(w => w.running).length, 'worker', 'workers')],
-  ['cost', 'Cost reported', usd(C.total?.reported), `list price ${usd(C.total?.estimated)}`],
+  ['cost', 'Cost reported', atLeast(C.total?.reported, C.total?.reported_known), `list price ${atLeast(C.total?.estimated, C.total?.estimated_known)}`],
 ];
 $('ov-figs').innerHTML = figs.map(([page, k, v, s, bad]) => `<a href="#${page}"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div><div class="s${bad ? ' below' : ''}">${bad ? '▼ ' : ''}${esc(s)}</div></a>`).join('');
 
@@ -475,17 +490,17 @@ $('health').innerHTML = HL.length ? `<table><thead><tr><th>Route</th><th>State</
 
 // ---------- cost
 const per = C.per_accepted || {};
-$('ct-title').textContent = `${usd(C.total?.reported)} reported, ${usd(C.total?.estimated)} at list price, ${usd(per.reported)} per accepted function`;
+$('ct-title').textContent = `${atLeast(C.total?.reported, C.total?.reported_known)} reported, ${atLeast(C.total?.estimated, C.total?.estimated_known)} at list price, ${atLeast(per.reported, per.reported_known)} per accepted function`;
 $('cfigs').innerHTML = [
-  ['Reported', usd(C.total?.reported), `${fmt(C.total?.runs)} runs, ${fmt(C.total?.unknown_reported)} without a cost`],
-  ['At list price', usd(C.total?.estimated), `${fmt(C.total?.unknown_estimate)} runs without tokens or a price`],
-  ['Per accepted function', usd(per.reported), `list price ${usd(per.estimated)}, ${fmt(per.accepted)} accepted`],
-  ['Allowance routes', usd(C.allowance?.estimated), `${fmt(C.allowance?.runs)} runs, at list price`],
-  ['Reviews', usd(C.reviews?.reported), `${fmt(C.reviews?.runs)} runs, list ${usd(C.reviews?.estimated)}`],
+  ['Reported', atLeast(C.total?.reported, C.total?.reported_known), `${plural(C.total?.runs || 0, 'run', 'runs')}${unknownNote(C.total?.unknown_reported)}`],
+  ['At list price', atLeast(C.total?.estimated, C.total?.estimated_known), `${plural(C.total?.runs || 0, 'run', 'runs')}${unknownNote(C.total?.unknown_estimate)}`],
+  ['Per accepted function', atLeast(per.reported, per.reported_known), `list price ${atLeast(per.estimated, per.estimated_known)}, ${fmt(per.accepted)} accepted`],
+  ['Allowance routes', atLeast(C.allowance?.estimated, C.allowance?.estimated_known), `${plural(C.allowance?.runs || 0, 'run', 'runs')} at list price${unknownNote(C.allowance?.unknown_estimate)}`],
+  ['Reviews', atLeast(C.reviews?.reported, C.reviews?.reported_known), `${plural(C.reviews?.runs || 0, 'run', 'runs')}, list ${atLeast(C.reviews?.estimated, C.reviews?.estimated_known)}`],
 ].map(([k, v, s]) => `<div><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div><div class="note">${esc(s)}</div></div>`).join('');
-const days = C.days || [], dmax = Math.max(1e-9, ...days.map(d => Math.max(d.reported || 0, d.estimated || 0)));
-$('cdays').innerHTML = days.length ? `<table><thead><tr><th>Day</th><th style="width:30%">Reported, list price</th><th class="n">Runs</th><th class="n">Accepted</th><th class="n">Reported</th><th class="n">List price</th><th class="n">Per accepted<div>reported · list</div></th></tr></thead><tbody>${days.map(d => `<tr><td style="white-space:nowrap">${esc(d.day)}</td><td><div class="hbar" style="width:${100 * (d.reported || 0) / dmax}%"></div><div class="hbar est" style="width:${100 * (d.estimated || 0) / dmax}%"></div></td><td class="n">${fmt(d.runs)}</td><td class="n">${fmt(d.accepted)}</td><td class="n">${usd(d.reported)}</td><td class="n">${usd(d.estimated)}</td><td class="n">${usd(d.per_accepted_reported)}<div class="sub">${usd(d.per_accepted_estimated)}</div></td></tr>`).join('')}</tbody></table><p class="note">Solid bar: reported. Outline: list price.</p>` : '<div class="empty">No runs recorded.</div>';
-$('croutes').innerHTML = (C.routes || []).length ? `<table><thead><tr><th>Route</th><th>Client</th><th>Class</th><th class="n">Runs</th><th class="n">Reported</th><th class="n">List price</th><th class="n">Without tokens</th></tr></thead><tbody>${C.routes.map(r => `<tr><td>${esc(r.model)}</td><td>${esc(r.client || '?')}${r.allowance ? ' <span class="tag">allowance</span>' : ''}</td><td>${esc(r.cost_class)}</td><td class="n">${fmt(r.runs)}</td><td class="n">${usd(r.reported)}</td><td class="n">${usd(r.estimated)}</td><td class="n">${fmt(r.unknown_estimate)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No runs recorded.</div>';
+const days = C.days || [], dmax = Math.max(1e-9, ...days.map(d => Math.max(d.reported_known || 0, d.estimated_known || 0)));
+$('cdays').innerHTML = days.length ? `<table><thead><tr><th>Day</th><th style="width:30%">Reported, list price</th><th class="n">Runs</th><th class="n">Accepted</th><th class="n">Reported</th><th class="n">List price</th><th class="n">Per accepted<div>reported · list</div></th></tr></thead><tbody>${days.map(d => `<tr><td style="white-space:nowrap">${esc(d.day)}</td><td><div class="hbar" style="width:${100 * (d.reported_known || 0) / dmax}%"></div><div class="hbar est" style="width:${100 * (d.estimated_known || 0) / dmax}%"></div></td><td class="n">${fmt(d.runs)}</td><td class="n">${fmt(d.accepted)}</td><td class="n">${atLeast(d.reported, d.reported_known)}</td><td class="n">${atLeast(d.estimated, d.estimated_known)}</td><td class="n">${atLeast(d.per_accepted_reported, d.per_accepted_reported_known)}<div class="sub">${atLeast(d.per_accepted_estimated, d.per_accepted_estimated_known)}</div></td></tr>`).join('')}</tbody></table><p class="note">Solid bar: reported. Outline: list price. "≥" marks a sum with runs whose cost is unknown: at least the known part.</p>` : '<div class="empty">No runs recorded.</div>';
+$('croutes').innerHTML = (C.routes || []).length ? `<table><thead><tr><th>Route</th><th>Client</th><th>Class</th><th class="n">Runs</th><th class="n">Reported</th><th class="n">List price</th><th class="n">Without tokens</th></tr></thead><tbody>${C.routes.map(r => `<tr><td>${esc(r.model)}</td><td>${esc(r.client || '?')}${r.allowance ? ' <span class="tag">allowance</span>' : ''}</td><td>${esc(r.cost_class)}</td><td class="n">${fmt(r.runs)}</td><td class="n">${atLeast(r.reported, r.reported_known)}</td><td class="n">${atLeast(r.estimated, r.estimated_known)}</td><td class="n">${fmt(r.unknown_estimate)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No runs recorded.</div>';
 
 // ---------- runs
 const F = D.failures || {};

@@ -423,6 +423,15 @@ def cost_runs(records: list[Record], ledger: list[Record], prices: cost_ledger.P
     return runs
 
 
+def strict(values: list[float | None]) -> float | None:
+    """The sum when every value is known; None when any is unknown or there is none."""
+    return None if not values or None in values else round(sum(cast(list[float], values)), 6)
+
+
+def share(value: float | None, n: int) -> float | None:
+    return round(value / n, 6) if value is not None and n else None
+
+
 def local_day(at: float) -> str:
     return time.strftime("%Y-%m-%d", time.localtime(at))
 
@@ -431,9 +440,12 @@ def costs(runs: list[Record], records: list[Record]) -> dict[str, Any]:
     """Cost per day, route, client and accepted function, reported and estimated; allowance routes apart."""
 
     def sums(rows: list[Record]) -> dict[str, Any]:
+        """A figure is known only when every run's is; `*_known` is the sum of the known ones (the page shows "at
+        least" that, with the count of unknown runs)."""
         reported = [cost_ledger.money(r.get("cost_usd")) for r in rows]
         estimated = [cost_ledger.money(r.get("estimated_usd")) for r in rows]
-        return {"runs": len(rows), "reported": cost_ledger.total(reported), "estimated": cost_ledger.total(estimated),
+        return {"runs": len(rows), "reported": strict(reported), "estimated": strict(estimated),
+                "reported_known": cost_ledger.total(reported), "estimated_known": cost_ledger.total(estimated),
                 "unknown_reported": sum(1 for v in reported if v is None),
                 "unknown_estimate": sum(1 for v in estimated if v is None)}
 
@@ -451,11 +463,12 @@ def costs(runs: list[Record], records: list[Record]) -> dict[str, Any]:
         per_day_accepted[day] = per_day_accepted.get(day, 0) + 1
     days: list[dict[str, Any]] = []
     for day, rows in sorted(by(lambda r: local_day(num(r.get("at")))).items()):
-        row = {"day": day, **sums(rows), "accepted": per_day_accepted.get(day, 0)}
+        landed = per_day_accepted.get(day, 0)
+        row: dict[str, Any] = {"day": day, **sums(rows), "accepted": landed}
         work = sums([r for r in rows if r.get("purpose", "implement") == "implement"])
         for key in ("reported", "estimated"):
-            row[f"per_accepted_{key}"] = (round(work[key] / row["accepted"], 6)
-                                          if row["accepted"] and work[key] is not None else None)
+            row[f"per_accepted_{key}"] = share(work[key], landed)
+            row[f"per_accepted_{key}_known"] = share(work[f"{key}_known"], landed)
         days.append(row)
     routes: list[dict[str, Any]] = [{"route": route, "client": rows[0].get("client"), "model": rows[0].get("model"),
                "cost_class": rows[0].get("cost_class"), "allowance": bool(rows[0].get("allowance")), **sums(rows)}
@@ -465,11 +478,12 @@ def costs(runs: list[Record], records: list[Record]) -> dict[str, Any]:
     work = sums(implement)
     return {"total": sums(runs), "allowance": sums([r for r in runs if r.get("allowance")]),
             "reviews": sums([r for r in runs if r.get("purpose") == "review"]),
-            "per_accepted": {"accepted": len(got),
-                             "reported": round(work["reported"] / len(got), 6)
-                             if got and work["reported"] is not None else None,
-                             "estimated": round(work["estimated"] / len(got), 6)
-                             if got and work["estimated"] is not None else None},
+            "per_accepted": {"accepted": len(got), "reported": share(work["reported"], len(got)),
+                             "estimated": share(work["estimated"], len(got)),
+                             "reported_known": share(work["reported_known"], len(got)),
+                             "estimated_known": share(work["estimated_known"], len(got)),
+                             "unknown_reported": work["unknown_reported"],
+                             "unknown_estimate": work["unknown_estimate"]},
             "days": days, "routes": sorted(routes, key=lambda r: (-(r["estimated"] or 0), -r["runs"], r["route"])),
             "clients": sorted(clients, key=lambda r: (-(r["estimated"] or 0), r["client"]))}
 
@@ -638,19 +652,23 @@ def slots(statuses: list[tuple[str, Any]], now: float, live: bool,
 
 def task_memory(tasks: list[dict[str, Any]], live: bool, proc: Path = Path("/proc"),
                 runner: Runner = run_command, env: dict[str, str] | None = None) -> dict[str, Any]:
-    """Per slot its processes' RSS and its containers' memory; the containers no slot claims, in total."""
+    """Per slot its processes' RSS and its containers' memory; the containers no slot claims, in total. A task is
+    keyed by its worker and slot (an address can be queued again while it runs); one without a worktree holds none."""
     if not live:
         return {"containers": [], "unmapped_gb": None, "docker_note": "not measured (--no-live)"}
-    paths = {t["address"]: [str(t.get("worktree") or ""), str(t.get("task_dir") or "")] for t in tasks}
+    held = {f"{t.get('worker')}/{t.get('slot')}": t for t in tasks if t.get("worktree")}
+    paths = {key: [str(t["worktree"]), str(t.get("task_dir") or "")] for key, t in held.items()}
     rss = process_rss(paths, proc)
     found, note = containers(runner, env)
     unmapped = 0.0
     for task in tasks:
-        task["rss_gb"] = rss.get(task["address"])
-        task["containers_gb"] = 0.0
+        task["rss_gb"] = task["containers_gb"] = None
+    for key, task in held.items():
+        task["rss_gb"], task["containers_gb"] = rss.get(key), 0.0
     for container in found:
         mounts = [m.strip() for m in str(container["mounts"]).split(",") if m.strip()]
-        owner = next((t for t in tasks if any(under(m, root) for m in mounts for root in paths[t["address"]])), None)
+        owner = next((t for key, t in held.items() if any(under(m, root) for m in mounts for root in paths[key])),
+                     None)
         container["slot"] = owner.get("slot") if owner else None
         if owner:
             owner["containers_gb"] = round(owner["containers_gb"] + container["gb"], 3)

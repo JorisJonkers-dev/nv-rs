@@ -267,14 +267,17 @@ class Costs(unittest.TestCase):
                 cost_ledger.entry("review", "nv-rs#1", {"client": "pi", "model": "q", "cost_usd": 0.2}, self.PRICES,
                                   at=NOW - 400)]
         out = fd.costs(runs, [task("a", started=NOW - 900, wall=300), task("b", outcome="rejected")])
-        self.assertEqual(out["total"], {"runs": 3, "reported": 0.2, "estimated": 2.0, "unknown_reported": 1,
-                                        "unknown_estimate": 1})
+        # one run's cost and one run's tokens are unknown: the sums are unknown, never the known part alone
+        self.assertEqual(out["total"], {"runs": 3, "reported": None, "estimated": None, "reported_known": 0.2,
+                                        "estimated_known": 2.0, "unknown_reported": 1, "unknown_estimate": 1})
         self.assertEqual((out["allowance"]["runs"], out["allowance"]["estimated"]), (1, 1.0))
         self.assertEqual((out["reviews"]["runs"], out["reviews"]["reported"]), (1, 0.2))
-        self.assertEqual(out["per_accepted"], {"accepted": 1, "reported": 0.0, "estimated": 2.0})
+        self.assertEqual(out["per_accepted"], {"accepted": 1, "reported": None, "estimated": 2.0, "reported_known": 0.0,
+                                               "estimated_known": 2.0, "unknown_reported": 1, "unknown_estimate": 0})
         day = out["days"][0]
         self.assertEqual((day["day"], day["accepted"], day["per_accepted_estimated"], day["per_accepted_reported"]),
-                         (fd.local_day(NOW - 600), 1, 2.0, 0.0))
+                         (fd.local_day(NOW - 600), 1, 2.0, None))
+        self.assertEqual(day["per_accepted_reported_known"], 0.0)
         self.assertEqual([r["route"] for r in out["routes"]], ["claude:m", "pi:m", "pi:q"])
         self.assertTrue(out["routes"][0]["allowance"])
         self.assertEqual({c["client"] for c in out["clients"]}, {"claude", "pi"})
@@ -346,15 +349,19 @@ class Machine(unittest.TestCase):
 
     def test_tasks_get_their_slot_memory_and_unclaimed_containers_are_counted_apart(self):
         self.proc(10, "/w/factory-slot-3", 1048576)
-        tasks = [{"address": "a", "slot": "factory-slot-3", "worktree": "/w/factory-slot-3", "task_dir": "/t/1"},
-                 {"address": "b", "slot": None, "worktree": None, "task_dir": None}]
+        # the same address queued again (no worktree) must not take the running task's paths
+        tasks = [{"address": "a", "worker": "w", "slot": "factory-slot-3", "worktree": "/w/factory-slot-3",
+                  "task_dir": "/t/1"},
+                 {"address": "a", "worker": "w", "slot": None, "worktree": None, "task_dir": None},
+                 {"address": "b", "worker": "w", "slot": None, "worktree": None, "task_dir": None}]
         # a container of slot 30 or of task 10 is not slot 3's or task 1's
         runner = lambda argv: ((0, "1|v|/w/factory-slot-3/crates,cache\n2|o|/elsewhere\n3|s30|/w/factory-slot-30\n"
                                    "4|t10|/t/10/export\n5|t1|cache, /t/1/export\n") if "ps" in argv
                                else (0, "v|2GiB / 9GiB\no|1GiB / 9GiB\ns30|1GiB / 9GiB\nt10|1GiB / 9GiB\n"
                                         "t1|0.5GiB / 9GiB\n"))
         out = fd.task_memory(tasks, True, self.root / "proc", runner, {"DOCKER_HOST": "x"})
-        self.assertEqual((tasks[0]["rss_gb"], tasks[0]["containers_gb"], tasks[1]["containers_gb"]), (1.0, 2.5, 0.0))
+        self.assertEqual((tasks[0]["rss_gb"], tasks[0]["containers_gb"]), (1.0, 2.5))
+        self.assertEqual((tasks[1]["rss_gb"], tasks[1]["containers_gb"], tasks[2]["containers_gb"]), (None, None, None))
         self.assertEqual([c["slot"] for c in out["containers"]], ["factory-slot-3", None, None, None, "factory-slot-3"])
         self.assertEqual(out["unmapped_gb"], 3.0)
         self.assertEqual(fd.task_memory([], False)["unmapped_gb"], None)
@@ -464,6 +471,7 @@ class Page(unittest.TestCase):
         self.assertIn("/*__DATA__*/null", text)
         self.assertIsNone(re.search(r"src\s*=|href\s*=\s*[\"'](?!#)|@import|url\(|fetch\(|https?://|XMLHttpRequest", text))
         self.assertIn("prefers-reduced-motion", text)
+        self.assertIn("could not be read", text)  # unreadable data shows an error line, never an empty page
         pages = re.findall(r'data-page="([a-z]+)"', text)
         self.assertEqual(pages, ["overview", "progress", "slots", "models", "cost", "runs"])
         for page in pages:  # every page has its tab, and the router knows it
