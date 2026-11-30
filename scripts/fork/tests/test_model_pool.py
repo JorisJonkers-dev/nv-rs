@@ -326,6 +326,10 @@ class RunPool(Base):
         self.assertEqual((tried["client"], tried["cost_class"], tried["allowance_usd"]), ("pi", "subsidised", 0.02))
         self.assertNotIn("litellm_cost_usd", tried)  # not a number: left out, never guessed
         self.assertIsInstance(tried["started"], float)
+        # an entry that names no cost class is admitted as free, but its try never guesses one
+        _, record = model_pool.run_pool([{"client": "c", "model": "m", "family": "f"}], {"mode": "write"}, self.health,
+                                        runner=Gateway(OK))
+        self.assertIsNone(record["tries"][0]["cost_class"])
 
     def test_a_success_clears_the_models_strikes(self):
         self.health.park("free/a")

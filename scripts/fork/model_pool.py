@@ -35,7 +35,8 @@ NV_POOL_ALLOW_PAID, comma-separated); any other cost class is refused. A subsidi
 as `client:model`, so two routes of one model are parked apart. `run` writes the chosen client and model into the
 request and forces `escalate` to false; it refuses a pool entry or a request that asks to escalate. Every try records
 the gateway's `cost_usd` and `tokens` (null when absent), its start time, the entry's
-cost class and, when the result carries them, `allowance_usd` and `litellm_cost_usd`; the record sums `cost_usd`. The gateway command is `capped 3G model-gateway` (NV_MODEL_GATEWAY_CMD overrides it, split like a shell
+own cost class (null when the entry names none: the pool admits such an entry as free, the record never guesses) and,
+when the result carries them, `allowance_usd` and `litellm_cost_usd`; the record sums `cost_usd`. The gateway command is `capped 3G model-gateway` (NV_MODEL_GATEWAY_CMD overrides it, split like a shell
 would). Exit status of `run`: 0 when a try ended `ok`, 3 when every model was unavailable (or parked), 4 when the
 gateway refused the run as `infra` (a workflow that already ended), 1 otherwise, 2 for a usage error. Every try runs
 under a workflow name of its own (`unique`), because the gateway refuses a run that names an ended workflow.
@@ -321,7 +322,7 @@ def run_pool(pool: list[Entry], request: dict[str, Any], health: Health, timeout
         cost = float(cost) if isinstance(cost, (int, float)) and not isinstance(cost, bool) else None
         tokens = result.get("tokens")
         tried: dict[str, Any] = {"model": entry["model"], "client": entry["client"], "family": entry["family"],
-                                 "cost_class": entry.get("cost_class", "free"), "started": round(started, 3),
+                                 "cost_class": entry.get("cost_class"), "started": round(started, 3),
                                  "class": kind, "seconds": seconds, "reason": reason, "cost_usd": cost,
                                  "tokens": tokens if isinstance(tokens, dict) else None}
         for extra in EXTRA_COST:  # what a route reports beyond cost_usd, only when it does
