@@ -34,6 +34,7 @@ import argparse
 import http.server
 import json
 import os
+import random
 import re
 import statistics
 import subprocess
@@ -52,7 +53,7 @@ import port_tasks
 TEMPLATE = FORK / "factory-dashboard.html"
 PROGRESS = Path("docs") / "media" / "fork-progress.json"
 TARGET_PER_DAY = 1000
-OUTCOMES = ("accepted", "model-wrong", "model-timeout", "model-unavailable", "infra")
+OUTCOMES = ("accepted", "model-wrong", "model-timeout", "infra", "model-unavailable")  # the page's stacking order
 MODEL_RAN = ("ok", "model-wrong", "model-timeout", "infra")  # an attempt in which a model answered or was judged
 HOURS = 24
 LONG_TASK = 15 * 60  # seconds: a slot past this is highlighted
@@ -335,7 +336,7 @@ def resolution(records: list[Record], prices: cost_ledger.Prices) -> list[dict[s
 
 
 CALLEE = re.compile(r"open function|not translated yet|untranslated function", re.IGNORECASE)
-STATES = ("accepted", "model-wrong", "callee", "model-timeout", "infra", "unavailable", "in-flight", "queued")
+STATES = ("accepted", "model-wrong", "callee", "infra", "model-timeout", "unavailable", "in-flight", "queued")
 
 
 def block_state(record: Record) -> tuple[str, str]:
@@ -761,8 +762,6 @@ def collect(works: list[Path], benches: list[Path], healths: list[Path], repo: P
         sources.append({"label": label_of(work), "records": len(own), "ledger": len(ledger),
                         "status": isinstance(status, dict)})
     records = dedupe(records)
-    midnight = time.mktime(time.localtime(now)[:3] + (0, 0, 0, 0, 0, -1))
-    starts = hour_starts(replay_end(records, now))
     flight = slots(statuses, now, live)
     memory = task_memory(flight["tasks"], live, proc, runner)
     for task in flight["tasks"]:
@@ -774,24 +773,214 @@ def collect(works: list[Path], benches: list[Path], healths: list[Path], repo: P
             meminfo = parse_meminfo((proc / "meminfo").read_text(encoding="utf-8"))
         except OSError:
             meminfo = None
-    running = [w for w in flight["workers"] if w["running"]]
     cached = family_cache if family_cache is not None else {}
     if "rows" not in cached or now - cached.get("at", 0) > 300:  # counting the checkout takes a second or two
         cached.update(rows=families(repo), at=now)
-    family_rows = with_accepted(cached["rows"], records)
+    return assemble(records, runs, flight, {**(meminfo or {}), **memory}, cached["rows"], overall(repo),
+                    [row for path in health_paths(works, healths) for row in health_rows(path, now)],
+                    bench_rows(benches), sources, prices, now, live, target)
+
+
+def assemble(records: list[Record], runs: list[Record], flight: dict[str, Any], ram: dict[str, Any],
+             family_rows: list[dict[str, Any]] | None, native: dict[str, Any] | None, health: list[dict[str, Any]],
+             bench: list[dict[str, Any]], sources: list[dict[str, Any]], prices: cost_ledger.Prices, now: float,
+             live: bool, target: int = TARGET_PER_DAY, sample: bool = False) -> dict[str, Any]:
+    """The page's data from its inputs, whichever way they were read (the files, or `demo_inputs`)."""
+    midnight = time.mktime(time.localtime(now)[:3] + (0, 0, 0, 0, 0, -1))
+    starts = hour_starts(replay_end(records, now))
+    running = [w for w in flight["workers"] if w["running"]]
     return {
-        "schema": 1, "generated": round(now, 1), "live": live, "target_per_day": target,
+        "schema": 1, "generated": round(now, 1), "live": live, "sample": sample, "target_per_day": target,
         "target_per_hour": round(target / 24, 1), "long_task": LONG_TASK, "sources": sources,
-        "tiles": tiles(records, now, midnight), "overall": overall(repo), "families": family_rows,
+        "tiles": tiles(records, now, midnight), "overall": native, "families": with_accepted(family_rows, records),
         "slots": flight,
-        "ram": {**(meminfo or {}), "loop_gb": round(sum(w["loop_gb"] for w in running), 2),
-                "budget_gb": max((w["budget_gb"] for w in running), default=40.0), **memory},
+        "ram": {**ram, "loop_gb": round(sum(w["loop_gb"] for w in running), 2),
+                "budget_gb": max((w["budget_gb"] for w in running), default=40.0)},
         "models": merge_models(model_stats(records), resolution(records, prices)),
         "blocks": blocks(records, flight["tasks"]), "cumulative": cumulative(records, now),
-        "health": [row for path in health_paths(works, healths) for row in health_rows(path, now)],
-        "hours": starts, "replay": replay(records, starts), "failures": failures_by_hour(records, starts),
-        "race": race(records, starts), "cost": costs(runs, records), "bench": bench_rows(benches),
-        "outcomes": list(OUTCOMES)}
+        "health": health, "hours": starts, "replay": replay(records, starts),
+        "failures": failures_by_hour(records, starts), "race": race(records, starts), "cost": costs(runs, records),
+        "bench": bench, "outcomes": list(OUTCOMES)}
+
+
+# The sample data of `--demo`: a made-up factory, seeded, so the page can be shown and reviewed with every panel full.
+# It goes through the same aggregation as real files (`assemble`) and the page marks it as sample data throughout.
+DEMO_FAMILIES = {"interface": (719, 275), "forms": (561, 322), "cell_refs": (666, 566), "extra_nodes": (322, 186),
+                 "pathing": (148, 1220), "lights": (85, 50), "shader": (284, 959), "dispatch": (109, 1928),
+                 "crt": (61, 431), "culling": (28, 334), "draw": (43, 308), "ai_process": (72, 15),
+                 "facegen": (14, 252), "save": (6, 123)}
+DEMO_ROUTES = (  # client, model, cost class, chance an answered try is accepted, seconds, tokens in, share of runs
+    ("pi-opencode-go", "deepseek-v4.1-flash", "subsidised", 0.40, 240, 520_000, 0.30),
+    ("pi-vibe", "deepseek-v4.1-flash", "subsidised", 0.36, 260, 560_000, 0.16),
+    ("pi-vibe", "glm-5.3-flash", "subsidised", 0.27, 300, 900_000, 0.16),
+    ("opencode", "mimo-v2.6-flash", "free", 0.22, 200, 640_000, 0.14),
+    ("pi-free", "qwen3.8-flash", "free", 0.17, 180, 700_000, 0.12),
+    ("claude", "claude-haiku-5-5", "subsidised", 0.32, 150, 1_600_000, 0.12))
+DEMO_PRICES = {"mimo-v2-6-flash": {"input": 0.1, "cached": 0.01, "output": 0.3, "source": "sample"},
+               "qwen3-8-flash": {"input": 0.05, "cached": 0.005, "output": 0.2, "source": "sample"}}
+DEMO_STAGES = ("model", "model", "model", "waiting-model", "verify", "verify", "waiting-verify", "model", "setup",
+               "model", "full-suite", "queued")
+DEMO_WRONG = ("clippy crates/engine-typed/src/{f}/mod.rs:{n}: error[E0308]: mismatched types -> fix: return the field's type",
+         "diff crates/engine/tests/typed_{f}.rs:{n}: case {f}_state differs at +0x14 -> fix: read the flag before the "
+         "count", "static gate: scope-deletion crates/engine/tests/typed_{f}.rs:{n}: a test was removed")
+DEMO_CALLEE = "lab crates/engine/tests/typed_{f}.rs:{n}: open function {a}: not translated yet -> fix: port that function"
+
+
+def demo_inputs(now: float, seed: int = 7) -> dict[str, Any]:
+    """`assemble`'s inputs for a made-up factory: three days with a rising rate, six routes, twelve tasks in flight."""
+    rng = random.Random(seed)
+    names = list(DEMO_FAMILIES)
+    weights = [route[6] for route in DEMO_ROUTES]
+    records: list[Record] = []
+    start = now - 60 * 3600
+    addresses = [f"{0x00500000 + rng.randrange(0x400000) & ~0xF:08x}" for _ in range(150)]
+    tried: list[tuple[str, str]] = [(a, names[i % len(names)]) for i, a in enumerate(addresses)]
+    at = start
+    while at < now - 1800:
+        rate = 1.0 + 5.0 * (at - start) / (now - start)  # tasks an hour, rising over the three days
+        at += rng.expovariate(rate) * 3600
+        address, family = tried[len(records) % len(tried)]  # every function once, then some again
+        records.append(demo_task(rng, address, family, min(at, now - 1800), weights))
+    statuses = [demo_status(rng, f"worker-{i + 1}", now, tried[i * 4:i * 4 + 4], weights) for i in range(3)]
+    flight = slots(statuses, now, True, is_alive=lambda pid: True)
+    for task in flight["tasks"]:
+        task.pop("worktree", None)
+        task.pop("task_dir", None)
+        if task.get("stage") == "queued":
+            task["rss_gb"] = task["containers_gb"] = None
+            continue
+        busy = task.get("stage") in ("verify", "full-suite")
+        task["rss_gb"] = round(rng.uniform(0.3, 0.9) + (1.4 if busy else 0.0), 2)
+        task["containers_gb"] = round(rng.uniform(5.5, 8.0) if busy else rng.uniform(1.4, 1.9), 2)
+    containers_ = [{"name": f"nv-rs-verifier-{t['slot']}", "gb": t["containers_gb"], "slot": t["slot"]}
+                   for t in flight["tasks"] if t.get("stage") in ("verify", "full-suite")]
+    ram = {"total_gb": 62.7, "available_gb": 21.4, "used_gb": 41.3, "containers": containers_, "unmapped_gb": 0.4,
+           "docker_note": ""}
+    table = cost_ledger.load_prices()
+    prices: cost_ledger.Prices = {**table, "version": "sample",
+                                  "models": {**cast(dict[str, Any], table["models"]), **DEMO_PRICES}}
+    runs = cost_runs(records, [], prices)
+    runs += [cost_ledger.entry("review", f"nv-rs#{1300 + i}", {"client": "pi-vibe", "model": "glm-5.3-flash",
+                                                               "cost_class": "subsidised", "class": "ok",
+                                                               "seconds": 240, "cost_usd": 0.0,
+                                                               "tokens": {"input": 380_000, "cached": 90_000,
+                                                                          "output": 6_000}}, prices,
+                                 at=now - i * 5400) for i in range(8)]
+    health = [{"route": "pi-vibe:glm-5.3-flash", "client": "pi-vibe", "class": "model-unavailable",
+               "reason": "429: No deployments available for selected model, try again in 3600 seconds", "strikes": 4,
+               "until": now + 2400, "parked": True, "source": "sample"},
+              {"route": "qwen3.8-flash", "client": "pi-free", "class": "model-unavailable",
+               "reason": "402: Free plan limit: 100 requests per UTC day, all used", "strikes": 2,
+               "until": now + 900, "parked": True, "source": "sample"},
+              {"route": "pi-opencode-go:deepseek-v4.1-flash", "client": "pi-opencode-go", "class": "model-timeout",
+               "reason": "the client outlived its time limit and was stopped", "strikes": 1, "until": now - 3000,
+               "parked": False, "source": "sample"},
+              {"route": "claude:claude-haiku-5-5", "client": "claude", "class": "model-no-change",
+               "reason": "the run answered ok and staged nothing", "strikes": 1, "until": now - 7200,
+               "parked": False, "source": "sample"}]
+    bench = [{"label": label, "attempted": 25, "correct": correct, "correct_rate": correct / 25,
+              "correct_low": max(0.0, correct / 25 - 0.17), "correct_high": min(1.0, correct / 25 + 0.19),
+              "attempted_per_hour": aph, "functions_per_hour": fph, "n_impl": n, "prompt": prompt,
+              "cost_per_function": None, "span_seconds": 5400.0, "rate_basis": "wall span", "log": "sample"}
+             for label, correct, aph, fph, n, prompt in (
+                 ("deepseek-v4.1-flash, free routes first, 10 at once", 9, 11.2, 4.0, 10, "6b3ead3fe3193df0"),
+                 ("glm-5.3-flash, 8 at once", 7, 8.4, 2.4, 8, "6b3ead3fe3193df0"),
+                 ("claude-haiku-5-5 on the allowance, 8 at once", 8, 9.1, 2.9, 8, "47fda805ce1b7ed5"))]
+    family_rows = [{"family": f, "typed": t, "remaining": r} for f, (t, r) in DEMO_FAMILIES.items()]
+    return {"records": records, "runs": runs, "flight": flight, "ram": ram, "family_rows": family_rows,
+            "native": {"typed": 3586, "total": 47733, "source": "sample"}, "health": health, "bench": bench,
+            "sources": [{"label": "sample data", "records": len(records), "ledger": len(runs), "status": True}],
+            "prices": prices}
+
+
+def demo_try(rng: random.Random, route: tuple[Any, ...], at: float, cls: str) -> Record:
+    client, model, cost_class, _, seconds, tokens, _ = route
+    used = rng.uniform(0.7, 1.3) * seconds
+    reported = 0.0 if client != "pi-vibe" else round(rng.uniform(0.002, 0.02), 4)
+    return {"model": model, "client": client, "cost_class": cost_class, "class": cls, "started": round(at, 1),
+            "seconds": round(used if cls != "model-unavailable" else rng.uniform(5, 40), 1), "reason": "",
+            "cost_usd": reported, "tokens": {"input": int(tokens * rng.uniform(0.6, 1.4)),
+                                             "cached": int(tokens * rng.uniform(0.1, 0.3)),
+                                             "output": int(tokens * rng.uniform(0.01, 0.04))}
+            if cls != "model-unavailable" else {"input": 0, "cached": 0, "output": 0}}
+
+
+def demo_task(rng: random.Random, address: str, family: str, started: float, weights: list[float]) -> Record:
+    """One made-up task: up to three attempts on weighted routes, with the classes and stage times a real one has."""
+    attempts: list[Record] = []
+    clock = started + rng.uniform(0, 60)
+    outcome = "rejected"
+    if rng.random() < 0.04:  # no model could take it
+        route = rng.choices(DEMO_ROUTES, weights)[0]
+        attempts.append({"n": 1, "class": "model-unavailable", "model": None, "model_seconds": 30.0,
+                         "tries": [demo_try(rng, route, clock, "model-unavailable")]})
+        return {"address": address, "family": family, "outcome": "deferred", "started": started, "wall": 60.0,
+                "queue_wait": 0.0, "attempts": attempts}
+    for n in (1, 2, 3):
+        route = rng.choices(DEMO_ROUTES, weights)[0]
+        tries = [demo_try(rng, rng.choices(DEMO_ROUTES, weights)[0], clock, "model-unavailable")] \
+            if rng.random() < 0.15 else []
+        roll = rng.random()
+        if roll < route[3]:
+            cls, feedback = "ok", []
+        elif roll < route[3] + 0.08:
+            cls, feedback = "model-timeout", []
+        elif roll < route[3] + 0.10:
+            cls, feedback = "infra", []
+        else:
+            line = (DEMO_CALLEE if rng.random() < 0.3 else rng.choice(DEMO_WRONG)).format(
+                f=family, n=rng.randrange(40, 9000), a=f"{rng.randrange(0x400000, 0xA00000):08x}")
+            cls, feedback = "model-wrong", [line]
+        tries.append(demo_try(rng, route, clock, "model-timeout" if cls == "model-timeout" else "ok"))
+        model_seconds = sum(t["seconds"] for t in tries)
+        verify = 0.0 if cls == "model-timeout" else rng.uniform(90, 220)
+        wait = rng.uniform(0, 120)
+        clock += model_seconds + verify + wait
+        attempt: Record = {"n": n, "class": cls, "model": route[1], "client": route[0], "tries": tries,
+                           "model_seconds": round(model_seconds, 1), "verify_seconds": round(verify, 1),
+                           "model_wait": 0.0, "verify_wait": round(wait, 1), "feedback": feedback,
+                           "started": round(clock - model_seconds - verify - wait, 1), "ended": round(clock, 1)}
+        if cls == "infra":
+            attempt["detail"] = "verify state retry: the lab build daemon did not start"
+        attempts.append(attempt)
+        if cls == "ok":
+            outcome = "accepted"
+            break
+        if cls == "infra":
+            break
+    return {"address": address, "family": family, "outcome": outcome, "started": started,
+            "wall": round(clock - started + (rng.uniform(200, 400) if outcome == "accepted" else 30), 1),
+            "queue_wait": 0.0, "attempts": attempts}
+
+
+def demo_status(rng: random.Random, label: str, now: float, tasks: list[tuple[str, str]],
+                weights: list[float]) -> tuple[str, dict[str, Any]]:
+    """A made-up worker's live status with four tasks in flight at different stages."""
+    flight: list[dict[str, Any]] = []
+    for address, family in tasks:
+        stage = DEMO_STAGES[len(flight) + 4 * int(label[-1]) - 4]
+        route = rng.choices(DEMO_ROUTES, weights)[0]
+        age = rng.uniform(120, 1500) if stage != "full-suite" else rng.uniform(900, 1400)
+        index = int(label[-1]) * 4 + len(flight)
+        flight.append({"address": address, "family": family, "stage": stage, "started": now - age,
+                       "stage_started": now - rng.uniform(20, min(age, 400)), "attempt": rng.choice((1, 1, 2, 3)),
+                       "attempts": 3, "model": route[1], "client": route[0],
+                       "route_known": stage not in ("model", "waiting-model") or rng.random() < 0.5,
+                       "slot": None if stage == "queued" else f"factory-slot-{index}",
+                       "worktree": None if stage == "queued" else f"/sample/factory-slot-{index}",
+                       "task_dir": None if stage == "queued" else f"/sample/task-{index}"})
+    models = sum(1 for t in flight if t["stage"] == "model")
+    verifies = sum(1 for t in flight if t["stage"] in ("verify", "full-suite"))
+    return label, {"pid": 1000 + int(label[-1]), "updated": now - rng.uniform(1, 20), "modelling": models,
+                   "verifying": verifies, "loop_gb": round(models * 1.8 + verifies * 8.5, 2), "budget_gb": 40.0,
+                   "n_impl": 4, "verify_slots": 2, "halted": None, "tasks": flight}
+
+
+def demo(now: float, seed: int = 7) -> dict[str, Any]:
+    """The page's data for the sample factory."""
+    data = demo_inputs(now, seed)
+    return assemble(data["records"], data["runs"], data["flight"], data["ram"], data["family_rows"], data["native"],
+                    data["health"], data["bench"], data["sources"], data["prices"], now, live=True, sample=True)
 
 
 def render(data: dict[str, Any], refresh: int | None = None, template: Path = TEMPLATE) -> str:
@@ -804,6 +993,8 @@ def render(data: dict[str, Any], refresh: int | None = None, template: Path = TE
 
 def build(args: argparse.Namespace, now: float | None = None, family_cache: dict[str, Any] | None = None,
           refresh: int | None = None) -> str:
+    if args.demo:
+        return render(demo(time.time() if now is None else now), refresh)
     data = collect([Path(w) for w in args.work], [Path(b) for b in args.bench_log], [Path(h) for h in args.health],
                    Path(args.repo), time.time() if now is None else now, not args.no_live, args.target_per_day,
                    family_cache)
@@ -838,7 +1029,8 @@ def main(argv: list[str] | None = None, out: Any = sys.stdout) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
     shared = argparse.ArgumentParser(add_help=False)
-    shared.add_argument("--work", action="append", required=True, help="a worker's work directory (repeatable)")
+    shared.add_argument("--work", action="append", default=[], help="a worker's work directory (repeatable)")
+    shared.add_argument("--demo", action="store_true", help="sample data instead of files, marked as sample")
     shared.add_argument("--bench-log", action="append", default=[], help="a benchmark log (repeatable)")
     shared.add_argument("--health", action="append", default=[], help="a pool health table (repeatable)")
     shared.add_argument("--repo", default=str(REPO), help="the checkout whose progress counts are shown")
@@ -851,6 +1043,8 @@ def main(argv: list[str] | None = None, out: Any = sys.stdout) -> int:
     show.add_argument("--port", type=int, default=8765)
     show.add_argument("--bind", default="127.0.0.1")
     args = parser.parse_args(argv)
+    if not args.work and not args.demo:
+        parser.error("give --work (a worker's work directory) or --demo")
     if args.command == "serve":  # pragma: no cover - blocking
         serve(args)
         return 0

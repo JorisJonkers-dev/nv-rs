@@ -449,6 +449,45 @@ class Repository(unittest.TestCase):
         self.assertEqual(len(fd.dedupe([task("a"), task("a"), task("a", started=1.0)])), 2)
 
 
+class Demo(unittest.TestCase):
+    def test_the_sample_is_deterministic_marked_and_fills_every_panel(self):
+        data = fd.demo(NOW)
+        self.assertEqual(json.dumps(data, sort_keys=True), json.dumps(fd.demo(NOW), sort_keys=True))
+        self.assertNotEqual(json.dumps(fd.demo(NOW, seed=8)), json.dumps(data))
+        self.assertTrue(data["sample"])
+        self.assertEqual(data["sources"][0]["label"], "sample data")
+        self.assertGreater(data["tiles"]["day"]["accepted"], 0)
+        self.assertGreater(data["tiles"]["span"]["hours"], 48)  # two to three days of history
+        early = sum(1 for r in fd.demo_inputs(NOW)["records"] if r["started"] < NOW - 40 * HOUR)
+        late = sum(1 for r in fd.demo_inputs(NOW)["records"] if r["started"] > NOW - 20 * HOUR)
+        self.assertGreater(late, early)  # the rate rises
+        self.assertEqual((len(data["slots"]["tasks"]), len(data["slots"]["workers"])), (12, 3))
+        self.assertTrue(all(t["rss_gb"] for t in data["slots"]["tasks"] if t["stage"] != "queued"))
+        routes = {m["route"] for m in data["models"]}
+        self.assertEqual(len(routes), 6)
+        self.assertIn("claude:claude-haiku-5-5", routes)
+        self.assertTrue(all(m["per_resolved_estimated"] is not None and m["resolved"] for m in data["models"]))
+        self.assertTrue(any(h["parked"] for h in data["health"]))
+        tried = sum(len(r["cells"]) for r in data["blocks"]["rows"])
+        self.assertGreaterEqual((tried, len(data["blocks"]["rows"])), (140, 10))
+        self.assertTrue(all(data["blocks"]["counts"][s] for s in ("accepted", "model-wrong", "callee", "in-flight")))
+        self.assertTrue(data["bench"] and data["race"] and data["cumulative"]["points"] and data["families"])
+        self.assertTrue(sum(sum(v) for v in data["failures"].values()))
+        cost = data["cost"]
+        self.assertTrue(cost["total"]["estimated"] and cost["allowance"]["runs"] and cost["reviews"]["runs"])
+        self.assertGreaterEqual(len(cost["days"]), 3)
+        self.assertTrue(data["ram"]["containers"] and data["ram"]["total_gb"])
+
+    def test_the_command_builds_the_sample_and_needs_work_or_demo(self):
+        out_path = Path(tempfile.mkdtemp()) / "demo.html"
+        self.assertEqual(fd.main(["build", "--demo", "--now", str(NOW), "--out", str(out_path)], out=io.StringIO()), 0)
+        found = re.search(r'<script id="data" type="application/json">(.*?)</script>',
+                          out_path.read_text(encoding="utf-8"), re.S)
+        self.assertTrue(json.loads(found.group(1))["sample"])
+        with mock.patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
+            fd.main(["build", "--out", str(out_path)], out=io.StringIO())
+
+
 class Page(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -469,16 +508,18 @@ class Page(unittest.TestCase):
         text = fd.TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("SPDX-License-Identifier: GPL-3.0-only", text)
         self.assertIn("/*__DATA__*/null", text)
-        self.assertIsNone(re.search(r"src\s*=|href\s*=\s*[\"'](?!#)|@import|url\(|fetch\(|https?://|XMLHttpRequest", text))
+        self.assertIsNone(re.search(r"src\s*=|href\s*=\s*[\"'](?!#)|@import|url\((?!#)|fetch\(|https?://|XMLHttpRequest", text))
         self.assertIn("prefers-reduced-motion", text)
         self.assertIn("could not be read", text)  # unreadable data shows an error line, never an empty page
         pages = re.findall(r'data-page="([a-z]+)"', text)
         self.assertEqual(pages, ["overview", "progress", "slots", "models", "cost", "runs"])
         for page in pages:  # every page has its tab, and the router knows it
-            self.assertIn(f'<a href="#{page}">', text)
+            self.assertIn(f'<a class="tchip" href="#{page}">', text)
             self.assertIn(f"'{page}'", text)
-        self.assertIsNone(re.search(r"border-radius:\s*(?:[3-9]|\d\d)", text))  # square marks, at most 2 px
-        self.assertIn("prefers-color-scheme" if "prefers-color-scheme" in text else "light-dark(", text)
+        for token in ("--accent:#3DD6C6", "--brand:#F59E3B", "--raise:#181C22"):  # raul's own tokens
+            self.assertIn(token, text)
+        self.assertIn('id="sample-chip"', text)
+        self.assertIn("color-scheme:dark", text)  # dark only, as raul's own site
 
     def test_the_data_goes_inside_the_page_and_cannot_close_its_script(self):
         page = fd.render({"x": "</script><b>"}, refresh=30)

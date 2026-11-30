@@ -574,7 +574,14 @@ and script inline, no fetch and no external font. It reads light and dark and wo
 ```sh
 python3 -I scripts/fork/factory_dashboard.py build --work WORK [--work WORK2] [--bench-log LOG] --out page.html
 python3 -I scripts/fork/factory_dashboard.py serve --work WORK --port 8765   # rebuilt per request, reloads every 30 s
+python3 -I scripts/fork/factory_dashboard.py build --demo --out demo.html    # sample data, for showing the page
 ```
+
+`--demo` draws the page from a made-up factory instead of files: seeded, so every build is the same. It shows three
+days with a rising rate, three workers with twelve tasks in flight, six routes with tokens and costs, parked routes,
+about 150 tried functions in fourteen families, and benchmark rows. It goes through the same aggregation as real data,
+and the navbar and footer mark it "Sample data"; it never reads a work directory. The page takes the look of Raul's
+Toolbox site (its tokens, top bar of chips, raised cards); like that site it is dark only.
 
 The page has six pages behind a navbar (`#overview`, `#progress`, `#slots`, `#models`, `#cost`, `#runs`). Every
 figure, table and chart lives on one page only; the overview links each headline figure to the page with its detail.
