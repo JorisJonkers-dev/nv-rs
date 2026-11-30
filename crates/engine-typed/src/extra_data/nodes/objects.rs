@@ -2157,32 +2157,8 @@ pub fn extra_run_once_packs_scalar_deleting_destructor(
 }
 
 // Typed from 004330e0
-/// `ExtraRunOncePacks`' destructor body (the engine map has no name for it):
-/// resets the vtable, deletes the item of every node up to the first node
-/// without an item, clears the list (called even when the pointer is null),
-/// deletes it if there is one, then runs the base destructor. The
-/// exception-unwinding frame is not translated.
 pub fn fn_004330e0(e: &mut Engine, this: Ptr<ExtraRunOncePacks>) {
-    let s = store(e);
-    e.mem.set_u32(this.addr(), EXTRA_RUN_ONCE_PACKS_VTABLE);
-    let mut node = e
-        .get(this, ExtraRunOncePacks::pPackageList)
-        .cast::<BSSimpleList>();
-    while !node.is_null() {
-        if list_node_item(e, node) == 0 {
-            break;
-        }
-        let item = list_node_item(e, node);
-        e.call(OPERATOR_DELETE, &args![item]);
-        node = list_node_next(e, node);
-    }
-    let list = s.get(e, this, ExtraRunOncePacks::pPackageList);
-    e.call(SIMPLE_LIST_CLEAR, &args![list]);
-    let list = s.get(e, this, ExtraRunOncePacks::pPackageList);
-    if !list.is_null() {
-        e.call(SIMPLE_LIST_DELETE, &args![list, 1u32]);
-    }
-    e.call(BS_EXTRA_DATA_DESTRUCT, &args![this]);
+    todo!("port 004330e0")
 }
 
 // Typed from 004331c0

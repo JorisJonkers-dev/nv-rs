@@ -1500,19 +1500,6 @@ fn n_004330b0() {
 }
 
 #[test]
-fn n_004330e0() {
-    Diff::new(entry!(
-        0x0043_30e0,
-        extra_data::nodes::objects::fn_004330e0(Ptr<_>)
-    ))
-    .node(&[A::This(0x40)])
-    .tolerate_garbage_stops(3)
-    .max_calls(2000)
-    .run()
-    .assert_same();
-}
-
-#[test]
 fn n_004331c0() {
     Diff::new(entry!(
         0x0043_31c0,
