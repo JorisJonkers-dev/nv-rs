@@ -1,0 +1,769 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""The porting factory's progress page: one self-contained HTML file built from the factory's own files.
+
+    python3 -I scripts/fork/factory_dashboard.py build --work WORK [--work WORK]... [--bench-log LOG]...
+        [--health HEALTH.json]... [--repo CHECKOUT] [--target-per-day 1000] [--no-live] --out page.html
+    python3 -I scripts/fork/factory_dashboard.py serve --work WORK [...] [--port 8765] [--bind 127.0.0.1]
+
+What it reads, and what each part of the page shows:
+
+- WORK/worker-log.jsonl (each worker's task log, `factory_worker.py`): accepted and attempted ports per hour over the
+  last hour and day (the rate over the wall span the window covers, so a factory that started ten minutes ago is not
+  read as idle for fifty), acceptance overall and on the first model attempt, per model (client:model) its tries,
+  outcomes, success rate and median seconds, its resolution rate against cost (`resolution`: resolved functions
+  per hour of its attempts' time, dollars and tokens per resolved function, failed attempts included), failure classes
+  by hour, the day replay and the family race grid;
+- WORK/status.json (the worker's live status): the worktree slots in flight with their stage, attempt, route and
+  elapsed time, and the loop's memory estimate against its budget; a status whose worker is gone is shown as stopped;
+- WORK/cost-ledger.jsonl (`cost_ledger.py`), else the tries of the worker log: cost per day, model, route and
+  accepted function, reported and estimated at list price, with allowance routes called out;
+- a pool health table (`--health`, else `health.json` beside a work directory, else the default table): parked
+  routes, until when and why;
+- benchmark logs (`--bench-log`, `port_benchmark.py` rows);
+- the checkout (`--repo`): functions native out of the hand translations from docs/media/fork-progress.json (the
+  progress counts CI keeps), and per family the typed and remaining functions by `port_tasks.py`'s family rule;
+- live (unless `--no-live`): /proc/meminfo, each slot's processes (those whose working directory is in the slot's
+  worktree or task directory, by /proc, their RSS summed) and `docker stats` of the containers whose mounts name a
+  slot's paths (DOCKER_HOST, else the rootless socket of this user).
+
+Everything the page needs is inside it: data as JSON, CSS and script inline, no fetch and no external font. `serve`
+rebuilds it on every request and the page reloads itself every 30 seconds. Pure standard library.
+"""
+import argparse
+import http.server
+import json
+import os
+import re
+import statistics
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterable
+from pathlib import Path
+from typing import Any, cast
+
+FORK = Path(__file__).resolve().parent
+REPO = FORK.parent.parent
+sys.path.insert(0, str(FORK))
+import cost_ledger
+import port_tasks
+
+TEMPLATE = FORK / "factory-dashboard.html"
+PROGRESS = Path("docs") / "media" / "fork-progress.json"
+TARGET_PER_DAY = 1000
+OUTCOMES = ("accepted", "model-wrong", "model-timeout", "model-unavailable", "infra")
+MODEL_RAN = ("ok", "model-wrong", "model-timeout", "infra")  # an attempt in which a model answered or was judged
+HOURS = 24
+LONG_TASK = 15 * 60  # seconds: a slot past this is highlighted
+REFRESH = 30
+GIB = 1024 ** 3
+Record = dict[str, Any]
+Runner = Callable[[list[str]], tuple[int, str]]
+
+
+def read_jsonl(path: Path) -> list[Record]:
+    """The objects of a JSON-lines file; a missing file is empty and an unreadable line is skipped."""
+    return cost_ledger.read(path)
+
+
+def read_json(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def label_of(work: Path) -> str:
+    """A work directory's name on the page: its own name, or its parent's when it is called `work`."""
+    return work.parent.name if work.name == "work" and work.parent.name else work.name
+
+
+def num(value: Any, default: float = 0.0) -> float:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else default
+
+
+def finished(record: Record) -> float:
+    return num(record.get("started")) + num(record.get("wall"))
+
+
+def attempts_of(record: Record) -> list[Record]:
+    return [cast(Record, a) for a in cast(list[Any], record.get("attempts") or []) if isinstance(a, dict)]
+
+
+def attempted(record: Record) -> bool:
+    """A task a model worked on to a verdict: accepted or rejected (not skipped, halted or deferred)."""
+    return record.get("outcome") in ("accepted", "rejected")
+
+
+def accepted(record: Record) -> bool:
+    return record.get("outcome") == "accepted"
+
+
+def attempt_times(record: Record) -> list[tuple[Record, float]]:
+    """Each attempt with its end time: its own `ended`, else rebuilt from the stage times after the queue wait."""
+    start = num(record.get("started"))
+    end = finished(record) if record.get("wall") is not None else None
+    clock = start + num(record.get("queue_wait"))
+    out: list[tuple[Record, float]] = []
+    for attempt in attempts_of(record):
+        clock += sum(num(attempt.get(k)) for k in ("model_wait", "model_seconds", "verify_wait", "verify_seconds"))
+        at = num(attempt.get("ended"), clock) if attempt.get("ended") is not None else clock
+        out.append((attempt, min(at, end) if end is not None else at))
+    return out
+
+
+def outcome_of(kind: Any) -> str:
+    """An attempt class as an outcome of the page."""
+    return {"ok": "accepted", "model-no-change": "model-wrong", "model-error": "model-wrong"}.get(
+        str(kind), str(kind) if kind in OUTCOMES else "infra")
+
+
+def try_outcome(tried: Record, attempt_class: Any) -> str:
+    """What one try of the pool came to: an `ok` try shares its attempt's verdict, any other its own class."""
+    kind = tried.get("class")
+    if kind == "ok":
+        return outcome_of(attempt_class) if attempt_class not in (None, "model-unavailable") else "infra"
+    return outcome_of(kind)
+
+
+def window(records: list[Record], now: float, hours: float, first: float | None) -> dict[str, Any]:
+    """Accepted and attempted tasks that finished in the last `hours`, per hour of the span the window covers."""
+    since = now - hours * 3600
+    done = [r for r in records if attempted(r) and since < finished(r) <= now]
+    span = 0.0 if first is None else max(0.0, min(hours, (now - first) / 3600))
+    span = max(span, 1 / 60) if done else span
+    got = sum(1 for r in done if accepted(r))
+    return {"accepted": got, "attempted": len(done), "hours": round(span, 3),
+            "accepted_per_hour": round(got / span, 2) if span else 0.0,
+            "attempted_per_hour": round(len(done) / span, 2) if span else 0.0}
+
+
+def first_model_attempt(record: Record) -> Record | None:
+    return next((a for a in attempts_of(record) if a.get("class") in MODEL_RAN), None)
+
+
+def tiles(records: list[Record], now: float, today_start: float) -> dict[str, Any]:
+    """The header figures: rates over the last hour and day and the whole log, acceptance, today's count."""
+    tried = [r for r in records if attempted(r)]
+    first = min((num(r.get("started")) for r in tried), default=None)
+    last = max((finished(r) for r in tried), default=None)
+    span = (last - first) / 3600 if first is not None and last is not None and last > first else 0.0
+    got = [r for r in tried if accepted(r)]
+    first_try = sum(1 for r in tried if (first_model_attempt(r) or {}).get("class") == "ok")
+    day = window(records, now, 24, first)
+    return {"hour": window(records, now, 1, first), "day": day,
+            "span": {"accepted": len(got), "attempted": len(tried), "hours": round(span, 3),
+                     "accepted_per_hour": round(len(got) / span, 2) if span else 0.0,
+                     "attempted_per_hour": round(len(tried) / span, 2) if span else 0.0},
+            "rate": round(len(got) / len(tried), 4) if tried else None,
+            "first_try": round(first_try / len(tried), 4) if tried else None,
+            "today": sum(1 for r in got if finished(r) >= today_start),
+            "per_day": round(day["accepted_per_hour"] * 24, 1)}
+
+
+def model_stats(records: list[Record]) -> list[dict[str, Any]]:
+    """Per route (client:model, or the model alone in an older log): tries, outcomes, success rate, seconds, cost."""
+    routes: dict[str, dict[str, Any]] = {}
+    for record in records:
+        for attempt in attempts_of(record):
+            for tried in cast(list[Record], attempt.get("tries") or []):
+                model = str(tried.get("model") or attempt.get("model") or "?")
+                client = tried.get("client")
+                route = route_of(tried, attempt)
+                row = routes.setdefault(route, {"route": route, "client": client, "model": model, "tries": 0,
+                                                "outcomes": dict.fromkeys(OUTCOMES, 0), "seconds": [], "cost": []})
+                row["tries"] += 1
+                row["outcomes"][try_outcome(tried, attempt.get("class"))] += 1
+                if isinstance(tried.get("seconds"), (int, float)):
+                    row["seconds"].append(float(tried["seconds"]))
+                row["cost"].append(cost_ledger.money(tried.get("cost_usd")))
+    out: list[dict[str, Any]] = []
+    for row in routes.values():
+        ran = row["tries"] - row["outcomes"]["model-unavailable"]
+        seconds = cast(list[float], row.pop("seconds"))
+        row["cost_usd"] = cost_ledger.total(cast(list[float | None], row.pop("cost")))
+        row["success"] = round(row["outcomes"]["accepted"] / ran, 4) if ran else None
+        row["median_seconds"] = round(statistics.median(seconds), 1) if seconds else None
+        out.append(row)
+    return sorted(out, key=lambda r: (-r["outcomes"]["accepted"], -r["tries"], r["route"]))
+
+
+def hour_starts(end: float, hours: int = HOURS) -> list[float]:
+    """The starts of the `hours` whole hours that end at `end` (rounded up to the hour)."""
+    top = -(-end // 3600) * 3600
+    return [top - (hours - i) * 3600 for i in range(hours)]
+
+
+def bucket(starts: list[float], at: float) -> int | None:
+    if not starts or at < starts[0] or at >= starts[-1] + 3600:
+        return None
+    return int((at - starts[0]) // 3600)
+
+
+def replay_end(records: list[Record], now: float) -> float:
+    """Where the replay's day ends: now, or the last finish when nothing finished in the last day."""
+    last = max((finished(r) for r in records if attempted(r)), default=None)
+    return now if last is None or last > now - 24 * 3600 else last
+
+
+def replay(records: list[Record], starts: list[float]) -> dict[str, Any]:
+    """Accepted and attempted per hour of the replay, and each accepted port's time and family in order."""
+    got, tried = [0] * len(starts), [0] * len(starts)
+    events: list[dict[str, Any]] = []
+    for record in records:
+        index = bucket(starts, finished(record))
+        if index is None or not attempted(record):
+            continue
+        tried[index] += 1
+        if accepted(record):
+            got[index] += 1
+            events.append({"t": round(finished(record), 1), "family": record.get("family"),
+                           "address": record.get("address")})
+    events.sort(key=lambda e: e["t"])
+    return {"accepted": got, "attempted": tried, "events": events}
+
+
+def failures_by_hour(records: list[Record], starts: list[float]) -> dict[str, list[int]]:
+    """Attempt outcomes per hour of the replay, by the time each attempt ended."""
+    out = {kind: [0] * len(starts) for kind in OUTCOMES}
+    for record in records:
+        for attempt, at in attempt_times(record):
+            index = bucket(starts, at)
+            if index is not None and attempt.get("class") is not None:
+                out[outcome_of(attempt.get("class"))][index] += 1
+    return out
+
+
+def race(records: list[Record], starts: list[float]) -> list[dict[str, Any]]:
+    """Per family, per hour of the replay: [accepted, attempted] of the tasks that finished in it (the page paints
+    an hour green when every one was accepted and red when one was not)."""
+    rows: dict[str, list[list[int]]] = {}
+    for record in records:
+        index = bucket(starts, finished(record))
+        if index is None or not attempted(record):
+            continue
+        cells = rows.setdefault(str(record.get("family") or "?"), [[0, 0] for _ in starts])
+        cells[index][0] += int(accepted(record))
+        cells[index][1] += 1
+    return [{"family": family, "cells": cells} for family, cells in sorted(rows.items())]
+
+
+def tries_of(attempt: Record) -> list[Record]:
+    """An attempt's tries; an older log kept the cost on the attempt only, and it goes on the last try."""
+    tries = [dict(cast(Record, t)) for t in cast(list[Any], attempt.get("tries") or []) if isinstance(t, dict)]
+    if tries and all(t.get("cost_usd") is None for t in tries) and attempt.get("cost_usd") is not None:
+        tries[-1]["cost_usd"] = attempt.get("cost_usd")
+    return tries
+
+
+def route_of(tried: Record, attempt: Record | None = None) -> str:
+    model = str(tried.get("model") or (attempt or {}).get("model") or "?")
+    return f"{tried['client']}:{model}" if tried.get("client") else model
+
+
+def resolution(records: list[Record], prices: cost_ledger.Prices) -> list[dict[str, Any]]:
+    """Per route, how fast and at what cost it resolves functions, failed attempts included.
+
+    An attempt's time (model wait, model run, verify wait, verify) counts for the route of its last try: the one that
+    answered, or was refused last. Each try's reported cost, list-price estimate and tokens count for its own route.
+    A route resolves a function when its attempt is accepted; the time to resolve is from the task's first attempt to
+    that attempt's end, whichever routes the earlier attempts ran on. A route's cost or tokens are known only when
+    every one of its tries reported them; otherwise they stay unknown, never 0."""
+    rows: dict[str, dict[str, Any]] = {}
+
+    def row(route: str, tried: Record) -> dict[str, Any]:
+        return rows.setdefault(route, {
+            "route": route, "client": tried.get("client"), "model": tried.get("model"), "attempts": 0,
+            "resolved": 0, "seconds": 0.0, "resolve_seconds": [], "tries": 0, "reported": [], "estimated": [],
+            "tokens": {"input": 0, "cached": 0, "output": 0}, "unknown_tokens": 0})
+
+    for record in records:
+        begin = num(record.get("started")) + num(record.get("queue_wait"))
+        for attempt, end in attempt_times(record):
+            tries = tries_of(attempt)
+            if not tries:
+                continue  # a harness failure before any model ran: no route's time
+            for tried in tries:
+                own = row(route_of(tried, attempt), tried)
+                own["tries"] += 1
+                own["reported"].append(cost_ledger.money(tried.get("cost_usd")))
+                own["estimated"].append(cost_ledger.estimate(tried.get("model"), tried.get("tokens"), prices))
+                used = cost_ledger.tokens_of(tried.get("tokens"))
+                if used is None:
+                    own["unknown_tokens"] += 1
+                else:
+                    for key in ("input", "cached", "output"):
+                        own["tokens"][key] += used.get(key, 0)
+            last = row(route_of(tries[-1], attempt), tries[-1])
+            last["attempts"] += 1
+            last["seconds"] += sum(num(attempt.get(k)) for k in ("model_wait", "model_seconds", "verify_wait",
+                                                                 "verify_seconds"))
+            if attempt.get("class") == "ok":
+                last["resolved"] += 1
+                last["resolve_seconds"].append(max(0.0, end - begin))
+    out: list[dict[str, Any]] = []
+    for data in rows.values():
+        resolved, hours = data["resolved"], data["seconds"] / 3600
+        reported = None if None in data["reported"] else round(sum(cast(list[float], data["reported"])), 6)
+        estimated = None if None in data["estimated"] else round(sum(cast(list[float], data["estimated"])), 6)
+        tokens = None if data["unknown_tokens"] else {**data["tokens"], "total": data["tokens"]["input"]
+                                                      + data["tokens"]["output"]}
+        waits = cast(list[float], data["resolve_seconds"])
+
+        def per(value: float | None) -> float | None:
+            return round(value / resolved, 6) if value is not None and resolved else None
+
+        def per_dollar(value: float | None) -> float | None:
+            return round(resolved / value, 3) if value else None
+
+        out.append({"route": data["route"], "client": data["client"], "model": data["model"],
+                    "attempts": data["attempts"], "tries": data["tries"], "resolved": resolved,
+                    "hours": round(hours, 3), "resolved_per_hour": round(resolved / hours, 3) if hours else None,
+                    "mean_resolve_seconds": round(statistics.mean(waits), 1) if waits else None,
+                    "reported": reported, "estimated": estimated,
+                    "unknown_reported": sum(1 for v in data["reported"] if v is None),
+                    "unknown_estimate": sum(1 for v in data["estimated"] if v is None),
+                    "per_resolved_reported": per(reported), "per_resolved_estimated": per(estimated),
+                    "resolved_per_dollar_reported": per_dollar(reported),
+                    "resolved_per_dollar_estimated": per_dollar(estimated),
+                    "tokens": tokens, "unknown_tokens": data["unknown_tokens"],
+                    "tokens_per_resolved": {k: round(v / resolved) for k, v in tokens.items()}
+                    if tokens is not None and resolved else None})
+    return sorted(out, key=lambda r: (-r["resolved"], r["route"]))
+
+
+def cost_runs(records: list[Record], ledger: list[Record], prices: cost_ledger.Prices) -> list[Record]:
+    """One work directory's runs as ledger lines: its ledger, else lines rebuilt from the tries of its log (an older
+    log's attempt cost goes on the attempt's last try)."""
+    if ledger:
+        return ledger
+    runs: list[Record] = []
+    for record in records:
+        for attempt, at in attempt_times(record):
+            for tried in tries_of(attempt):
+                runs.append(cost_ledger.entry("implement", str(record.get("address")), tried, prices,
+                                              at=num(tried.get("started"), at),
+                                              attempt=int(num(attempt.get("n"), 0)) or None))
+    return runs
+
+
+def local_day(at: float) -> str:
+    return time.strftime("%Y-%m-%d", time.localtime(at))
+
+
+def costs(runs: list[Record], records: list[Record]) -> dict[str, Any]:
+    """Cost per day, route, client and accepted function, reported and estimated; allowance routes apart."""
+
+    def sums(rows: list[Record]) -> dict[str, Any]:
+        reported = [cost_ledger.money(r.get("cost_usd")) for r in rows]
+        estimated = [cost_ledger.money(r.get("estimated_usd")) for r in rows]
+        return {"runs": len(rows), "reported": cost_ledger.total(reported), "estimated": cost_ledger.total(estimated),
+                "unknown_reported": sum(1 for v in reported if v is None),
+                "unknown_estimate": sum(1 for v in estimated if v is None)}
+
+    def by(key: Callable[[Record], str]) -> dict[str, list[Record]]:
+        groups: dict[str, list[Record]] = {}
+        for run in runs:
+            groups.setdefault(key(run), []).append(run)
+        return groups
+
+    implement = [r for r in runs if r.get("purpose", "implement") == "implement"]
+    got = [r for r in records if accepted(r)]
+    per_day_accepted: dict[str, int] = {}
+    for record in got:
+        day = local_day(finished(record))
+        per_day_accepted[day] = per_day_accepted.get(day, 0) + 1
+    days: list[dict[str, Any]] = []
+    for day, rows in sorted(by(lambda r: local_day(num(r.get("at")))).items()):
+        row = {"day": day, **sums(rows), "accepted": per_day_accepted.get(day, 0)}
+        work = sums([r for r in rows if r.get("purpose", "implement") == "implement"])
+        for key in ("reported", "estimated"):
+            row[f"per_accepted_{key}"] = (round(work[key] / row["accepted"], 6)
+                                          if row["accepted"] and work[key] is not None else None)
+        days.append(row)
+    routes: list[dict[str, Any]] = [{"route": route, "client": rows[0].get("client"), "model": rows[0].get("model"),
+               "cost_class": rows[0].get("cost_class"), "allowance": bool(rows[0].get("allowance")), **sums(rows)}
+              for route, rows in by(lambda r: f"{r.get('client') or '?'}:{r.get('model') or '?'}").items()]
+    clients: list[dict[str, Any]] = [{"client": client, "allowance": bool(rows[0].get("allowance")), **sums(rows)}
+               for client, rows in by(lambda r: str(r.get("client") or "?")).items()]
+    work = sums(implement)
+    return {"total": sums(runs), "allowance": sums([r for r in runs if r.get("allowance")]),
+            "reviews": sums([r for r in runs if r.get("purpose") == "review"]),
+            "per_accepted": {"accepted": len(got),
+                             "reported": round(work["reported"] / len(got), 6)
+                             if got and work["reported"] is not None else None,
+                             "estimated": round(work["estimated"] / len(got), 6)
+                             if got and work["estimated"] is not None else None},
+            "days": days, "routes": sorted(routes, key=lambda r: (-(r["estimated"] or 0), -r["runs"], r["route"])),
+            "clients": sorted(clients, key=lambda r: (-(r["estimated"] or 0), r["client"]))}
+
+
+def health_rows(path: Path, now: float) -> list[dict[str, Any]]:
+    """The routes of a pool health table, parked first."""
+    table = read_json(path)
+    if not isinstance(table, dict):
+        return []
+    rows: list[dict[str, Any]] = []
+    for route, entry in cast(dict[str, Any], table).items():
+        if not isinstance(entry, dict):
+            continue
+        value = cast(dict[str, Any], entry)
+        until = num(value.get("until"))
+        rows.append({"route": route, "client": value.get("client"), "class": value.get("class"),
+                     "reason": str(value.get("reason") or "")[:200], "strikes": value.get("strikes"),
+                     "until": until, "parked": until > now, "source": label_of(path.parent)})
+    return sorted(rows, key=lambda r: (not r["parked"], -r["until"], r["route"]))
+
+
+def parse_meminfo(text: str) -> dict[str, float] | None:
+    """Total, available and used memory in GiB from /proc/meminfo's text; None without MemTotal."""
+    values: dict[str, float] = {}
+    for line in text.splitlines():
+        found = re.match(r"(\w+):\s+(\d+)\s*kB", line)
+        if found:
+            values[found.group(1)] = int(found.group(2)) * 1024 / GIB
+    if "MemTotal" not in values:
+        return None
+    available = values.get("MemAvailable", values.get("MemFree", 0.0))
+    return {"total_gb": round(values["MemTotal"], 2), "available_gb": round(available, 2),
+            "used_gb": round(values["MemTotal"] - available, 2)}
+
+
+UNITS = {"b": 1, "kib": 1024, "mib": 1024 ** 2, "gib": GIB, "tib": 1024 ** 4,
+         "kb": 1000, "mb": 1000 ** 2, "gb": 1000 ** 3, "tb": 1000 ** 4}
+
+
+def parse_size(text: str) -> float | None:
+    """GiB of a docker size such as `1.2GiB` or `512MB`; None when it is not one."""
+    found = re.fullmatch(r"\s*([\d.]+)\s*([A-Za-z]+)\s*", text)
+    if not found or found.group(2).lower() not in UNITS:
+        return None
+    try:
+        return float(found.group(1)) * UNITS[found.group(2).lower()] / GIB
+    except ValueError:
+        return None
+
+
+def parse_docker(ps: str, stats: str) -> list[dict[str, Any]]:
+    """Containers with their memory (GiB) and mounts, from `docker ps` (ID|Names|Mounts) and `docker stats`
+    (Name|MemUsage) lines."""
+    mounts: dict[str, str] = {}
+    for line in ps.splitlines():
+        parts = line.split("|", 2)
+        if len(parts) == 3:
+            mounts[parts[1]] = parts[2]
+    out: list[dict[str, Any]] = []
+    for line in stats.splitlines():
+        parts = line.split("|", 1)
+        if len(parts) != 2:
+            continue
+        size = parse_size(parts[1].split("/")[0])
+        if size is not None:
+            out.append({"name": parts[0], "gb": round(size, 3), "mounts": mounts.get(parts[0], "")})
+    return out
+
+
+def docker_host(env: dict[str, str]) -> str | None:
+    if env.get("DOCKER_HOST"):
+        return env["DOCKER_HOST"]
+    socket = Path(f"/run/user/{os.getuid()}/docker.sock")
+    return f"unix://{socket}" if socket.exists() else None
+
+
+def run_command(argv: list[str]) -> tuple[int, str]:
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, errors="replace", timeout=20, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return 127, str(exc)
+    return done.returncode, done.stdout
+
+
+def containers(runner: Runner = run_command, env: dict[str, str] | None = None) -> tuple[list[dict[str, Any]], str]:
+    """The containers' memory, and a note when docker could not be read."""
+    host = docker_host(dict(os.environ if env is None else env))
+    if host is None:
+        return [], "no docker socket found (DOCKER_HOST unset)"
+    base = ["env", f"DOCKER_HOST={host}", "docker"]
+    code, ps = runner([*base, "ps", "--no-trunc", "--format", "{{.ID}}|{{.Names}}|{{.Mounts}}"])
+    if code:
+        return [], f"docker ps failed: {ps.strip()[-160:]}"
+    code, stats = runner([*base, "stats", "--no-stream", "--format", "{{.Name}}|{{.MemUsage}}"])
+    if code:
+        return [], f"docker stats failed: {stats.strip()[-160:]}"
+    return parse_docker(ps, stats), ""
+
+
+def process_rss(paths: dict[str, list[str]], proc: Path = Path("/proc")) -> dict[str, float]:
+    """GiB of resident memory per key, summed over the processes whose working directory is under one of its paths."""
+    out = dict.fromkeys(paths, 0.0)
+    entries: list[Path] = sorted(proc.iterdir()) if proc.is_dir() else []
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            cwd = os.readlink(entry / "cwd")
+            status = (entry / "status").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        found = re.search(r"^VmRSS:\s+(\d+)\s*kB", status, re.MULTILINE)
+        if not found:
+            continue
+        for key, roots in paths.items():
+            if any(root and (cwd == root or cwd.startswith(root.rstrip("/") + "/")) for root in roots):
+                out[key] += int(found.group(1)) * 1024 / GIB
+                break
+    return {key: round(value, 3) for key, value in out.items()}
+
+
+def alive(pid: Any) -> bool:
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def slots(statuses: list[tuple[str, Any]], now: float, live: bool,
+          is_alive: Callable[[Any], bool] = alive) -> dict[str, Any]:
+    """The workers and their tasks in flight; a stopped worker's tasks are not running."""
+    workers: list[dict[str, Any]] = []
+    tasks: list[dict[str, Any]] = []
+    for label, status in statuses:
+        if not isinstance(status, dict):
+            continue
+        data = cast(dict[str, Any], status)
+        running = is_alive(data.get("pid")) if live else True
+        workers.append({"label": label, "pid": data.get("pid"), "running": running, "updated": data.get("updated"),
+                        "modelling": data.get("modelling", 0), "verifying": data.get("verifying", 0),
+                        "loop_gb": num(data.get("loop_gb")), "budget_gb": num(data.get("budget_gb")),
+                        "n_impl": data.get("n_impl"), "verify_slots": data.get("verify_slots"),
+                        "halted": data.get("halted")})
+        if not running:
+            continue
+        for task in cast(list[dict[str, Any]], data.get("tasks") or []):
+            started = num(task.get("started"), now)
+            tasks.append({**{k: task.get(k) for k in ("address", "family", "stage", "attempt", "attempts", "model",
+                                                       "client", "route_known", "slot", "worktree", "task_dir")},
+                          "worker": label, "age": round(now - started, 1),
+                          "stage_age": round(now - num(task.get("stage_started"), started), 1),
+                          "long": now - started > LONG_TASK})
+    return {"workers": workers, "tasks": tasks,
+            "active": sum(1 for t in tasks if t.get("slot") and t.get("stage") != "queued")}
+
+
+def task_memory(tasks: list[dict[str, Any]], live: bool, proc: Path = Path("/proc"),
+                runner: Runner = run_command, env: dict[str, str] | None = None) -> dict[str, Any]:
+    """Per slot its processes' RSS and its containers' memory; the containers no slot claims, in total."""
+    if not live:
+        return {"containers": [], "unmapped_gb": None, "docker_note": "not measured (--no-live)"}
+    paths = {t["address"]: [str(t.get("worktree") or ""), str(t.get("task_dir") or "")] for t in tasks}
+    rss = process_rss(paths, proc)
+    found, note = containers(runner, env)
+    unmapped = 0.0
+    for task in tasks:
+        task["rss_gb"] = rss.get(task["address"])
+        task["containers_gb"] = 0.0
+    for container in found:
+        owner = next((t for t in tasks if any(p and p in container["mounts"] for p in paths[t["address"]])), None)
+        container["slot"] = owner.get("slot") if owner else None
+        if owner:
+            owner["containers_gb"] = round(owner["containers_gb"] + container["gb"], 3)
+        else:
+            unmapped += container["gb"]
+    return {"containers": [{k: c[k] for k in ("name", "gb", "slot")} for c in found],
+            "unmapped_gb": round(unmapped, 3), "docker_note": note}
+
+
+def overall(repo: Path) -> dict[str, Any] | None:
+    """Functions native (typed) out of the hand translations, from the progress summary the CI keeps."""
+    data = read_json(repo / PROGRESS)
+    native = cast(dict[str, Any], data).get("native_64bit") if isinstance(data, dict) else None
+    if not isinstance(native, dict):
+        return None
+    values = cast(dict[str, Any], native)
+    typed, total = values.get("typed"), values.get("translated_by_hand")
+    if not isinstance(typed, int) or not isinstance(total, int) or total <= 0:
+        return None
+    return {"typed": typed, "total": total, "source": PROGRESS.as_posix()}
+
+
+def families(repo: Path, progress: Callable[[Path], dict[str, dict[str, int]]] = port_tasks.family_progress
+             ) -> list[dict[str, Any]] | None:
+    """Per family the typed and remaining functions of the checkout, most remaining first; None when it cannot
+    be counted."""
+    try:
+        counts = progress(repo)
+    except (OSError, ValueError, KeyError):
+        return None
+    rows = [{"family": family, "typed": c["typed"], "remaining": c["remaining"]} for family, c in counts.items()]
+    return sorted(rows, key=lambda r: (-r["remaining"], r["family"]))
+
+
+def with_accepted(rows: list[dict[str, Any]] | None, records: list[Record]) -> list[dict[str, Any]] | None:
+    """The family rows with the ports the logs accepted for each."""
+    if rows is None:
+        return None
+    landed = {str(r["family"]): 0 for r in rows}
+    for record in records:
+        if accepted(record) and record.get("family") in landed:
+            landed[str(record.get("family"))] += 1
+    return [{**r, "accepted": landed[str(r["family"])]} for r in rows]
+
+
+def bench_rows(paths: Iterable[Path]) -> list[dict[str, Any]]:
+    keys = ("label", "attempted", "correct", "correct_rate", "correct_low", "correct_high", "attempted_per_hour",
+            "functions_per_hour", "n_impl", "prompt", "cost_per_function", "span_seconds", "rate_basis")
+    return [{**{k: row.get(k) for k in keys}, "log": path.parent.name} for path in paths for row in read_jsonl(path)]
+
+
+def dedupe(records: list[Record]) -> list[Record]:
+    """One record per task run (address and start), the first seen."""
+    seen: set[tuple[Any, Any]] = set()
+    out: list[Record] = []
+    for record in records:
+        key = (record.get("address"), record.get("started"))
+        if key not in seen:
+            seen.add(key)
+            out.append(record)
+    return out
+
+
+def health_paths(works: list[Path], given: list[Path]) -> list[Path]:
+    if given:
+        return given
+    beside = [w.parent / "health.json" for w in works if (w.parent / "health.json").is_file()]
+    if beside:
+        return beside
+    default = Path(os.environ.get("NV_MODEL_HEALTH") or Path.home() / ".cache" / "nv-workers" / "model-health.json")
+    return [default] if default.is_file() else []
+
+
+def collect(works: list[Path], benches: list[Path], healths: list[Path], repo: Path, now: float, live: bool,
+            target: int = TARGET_PER_DAY, family_cache: dict[str, Any] | None = None,
+            proc: Path = Path("/proc"), runner: Runner = run_command) -> dict[str, Any]:
+    """Everything the page shows, as one JSON-ready object."""
+    prices = cost_ledger.load_prices()
+    records: list[Record] = []
+    runs: list[Record] = []
+    statuses: list[tuple[str, Any]] = []
+    sources: list[dict[str, Any]] = []
+    for work in works:
+        own = read_jsonl(work / "worker-log.jsonl")
+        ledger = read_jsonl(work / "cost-ledger.jsonl")
+        status = read_json(work / "status.json")
+        records += own
+        runs += cost_runs(own, ledger, prices)
+        statuses.append((label_of(work), status))
+        sources.append({"label": label_of(work), "records": len(own), "ledger": len(ledger),
+                        "status": isinstance(status, dict)})
+    records = dedupe(records)
+    midnight = time.mktime(time.localtime(now)[:3] + (0, 0, 0, 0, 0, -1))
+    starts = hour_starts(replay_end(records, now))
+    flight = slots(statuses, now, live)
+    memory = task_memory(flight["tasks"], live, proc, runner)
+    for task in flight["tasks"]:
+        task.pop("worktree", None)
+        task.pop("task_dir", None)
+    meminfo = None
+    if live:
+        try:
+            meminfo = parse_meminfo((proc / "meminfo").read_text(encoding="utf-8"))
+        except OSError:
+            meminfo = None
+    running = [w for w in flight["workers"] if w["running"]]
+    cached = family_cache if family_cache is not None else {}
+    if "rows" not in cached or now - cached.get("at", 0) > 300:  # counting the checkout takes a second or two
+        cached.update(rows=families(repo), at=now)
+    family_rows = with_accepted(cached["rows"], records)
+    return {
+        "schema": 1, "generated": round(now, 1), "live": live, "target_per_day": target,
+        "target_per_hour": round(target / 24, 1), "long_task": LONG_TASK, "sources": sources,
+        "tiles": tiles(records, now, midnight), "overall": overall(repo), "families": family_rows,
+        "slots": flight,
+        "ram": {**(meminfo or {}), "loop_gb": round(sum(w["loop_gb"] for w in running), 2),
+                "budget_gb": max((w["budget_gb"] for w in running), default=40.0), **memory},
+        "models": model_stats(records), "resolution": resolution(records, prices),
+        "health": [row for path in health_paths(works, healths) for row in health_rows(path, now)],
+        "hours": starts, "replay": replay(records, starts), "failures": failures_by_hour(records, starts),
+        "race": race(records, starts), "cost": costs(runs, records), "bench": bench_rows(benches),
+        "outcomes": list(OUTCOMES)}
+
+
+def render(data: dict[str, Any], refresh: int | None = None, template: Path = TEMPLATE) -> str:
+    """The page: the template with the data inside it as JSON (no `<` that could end the script element)."""
+    text = template.read_text(encoding="utf-8")
+    payload = json.dumps(data, sort_keys=True, separators=(",", ":")).replace("<", "\\u003c")
+    meta = f'<meta http-equiv="refresh" content="{refresh}">' if refresh else ""
+    return text.replace("/*__DATA__*/null", payload, 1).replace("<!--__REFRESH__-->", meta, 1)
+
+
+def build(args: argparse.Namespace, now: float | None = None, family_cache: dict[str, Any] | None = None,
+          refresh: int | None = None) -> str:
+    data = collect([Path(w) for w in args.work], [Path(b) for b in args.bench_log], [Path(h) for h in args.health],
+                   Path(args.repo), time.time() if now is None else now, not args.no_live, args.target_per_day,
+                   family_cache)
+    return render(data, refresh)
+
+
+def serve(args: argparse.Namespace) -> None:  # pragma: no cover - a blocking server, exercised by hand
+    cache: dict[str, Any] = {}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802 - the http.server name
+            if self.path not in ("/", "/index.html"):
+                self.send_error(404)
+                return
+            body = build(args, family_cache=cache, refresh=REFRESH).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - the http.server signature
+            return
+
+    server = http.server.ThreadingHTTPServer((args.bind, args.port), Handler)
+    print(f"factory_dashboard: serving on http://{args.bind}:{args.port}/", file=sys.stderr)
+    server.serve_forever()
+
+
+def main(argv: list[str] | None = None, out: Any = sys.stdout) -> int:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    shared = argparse.ArgumentParser(add_help=False)
+    shared.add_argument("--work", action="append", required=True, help="a worker's work directory (repeatable)")
+    shared.add_argument("--bench-log", action="append", default=[], help="a benchmark log (repeatable)")
+    shared.add_argument("--health", action="append", default=[], help="a pool health table (repeatable)")
+    shared.add_argument("--repo", default=str(REPO), help="the checkout whose progress counts are shown")
+    shared.add_argument("--target-per-day", type=int, default=TARGET_PER_DAY)
+    shared.add_argument("--no-live", action="store_true", help="skip /proc, docker and the workers' pids")
+    make = sub.add_parser("build", parents=[shared])
+    make.add_argument("--out", required=True)
+    make.add_argument("--now", type=float, help="the time the page is built for (seconds since the epoch)")
+    show = sub.add_parser("serve", parents=[shared])
+    show.add_argument("--port", type=int, default=8765)
+    show.add_argument("--bind", default="127.0.0.1")
+    args = parser.parse_args(argv)
+    if args.command == "serve":  # pragma: no cover - blocking
+        serve(args)
+        return 0
+    try:
+        page = build(args, now=args.now)
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(page, encoding="utf-8")
+    except (OSError, ValueError) as exc:
+        print(f"factory_dashboard: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps({"out": args.out, "bytes": len(page.encode("utf-8"))}), file=out)
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover - exercised by the subprocess test
+    sys.exit(main())

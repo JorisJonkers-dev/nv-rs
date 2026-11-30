@@ -138,13 +138,8 @@ def suite_families(root: Path, typed: set[str]) -> dict[str, set[str]]:
     return named
 
 
-def candidates(root: Path, max_lines: int = MAX_LINES, max_insns: int = MAX_INSNS) -> tuple[list[Task], list[Task]]:
-    """(accepted, refused) tasks, each with its family, size and, when refused, the reason."""
-    excluded = benchmark_addresses(root)
-    typed, translations = scan(root)
-    counts = instruction_counts(root)
-    sizes = map_rows(root)
-    families = suite_families(root, typed)
+def file_families(translations: dict[str, list[Task]], families: dict[str, set[str]]) -> dict[str, str]:
+    """Translation file -> its family: the suite naming most of its typed functions (the first by name on a tie)."""
     home: dict[str, str] = {}  # address -> its translation file
     for path, functions in translations.items():
         for function in functions:
@@ -155,12 +150,34 @@ def candidates(root: Path, max_lines: int = MAX_LINES, max_insns: int = MAX_INSN
             if address in home:
                 by_file.setdefault(home[address], {}).setdefault(family, 0)
                 by_file[home[address]][family] += 1
+    return {path: min(named.items(), key=lambda item: (-item[1], item[0]))[0] for path, named in by_file.items()}
+
+
+def family_progress(root: Path) -> dict[str, dict[str, int]]:
+    """Family -> {typed, remaining}: the translated functions of its files with and without a typed version."""
+    typed, translations = scan(root)
+    owner = file_families(translations, suite_families(root, typed))
+    out: dict[str, dict[str, int]] = {}
+    for path, family in owner.items():
+        counts = out.setdefault(family, {"typed": 0, "remaining": 0})
+        for function in translations[path]:
+            counts["typed" if function["address"] in typed else "remaining"] += 1
+    return out
+
+
+def candidates(root: Path, max_lines: int = MAX_LINES, max_insns: int = MAX_INSNS) -> tuple[list[Task], list[Task]]:
+    """(accepted, refused) tasks, each with its family, size and, when refused, the reason."""
+    excluded = benchmark_addresses(root)
+    typed, translations = scan(root)
+    counts = instruction_counts(root)
+    sizes = map_rows(root)
+    owner = file_families(translations, suite_families(root, typed))
     accepted: list[Task] = []
     refused: list[Task] = []
     for path, functions in sorted(translations.items()):
-        if path not in by_file:
+        if path not in owner:
             continue
-        family = min(by_file[path].items(), key=lambda item: (-item[1], item[0]))[0]
+        family = owner[path]
         for function in functions:
             address = function["address"]
             if address in typed:

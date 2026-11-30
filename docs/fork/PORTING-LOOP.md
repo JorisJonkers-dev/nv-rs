@@ -566,6 +566,38 @@ python3 -I scripts/fork/cost_ledger.py add --ledger WORK/cost-ledger.jsonl --pur
 python3 -I scripts/fork/cost_ledger.py summary --ledger WORK/cost-ledger.jsonl
 ```
 
+### The progress page
+
+`scripts/fork/factory_dashboard.py` turns the factory's own files into one self-contained HTML page: data as JSON, CSS
+and script inline, no fetch and no external font. It reads light and dark and works at phone width.
+
+```sh
+python3 -I scripts/fork/factory_dashboard.py build --work WORK [--work WORK2] [--bench-log LOG] --out page.html
+python3 -I scripts/fork/factory_dashboard.py serve --work WORK --port 8765   # rebuilt per request, reloads every 30 s
+```
+
+| Part | Shows | From |
+| --- | --- | --- |
+| Header | accepted per hour over the last hour and day against 42/h (1000/day), attempted per hour, acceptance overall and on the first model attempt, cost reported, at list price and on allowance routes | worker logs, cost ledger |
+| Day replay | accepted ports per hour as bars that grow in time order over 30 s, with a running counter and per-family countdowns of the functions left; the last day with work when the last 24 h had none | worker logs, checkout |
+| Progress | today's accepted ports against 1000; functions native (typed of hand-translated); typed and remaining functions per family | worker logs; `docs/media/fork-progress.json`; `port_tasks.family_progress` |
+| Worktree slots | each task in flight: slot, function, family, stage, attempt n of N, route, elapsed, time in stage, RAM; rows past 15 min marked | `WORK/status.json`, /proc, docker |
+| Memory | machine used and available; the loop's estimate against its budget; containers by slot | /proc/meminfo, status files, `docker stats` |
+| Models | per route the tries by outcome (accepted, model wrong, timeout, unavailable, infra), success rate, median seconds, reported cost; pool health | worker logs, health tables |
+| Resolution against cost | per route resolved functions per hour against dollars per resolved function (list price or reported), and tokens per resolved function | worker logs, price table |
+| Attempts by hour, family race | outcomes by the hour each attempt ended; per family and hour, green when every finished port was accepted and red when one was not | worker logs |
+| Cost | per day, client and route, reported and at list price, per accepted function, allowance routes and reviews apart | cost ledger, else worker-log tries |
+
+Rates are taken over the wall span the window covers, so a factory that started ten minutes ago is not read as idle
+for the rest of the hour. For resolution, an attempt's time (model wait, model run, verify wait, verify) counts for
+the route of its last try: the one that answered, or was refused last. Each try's cost and tokens count for its own
+route, so a route's dollars and tokens per resolved function include its failed tries. The time to resolve a function
+runs from its first attempt to the accepted one, whichever routes ran the earlier attempts. Cost or tokens that any
+try did not report leave the figure unknown, never 0. A slot's RAM is the RSS of the processes whose working
+directory is in the slot's worktree or task directory, plus the containers whose mounts name them (`DOCKER_HOST`,
+else the user's rootless socket). Containers no slot claims are summed apart. `--no-live` skips /proc, docker and
+the workers' pids.
+
 ## The benchmark run
 
 `scripts/fork/bench_run.py` runs the frozen set (`docs/fork/port-benchmark/set.json`) through the worker's own attempt
