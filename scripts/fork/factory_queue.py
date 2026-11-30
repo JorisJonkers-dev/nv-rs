@@ -425,7 +425,8 @@ COMPILE_RULES = (
     "that exist (look each one up before you use it, and add a callee you need with its own `// Typed from` marker); "
     "remove every import you added or your change leaves unused, and every function or constant you added that "
     "nothing calls; leave existing functions and constants in place even when your port stops calling them "
-    "(deleting one fails `scope-deletion`); never cast or convert a value to the type it already has (`x as u32` "
+    "(deleting one fails `scope-deletion`), and if a private one is then unused, put `#[allow(dead_code)]` on the "
+    "line above it; never cast or convert a value to the type it already has (`x as u32` "
     "of a `u32`, `.into()` to the same type); keep private items private and define each name once.")
 
 
