@@ -576,17 +576,20 @@ python3 -I scripts/fork/factory_dashboard.py build --work WORK [--work WORK2] [-
 python3 -I scripts/fork/factory_dashboard.py serve --work WORK --port 8765   # rebuilt per request, reloads every 30 s
 ```
 
-| Part | Shows | From |
+The page has six pages behind a navbar (`#overview`, `#progress`, `#slots`, `#models`, `#cost`, `#runs`). Every
+figure, table and chart lives on one page only; the overview links each headline figure to the page with its detail.
+
+| Page | Shows | From |
 | --- | --- | --- |
-| Header | accepted per hour over the last hour and day against 42/h (1000/day), attempted per hour, acceptance overall and on the first model attempt, cost reported, at list price and on allowance routes | worker logs, cost ledger |
-| Day replay | accepted ports per hour as bars that grow in time order over 30 s, with a running counter and per-family countdowns of the functions left; the last day with work when the last 24 h had none | worker logs, checkout |
-| Progress | today's accepted ports against 1000; functions native (typed of hand-translated); typed and remaining functions per family | worker logs; `docs/media/fork-progress.json`; `port_tasks.family_progress` |
-| Worktree slots | each task in flight: slot, function, family, stage, attempt n of N, route, elapsed, time in stage, RAM; rows past 15 min marked | `WORK/status.json`, /proc, docker |
-| Memory | machine used and available; the loop's estimate against its budget; containers by slot | /proc/meminfo, status files, `docker stats` |
-| Models | per route the tries by outcome (accepted, model wrong, timeout, unavailable, infra), success rate, median seconds, reported cost; pool health | worker logs, health tables |
-| Resolution against cost | per route resolved functions per hour against dollars per resolved function (list price or reported), and tokens per resolved function | worker logs, price table |
-| Attempts by hour, family race | outcomes by the hour each attempt ended; per family and hour, green when every finished port was accepted and red when one was not | worker logs |
-| Cost | per day, client and route, reported and at list price, per accepted function, allowance routes and reviews apart | cost ledger, else worker-log tries |
+| Overview | accepted per hour (last hour, last day) and per day against 42/h and 1000/day; attempted per hour; accepted of attempted; slots running; cost reported. Also the day replay: accepted per hour growing over 30 s, with per-family countdowns of the functions left | worker logs, status files, cost ledger, checkout |
+| Progress | functions native (typed of hand-translated) and today against 1000, as two bars; accepted ports over time against the 1000-a-day line; every family in one chart (typed, accepted by the factory but not merged, remaining); one block per function the factory tried, by state: accepted, model wrong, waiting on a callee, timeout, infra, no model available, in flight, queued | worker logs, status files; `docs/media/fork-progress.json`; `port_tasks.family_progress` |
+| Slots | workers and their loop estimate; each task in flight (slot, function, family, stage, attempt n of N, route, elapsed, time in stage, RAM), marked past 15 min; machine memory and containers by slot | `WORK/status.json`, /proc, `docker stats` |
+| Models | resolved functions per hour against dollars per resolved function (list price or reported), one point per route; one table per route with tries by outcome, success, median try, resolution rate, time to resolve, dollars and tokens per resolved function; pool health | worker logs, price table, health tables |
+| Cost | totals reported and at list price, per accepted function, allowance routes and reviews; per day; per route | cost ledger, else worker-log tries |
+| Runs | attempt outcomes by the hour each attempt ended; the family race (per family and hour, green when every finished port was accepted, red when one was not); benchmark runs | worker logs, benchmark logs |
+
+A block is "waiting on a callee" when its last judged attempt was rejected with a line naming a function that is not
+translated yet (the family lab's `open function ...: not translated yet`).
 
 Rates are taken over the wall span the window covers, so a factory that started ten minutes ago is not read as idle
 for the rest of the hour. For resolution, an attempt's time (model wait, model run, verify wait, verify) counts for

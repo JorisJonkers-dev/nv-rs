@@ -187,6 +187,59 @@ class Resolution(unittest.TestCase):
         self.assertEqual((row["resolved_per_dollar_reported"], row["resolved_per_hour"]), (None, None))  # no time
 
 
+class Blocks(unittest.TestCase):
+    def test_a_functions_state_is_its_last_judged_attempt_and_a_missing_callee_is_told_apart(self):
+        self.assertEqual(fd.block_state(task("a")), ("accepted", ""))
+        self.assertEqual(fd.block_state(task("b", outcome="deferred", attempts=[{"n": 1, "class": "model-unavailable"}])),
+                         ("unavailable", "no model could take it"))
+        wrong = task("c", outcome="rejected", attempts=[
+            {"n": 1, "class": "model-timeout"},
+            {"n": 2, "class": "model-wrong", "feedback": ["diff crates/a.rs:3: case x differs", "y"]}])
+        self.assertEqual(fd.block_state(wrong), ("model-wrong", "diff crates/a.rs:3: case x differs"))
+        callee = task("d", outcome="rejected", attempts=[{"n": 1, "class": "model-wrong", "feedback": [
+            "diff a.rs:1: case x", "lab a.rs:2: open function 00a00099: not translated yet"]}])
+        self.assertEqual(fd.block_state(callee), ("callee", "lab a.rs:2: open function 00a00099: not translated yet"))
+        detail = task("e", outcome="rejected", attempts=[{"n": 1, "class": "infra", "detail": "no slot"}])
+        self.assertEqual(fd.block_state(detail), ("infra", "no slot"))
+        bare = task("f", outcome="rejected", attempts=[{"n": 1, "class": "model-wrong"}])
+        self.assertEqual(fd.block_state(bare), ("model-wrong", "model-wrong"))
+        named = task("g", outcome="rejected", attempts=[{"n": 1, "class": "model-wrong",
+                                                          "detail": "untranslated function 00a00010"}])
+        self.assertEqual(fd.block_state(named)[0], "callee")
+
+    def test_blocks_keep_each_functions_latest_run_per_family_and_add_the_tasks_in_flight(self):
+        records = [task("a", family="x", outcome="rejected", started=1.0),
+                   task("a", family="x", started=2.0),
+                   task("b", family="x", outcome="rejected", started=5.0),
+                   task("b", family="x", outcome="deferred", started=1.0,
+                        attempts=[{"n": 1, "class": "model-unavailable"}]),
+                   task("c", family="y", outcome="skipped")]
+        flight = [{"address": "a", "family": "x", "stage": "model", "attempt": 1},  # accepted already: kept
+                  {"address": "d", "family": "x", "stage": "verify", "attempt": 2, "model": "m"},
+                  {"address": "e", "family": "z", "stage": "queued"}]
+        out = fd.blocks(records, flight)
+        rows = {r["family"]: [(c["a"], c["s"]) for c in r["cells"]] for r in out["rows"]}
+        self.assertEqual(rows, {"x": [("a", "accepted"), ("b", "model-wrong"), ("d", "in-flight")],
+                                "z": [("e", "queued")]})
+        self.assertEqual([r["family"] for r in out["rows"]], ["x", "z"])
+        self.assertEqual((out["counts"]["accepted"], out["counts"]["queued"], out["counts"]["callee"]), (1, 1, 0))
+        self.assertEqual(out["states"][0], "accepted")
+
+    def test_cumulative_accepted_runs_from_the_first_start(self):
+        records = [task("a", started=100.0, wall=50.0), task("b", outcome="rejected", started=90.0, wall=5.0),
+                   task("c", started=200.0, wall=10.0), task("d", outcome="deferred", started=10.0)]
+        self.assertEqual(fd.cumulative(records, 1000.0), {"start": 90.0, "end": 1000.0,
+                                                          "points": [[150.0, 1], [210.0, 2]]})
+        self.assertEqual(fd.cumulative([], 1000.0), {"start": None, "end": 0.0, "points": []})
+
+    def test_one_row_per_route_holds_its_outcomes_and_its_resolution(self):
+        stats = [{"route": "c:a", "tries": 3}, {"route": "b", "tries": 1}]
+        rows = fd.merge_models(stats, [{"route": "c:a", "resolved": 2, "resolved_per_hour": 4.0, "extra": 1}])
+        self.assertEqual((rows[0]["resolved"], rows[0]["resolved_per_hour"], rows[0]["tries"]), (2, 4.0, 3))
+        self.assertNotIn("extra", rows[0])
+        self.assertIsNone(rows[1]["resolved"])
+
+
 class Costs(unittest.TestCase):
     PRICES = {"version": "v1", "allowance_clients": ["claude"], "models": {"m": {"input": 1.0, "output": 1.0}}}
 
@@ -399,8 +452,14 @@ class Page(unittest.TestCase):
         text = fd.TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("SPDX-License-Identifier: GPL-3.0-only", text)
         self.assertIn("/*__DATA__*/null", text)
-        self.assertIsNone(re.search(r"(?:src|href)\s*=|@import|url\(|fetch\(|https?://|XMLHttpRequest", text))
+        self.assertIsNone(re.search(r"src\s*=|href\s*=\s*[\"'](?!#)|@import|url\(|fetch\(|https?://|XMLHttpRequest", text))
         self.assertIn("prefers-reduced-motion", text)
+        pages = re.findall(r'data-page="([a-z]+)"', text)
+        self.assertEqual(pages, ["overview", "progress", "slots", "models", "cost", "runs"])
+        for page in pages:  # every page has its tab, and the router knows it
+            self.assertIn(f'<a href="#{page}">', text)
+            self.assertIn(f"'{page}'", text)
+        self.assertIsNone(re.search(r"border-radius:\s*(?:[3-9]|\d\d)", text))  # square marks, at most 2 px
         self.assertIn("prefers-color-scheme" if "prefers-color-scheme" in text else "light-dark(", text)
 
     def test_the_data_goes_inside_the_page_and_cannot_close_its_script(self):

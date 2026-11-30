@@ -333,6 +333,80 @@ def resolution(records: list[Record], prices: cost_ledger.Prices) -> list[dict[s
     return sorted(out, key=lambda r: (-r["resolved"], r["route"]))
 
 
+CALLEE = re.compile(r"open function|not translated yet|untranslated function", re.IGNORECASE)
+STATES = ("accepted", "model-wrong", "callee", "model-timeout", "infra", "unavailable", "in-flight", "queued")
+
+
+def block_state(record: Record) -> tuple[str, str]:
+    """What became of a function the factory tried, and why: accepted, the class of the last judged attempt (a
+    rejection that names an untranslated callee is `callee`, waiting on that function), or `unavailable` when no
+    model could take it."""
+    if accepted(record):
+        return "accepted", ""
+    judged = [a for a in attempts_of(record) if a.get("class") in ("model-wrong", "model-timeout", "infra")]
+    if not judged:
+        return "unavailable", "no model could take it"
+    last = judged[-1]
+    lines = [str(x) for x in cast(list[Any], last.get("feedback") or [])]
+    reason = str(last.get("detail") or (lines[0] if lines else "") or last.get("class"))
+    if last.get("class") == "model-wrong" and any(CALLEE.search(line) for line in [reason, *lines]):
+        return "callee", next((line for line in lines if CALLEE.search(line)), reason)[:200]
+    return str(last.get("class")), reason[:200]
+
+
+def blocks(records: list[Record], tasks: list[dict[str, Any]]) -> dict[str, Any]:
+    """One block per function the factory tried, per family: its latest run's state, and the tasks in flight now."""
+    latest: dict[str, Record] = {}
+    for record in records:
+        if record.get("outcome") in ("accepted", "rejected", "deferred"):
+            address = str(record.get("address"))
+            if address not in latest or num(record.get("started")) >= num(latest[address].get("started")):
+                latest[address] = record
+    cells: dict[str, dict[str, dict[str, Any]]] = {}
+    for address, record in latest.items():
+        state, reason = block_state(record)
+        tried = [a for a in attempts_of(record) if a.get("class") in MODEL_RAN]
+        cells.setdefault(str(record.get("family") or "?"), {})[address] = {
+            "a": address, "s": state, "r": reason, "n": len(tried),
+            "m": (tried[-1].get("model") if tried else None), "t": round(finished(record), 1)}
+    for task in tasks:
+        address = str(task.get("address"))
+        family = str(task.get("family") or "?")
+        if cells.get(family, {}).get(address, {}).get("s") == "accepted":
+            continue
+        cells.setdefault(family, {})[address] = {
+            "a": address, "s": "queued" if task.get("stage") == "queued" else "in-flight",
+            "r": str(task.get("stage") or ""), "n": task.get("attempt") or 0, "m": task.get("model"), "t": None}
+    order = {state: i for i, state in enumerate(STATES)}
+    rows: list[dict[str, Any]] = [
+        {"family": family, "cells": sorted(row.values(), key=lambda c: (order[c["s"]], c["a"]))}
+        for family, row in cells.items()]
+    counts: dict[str, int] = dict.fromkeys(STATES, 0)
+    for row in cells.values():
+        for cell in row.values():
+            counts[str(cell["s"])] += 1
+    return {"rows": sorted(rows, key=lambda r: (-len(r["cells"]), r["family"])), "counts": counts,
+            "states": list(STATES)}
+
+
+def cumulative(records: list[Record], now: float) -> dict[str, Any]:
+    """Accepted ports over the logs' span: each acceptance's time and the running count, from the first start."""
+    tried = [r for r in records if attempted(r)]
+    times = sorted(finished(r) for r in tried if accepted(r))
+    start = min((num(r.get("started")) for r in tried), default=None)
+    return {"start": start, "end": max([now if start is not None else 0.0, *times]),
+            "points": [[round(t, 1), i + 1] for i, t in enumerate(times)]}
+
+
+def merge_models(stats: list[dict[str, Any]], resolved: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One row per route: its outcomes and success with its resolution rate, cost and tokens per resolved function."""
+    by_route = {r["route"]: r for r in resolved}
+    keep = ("resolved", "attempts", "hours", "resolved_per_hour", "mean_resolve_seconds", "per_resolved_reported",
+            "per_resolved_estimated", "resolved_per_dollar_reported", "resolved_per_dollar_estimated",
+            "tokens_per_resolved", "unknown_tokens")
+    return [{**row, **{k: by_route.get(row["route"], {}).get(k) for k in keep}} for row in stats]
+
+
 def cost_runs(records: list[Record], ledger: list[Record], prices: cost_ledger.Prices) -> list[Record]:
     """One work directory's runs as ledger lines: its ledger, else lines rebuilt from the tries of its log (an older
     log's attempt cost goes on the attempt's last try)."""
@@ -687,7 +761,8 @@ def collect(works: list[Path], benches: list[Path], healths: list[Path], repo: P
         "slots": flight,
         "ram": {**(meminfo or {}), "loop_gb": round(sum(w["loop_gb"] for w in running), 2),
                 "budget_gb": max((w["budget_gb"] for w in running), default=40.0), **memory},
-        "models": model_stats(records), "resolution": resolution(records, prices),
+        "models": merge_models(model_stats(records), resolution(records, prices)),
+        "blocks": blocks(records, flight["tasks"]), "cumulative": cumulative(records, now),
         "health": [row for path in health_paths(works, healths) for row in health_rows(path, now)],
         "hours": starts, "replay": replay(records, starts), "failures": failures_by_hour(records, starts),
         "race": race(records, starts), "cost": costs(runs, records), "bench": bench_rows(benches),
