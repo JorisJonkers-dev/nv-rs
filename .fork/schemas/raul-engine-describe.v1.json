@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/JorisJonkers-dev/nv-rs/schemas/raul-engine-describe.v1.json",
+  "title": "raul-engine describe, version 1",
+  "description": "What `nv-rs-engine describe --json` prints: which engine this is and which parts of the raul-engine contract it serves. The launcher decides what to offer from `capabilities`, never from a version number. The document only grows inside contract major 1: a reader ignores fields and capability ids it does not know.",
+  "type": "object",
+  "required": ["schema_version", "contract", "contract_majors", "engine", "capabilities"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "contract": { "const": "raul-engine" },
+    "contract_majors": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "integer", "minimum": 1 },
+      "description": "Every major version of the contract this engine serves, for example [1]. An engine that serves a new major keeps serving 1 as well."
+    },
+    "engine": {
+      "type": "object",
+      "required": ["name", "version", "kind", "target"],
+      "properties": {
+        "name": { "const": "nv-rs" },
+        "version": { "type": "string", "minLength": 1, "description": "The release version, the same string as `version` in release-manifest.json." },
+        "kind": {
+          "enum": ["release", "dev", "preview"],
+          "description": "How the release is marked. `dev` and `preview` builds are offered on the Toolbox's Rolling channel only."
+        },
+        "target": { "type": "string", "minLength": 1, "description": "A Rust target triple, for example x86_64-unknown-linux-gnu." },
+        "commit": { "$ref": "#/$defs/gitId" },
+        "api_version": { "type": "integer", "minimum": 1, "description": "The engine facade's own integer (`fork_api::API_VERSION`). For information. A launcher must not compare it for equality." }
+      }
+    },
+    "game": {
+      "type": "object",
+      "properties": {
+        "executable_version": { "type": "string", "description": "The FalloutNV.exe version the engine is built for, for example 1.4.0.525." }
+      }
+    },
+    "capabilities": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/capabilityId" },
+      "description": "What the engine can do, as stable ids. An id that exists is never removed, renamed or given another meaning inside major 1."
+    },
+    "script_extenders": {
+      "type": "array",
+      "description": "A summary of the built-in script extenders, as nv-rs-capabilities.v1.json has it. Optional.",
+      "items": {
+        "type": "object",
+        "required": ["id", "implemented", "total"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+          "implemented": { "type": "integer", "minimum": 0 },
+          "total": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "gitId": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "capabilityId": { "type": "string", "pattern": "^[a-z0-9]+([.-][a-z0-9]+)*$" }
+  }
+}
