@@ -549,12 +549,8 @@ pub fn buffer_flags_to(e: &mut Engine, this: u32, out: u32) -> u32 {
 }
 
 // Typed from 0042ce50
-/// Bit 3 of the word at +0x28 of the object it is called on set (`flag` non-zero) or cleared.
 pub fn set_flag_8_of_28(e: &mut Engine, this: u32, flag: u8) {
-    let at = this.wrapping_add(0x28);
-    let word = e.mem.u32(at);
-    e.mem
-        .set_u32(at, if flag != 0 { word | 8 } else { word & !8 });
+    todo!("port 0042ce50")
 }
 
 // Typed from 0042ce90

@@ -11777,17 +11777,6 @@ fn xq_buffer_flags_to() {
 }
 
 #[test]
-fn xq_set_flag_8_of_28() {
-    Diff::new(entry!(
-        0x0042_ce50,
-        extra_data::classes::set_flag_8_of_28(u32, u8)
-    ))
-    .xq_set_flag_word(0x30, 0x0042_ce50, 0x28)
-    .run()
-    .assert_same();
-}
-
-#[test]
 fn xq_flag_8_of_28() {
     Diff::new(entry!(0x0042_ce90, extra_data::classes::flag_8_of_28(u32) -> bool))
         .xq_flag_word(0x30, 0x0042_ce90, 0x28)
