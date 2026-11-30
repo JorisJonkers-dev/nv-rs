@@ -6,6 +6,7 @@ No cargo, no network, no files outside a temporary directory.
 import io
 import json
 import re
+import shutil
 import sys
 import tempfile
 import unittest
@@ -251,6 +252,24 @@ class FamilyLab(unittest.TestCase):
             copied = out / "tests" / "included" / "crates" / "engine-core" / "data" / "overridable.tsv"
             self.assertEqual((source.parent / name).read_bytes(), copied.read_bytes())
             self.assertFalse((Path(tmp) / "engine-core").exists())  # nothing lands outside the lab crate
+
+    def test_an_absolute_include_is_copied_inside_the_lab_crate_and_only_the_macro_literal_moves(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            table = REPO / "crates" / "engine-core" / "data" / "overridable.tsv"
+            suite = TESTS / "typed_interface.rs"
+            text = suite.read_text(encoding="utf-8").replace("../../engine-core/data/overridable.tsv", str(table))
+            text += f'\n// the path "{table}" in a comment stays\n'
+            fake = Path(tmp) / "a" / "b" / "typed_interface.rs"
+            fake.parent.mkdir(parents=True)
+            fake.write_text(text, encoding="utf-8")
+            shutil.copytree(TESTS / "typed_interface", fake.parent / "typed_interface")  # its helper modules
+            out = Path(tmp) / "lab"
+            family_lab.generate(fake, out)
+            written = (out / "tests" / fake.name).read_text(encoding="utf-8")
+            self.assertIn('include_str!("included/crates/engine-core/data/overridable.tsv")', written)
+            self.assertIn(f'// the path "{table}" in a comment stays', written)
+            copied = out / "tests" / "included" / "crates" / "engine-core" / "data" / "overridable.tsv"
+            self.assertEqual(table.read_bytes(), copied.read_bytes())
 
     def test_an_include_outside_the_repository_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:

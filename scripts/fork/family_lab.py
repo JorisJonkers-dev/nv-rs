@@ -345,12 +345,14 @@ def generate(path, out):
         if not included.is_file():
             raise ValueError(f"{path.name} includes {name!r}, which does not exist")
         local = name
-        if ".." in Path(name).parts:
+        if Path(name).is_absolute() or ".." in Path(name).parts:
             try:
                 local = "included/" + included.resolve().relative_to(REPO.resolve()).as_posix()
             except ValueError:
                 raise ValueError(f"{path.name} includes {name!r}, which is outside the repository") from None
-            text = text.replace(f'"{name}"', f'"{local}"')
+            # Only the include macros' own literals move; the same text elsewhere in the suite stays.
+            text = re.sub(r'(include(?:_str|_bytes)?!\(\s*)"' + re.escape(name) + '"',
+                          lambda m: f'{m.group(1)}"{local}"', text)
         dest = out / "tests" / local
         dest.parent.mkdir(parents=True, exist_ok=True)
         files.append((dest, included.read_bytes()))
