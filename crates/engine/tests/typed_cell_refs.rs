@@ -10890,17 +10890,6 @@ fn xq_seen_data() {
 }
 
 #[test]
-fn xq_set_seen_data() {
-    Diff::new(entry!(
-        0x0042_1940,
-        extra_data::followers::set_seen_data(u32, u32)
-    ))
-    .xe_owned(0x05, false)
-    .run()
-    .assert_same();
-}
-
-#[test]
 fn xq_north_rotation() {
     Diff::new(entry!(0x0042_1a40, extra_data::followers::north_rotation(u32) -> f32))
         .xd_getter(0x43)

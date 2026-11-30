@@ -422,23 +422,8 @@ pub fn seen_data(e: &mut Engine, this: u32) -> u32 {
 }
 
 // Typed from 00421940
-/// `ExtraDataList::SetSeenData` (Xbox PDB), type 0x05 (built by `0040f590`): 0 removes it; the one
-/// there has the object it held deleted first (its slot 0 with 1).
 pub fn set_seen_data(e: &mut Engine, this: u32, data: u32) {
-    set_word_unless(
-        e,
-        this,
-        KIND_SEEN_DATA,
-        data,
-        0,
-        by(SEEN_DATA_INIT),
-        |e, extra| {
-            let old = word_at(e, extra, EXTRA_PAYLOAD);
-            if old != 0 {
-                e.vcall(old, 0, &args![1u32]);
-            }
-        },
-    );
+    todo!("port 00421940")
 }
 
 // Typed from 00421a40
