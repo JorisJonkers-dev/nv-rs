@@ -504,13 +504,16 @@ same 6 benchmark functions at six tasks and two verify slots the first verify of
 average and the run from 1606 s to 1316 s.
 
 Before the first task, `run`, `tick` and `bench_run.py` check the build setup (`factory_worker.preflight`): every
-script `NV_BUILD_CARGO` names must exist and its program must be on the PATH; a build daemon that is already running
-must have the configuration the variables say (its cargo command, slots, jobs, memory, target and lock), or it is
-stopped so the first build starts one from the variables (one that does not stop is refused); `NV_BUILD_SLOTS` below
-the verify slots is a warning. A run also has a circuit breaker: after 3 tasks in a row whose every attempt failed as
+script `NV_BUILD_CARGO` names must exist and its program must be on the PATH; `NV_BUILD_SLOTS` must be a positive
+number; a build daemon that is already running must have the configuration the variables say (every setting it
+reports: cargo command, wrappers, slots, jobs, memory, target, lock and sccache directory). One that differs is stopped
+if it is idle, so the first build starts one from the variables; one with builds in hand, perhaps another worker's, one
+that does not stop and one whose status carries no configuration are refused. `NV_BUILD_SLOTS` below the verify slots
+is a warning. A run also has a circuit breaker: after 3 tasks in a row whose every attempt failed as
 `infra`, no further task starts. `run` and `tick` exit 4 with the common detail, the tasks not started stay in the
-queue, and `bench_run.py` records no row. A gate line that is the harness failing (a script it cannot open, a missing
-file or command, a traceback, a build daemon error) makes the attempt `infra`, so it never reaches a model's prompt.
+queue, and `bench_run.py` records no row. A gate line that only the harness prints (python's "can't open file", a
+`verifier:` or `build daemon:` error, a traceback from `scripts/fork`) makes the attempt `infra`, so it never reaches a
+model's prompt; a build's own "No such file or directory" or "Permission denied" stays the model's feedback.
 
 Verification goes wherever the build daemon's variables send cargo. For the sandboxed verifier, start the daemon with
 its own directory and `NV_BUILD_CARGO` naming `verifier.py cargo`:

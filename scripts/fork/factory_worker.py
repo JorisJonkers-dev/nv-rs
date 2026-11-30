@@ -91,8 +91,10 @@ LIMITED = 3
 HALTED = 4  # the circuit breaker stopped the run: BREAKER tasks in a row failed as infra
 BREAKER = 3  # tasks in a row whose every attempt is infra before the run stops
 # A gate's output that is the harness failing, not the code: never feedback for a model
-HARNESS = re.compile(r"can't open file|No such file or directory|command not found|Traceback \(most recent call|"
-                     r"ModuleNotFoundError|build daemon(?: did not start|: )|Permission denied", re.IGNORECASE)
+# Only forms the harness itself prints: a build's own "No such file or directory" or "Permission denied" (an
+# include_str! of a missing file, a bad path in the code) is the model's to fix and stays feedback.
+HARNESS = re.compile(r"python[0-9.]*: can't open file|(?:^|[\s:])(?:verifier|build daemon|build_daemon\.py): |"
+                     r"build daemon did not start|Traceback \(most recent call last\).*scripts/fork/")
 DEFER_ROUNDS = 3  # `run` tries a deferred task again at most this often
 HOME_PATH = re.compile(r"/home/|/Users/|~/|/tmp/")
 PLACED = re.compile(r"^[a-z][a-z0-9-]* [^ /~][^ ]*:\d+: ")
@@ -648,9 +650,11 @@ def preflight(env: dict[str, str], verify_slots: int, daemon: Any = build_daemon
     """Check the build setup before any task runs; the warnings. A WorkerError when it cannot work:
 
     - every script NV_BUILD_CARGO names (a `.py` word) exists, and its program is on the PATH;
-    - a build daemon that is already running was started with the same configuration as the variables now say (its
-      cargo command, slots, jobs, memory, target and lock): one that differs is stopped, so the first build starts
-      one from the variables, and a daemon that does not stop is refused;
+    - NV_BUILD_SLOTS is a positive number;
+    - a build daemon that is already running was started with the same configuration as the variables now say
+      (every setting it reports: cargo command, wrappers, slots, jobs, memory, target, lock, sccache directory). One
+      that differs is stopped while it is idle, so the first build starts one from the variables; one with builds in
+      hand (perhaps another worker's) or one that does not stop is refused, as is a status without a configuration;
     - NV_BUILD_SLOTS below the verify slots is a warning: the verifies would queue in the daemon."""
     warnings: list[str] = []
     cargo = env.get("NV_BUILD_CARGO")
@@ -661,22 +665,35 @@ def preflight(env: dict[str, str], verify_slots: int, daemon: Any = build_daemon
             raise WorkerError(f"NV_BUILD_CARGO names a script that does not exist: {', '.join(gone)}")
         if words and shutil.which(words[0], path=env.get("PATH")) is None:
             raise WorkerError(f"NV_BUILD_CARGO names a program that is not on the PATH: {words[0]}")
-    status = daemon.daemon_status(env)
-    if status.get("running", True):
-        want = daemon.Config(env).describe()
-        have = cast(dict[str, Any], status.get("config") or {})
-        keys = ("cargo", "slots", "jobs", "mem", "target_dir", "lock")
-        differ = [key for key in keys if have.get(key) != want.get(key)]
-        if differ:
-            if not daemon.stop_daemon(env):
-                raise WorkerError(f"the running build daemon has another {', '.join(differ)} than the variables say, "
-                                  "and it did not stop: stop it (build_daemon.py stop) and run again")
-            warnings.append(f"the running build daemon had another {', '.join(differ)}: stopped, the first build "
-                            "starts one from the variables")
+    raw = env.get("NV_BUILD_SLOTS", "3")
     try:
-        slots = int(env.get("NV_BUILD_SLOTS", "3"))
+        slots = int(raw)
     except ValueError:
-        slots = 3
+        slots = 0
+    if slots < 1:  # the daemon would quietly take 3 (or 1): say so instead
+        raise WorkerError(f"NV_BUILD_SLOTS={raw!r} is not a positive number of build slots")
+    status = cast(dict[str, Any], daemon.daemon_status(env))
+    if status.get("running") is False:
+        pass  # none runs: the first build starts one from the variables
+    elif not isinstance(status.get("config"), dict):
+        raise WorkerError("the running build daemon gave a status without its configuration: stop it "
+                          "(build_daemon.py stop) and run again")
+    else:
+        # Every setting the daemon reports except its derived warnings: each one changes what a build runs or where
+        want = {k: v for k, v in daemon.Config(env).describe().items() if k != "warnings"}
+        have = cast(dict[str, Any], status["config"])
+        differ = [key for key in want if have.get(key) != want[key]]
+        busy = int(status.get("active") or 0) + int(status.get("queued") or 0)
+        if differ and busy:
+            raise WorkerError(f"the running build daemon has another {', '.join(differ)} than the variables say and "
+                              f"{busy} build(s) in hand, perhaps another worker's: let them end, stop it "
+                              "(build_daemon.py stop) and run again")
+        if differ and not daemon.stop_daemon(env):
+            raise WorkerError(f"the running build daemon has another {', '.join(differ)} than the variables say, "
+                              "and it did not stop: stop it (build_daemon.py stop) and run again")
+        if differ:
+            warnings.append(f"the running build daemon had another {', '.join(differ)}: it was idle and is stopped, "
+                            "the first build starts one from the variables")
     if slots < verify_slots:
         warnings.append(f"NV_BUILD_SLOTS={slots} is below the {verify_slots} verify slots: the verifies queue in "
                         "the build daemon")
