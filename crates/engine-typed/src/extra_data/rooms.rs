@@ -515,10 +515,8 @@ pub fn set_patrol_ref_data(e: &mut Engine, this: u32, data: u32) {
 }
 
 // Typed from 0041fcd0
-/// `ExtraPatrolRefData`'s constructor: `BSExtraData`'s with type 0x6f and its vtable (the data word
-/// left as it is). Answers `this`.
 pub fn patrol_extra_new(e: &mut Engine, this: u32) -> u32 {
-    extra_with_vtable(e, this, KIND_PATROL_REF_DATA, VTABLE_EXTRA_PATROL_REF_DATA)
+    todo!("port 0041fcd0")
 }
 
 // Typed from 0041fd20

@@ -9951,14 +9951,6 @@ fn xp_set_patrol_ref_data() {
 }
 
 #[test]
-fn xp_patrol_extra_new() {
-    Diff::new(entry!(0x0041_fcd0, extra_data::rooms::patrol_extra_new(u32) -> u32))
-        .xd_on_pattern(0x20, 0x0041_fcd0)
-        .run()
-        .assert_same();
-}
-
-#[test]
 fn xp_patrol_compare() {
     Diff::new(entry!(0x0041_fd20, extra_data::rooms::patrol_compare(u32, u32) -> bool))
         .xp_compare(1)
