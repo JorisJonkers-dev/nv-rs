@@ -73,6 +73,7 @@ class Bench(BenchBase):
         self.assertEqual(git(self.clone, "branch", "--list", "factory/port-*").strip(), "")
         self.assertEqual(bench_run.result_of(record),
                          {"address": "00a00010", "passed": True, "retries": 1, "seconds": record["wall"], "cost": 0,
+                          "started": record["started"], "ended": record["started"] + record["wall"],
                           "outcome": "accepted", "clean": True, "classes": ["model-wrong", "ok"]})
 
     def test_a_function_outside_the_set_is_skipped_and_one_that_cannot_be_blinded_is_infra(self):
@@ -92,6 +93,9 @@ class Bench(BenchBase):
         self.assertEqual((result["passed"], result["retries"], result["seconds"], result["cost"]),
                          (False, 2, 9.5, 0.5))
         self.assertEqual(bench_run.result_of({"address": "a", "outcome": "deferred"})["retries"], 0)
+        self.assertEqual((result["started"], result["ended"]), (None, None))  # no start: no place on the wall clock
+        timed = bench_run.result_of({**record, "started": 100.0})
+        self.assertEqual((timed["started"], timed["ended"]), (100.0, 109.5))
 
     def test_the_hidden_root_comes_from_the_environment_or_the_cache(self):
         self.assertEqual(bench_run.hidden_root({"NV_BENCH_HIDDEN": "/x"}), Path("/x"))

@@ -131,15 +131,30 @@ def summarise(frozen: dict[str, Any], results: list[Entry]) -> dict[str, Any]:
     total = len(frozen["entries"])
     done = [by_address[e["address"]] for e in frozen["entries"] if e["address"] in by_address]
     passed = [r for r in done if r.get("passed") is True]
-    seconds = sum(float(r.get("seconds") or 0) for r in done)
     low, high = wilson(len(passed), total)
     return {
         "functions": total, "attempted": len(done), "correct": len(passed), "correct_rate": len(passed) / total,
-        "correct_low": low, "correct_high": high,
-        "functions_per_hour": len(passed) / (seconds / 3600) if seconds > 0 else 0.0,
+        "correct_low": low, "correct_high": high, **rates(done, len(passed)),
         "cost_per_function": sum(float(r.get("cost") or 0) for r in done) / len(passed) if passed else None,
         "retries_per_success": sum(float(r.get("retries") or 0) for r in done) / len(passed) if passed else None,
     }
+
+
+def rates(done: list[Entry], passed: int) -> dict[str, Any]:
+    """Accepted and attempted functions per hour. With every result's `started` and `ended` (epoch seconds) they are
+    taken over the run's wall span, first start to last end, which is what concurrent tasks deliver; without them
+    (older results) the accepted rate is taken over the summed per-function seconds, as before, and `rate_basis`
+    says which."""
+    stamps = [(r.get("started"), r.get("ended")) for r in done]
+    timed = [(float(a), float(b)) for a, b in stamps if isinstance(a, (int, float)) and isinstance(b, (int, float))]
+    if done and len(timed) == len(done):
+        span = max(b for _, b in timed) - min(a for a, _ in timed)
+        per = 3600 / span if span > 0 else 0.0
+        return {"functions_per_hour": passed * per, "attempted_per_hour": len(done) * per, "span_seconds": span,
+                "rate_basis": "wall span"}
+    seconds = sum(float(r.get("seconds") or 0) for r in done)
+    return {"functions_per_hour": passed / (seconds / 3600) if seconds > 0 else 0.0, "attempted_per_hour": None,
+            "span_seconds": None, "rate_basis": "summed seconds"}
 
 
 def record(frozen: dict[str, Any], results: list[Entry], label: str, prompt: str, n_impl: int) -> dict[str, Any]:

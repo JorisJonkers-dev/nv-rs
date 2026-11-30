@@ -66,8 +66,9 @@ def frozen_set(root: Path, count: int = 25) -> dict[str, Any]:
 
 
 def result(address: str, passed: bool = True, **kw: Any) -> dict[str, Any]:
+    times = {k: kw[k] for k in ("started", "ended") if k in kw}
     return {"address": address, "passed": passed, "retries": kw.get("retries", 0), "seconds": kw.get("seconds", 60),
-            "cost": kw.get("cost", 0.0)}
+            "cost": kw.get("cost", 0.0), **times}
 
 
 class Selecting(unittest.TestCase):
@@ -174,6 +175,23 @@ class Scoring(unittest.TestCase):
         got = pb.summarise(frozen, [result(frozen["entries"][0]["address"], passed=False)])
         self.assertEqual((got["correct"], got["cost_per_function"], got["retries_per_success"]), (0, None, None))
         self.assertEqual(pb.summarise(frozen, [])["functions_per_hour"], 0.0)
+
+    def test_with_start_and_end_times_the_rates_are_taken_over_the_runs_wall_span(self):
+        frozen = self.frozen()
+        entries = [e["address"] for e in frozen["entries"]]
+        # ten functions side by side, each 1200 s, starting a minute apart: 1740 s of wall time, 12000 s summed
+        results = [result(a, passed=i < 3, seconds=1200, started=1000.0 + 60 * i, ended=2200.0 + 60 * i)
+                   for i, a in enumerate(entries[:10])]
+        got = pb.summarise(frozen, results)
+        self.assertEqual((got["rate_basis"], got["span_seconds"]), ("wall span", 1740.0))
+        self.assertAlmostEqual(got["functions_per_hour"], 3 * 3600 / 1740)
+        self.assertAlmostEqual(got["attempted_per_hour"], 10 * 3600 / 1740)
+        older = pb.summarise(frozen, [result(a, seconds=1200) for a in entries[:10]])  # rows without times
+        self.assertEqual((older["rate_basis"], older["attempted_per_hour"], older["span_seconds"]),
+                         ("summed seconds", None, None))
+        self.assertAlmostEqual(older["functions_per_hour"], 10 / (12000 / 3600))
+        instant = pb.summarise(frozen, [result(entries[0], started=5.0, ended=5.0)])
+        self.assertEqual((instant["functions_per_hour"], instant["attempted_per_hour"]), (0.0, 0.0))
 
     def test_results_for_functions_outside_the_set_are_refused(self) -> None:
         with self.assertRaisesRegex(ValueError, "outside the set"):
