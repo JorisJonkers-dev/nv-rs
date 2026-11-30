@@ -698,6 +698,72 @@ or a parent of one (`DOCKER_HOST`,
 else the user's rootless socket). Containers no slot claims are summed apart. `--no-live` skips /proc, docker and
 the workers' pids.
 
+### From accepted ports to a batch pull request
+
+`scripts/fork/factory_batch.py` turns the worker's accepted ports into one batch pull request against `fork`. Upstream
+takes native code in batches of 30 to 100 functions, one open pull request at a time (CONTRIBUTING.md), and every port
+of a family appends to the same suite file, so the port branches are not merged one by one.
+
+```sh
+python3 -I scripts/fork/factory_batch.py plan               # the next batch from the worker logs
+python3 -I scripts/fork/factory_batch.py build              # apply, check, drop what fails
+python3 -I scripts/fork/factory_batch.py pr --dry-run       # the title, labels and body
+python3 -I scripts/fork/factory_batch.py pr --part-of N     # push and open it; never merges
+```
+
+The defaults are the production factory's files under its state directory (`$XDG_STATE_HOME/nv-factory/prod`, else
+`~/.local/state/nv-factory/prod`): the worker log `work/worker-log.jsonl` (`--log`, repeatable), the status file
+`work/status.json` (`--status`), the build daemon variables `sandbox.env` (`--env-file`, only read) and the task rows
+`tasks.jsonl` (`--tasks`). The batcher keeps its own state in `batch/` (`--state`).
+
+**plan** takes every `accepted` record with a `port_branch` and a `base` that no batch holds (`batched.json`) and that
+was not dropped before (`dropped.jsonl`). A port is skipped, with its reason in `plan.json`, when its whole-suite run
+did not pass, its branch is gone, its function is already typed on `origin/fork`, or a newer port of the same address
+replaces it. The ports are grouped by family, and families go into the batch in the order of their oldest port, whole
+while the batch stays within `--max` (100). A family larger than `--max` is split, its oldest ports first. Fewer than
+`--min` (30) functions is no batch: `plan` exits 1 and the ports wait.
+
+**build** cuts `factory/batches/NAME` from `origin/fork` in a worktree beside the clone (`factory-batch-NAME`) and
+applies the ports in address order, one commit per port, each from `git diff BASE PORT_BRANCH`:
+
+| The file | What happens |
+| --- | --- |
+| the batch has not changed it since the port's base | the port's version |
+| the port and the batch have the same version | nothing |
+| both changed it | a three-way merge (`git merge-file --diff3`); a conflict where both sides only add lines at the same place keeps both, the batch's first (so the lower address comes first); base lines both sides kept at the start or the end of the conflict stay once |
+| any other conflict, a binary file, a file one side deleted and the other changed, a file both added | the port is dropped |
+
+A dropped port leaves the batch as it was. Its reason goes to `dropped.jsonl`, and its task row (from `--tasks`, else
+its address and family) with the reason to `requeue.jsonl`, a tasks file for `factory_worker.py run`.
+
+The checks then run once per family the batch touches, through the build daemon with the worker's variables:
+`port_check.py FAMILY --base BASE --all-cases` with every address of the batch. That is the static gate,
+verify-sync, clippy -D warnings on the touched crates, rustfmt and the family's whole differential suite. When the
+daemon's cargo has `llvm-cov`, `--full` adds the changed-line coverage gate and the quality scans. The review rules of
+`--full` are not judged, because the batch's reviews happen on its pull request. Each failure is traced to a port by
+`git blame` of its line, or by the only port that touched its file. Those ports are dropped like conflicts, and the
+batch is built again from the base without them, up to `--rounds` (3) rounds. A failure no port can be blamed for (a
+gate that gives no verdict, a line of the base) fails the batch, and nothing is dropped. A ready batch's ports go into
+`batched.json`. The record of the batch, with each round's checks, is `batches/NAME.json`. A failed or empty batch
+keeps its worktree and branch so they can be read; `git worktree remove` and `git branch -D` clear them.
+
+Before each check, `build` waits until the worker's loop estimate (`loop_gb` in its status file, while its process
+lives) plus one verify (8.5 GB) fits the 40 GB loop budget, and the machine has that verify plus the 6 GB reserve
+free. Past `--budget-wait` seconds (6 hours) it stops with exit status 3. It checks the build daemon as the worker
+does (`factory_worker.preflight`).
+
+**pr** opens the pull request of the newest ready batch (or NAME). It refuses (exit 1) while another pull request
+from a `factory/batches/` branch is open. It pushes the branch without force and opens the pull request against
+`fork`:
+
+- title `feat(engine-typed): native FAMILIES, N functions`, the largest families first;
+- labels `enhancement` and a size label, where the repository has them;
+- assignee `--assignee`;
+- body: each function's engine-map name and address, `Part of #N` (`--part-of`), the checks of every round with
+  their results, the files where conflicts were resolved, and the dropped ports with their reasons.
+
+It never merges. `forget NAME` gives a batch's ports back to `plan` when that batch will not be opened.
+
 ## The benchmark run
 
 `scripts/fork/bench_run.py` runs the frozen set (`docs/fork/port-benchmark/set.json`) through the worker's own attempt
