@@ -77,12 +77,15 @@ def count(value: Any) -> int | None:
 
 
 def tokens_of(value: Any) -> Tokens | None:
-    """A run's {input, cached, output} counts, or None when it reported no input or no output count."""
+    """A run's {input, cached, output} counts, or None when it reported no input or no output count, or any count it
+    reported is not a number of tokens (a bad `cached` is never read as 0)."""
     if not isinstance(value, dict):
         return None
     raw = cast(dict[str, Any], value)
     found = {k: count(raw.get(k)) for k in ("input", "cached", "output")}
     if found["input"] is None or found["output"] is None:
+        return None
+    if raw.get("cached") is not None and found["cached"] is None:
         return None
     return {k: v for k, v in found.items() if v is not None}
 

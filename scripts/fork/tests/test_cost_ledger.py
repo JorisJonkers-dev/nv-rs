@@ -42,8 +42,10 @@ class Prices(unittest.TestCase):
         self.assertEqual(cl.estimate("deep-flash", {"input": 1_000_000, "output": 0}, PRICES), 1.0)
 
     def test_unknown_tokens_or_an_unpriced_model_is_unknown_never_zero(self):
-        for tokens in (None, "many", {}, {"input": 5}, {"input": True, "output": 1}, {"input": -1, "output": 1}):
+        for tokens in (None, "many", {}, {"input": 5}, {"input": True, "output": 1}, {"input": -1, "output": 1},
+                       {"input": 5, "output": 1, "cached": "lots"}, {"input": 5, "output": 1, "cached": -3}):
             self.assertIsNone(cl.estimate("deep-flash", tokens, PRICES), tokens)
+            self.assertIsNone(cl.tokens_of(tokens), tokens)  # a bad cached count makes the record unknown, not 0
         self.assertIsNone(cl.estimate("unknown", MILLION, PRICES))
 
     def test_the_repository_table_is_versioned_marked_estimated_and_names_a_source_for_every_price(self):
@@ -56,6 +58,11 @@ class Prices(unittest.TestCase):
             self.assertGreater(entry["output"], 0, name)
             self.assertGreaterEqual(entry["cached"], 0, name)
             self.assertRegex(entry["source"], r"\d{4}-\d{2}-\d{2}", name)
+        # the Anthropic cache reads are the documented multiples: 0.1x on Haiku 5.5, 0.05x on Sonnet and Opus 5.5
+        for name, ratio in (("claude-haiku-5-5", 0.1), ("claude-sonnet-5-5", 0.05), ("claude-opus-5-5", 0.05)):
+            entry = table["models"][name]
+            self.assertAlmostEqual(entry["cached"], entry["input"] * ratio)
+            self.assertIn(f"{ratio}x", entry["source"])
         for model in ("deepseek-v4.1-flash", "free/deepseek-v4.1-flash", "glm-5.3-flash", "claude-haiku-5-5"):
             self.assertIsNotNone(cl.price_for(model, table), model)
 
