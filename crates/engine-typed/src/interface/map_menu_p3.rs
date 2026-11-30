@@ -1682,6 +1682,15 @@ fn show_note_subtitle(e: &mut Engine, at: u32, flag: u8) {
             interface_cpp::interface_show_subtitle(e, text, h0, h1, h2, x, y, z, player, flag)
         );
     });
+    // Fork: 0079a868, 0079aaeb, lStewieAl's Tweaks' row S0182 (`SubtitleArrayPopIfNonEmpty`), as
+    // the translation has it: with no subtitle left (a holotape with sound but no subtitles)
+    // nothing is removed, where the exe removes an element from the empty array (the array's
+    // `iSize`, +8).
+    if e.stewie(engine_core::extend::stewie::HOLOTAPE_EMPTY_SUBTITLE)
+        && e.mem.u32(at.wrapping_add(SUBTITLES + 8)) == 0
+    {
+        return;
+    }
     typed_call!(
         super::FAMILY,
         0x007a_1b10,
@@ -1781,9 +1790,13 @@ fn load_playing_sounds(e: &mut Engine, this: Ptr) {
             0x0079_8ad0,
             map_menu_stop_note_sound(e, this)
         );
-        let volume = x87_quiet_bits(field(e, at, OLD_RADIO_VOLUME));
-        let audio = e.mem.u32(AUDIO);
-        e.call(AUDIO_SET_RADIO_VOLUME, &args![audio, volume]);
+        // Fork: `0x79A750`, lStewieAl's Tweaks' row S0208 jumps over the radio volume's set, as
+        // the translation has it.
+        if !e.stewie(engine_core::extend::stewie::MAP_KEEPS_RADIO_VOLUME) {
+            let volume = x87_quiet_bits(field(e, at, OLD_RADIO_VOLUME));
+            let audio = e.mem.u32(AUDIO);
+            e.call(AUDIO_SET_RADIO_VOLUME, &args![audio, volume]);
+        }
     } else if all_ready {
         e.mem.set_u8(at.wrapping_add(SOUNDS_LOADING), 0);
         let length = count

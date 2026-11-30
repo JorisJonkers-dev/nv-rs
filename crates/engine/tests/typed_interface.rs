@@ -10468,6 +10468,35 @@ fn map_menu_update_playing_sounds_diff() {
     .assert_same();
 }
 
+/// Fork: `put_map_world` with lStewieAl's Tweaks' rows S0208 (`MAP_KEEPS_RADIO_VOLUME`) and S0182
+/// (`HOLOTAPE_EMPTY_SUBTITLE`) on, the two seams `UpdatePlayingSounds` carries.
+fn put_map_world_tweaks(e: &mut Engine, variant: u32) {
+    put_map_world(e, variant);
+    e.set_stewie(engine_core::extend::stewie::MAP_KEEPS_RADIO_VOLUME, true);
+    e.set_stewie(engine_core::extend::stewie::HOLOTAPE_EMPTY_SUBTITLE, true);
+}
+
+/// Fork: `UpdatePlayingSounds` with the two Tweaks rows on: the native body keeps the translation's
+/// seams (no radio volume set when no sound is valid, no pop of an empty subtitle array).
+#[test]
+fn map_menu_update_playing_sounds_tweaks_diff() {
+    Diff::new(engine_core::entry!(
+        0x0079_a660,
+        interface::map_menu_p3::map_menu_update_playing_sounds(Ptr)
+    ))
+    .in_arena_and(
+        &[Arg::MapMenu],
+        CALLEES,
+        &[0x0070_27b0, 0x0070_2680],
+        &[10, 3, 4, 0],
+        put_map_world_tweaks,
+    )
+    .max_cases(32)
+    .max_calls(1000)
+    .run()
+    .assert_same();
+}
+
 #[test]
 fn map_menu_world_to_map_coord_diff() {
     Diff::new(engine_core::entry!(
