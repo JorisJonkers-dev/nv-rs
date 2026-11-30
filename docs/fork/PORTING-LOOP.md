@@ -540,6 +540,32 @@ NV_FACTORY_TICK="python3 -I $REPO/scripts/fork/factory_worker.py tick --tasks TA
 
 in `~/.config/nv-factory/env`, along with the daemon variables above.
 
+### Live status and the cost ledger
+
+Each worker replaces `WORK/status.json` (`--status`) atomically on every stage change, in-process with no extra
+process. It holds each task in flight: address, family, worktree slot, stage (`queued`, `setup`, `waiting-model`,
+`model`, `waiting-verify`, `verify`, `full-suite`, `cleanup`), the stage's start time, attempt n of N and the route
+(client and model). While a model runs, its route is the pool's first healthy entry (`route_known: false`) until the
+pool answers. The file also holds the loop's model and verify counts, its memory estimate against `LOOP_BUDGET_GB`,
+the worker's pid and the time of the last write. A write that fails is skipped; it never fails a task.
+
+Every try of the pool keeps all that the pool records in the worker log: client, model, cost class, class, seconds,
+start time, reported `cost_usd` and `tokens`. Each attempt gets its start and end time. Every try also gets a line in
+the append-only cost ledger, `WORK/cost-ledger.jsonl` (`--cost-ledger`, `scripts/fork/cost_ledger.py`). A line holds
+the time, the purpose (`implement` or `review`), the subject (the address, or a pull request such as `nv-rs#1234`),
+the route, the class and seconds, and what the run reported. It also holds `estimated_usd`: the tokens at the list
+prices of `scripts/fork/model-prices.json`, a versioned table marked as estimated that names a source and date for
+every price. Unknown tokens or an unpriced model leave the estimate null, never 0. A subsidised route that reports 0
+keeps its 0, and the estimate beside it says what the same tokens cost at list price. Routes that draw on a
+subscription allowance (the table's `allowance_clients`) are marked `allowance: true`. A review run goes into the same
+ledger from its gateway result:
+
+```sh
+python3 -I scripts/fork/cost_ledger.py add --ledger WORK/cost-ledger.jsonl --purpose review --subject nv-rs#1234 \
+  --result review-result.json --cost-class subsidised
+python3 -I scripts/fork/cost_ledger.py summary --ledger WORK/cost-ledger.jsonl
+```
+
 ## The benchmark run
 
 `scripts/fork/bench_run.py` runs the frozen set (`docs/fork/port-benchmark/set.json`) through the worker's own attempt

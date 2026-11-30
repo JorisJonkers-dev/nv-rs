@@ -34,7 +34,8 @@ entry may carry `cost_class: "subsidised"` only when its model is allowed by nam
 NV_POOL_ALLOW_PAID, comma-separated); any other cost class is refused. A subsidised entry is kept in the health table
 as `client:model`, so two routes of one model are parked apart. `run` writes the chosen client and model into the
 request and forces `escalate` to false; it refuses a pool entry or a request that asks to escalate. Every try records
-the gateway's `cost_usd` and `tokens` (null when absent) and the record sums `cost_usd`. The gateway command is `capped 3G model-gateway` (NV_MODEL_GATEWAY_CMD overrides it, split like a shell
+the gateway's `cost_usd` and `tokens` (null when absent), its start time, the entry's
+cost class and, when the result carries them, `allowance_usd` and `litellm_cost_usd`; the record sums `cost_usd`. The gateway command is `capped 3G model-gateway` (NV_MODEL_GATEWAY_CMD overrides it, split like a shell
 would). Exit status of `run`: 0 when a try ended `ok`, 3 when every model was unavailable (or parked), 4 when the
 gateway refused the run as `infra` (a workflow that already ended), 1 otherwise, 2 for a usage error. Every try runs
 under a workflow name of its own (`unique`), because the gateway refuses a run that names an ended workflow.
@@ -76,6 +77,7 @@ BACK_IN = re.compile(r"(?:back in|try again in|retry[- ]after:?)\s*(\d+)"
                      re.IGNORECASE)
 UNIT = {"m": 60, "h": 3600, "d": 86400, "w": 7 * 86400}
 HINT_CAP = 24 * 3600  # seconds: a provider's own time is followed up to a day; the route is tried again after that
+EXTRA_COST = ("allowance_usd", "litellm_cost_usd")  # a Go allowance drawn, LiteLLM's own price of the run
 HINT_FLOOR = 60  # seconds: a provider's own "back in Ns" is followed, but not sooner than this
 Entry = dict[str, Any]
 Runner = Callable[[list[str], float], tuple[int, str, bool]]
@@ -318,9 +320,15 @@ def run_pool(pool: list[Entry], request: dict[str, Any], health: Health, timeout
         cost = result.get("cost_usd")
         cost = float(cost) if isinstance(cost, (int, float)) and not isinstance(cost, bool) else None
         tokens = result.get("tokens")
-        tries.append({"model": entry["model"], "client": entry["client"], "family": entry["family"],
-                      "class": kind, "seconds": seconds, "reason": reason, "cost_usd": cost,
-                      "tokens": tokens if isinstance(tokens, dict) else None})
+        tried: dict[str, Any] = {"model": entry["model"], "client": entry["client"], "family": entry["family"],
+                                 "cost_class": entry.get("cost_class", "free"), "started": round(started, 3),
+                                 "class": kind, "seconds": seconds, "reason": reason, "cost_usd": cost,
+                                 "tokens": tokens if isinstance(tokens, dict) else None}
+        for extra in EXTRA_COST:  # what a route reports beyond cost_usd, only when it does
+            value = result.get(extra)
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                tried[extra] = float(value)
+        tries.append(tried)
         if cost is not None:
             record["cost_usd"] = (record["cost_usd"] or 0.0) + cost
         record.update(model=entry["model"], client=entry["client"], family=entry["family"], result=result)

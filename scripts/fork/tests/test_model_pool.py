@@ -318,6 +318,15 @@ class RunPool(Base):
         _, record = self.run_pool(Gateway({**OK, "cost_usd": 0}))
         self.assertEqual(record["cost_usd"], 0.0)
 
+    def test_every_try_records_its_route_cost_class_start_and_any_allowance_the_route_reports(self):
+        gateway = Gateway({**OK, "cost_usd": 0.0, "allowance_usd": 0.02, "litellm_cost_usd": "n/a"})
+        pool = [{"client": "pi", "model": "glm", "family": "zhipu", "cost_class": "subsidised"}]
+        _, record = model_pool.run_pool(pool, {"mode": "write"}, self.health, runner=gateway)
+        tried = record["tries"][0]
+        self.assertEqual((tried["client"], tried["cost_class"], tried["allowance_usd"]), ("pi", "subsidised", 0.02))
+        self.assertNotIn("litellm_cost_usd", tried)  # not a number: left out, never guessed
+        self.assertIsInstance(tried["started"], float)
+
     def test_a_success_clears_the_models_strikes(self):
         self.health.park("free/a")
         self.clock.now += 400
