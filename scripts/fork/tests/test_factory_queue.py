@@ -114,7 +114,7 @@ class Pieces(Base):
         lines = fq.feedback_lines(json.loads(FAIL))
         self.assertEqual(lines[0], "typed-call-plain crates/a.rs:7: plain call -> fix: use typed_call!")
         self.assertEqual(len(lines), 2)
-        many = {"failures": [{"rule": "r", "message": "x" * 500}] * 30}
+        many = {"failures": [{"rule": "r", "message": "x" * 2000}] * 30}
         shown = fq.feedback_lines(many)
         self.assertEqual((len(shown), max(len(x) for x in shown)), (fq.FEEDBACK_LINES, fq.FEEDBACK_WIDTH))
         self.assertEqual(fq.feedback_lines({}), [])
