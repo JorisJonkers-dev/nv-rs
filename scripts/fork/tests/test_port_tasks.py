@@ -79,7 +79,10 @@ class Selection(Fixture):
 
     def test_family_progress_counts_typed_and_remaining_functions_of_each_familys_files(self):
         # thing.rs belongs to `things` (its typed function is in that suite); lonely.rs and the viewer belong to none
-        self.assertEqual(port_tasks.family_progress(self.root), {"things": {"typed": 1, "remaining": 7}})
+        counts, typed = port_tasks.family_progress(self.root)
+        self.assertEqual(counts, {"things": {"typed": 1, "remaining": 7}})
+        self.assertEqual(typed, port_tasks.scan(self.root)[0])  # every typed address, to tell merged ports apart
+        self.assertTrue(typed)
 
     def test_the_benchmark_set_is_always_refused_whatever_its_size(self):
         accepted, refused = port_tasks.candidates(self.root, max_lines=10_000, max_insns=10_000)

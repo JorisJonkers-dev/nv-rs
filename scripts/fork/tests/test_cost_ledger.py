@@ -137,6 +137,17 @@ class Cli(unittest.TestCase):
         self.prices = self.root / "prices.json"
         self.prices.write_text(json.dumps(PRICES), encoding="utf-8")
 
+    def test_an_infinite_or_nan_token_count_is_unknown_never_an_error(self):
+        for bad in (float("inf"), float("-inf"), float("nan")):
+            for key in ("input", "cached", "output"):
+                tokens = {"input": 5, "output": 1, key: bad}
+                self.assertIsNone(cl.count(bad))
+                self.assertIsNone(cl.tokens_of(tokens), tokens)
+                self.assertIsNone(cl.estimate("deep-flash", tokens, PRICES), tokens)
+                self.assertIsNone(cl.entry("implement", "a", {"model": "deep-flash", "tokens": tokens},
+                                           PRICES)["tokens"])
+        self.assertEqual(cl.count(7.9), 7)
+
     def main(self, *argv):
         out = io.StringIO()
         return cl.main(list(argv), out=out, prices_path=self.prices), out.getvalue()
@@ -169,6 +180,12 @@ class Cli(unittest.TestCase):
         cl.append(ledger, [cl.entry("implement", "a", {"client": "c", "model": "plain"}, PRICES)])
         code, out = self.main("summary", "--ledger", str(ledger))
         self.assertEqual(json.loads(out)["c:plain"]["runs"], 1)
+
+    def test_a_count_too_large_to_price_is_an_error_line_not_a_traceback(self):
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            code, _ = self.main("estimate", "deep-flash", "--input", "1" + "0" * 400, "--output", "0")
+        self.assertEqual(code, 2)
+        self.assertIn("cost_ledger:", err.getvalue())
 
     def test_the_script_runs_as_a_command(self):
         done = subprocess.run([sys.executable, "-I", str(HERE.parent / "cost_ledger.py"), "estimate",

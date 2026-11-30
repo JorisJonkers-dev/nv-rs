@@ -2,9 +2,14 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """The porting factory's progress page: one self-contained HTML file built from the factory's own files.
 
-    python3 -I scripts/fork/factory_dashboard.py build --work WORK [--work WORK]... [--bench-log LOG]...
+    python3 -I scripts/fork/factory_dashboard.py build [--work WORK]... [--bench-log LOG]...
         [--health HEALTH.json]... [--repo CHECKOUT] [--target-per-day 1000] [--no-live] --out page.html
-    python3 -I scripts/fork/factory_dashboard.py serve --work WORK [...] [--port 8765] [--bind 127.0.0.1]
+    python3 -I scripts/fork/factory_dashboard.py serve [--work WORK]... [--port 8765] [--bind 127.0.0.1]
+    python3 -I scripts/fork/factory_dashboard.py snapshot [--registry FILE] --out page.html
+
+Without `--work` the page reads the factory's run registry (`factory_registry.py`): every work directory and benchmark
+log that `factory_worker.py` and `bench_run.py` registered when they started. `serve` reads it again on every request,
+so a run that starts later shows up; `snapshot` writes the page of the registered runs atomically, for publishing.
 
 What it reads, and what each part of the page shows:
 
@@ -24,8 +29,8 @@ What it reads, and what each part of the page shows:
 - the checkout (`--repo`): functions native out of the hand translations from docs/media/fork-progress.json (the
   progress counts CI keeps), and per family the typed and remaining functions by `port_tasks.py`'s family rule;
 - live (unless `--no-live`): /proc/meminfo, each slot's processes (those whose working directory is in the slot's
-  worktree or task directory, by /proc, their RSS summed) and `docker stats` of the containers whose mounts name a
-  slot's paths (DOCKER_HOST, else the rootless socket of this user).
+  worktree or task directory, by /proc, their RSS summed) and `docker stats` of the containers that mount a slot's
+  path, a path inside it or a parent of it (DOCKER_HOST, else the rootless socket of this user).
 
 Everything the page needs is inside it: data as JSON, CSS and script inline, no fetch and no external font. `serve`
 rebuilds it on every request and the page reloads itself every 30 seconds. Pure standard library.
@@ -48,6 +53,7 @@ FORK = Path(__file__).resolve().parent
 REPO = FORK.parent.parent
 sys.path.insert(0, str(FORK))
 import cost_ledger
+import factory_registry
 import port_tasks
 
 TEMPLATE = FORK / "factory-dashboard.html"
@@ -211,8 +217,10 @@ def replay_end(records: list[Record], now: float) -> float:
     return now if last is None or last > now - 24 * 3600 else last
 
 
-def replay(records: list[Record], starts: list[float]) -> dict[str, Any]:
-    """Accepted and attempted per hour of the replay, and each accepted port's time and family in order."""
+def replay(records: list[Record], starts: list[float], typed: Iterable[str] = ()) -> dict[str, Any]:
+    """Accepted and attempted per hour of the replay, and each accepted port's time and family in order. An event is
+    `pending` (it takes one off its family's functions left) when its function is not typed in the checkout (a port
+    merged since is counted in the checkout already) and no earlier event of the replay took the same function."""
     got, tried = [0] * len(starts), [0] * len(starts)
     events: list[dict[str, Any]] = []
     for record in records:
@@ -225,6 +233,11 @@ def replay(records: list[Record], starts: list[float]) -> dict[str, Any]:
             events.append({"t": round(finished(record), 1), "family": record.get("family"),
                            "address": record.get("address")})
     events.sort(key=lambda e: e["t"])
+    done = set(typed)
+    for event in events:
+        address = str(event.get("address"))
+        event["pending"] = address not in done
+        done.add(address)
     return {"accepted": got, "attempted": tried, "events": events}
 
 
@@ -670,8 +683,8 @@ def task_memory(tasks: list[dict[str, Any]], live: bool, proc: Path = Path("/pro
         task["rss_gb"], task["containers_gb"] = rss.get(key), 0.0
     for container in found:
         mounts = [m.strip() for m in str(container["mounts"]).split(",") if m.strip()]
-        owner = next((t for key, t in held.items() if any(under(m, root) for m in mounts for root in paths[key])),
-                     None)
+        owner = next((t for key, t in held.items()  # a mount inside a slot's path, or a parent of it
+                      if any(under(m, root) or under(root, m) for m in mounts for root in paths[key])), None)
         container["slot"] = owner.get("slot") if owner else None
         if owner:
             owner["containers_gb"] = round(owner["containers_gb"] + container["gb"], 3)
@@ -694,16 +707,19 @@ def overall(repo: Path) -> dict[str, Any] | None:
     return {"typed": typed, "total": total, "source": PROGRESS.as_posix()}
 
 
-def families(repo: Path, progress: Callable[[Path], dict[str, dict[str, int]]] = port_tasks.family_progress
-             ) -> list[dict[str, Any]] | None:
-    """Per family the typed and remaining functions of the checkout, most remaining first; None when it cannot
-    be counted."""
+FamilyCounts = tuple[dict[str, dict[str, int]], set[str]]
+
+
+def families(repo: Path, progress: Callable[[Path], FamilyCounts] = port_tasks.family_progress
+             ) -> tuple[list[dict[str, Any]], set[str]] | None:
+    """Per family the typed and remaining functions of the checkout, most remaining first, and the checkout's typed
+    addresses; None when it cannot be counted."""
     try:
-        counts = progress(repo)
+        counts, typed = progress(repo)
     except (OSError, ValueError, KeyError):
         return None
     rows = [{"family": family, "typed": c["typed"], "remaining": c["remaining"]} for family, c in counts.items()]
-    return sorted(rows, key=lambda r: (-r["remaining"], r["family"]))
+    return sorted(rows, key=lambda r: (-r["remaining"], r["family"])), set(typed)
 
 
 PLACEHOLDER = re.compile(r"(?:fn|sub|fun|func|unk)_?[0-9a-f]{6,8}", re.IGNORECASE)  # a name that is only the address
@@ -745,15 +761,19 @@ def named(data: dict[str, Any], names: dict[str, str]) -> dict[str, Any]:
     return data
 
 
-def with_accepted(rows: list[dict[str, Any]] | None, records: list[Record]) -> list[dict[str, Any]] | None:
-    """The family rows with the ports the logs accepted for each."""
+def with_accepted(rows: list[dict[str, Any]] | None, records: list[Record],
+                  typed: Iterable[str] = ()) -> list[dict[str, Any]] | None:
+    """The family rows with the functions the logs accepted for each that are not merged yet: each accepted address
+    once, and none the checkout has typed (a merged port is in the typed count and out of the remaining one)."""
     if rows is None:
         return None
-    landed = {str(r["family"]): 0 for r in rows}
+    merged = set(typed)
+    landed: dict[str, set[str]] = {str(r["family"]): set() for r in rows}
     for record in records:
-        if accepted(record) and record.get("family") in landed:
-            landed[str(record.get("family"))] += 1
-    return [{**r, "accepted": landed[str(r["family"])]} for r in rows]
+        address = str(record.get("address"))
+        if accepted(record) and record.get("family") in landed and address not in merged:
+            landed[str(record.get("family"))].add(address)
+    return [{**r, "accepted": len(landed[str(r["family"])])} for r in rows]
 
 
 def bench_rows(paths: Iterable[Path]) -> list[dict[str, Any]]:
@@ -784,25 +804,43 @@ def health_paths(works: list[Path], given: list[Path]) -> list[Path]:
     return [default] if default.is_file() else []
 
 
+def source_row(label: str, role: str, own: list[Record], ledger: int, status: bool) -> dict[str, Any]:
+    """One run on the Runs page: its role, tasks, accepted of attempted, and accepted per hour over its own span."""
+    tried = [r for r in own if attempted(r)]
+    got = sum(1 for r in tried if accepted(r))
+    first = min((num(r.get("started")) for r in tried), default=None)
+    last = max((finished(r) for r in tried), default=None)
+    hours = (last - first) / 3600 if first is not None and last is not None and last > first else 0.0
+    return {"label": label, "role": role, "records": len(own), "ledger": ledger, "status": status,
+            "attempted": len(tried), "accepted": got, "first": first, "last": last,
+            "accepted_per_hour": round(got / hours, 2) if hours else None}
+
+
 def collect(works: list[Path], benches: list[Path], healths: list[Path], repo: Path, now: float, live: bool,
             target: int = TARGET_PER_DAY, family_cache: dict[str, Any] | None = None,
-            proc: Path = Path("/proc"), runner: Runner = run_command) -> dict[str, Any]:
-    """Everything the page shows, as one JSON-ready object."""
+            proc: Path = Path("/proc"), runner: Runner = run_command,
+            roles: dict[Path, str] | None = None) -> dict[str, Any]:
+    """Everything the page shows, as one JSON-ready object. `roles` gives each work directory's role (production by
+    default): the headline, progress and runs-by-hour count production runs only; models and cost count every run;
+    every run, benchmarks and trials included, is listed on the Runs page."""
     prices = cost_ledger.load_prices()
     records: list[Record] = []
+    every: list[Record] = []
     runs: list[Record] = []
     statuses: list[tuple[str, Any]] = []
     sources: list[dict[str, Any]] = []
     for work in works:
+        role = (roles or {}).get(work, "production")
         own = read_jsonl(work / "worker-log.jsonl")
         ledger = read_jsonl(work / "cost-ledger.jsonl")
         status = read_json(work / "status.json")
-        records += own
+        every += own
+        if role == "production":
+            records += own
         runs += cost_runs(own, ledger, prices)
         statuses.append((label_of(work), status))
-        sources.append({"label": label_of(work), "records": len(own), "ledger": len(ledger),
-                        "status": isinstance(status, dict)})
-    records = dedupe(records)
+        sources.append(source_row(label_of(work), role, own, len(ledger), isinstance(status, dict)))
+    records, every = dedupe(records), dedupe(every)
     flight = slots(statuses, now, live)
     memory = task_memory(flight["tasks"], live, proc, runner)
     for task in flight["tasks"]:
@@ -815,32 +853,42 @@ def collect(works: list[Path], benches: list[Path], healths: list[Path], repo: P
         except OSError:
             meminfo = None
     cached = family_cache if family_cache is not None else {}
+    counts: dict[str, Any] = cached
     if "rows" not in cached or now - cached.get("at", 0) > 300:  # counting the checkout takes a second or two
-        cached.update(rows=families(repo), names=function_names(repo), at=now)
-    return named(assemble(records, runs, flight, {**(meminfo or {}), **memory}, cached["rows"], overall(repo),
+        counted = families(repo)
+        counts = {"rows": counted[0] if counted else None, "typed": counted[1] if counted else set(),
+                  "names": function_names(repo), "at": now}
+        if counted is not None:  # an unreadable checkout is counted again on the next build, not kept for 300 s
+            cached.update(counts)
+    return named(assemble(records, runs, flight, {**(meminfo or {}), **memory}, counts["rows"], overall(repo),
                           [row for path in health_paths(works, healths) for row in health_rows(path, now)],
-                          bench_rows(benches), sources, prices, now, live, target), cached.get("names") or {})
+                          bench_rows(benches), sources, prices, now, live, target,
+                          typed=counts.get("typed") or set(), every=every), counts.get("names") or {})
 
 
 def assemble(records: list[Record], runs: list[Record], flight: dict[str, Any], ram: dict[str, Any],
              family_rows: list[dict[str, Any]] | None, native: dict[str, Any] | None, health: list[dict[str, Any]],
              bench: list[dict[str, Any]], sources: list[dict[str, Any]], prices: cost_ledger.Prices, now: float,
-             live: bool, target: int = TARGET_PER_DAY, sample: bool = False) -> dict[str, Any]:
-    """The page's data from its inputs, whichever way they were read (the files, or `demo_inputs`)."""
+             live: bool, target: int = TARGET_PER_DAY, sample: bool = False,
+             typed: Iterable[str] = (), every: list[Record] | None = None) -> dict[str, Any]:
+    """The page's data from its inputs, whichever way they were read (the files, or `demo_inputs`). `typed` is the
+    checkout's typed addresses: an accepted port among them is merged, not waiting on its branch. `records` are the
+    production runs' tasks; `every` all runs' (benchmarks and trials too), for the routes and the cost."""
+    every = records if every is None else every
     midnight = time.mktime(time.localtime(now)[:3] + (0, 0, 0, 0, 0, -1))
     starts = hour_starts(replay_end(records, now))
     running = [w for w in flight["workers"] if w["running"]]
     return {
         "schema": 1, "generated": round(now, 1), "live": live, "sample": sample, "target_per_day": target,
         "target_per_hour": round(target / 24, 1), "long_task": LONG_TASK, "sources": sources,
-        "tiles": tiles(records, now, midnight), "overall": native, "families": with_accepted(family_rows, records),
+        "tiles": tiles(records, now, midnight), "overall": native, "families": with_accepted(family_rows, records, typed),
         "slots": flight,
         "ram": {**ram, "loop_gb": round(sum(w["loop_gb"] for w in running), 2),
                 "budget_gb": max((w["budget_gb"] for w in running), default=40.0)},
-        "models": merge_models(model_stats(records), resolution(records, prices)),
+        "models": merge_models(model_stats(every), resolution(every, prices)),
         "blocks": blocks(records, flight["tasks"]), "cumulative": cumulative(records, now),
-        "health": health, "hours": starts, "replay": replay(records, starts),
-        "failures": failures_by_hour(records, starts), "race": race(records, starts), "cost": costs(runs, records),
+        "health": health, "hours": starts, "replay": replay(records, starts, typed),
+        "failures": failures_by_hour(records, starts), "race": race(records, starts), "cost": costs(runs, every),
         "bench": bench, "outcomes": list(OUTCOMES)}
 
 
@@ -929,11 +977,16 @@ def demo_inputs(now: float, seed: int = 7) -> dict[str, Any]:
                  ("glm-5.3-flash, 8 at once", 7, 8.4, 2.4, 8, "6b3ead3fe3193df0"),
                  ("claude-haiku-5-5 on the allowance, 8 at once", 8, 9.1, 2.9, 8, "47fda805ce1b7ed5"))]
     family_rows = [{"family": f, "typed": t, "remaining": r} for f, (t, r) in DEMO_FAMILIES.items()]
+    other = random.Random(seed + 1)  # a trial and a benchmark run beside the production one, for the Runs page
+    trial = [demo_task(other, a, f, now - 30 * 3600 + i * 600, weights) for i, (a, f) in enumerate(tried[:12])]
+    bench_tasks = [demo_task(other, a, f, now - 20 * 3600 + i * 300, weights) for i, (a, f) in enumerate(tried[:25])]
     names = {a: f"{DEMO_CLASSES[f]}::{rng.choice(DEMO_VERBS)}{rng.choice(DEMO_NOUNS)}" for a, f in tried
              if rng.random() < 0.9}  # a few keep only their address, as functions the map does not name
     return {"names": names, "records": records, "runs": runs, "flight": flight, "ram": ram, "family_rows": family_rows,
             "native": {"typed": 3586, "total": 47733, "source": "sample"}, "health": health, "bench": bench,
-            "sources": [{"label": "sample data", "records": len(records), "ledger": len(runs), "status": True}],
+            "sources": [source_row("sample data", "production", records, len(runs), True),
+                        source_row("sample trial", "trial", trial, 0, False),
+                        source_row("sample benchmark", "benchmark", bench_tasks, 0, False)],
             "prices": prices}
 
 
@@ -1036,17 +1089,41 @@ def render(data: dict[str, Any], refresh: int | None = None, template: Path = TE
     return text.replace("/*__DATA__*/null", payload, 1).replace("<!--__REFRESH__-->", meta, 1)
 
 
+def inputs(args: argparse.Namespace) -> tuple[list[tuple[Path, str]], list[Path]]:
+    """(work directories with their roles, benchmark logs) the page reads: the given `--work` (as production) and
+    `--bench-log`, else the run registry's (read on every build, so a run that starts later shows up; never pruned, so
+    the page keeps the whole history) and any `--bench-log` given beside it."""
+    given = [Path(b) for b in args.bench_log]
+    if args.work:
+        return [(Path(w), "production") for w in args.work], given
+    works, benches = factory_registry.registered(Path(args.registry) if args.registry else None)
+    return works, benches + [b for b in given if b not in benches]
+
+
 def build(args: argparse.Namespace, now: float | None = None, family_cache: dict[str, Any] | None = None,
           refresh: int | None = None) -> str:
     if args.demo:
         return render(demo(time.time() if now is None else now), refresh)
-    data = collect([Path(w) for w in args.work], [Path(b) for b in args.bench_log], [Path(h) for h in args.health],
-                   Path(args.repo), time.time() if now is None else now, not args.no_live, args.target_per_day,
-                   family_cache)
+    works, benches = inputs(args)
+    data = collect([w for w, _ in works], benches, [Path(h) for h in args.health], Path(args.repo),
+                   time.time() if now is None else now, not args.no_live, args.target_per_day, family_cache,
+                   roles=dict(works))
     return render(data, refresh)
 
 
-def serve(args: argparse.Namespace) -> None:  # pragma: no cover - a blocking server, exercised by hand
+def write_page(path: Path, page: str) -> None:
+    """Replace the page atomically, so a server publishing the file never serves half of it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        temp.write_text(page, encoding="utf-8")
+        os.replace(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def make_server(args: argparse.Namespace) -> http.server.ThreadingHTTPServer:
+    """The live page's server: the page rebuilt on every request (the registry read again), reloading itself."""
     cache: dict[str, Any] = {}
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -1065,42 +1142,57 @@ def serve(args: argparse.Namespace) -> None:  # pragma: no cover - a blocking se
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - the http.server signature
             return
 
-    server = http.server.ThreadingHTTPServer((args.bind, args.port), Handler)
-    print(f"factory_dashboard: serving on http://{args.bind}:{args.port}/", file=sys.stderr)
+    return http.server.ThreadingHTTPServer((args.bind, args.port), Handler)
+
+
+def serve(args: argparse.Namespace) -> None:  # pragma: no cover - blocks; make_server is what the tests run
+    server = make_server(args)
+    print(f"factory_dashboard: serving on http://{args.bind}:{server.server_address[1]}/", file=sys.stderr)
     server.serve_forever()
 
 
-def main(argv: list[str] | None = None, out: Any = sys.stdout) -> int:
-    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
-    sub = parser.add_subparsers(dest="command", required=True)
-    shared = argparse.ArgumentParser(add_help=False)
-    shared.add_argument("--work", action="append", default=[], help="a worker's work directory (repeatable)")
+def parser() -> argparse.ArgumentParser:
+    top = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
+    sub = top.add_subparsers(dest="command", required=True)
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--registry", help="the run registry (default: the factory state directory's runs.jsonl)")
+    common.add_argument("--bench-log", action="append", default=[], help="a benchmark log (repeatable)")
+    common.add_argument("--health", action="append", default=[], help="a pool health table (repeatable)")
+    common.add_argument("--repo", default=str(REPO), help="the checkout whose progress counts are shown")
+    common.add_argument("--target-per-day", type=int, default=TARGET_PER_DAY)
+    common.add_argument("--no-live", action="store_true", help="skip /proc, docker and the workers' pids")
+    shared = argparse.ArgumentParser(add_help=False, parents=[common])
+    shared.add_argument("--work", action="append", default=[],
+                        help="a worker's work directory (repeatable; default: the run registry's)")
     shared.add_argument("--demo", action="store_true", help="sample data instead of files, marked as sample")
-    shared.add_argument("--bench-log", action="append", default=[], help="a benchmark log (repeatable)")
-    shared.add_argument("--health", action="append", default=[], help="a pool health table (repeatable)")
-    shared.add_argument("--repo", default=str(REPO), help="the checkout whose progress counts are shown")
-    shared.add_argument("--target-per-day", type=int, default=TARGET_PER_DAY)
-    shared.add_argument("--no-live", action="store_true", help="skip /proc, docker and the workers' pids")
-    make = sub.add_parser("build", parents=[shared])
+    make = sub.add_parser("build", parents=[shared], help="write the page once")
     make.add_argument("--out", required=True)
     make.add_argument("--now", type=float, help="the time the page is built for (seconds since the epoch)")
-    show = sub.add_parser("serve", parents=[shared])
+    snap = sub.add_parser("snapshot", parents=[common], help="write the page of the registered runs, atomically")
+    snap.add_argument("--out", required=True)
+    snap.add_argument("--now", type=float, help="the time the page is built for (seconds since the epoch)")
+    snap.set_defaults(work=[], demo=False)
+    show = sub.add_parser("serve", parents=[shared], help="serve the live page, rebuilt on every request")
     show.add_argument("--port", type=int, default=8765)
     show.add_argument("--bind", default="127.0.0.1")
-    args = parser.parse_args(argv)
-    if not args.work and not args.demo:
-        parser.error("give --work (a worker's work directory) or --demo")
+    return top
+
+
+def main(argv: list[str] | None = None, out: Any = sys.stdout) -> int:
+    args = parser().parse_args(argv)
     if args.command == "serve":  # pragma: no cover - blocking
         serve(args)
         return 0
     try:
         page = build(args, now=args.now)
-        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-        Path(args.out).write_text(page, encoding="utf-8")
+        write_page(Path(args.out), page)
     except (OSError, ValueError) as exc:
         print(f"factory_dashboard: {exc}", file=sys.stderr)
         return 2
-    print(json.dumps({"out": args.out, "bytes": len(page.encode("utf-8"))}), file=out)
+    works = [] if args.demo else inputs(args)[0]
+    print(json.dumps({"out": args.out, "bytes": len(page.encode("utf-8")),
+                      "work": [{"path": str(w), "role": r} for w, r in works]}),
+          file=out)
     return 0
 
 

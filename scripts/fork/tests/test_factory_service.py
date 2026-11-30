@@ -3,6 +3,7 @@
 import configparser
 import io
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -265,7 +266,8 @@ class Units(unittest.TestCase):
         for name, unit in units().items():
             if name.endswith(".service"):
                 self.assertEqual(unit["Service"]["Slice"], "nv-factory.slice", name)
-                script = "fuzz_schedule.py" if name == "nv-factory-fuzz.service" else "factory_service.py"
+                script = {"nv-factory-fuzz.service": "fuzz_schedule.py",
+                          "nv-factory-dashboard.service": "factory_dashboard.py"}.get(name, "factory_service.py")
                 self.assertIn("${NV_FACTORY_REPO}/scripts/fork/" + script, unit["Service"]["ExecStart"], name)
                 self.assertEqual(unit["Service"]["EnvironmentFile"], "-%E/nv-factory/env", name)
 
@@ -275,6 +277,16 @@ class Units(unittest.TestCase):
         self.assertGreaterEqual(int(unit["Service"]["RestartSec"]), 30)
         self.assertEqual(unit["Unit"]["StartLimitBurst"], "5")
         self.assertEqual(unit["Install"]["WantedBy"], "default.target")
+
+    def test_the_dashboard_serves_the_registry_on_the_local_address_and_is_not_installed_by_default(self) -> None:
+        service = units()["nv-factory-dashboard.service"]["Service"]
+        self.assertIn("factory_dashboard.py serve --bind 127.0.0.1 ", service["ExecStart"])
+        self.assertNotIn("--work", service["ExecStart"])  # the run registry, not hand-picked directories
+        self.assertEqual(service["Restart"], "on-failure")
+        installer = (FORK / "install-factory-service.sh").read_text(encoding="utf-8")
+        active = re.search(r"^active=\((.*?)\)", installer, re.M | re.S).group(1)
+        self.assertNotIn("nv-factory-dashboard", active)  # copied, never enabled: the owner decides
+        self.assertIn("optional=(nv-factory-dashboard.service)", installer)
 
     def test_timers_have_a_service_each(self) -> None:
         names = units()
@@ -345,6 +357,7 @@ class Install(unittest.TestCase):
         for unit in ("nv-factory.service", "nv-factory-watchdog.timer", "nv-factory-summary.timer",
                      "nv-factory-fuzz.timer"):
             self.assertIn(f"--user enable --now {unit}", log)
+        self.assertNotIn("nv-factory-dashboard", log)  # the progress page is the owner's choice
 
     def test_dry_run_changes_nothing(self) -> None:
         done = self.install("--dry-run", "--enable")

@@ -19,7 +19,20 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
+import factory_registry
 import factory_worker as fw
+
+STATE = tempfile.TemporaryDirectory()  # the run registry of these tests, never the user's own
+STATE_ENV = mock.patch.dict(os.environ, {"NV_FACTORY_STATE": STATE.name})
+
+
+def setUpModule():
+    STATE_ENV.start()
+
+
+def tearDownModule():
+    STATE_ENV.stop()
+    STATE.cleanup()
 
 ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "t",
        "GIT_COMMITTER_EMAIL": "t@example.invalid", "PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/")}
@@ -818,6 +831,9 @@ class Commands(Base):
                                  out=io.StringIO(), worker_factory=factory), 0)
         self.assertEqual((seen[3].status, seen[3].ledger), (Path("/nowhere/s.json"), Path("/nowhere/l.jsonl")))
         self.assertEqual(fw.main(["run", "--tasks", "/nowhere", "--pool", "p"], worker_factory=factory), 2)
+        works = factory_registry.registered(factory_registry.registry_path())[0]
+        mine = [w for w in works if w[0] == Path(self.tmp.name) / "w"]
+        self.assertEqual(mine, [(Path(self.tmp.name) / "w", "trial")])  # registered once, however many runs
 
     def test_the_script_runs_as_a_command(self):
         done = subprocess.run([sys.executable, "-I", str(HERE.parent / "factory_worker.py"), "run", "--tasks",
@@ -891,6 +907,25 @@ class LiveStatus(Base):
             worker.record_costs("00a00020", 1, [{"model": "free/m", "class": "ok"}])
         self.assertIn("cost ledger", err.getvalue())
         self.assertEqual([p.name for p in self.config.work.iterdir() if p.name.endswith(".tmp")], [])
+
+    def test_a_status_or_ledger_line_that_cannot_be_serialized_is_skipped_with_a_line_on_stderr(self):
+        worker = self.worker(Stand(), Model())
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            worker.stage("00a00020", stage="setup", odd=object())  # not JSON: a TypeError
+            worker.record_costs("00a00020", 1, [{"model": "free/m", "class": object()}])
+            worker.record_costs("00a00020", 1, [{"model": "free/m", "class": "ok", "started": "soon"}])
+            worker.record_costs("00a00020", 1, [{"model": "free/m", "class": "ok",
+                                                 "tokens": {"input": float("inf"), "output": float("nan")}}])
+        self.assertIn("status file skipped", err.getvalue())
+        self.assertEqual(err.getvalue().count("cost ledger"), 2)
+        self.assertFalse((self.config.work / "status.json").exists())
+        self.assertEqual([p.name for p in self.config.work.iterdir() if p.name.endswith(".tmp")], [])
+        lines = [json.loads(l) for l in (self.config.work / "cost-ledger.jsonl").read_text().splitlines()]
+        self.assertEqual([l["tokens"] for l in lines], [None])  # an infinite count is unknown, and the line is kept
+        with mock.patch.object(fw.json, "dumps", side_effect=OverflowError("too big")), \
+                mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            worker.stage("00a00020", stage="model")
+        self.assertIn("too big", err.getvalue())
 
     def test_a_missing_price_table_makes_every_estimate_unknown(self):
         with mock.patch.object(fw.cost_ledger, "load_prices", side_effect=OSError):

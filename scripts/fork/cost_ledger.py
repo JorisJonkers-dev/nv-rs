@@ -28,6 +28,7 @@ input and output but no cached count is priced as if nothing was cached.
 import argparse
 import fcntl
 import json
+import math
 import statistics
 import sys
 import time
@@ -71,7 +72,9 @@ def price_for(model: str | None, prices: Prices) -> tuple[str, dict[str, Any]] |
 
 
 def count(value: Any) -> int | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+    """A token count, or None when the value is not a finite, non-negative number (an infinite or NaN count is
+    unknown, never an error)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
         return None
     return int(value)
 
@@ -229,7 +232,7 @@ def main(argv: list[str] | None = None, out: Any = sys.stdout, prices_path: Path
         line = entry(args.purpose, args.subject, run, prices)
         append(Path(args.ledger), [line])
         print(json.dumps(line, sort_keys=True), file=out)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, OverflowError) as exc:
         print(f"cost_ledger: {exc}", file=sys.stderr)
         return 2
     return 0
