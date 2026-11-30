@@ -512,7 +512,9 @@ that does not stop and one whose status carries no configuration are refused. `N
 is a warning. A run also has a circuit breaker: after 3 tasks in a row whose every attempt failed as
 `infra`, no further task starts. `run` and `tick` exit 4 with the common detail, the tasks not started stay in the
 queue, and `bench_run.py` records no row. A gate line that only the harness prints (python's "can't open file", a
-`verifier:` or `build daemon:` error, a traceback from `scripts/fork`) makes the attempt `infra`, so it never reaches a
+`verifier:` or `build daemon:` error, a `File` line or an exception line under `scripts/fork`, a missing module of
+`scripts/fork`; the gate keeps only the last line of a tool's output, so each form is matched on its own) makes the
+attempt `infra`, so it never reaches a
 model's prompt; a build's own "No such file or directory" or "Permission denied" stays the model's feedback.
 
 Verification goes wherever the build daemon's variables send cargo. For the sandboxed verifier, start the daemon with
