@@ -733,20 +733,8 @@ pub fn map_marker_data_delete(e: &mut Engine, this: u32, flags: u32) -> u32 {
 }
 
 // Typed from 00419380
-/// The type 0x90 extra data's audio marker data set (the old data deleted by
-/// [`audio_marker_data_delete`]); a null `data` deletes the extra data.
 pub fn set_audio_marker(e: &mut Engine, this: u32, data: u32) -> u32 {
-    set_owned_pointer(
-        e,
-        this,
-        KIND_AUDIO_MARKER,
-        EXTRA_AUDIO_MARKER_INIT,
-        data,
-        false,
-        |e, old| {
-            typed_call!(FAMILY, 0x0041_9480, audio_marker_data_delete(e, old, 1));
-        },
-    )
+    todo!("port 00419380")
 }
 
 // Typed from 00419480

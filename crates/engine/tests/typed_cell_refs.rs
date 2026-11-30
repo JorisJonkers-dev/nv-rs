@@ -5051,14 +5051,6 @@ fn xd_set_map_marker() {
 }
 
 #[test]
-fn xd_set_audio_marker() {
-    Diff::new(entry!(0x0041_9380, extra_data::access::set_audio_marker(u32, u32) -> u32))
-        .xd_setter(0x90, XD_VALUES)
-        .run()
-        .assert_same();
-}
-
-#[test]
 fn xd_set_audio_buoy_marker() {
     Diff::new(entry!(0x0041_94b0, extra_data::access::set_audio_buoy_marker(u32, u32) -> u32))
         .xd_setter(0x91, XD_VALUES)
