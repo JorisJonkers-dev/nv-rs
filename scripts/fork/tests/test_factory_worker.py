@@ -380,12 +380,12 @@ class Tasks(Base):
         worker = fw.Worker(replace(self.config, verify_slots=2), runner=Stand(), model=Model(), sleep=slept.append,
                            memory=lambda: 40.0, env=ENV)
         worker.running = 30  # tasks waiting between their model run and their verify hold no memory
-        worker.modelling, worker.verifying = 11, 2  # 22 GB and 17 GB: one more model run makes 41 GB
+        worker.modelling, worker.verifying = 12, 2  # 21.6 GB and 17 GB: one more model run makes 40.4 GB
         worker.sleep = lambda s: (slept.append(s), setattr(worker, "verifying", 1))
         self.assertGreaterEqual(worker.take("model"), 0)
-        self.assertEqual((slept, worker.modelling), ([5], 12))
+        self.assertEqual((slept, worker.modelling), ([5], 13))
         worker.give("model")
-        self.assertEqual(worker.modelling, 11)
+        self.assertEqual(worker.modelling, 12)
 
     def test_a_verify_slot_waits_for_a_free_slot_for_the_budget_and_for_memory(self):
         free = iter([12.0, 40.0])
@@ -400,7 +400,7 @@ class Tasks(Base):
         worker.sleep = lambda s: (slept.append(s), setattr(worker, "verifying", 1))
         worker.verify_slot()
         self.assertEqual((slept, worker.verifying), ([5, 5], 2))
-        worker.verifying, worker.modelling, worker.verify_slots = 0, 17, 6  # 34 GB and a verify pass the budget
+        worker.verifying, worker.modelling, worker.verify_slots = 0, 18, 6  # 32.4 GB and a verify pass the budget
         worker.sleep = lambda s: (slept.append(s), setattr(worker, "modelling", 15))
         worker.verify_slot()
         self.assertEqual((slept[-1], worker.verifying), (5, 1))
@@ -756,7 +756,7 @@ class Commands(Base):
         self.assertEqual(fw.main(["run", *args], out=out, worker_factory=factory), 0)
         self.assertEqual(json.loads(out.getvalue())["outcome"], "accepted")
         self.assertEqual((seen[0].n_impl, seen[0].attempts, seen[0].model_timeout, seen[0].lab_timeout),
-                         (6, 3, 660, 180))
+                         (12, 3, 660, 180))
         self.assertEqual(seen[0].verify_slots, 0)
         self.assertEqual(fw.main(["tick", *args, "--no-full"], out=io.StringIO(), worker_factory=factory), 0)
         self.assertFalse(seen[1].full)
