@@ -77,6 +77,10 @@ class Selection(Fixture):
         self.assertEqual((small["lines"], small["translation_line"]), (9, 9))
         self.assertEqual(rows[0]["lines"], 2)  # a one-line function
 
+    def test_family_progress_counts_typed_and_remaining_functions_of_each_familys_files(self):
+        # thing.rs belongs to `things` (its typed function is in that suite); lonely.rs and the viewer belong to none
+        self.assertEqual(port_tasks.family_progress(self.root), {"things": {"typed": 1, "remaining": 7}})
+
     def test_the_benchmark_set_is_always_refused_whatever_its_size(self):
         accepted, refused = port_tasks.candidates(self.root, max_lines=10_000, max_insns=10_000)
         self.assertNotIn("00a00030", [t["address"] for t in accepted])

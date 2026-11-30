@@ -1,0 +1,585 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- The template of scripts/fork/factory_dashboard.py: the generator puts the data in place of the null below. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!--__REFRESH__-->
+<title>Porting factory</title>
+<style>
+/* VOICE work: an operations board in the family of Raul's Toolbox (its site, wiki, demo and benchmark pages)
+   IDEA the toolbox's own window: a raised top bar with the brand and page chips, then cards on a dark ground
+   PICTURE per page one card that holds the answer: the day replay, the family chart and blocks, the scatter
+   COLOUR raul's tokens: blue-grey dark ground, raised cards, teal accent, orange brand; outcome hues validated
+   TYPE Inter when installed, else the system sans; mono for addresses; one scale (34 / 22 / 15 / 13)
+   LAYOUT top bar of chips, page header with an icon tile, KPI cards in a grid, full-width cards; phone: stacked */
+:root{--bg:#101215;--raise:#181C22;--raise2:#222831;--sel:#2A3240;--hover:#29303B;--line:#2F353F;--text:#E6E8EB;--muted:#A3ACB7;--dim:#7F8A97;--accent:#3DD6C6;--on-accent:#0B1513;--brand:#F59E3B;--ok:#4CC38A;--warn:#FF9A4D;--err:#FF7A7A;--info:#6EA8FE;--sunk:#0F1216;--card:linear-gradient(165deg,#1B2129 0,#151A20 70%);--edge:rgba(255,255,255,.065);
+  --o-accepted:#22B0A3;--o-model-wrong:#E07B30;--o-callee:#5A8FEA;--o-infra:#D9585F;--o-model-timeout:#A08AF0;--o-model-unavailable:#5C6673;--o-unavailable:#5C6673;--rest:#2C343F;--pending:#1E6E68;
+  --font:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--mono:ui-monospace,'SF Mono','DejaVu Sans Mono',Menlo,Consolas,monospace;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html{background:#07080A}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% 0%,#1A1F27 0,#0B0D10 70%) fixed;color:var(--text);font:15px/1.5 var(--font);overflow-x:clip}
+a{color:var(--accent);text-underline-offset:3px}
+code,.mono{font-family:var(--mono);font-size:.88em}
+:focus{outline:none}
+:focus-visible{outline:1px solid rgba(61,214,198,.75);outline-offset:1px;border-radius:6px}
+svg.i{flex:none;display:inline-block;vertical-align:-3px}
+.top{position:sticky;top:8px;z-index:5;display:flex;align-items:center;gap:6px;min-height:64px;padding:8px 10px 8px 16px;background:var(--raise);margin:8px auto 0;max-width:1264px;border-radius:14px;box-shadow:0 10px 30px -12px rgba(0,0,0,.7)}
+.brand{display:flex;align-items:center;gap:8px;color:var(--brand);font-weight:700;white-space:nowrap;margin-right:10px}
+.tnav{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;flex:1}
+.tchip{flex-shrink:0;display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 12px;border-radius:10px;color:var(--muted);white-space:nowrap;text-decoration:none;font-weight:500}
+.tchip:hover{background:var(--raise2);color:var(--text)}
+.tchip[aria-current=page]{background:var(--raise2);color:var(--text)}
+.tchip[aria-current=page] svg{color:var(--accent)}
+.sample{flex-shrink:0;display:inline-flex;align-items:center;height:26px;padding:0 11px;border-radius:13px;background:rgba(255,154,77,.14);color:var(--warn);font-weight:700;font-size:.78rem;white-space:nowrap}
+main{max-width:1264px;margin:0 auto;padding:22px 16px 8px}
+.phdr{display:flex;align-items:center;gap:16px;margin:0 0 20px;flex-wrap:wrap}
+.pico{display:inline-flex;align-items:center;justify-content:center;width:56px;height:56px;border-radius:16px;color:var(--accent);background:radial-gradient(circle at 30% 25%,rgba(61,214,198,.28),rgba(61,214,198,.06) 70%);box-shadow:0 0 0 1px rgba(61,214,198,.25),0 8px 30px -8px rgba(61,214,198,.45);flex:none}
+.ptx{flex:1 1 18rem}
+.phdr h1{margin:0;font-size:2.1rem;line-height:1.1;font-weight:780;letter-spacing:-.02em}
+.psub{margin:4px 0 0;color:var(--muted);font-size:1rem;max-width:60rem}
+.psub b{color:var(--text)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:14px;margin:0 0 18px}
+.kpi{position:relative;display:block;text-decoration:none;color:var(--text);background:var(--card);border:1px solid var(--edge);border-radius:18px;padding:16px 16px;overflow:hidden;transition:border-color .15s}
+a.kpi:hover{border-color:rgba(61,214,198,.35)}
+.kpi::after{content:"";position:absolute;inset:0 0 auto 0;height:2px;background:linear-gradient(90deg,rgba(61,214,198,.7),rgba(110,168,254,.4) 60%,transparent)}
+.kpi .v{font-size:1.95rem;line-height:1.05;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.kpi .v small{font-size:.95rem;font-weight:600;color:var(--muted);margin-left:6px;letter-spacing:0}
+.kpi.hero{border-color:rgba(61,214,198,.35);box-shadow:0 14px 44px -18px rgba(61,214,198,.55)}
+.kpi.hero .v{color:var(--accent);text-shadow:0 0 24px rgba(61,214,198,.35)}
+.kpi .k{color:var(--muted);font-size:.88rem;margin-top:4px}
+.kpi .f{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.chip{display:inline-flex;align-items:center;height:24px;padding:0 10px;border-radius:999px;font-size:.76rem;font-weight:700;white-space:nowrap;background:rgba(255,255,255,.06);color:var(--muted)}
+.chip.good{background:rgba(76,195,138,.15);color:#7FE0AE}
+.chip.bad{background:rgba(255,154,77,.14);color:#FFB27A}
+.chip.err{background:rgba(255,122,122,.14);color:#FF9C9C}
+.chip.info{background:rgba(110,168,254,.15);color:#9CC3FF}
+.chip.acc{background:rgba(61,214,198,.12);color:var(--accent)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.full{grid-column:1/-1}
+.fig{margin:0 0 16px;background:var(--card);border:1px solid var(--edge);border-radius:20px;padding:18px 20px 16px;box-shadow:0 20px 50px -30px rgba(0,0,0,.8)}
+.grid>.fig{margin:0}
+.fh{display:flex;justify-content:space-between;align-items:flex-start;gap:10px 16px;flex-wrap:wrap;margin-bottom:12px}
+.ft{margin:0;font-size:1.18rem;font-weight:750;letter-spacing:-.01em}
+.fs{margin:3px 0 0;color:var(--muted);font-size:.88rem;max-width:62rem}
+.sh{display:flex;align-items:center;gap:10px;font-size:.8rem;letter-spacing:.07em;text-transform:uppercase;font-weight:750;margin:0 0 10px;color:var(--muted)}
+.sh::before{content:"";width:6px;height:16px;border-radius:3px;background:var(--accent)}
+.panel{background:var(--sunk);border-radius:14px;padding:12px 14px 10px}
+.unit{font-size:.74rem;letter-spacing:.08em;font-weight:700;text-transform:uppercase;color:#8B95A2;margin:0 0 6px}
+.chart{position:relative;height:250px}
+.chart.tall{height:330px}
+.chart svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.chart text{font-size:11.5px;fill:#8B95A2;font-variant-numeric:tabular-nums}
+.chart .lab{fill:#EEF1F4;font-weight:700}
+.chart .tgt{fill:var(--brand);font-weight:700}
+.ctl{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
+.btn{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 14px;border-radius:999px;background:#252C36;color:var(--text);font:inherit;font-weight:600;font-size:.86rem;border:1px solid var(--edge);cursor:pointer}
+.btn:hover{background:#2E3642;border-color:rgba(61,214,198,.35)}
+.btn.primary{background:var(--accent);color:var(--on-accent);border-color:transparent;box-shadow:0 6px 20px -8px rgba(61,214,198,.7)}
+.btn.primary:hover{background:#5DE3D5}
+.seg{display:inline-flex;background:var(--sunk);border-radius:999px;padding:3px}
+.seg button{font:inherit;font-size:.84rem;font-weight:600;border:0;background:none;color:var(--muted);height:28px;padding:0 12px;border-radius:999px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--raise2);color:var(--text)}
+.count{color:var(--muted)}
+.count b{font-size:1.5rem;color:var(--accent);font-variant-numeric:tabular-nums;margin-right:4px}
+.down{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.down li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--raise2);border-radius:12px;padding:8px 14px}
+.down .n{font-variant-numeric:tabular-nums;font-weight:800;font-size:1.1rem;white-space:nowrap}
+.down .d{font-size:.8rem;color:var(--muted)}
+.stamp{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;margin-left:6px;font-size:.68rem;font-weight:800;letter-spacing:.06em;color:var(--accent);background:rgba(61,214,198,.08);border:1px solid rgba(61,214,198,.35)}
+.meter{margin-bottom:16px}
+.meter .row{display:flex;justify-content:space-between;gap:12px;margin-bottom:6px}
+.meter .row b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.meter .row b span{color:var(--muted);font-weight:600}
+.track{height:8px;border-radius:99px;background:var(--sunk);overflow:hidden}
+.fill{height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#1FA99C,var(--accent));box-shadow:0 0 12px rgba(61,214,198,.55);transition:width 1s cubic-bezier(.2,.7,.2,1)}
+.fill.over{background:linear-gradient(90deg,#E0602F,var(--warn));box-shadow:0 0 12px rgba(255,154,77,.5)}
+.note{color:var(--dim);font-size:.82rem;margin:6px 0 0}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:.84rem;color:var(--text);margin:0 0 10px}
+.legend span{display:inline-flex;align-items:center;gap:8px}
+.legend i{width:12px;height:12px;border-radius:3px;flex:none;display:inline-block}
+.legend b{color:var(--muted);font-weight:600;font-variant-numeric:tabular-nums}
+.whole{display:flex;height:16px;gap:2px;margin:4px 0 10px}
+.whole span{display:block;height:100%;border-radius:3px}
+.whole-out{background:repeating-linear-gradient(45deg,#2C343F 0 3px,#171C22 3px 6px)}
+.fam,.blocks{display:flex;flex-direction:column;gap:3px;font-size:.84rem}
+.fam .r{display:grid;grid-template-columns:minmax(6em,12em) minmax(0,1fr) 7.5em;gap:0 12px;align-items:center;padding:2px 0}
+.fam .bar{display:flex;height:10px;gap:2px}
+.fam .bar span{display:block;height:100%;border-radius:2px}
+.fam .n,.blocks .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--muted)}
+.blocks{gap:6px}
+.blocks .r{display:grid;grid-template-columns:minmax(6em,12em) minmax(0,1fr) 3em;gap:0 12px;align-items:start;background:var(--raise2);border-radius:12px;padding:8px 14px}
+.blocks .cells{display:flex;flex-wrap:wrap;gap:3px;padding-top:3px}
+.blocks .cells span{width:13px;height:13px;border-radius:3px;display:block}
+.s-in-flight{background:transparent!important;box-shadow:inset 0 0 0 2px var(--accent)}
+.s-queued{background:transparent!important;box-shadow:inset 0 0 0 1.5px var(--dim)}
+.s-callee{background-image:repeating-linear-gradient(45deg,transparent 0 2px,rgba(0,0,0,.35) 2px 3.5px)}
+.scroll{overflow-x:auto}
+table{border-collapse:separate;border-spacing:0 6px;width:100%;font-size:.9rem;margin-top:-6px}
+th{text-align:left;font-weight:700;color:var(--muted);font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;padding:2px 12px;white-space:nowrap;vertical-align:bottom}
+th div{text-transform:none;letter-spacing:0;font-weight:500}
+td{background:var(--raise2);padding:9px 12px;vertical-align:top}
+td:first-child{border-radius:12px 0 0 12px}
+td:last-child{border-radius:0 12px 12px 0}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td .sub{color:var(--muted);font-size:.8rem}
+tr.mark td{background:#2B2320}
+tr.mark td:first-child{box-shadow:inset 3px 0 0 var(--warn)}
+.tag{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:11px;font-size:.74rem;font-weight:700;white-space:nowrap;background:var(--bg);color:var(--muted)}
+.tag.model,.tag.waiting-model{background:rgba(160,138,240,.15);color:#C3B4FF}
+.tag.verify,.tag.full-suite,.tag.waiting-verify{background:rgba(61,214,198,.12);color:var(--accent)}
+.tag.allow{background:rgba(255,154,77,.14);color:#FFB27A}
+.addr{font-family:var(--mono);font-size:.78em;color:var(--dim);margin-left:4px}
+.guess{color:var(--muted);font-style:italic}
+.stack{display:flex;height:10px;gap:2px;min-width:110px}
+.stack span{display:block;height:100%;border-radius:2px}
+.cols{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:3px;align-items:end;height:200px;border-bottom:1px solid #465060}
+.cols .c{display:flex;flex-direction:column-reverse;gap:2px;height:100%}
+.cols .c span{display:block;width:100%;border-radius:2px}
+.axis{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:3px;font-size:11px;color:#8B95A2;margin-top:6px}
+.axis span{white-space:nowrap;overflow:visible}
+.race{display:grid;grid-template-columns:minmax(6em,12em) minmax(0,1fr);gap:4px 12px;align-items:center;font-size:.84rem}
+.race .cells{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:2px}
+.race .cells span{height:16px;border-radius:3px;background:#1A1F26;display:flex;align-items:center;justify-content:center;font-size:10px;line-height:1;color:#0B1513;font-weight:800}
+.race .cells span.p{background:var(--ok)}
+.race .cells span.f{background:var(--err)}
+.race .cells span.hide{background:#1A1F26;color:transparent}
+.hbar{height:8px;border-radius:3px;background:var(--accent);min-width:1px}
+.hbar.est{background:transparent;border:1.5px solid var(--accent);margin-top:3px}
+.empty{padding:22px;text-align:center;color:var(--muted);border:1.5px dashed var(--line);border-radius:12px}
+.error{background:rgba(255,122,122,.14);color:var(--err);border-radius:12px;padding:10px 14px;font-weight:600}
+.sckey{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:4px;font-size:.84rem}
+.sckey:empty{display:none}
+.sckey b{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:var(--accent);color:var(--on-accent);font-size:.72rem;margin-right:8px}
+.tip{position:fixed;pointer-events:none;background:#0B0D10;color:var(--text);border:1px solid var(--line);font-size:.82rem;padding:7px 10px;border-radius:10px;max-width:300px;z-index:9;white-space:pre-line;box-shadow:0 10px 30px rgba(0,0,0,.6)}
+footer{max-width:1264px;margin:0 auto;color:var(--dim);font-size:.84rem;padding:10px 20px 28px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.top{margin:6px 6px 0;padding:6px 8px;border-radius:12px;flex-wrap:wrap}.brand{margin-right:0}.tnav{order:3;flex-basis:100%}main{padding:16px 10px 4px}.phdr h1{font-size:1.6rem}.pico{width:44px;height:44px;border-radius:13px}.fig{padding:14px 12px 12px;border-radius:16px}.kpi .v{font-size:1.8rem}
+  table{font-size:.84rem}.stack-t thead{display:none}.stack-t tr{display:grid;background:var(--raise2);border-radius:12px;padding:6px 12px;margin-bottom:6px}.stack-t td{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 12px;background:none;padding:3px 0;text-align:right;border-radius:0}.stack-t td:first-child{display:block;text-align:left;padding-bottom:6px}.stack-t td:first-child>.sub{text-align:left}.stack-t td:first-child::before{display:none}.stack-t td::before{content:attr(data-l);color:var(--muted);text-align:left;flex-shrink:0;max-width:45%}.stack-t td>*{min-width:0}.stack-t td>.sub{flex-basis:100%;text-align:right}.stack-t td .stack{flex:1;max-width:55%}.stack-t tr.mark{box-shadow:inset 3px 0 0 var(--warn)}.stack-t tr.mark td{background:none}.stack-t tr.mark td:first-child{box-shadow:none}.stack-t{border-spacing:0;margin-top:0}
+  .axis span:nth-child(6n+4){visibility:hidden}.fam .r,.blocks .r{grid-template-columns:minmax(0,1fr) auto}.fam .bar,.blocks .cells{grid-column:1/-1;grid-row:2}.fam .r{padding-bottom:4px}.race{grid-template-columns:minmax(4.5em,6.5em) minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){.fill{transition:none}}
+</style>
+</head>
+<body>
+<header class="top">
+  <span class="brand"><svg class="i" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg>Porting factory</span>
+  <nav class="tnav" aria-label="Pages">
+    <a class="tchip" href="#overview"><svg class="i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><path d="M3.3 19a9 9 0 1 1 17.4 0"/></svg>Overview</a>
+    <a class="tchip" href="#progress"><svg class="i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>Progress</a>
+    <a class="tchip" href="#slots"><svg class="i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>Slots</a>
+    <a class="tchip" href="#models"><svg class="i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>Models</a>
+    <a class="tchip" href="#cost"><svg class="i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M15 9.5a3 2.5 0 0 0-3-1.5c-1.7 0-3 .9-3 2s1.3 2 3 2 3 .9 3 2-1.3 2-3 2a3 2.5 0 0 1-3-1.5M12 6v2M12 16v2"/></svg>Cost</a>
+    <a class="tchip" href="#runs"><svg class="i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg>Runs</a>
+  </nav>
+  <span class="sample" id="sample-chip" hidden>Sample data</span>
+</header>
+
+<main>
+
+<div data-page="overview">
+  <div class="phdr"><span class="pico"><svg class="i" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><path d="M3.3 19a9 9 0 1 1 17.4 0"/></svg></span><div class="ptx"><h1 id="ov-title">Overview</h1><p class="psub" id="ov-lede"></p></div></div>
+  <div class="kpis" id="ov-figs"></div>
+  <div class="grid">
+    <section class="fig">
+      <div class="fh"><div><h2 class="ft" id="rp-title">Day replay</h2><p class="fs">The same 24 hours as the headline, one bar an hour, played back in order. The dashed line is the target.</p></div><div class="ctl"><button type="button" class="btn primary" id="play"><svg class="i" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4l13 8-13 8z"/></svg>Replay the day</button><span class="count"><b id="counter">0</b>by <span id="clock"></span></span></div></div>
+      <div class="panel"><p class="unit">Accepted per hour</p><div class="chart" id="chart" role="img" aria-label="Accepted ports per hour over the day"></div></div>
+    </section>
+    <section class="fig">
+      <div class="fh"><div><h2 class="ft" id="downh">Functions left per family</h2><p class="fs">The checkout's remaining functions, counting down as the replay's ports land.</p></div></div>
+      <ol class="down" id="down"></ol>
+    </section>
+  </div>
+</div>
+
+<div data-page="progress" hidden>
+  <div class="phdr"><span class="pico"><svg class="i" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg></span><div class="ptx"><h1>Progress</h1><p class="psub" id="pg-title"></p></div></div>
+  <div class="grid">
+    <section class="fig"><p class="sh">Key figures</p><div id="pg-meters"></div><p class="note" id="pg-lede"></p></section>
+    <section class="fig"><div class="fh"><div><h2 class="ft" id="cum-title">Accepted ports over time</h2><p class="fs" id="cum-note"></p></div></div><div class="panel"><p class="unit">Accepted ports, cumulative</p><div class="chart" id="cum" role="img" aria-label="Cumulative accepted ports against the target line"></div></div></section>
+  </div>
+  <section class="fig" style="margin-top:16px">
+    <div class="fh"><div><h2 class="ft" id="whole-title">Where the hand-translated functions are</h2><p class="fs" id="whole-note"></p></div></div>
+    <div class="whole" id="whole"></div>
+    <div class="legend" id="whole-legend"></div>
+    <p class="sh" style="margin-top:18px" id="fam-title">Per family</p>
+    <div class="legend"><span><i style="background:var(--o-accepted)"></i>typed</span><span><i style="background:var(--pending)"></i>accepted by the factory, not merged yet</span><span><i style="background:var(--rest)"></i>remaining</span></div>
+    <div class="fam" id="fam"></div>
+  </section>
+  <section class="fig">
+    <div class="fh"><div><h2 class="ft" id="bl-title">Every function the factory tried</h2><p class="fs">One block per function, its latest run. Hover a block for its address, reason and route. Hatched: rejected because it calls a function that is not translated yet.</p></div></div>
+    <div class="legend" id="bl-legend"></div>
+    <div class="blocks" id="blocks"></div>
+  </section>
+</div>
+
+<div data-page="slots" hidden>
+  <div class="phdr"><span class="pico"><svg class="i" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg></span><div class="ptx"><h1>Slots</h1><p class="psub" id="sl-title"></p></div></div>
+  <section class="fig"><p class="sh">Workers</p><div class="scroll" id="workers"></div></section>
+  <section class="fig"><div class="fh"><div><h2 class="ft">Tasks in flight</h2><p class="fs" id="sl-note"></p></div></div><div class="scroll" id="slots"></div></section>
+  <section class="fig"><div class="fh"><div><h2 class="ft" id="mem-title">Memory</h2><p class="fs" id="mem-note"></p></div></div><div class="grid"><div id="ram"></div><div class="scroll" id="cont"></div></div></section>
+</div>
+
+<div data-page="models" hidden>
+  <div class="phdr"><span class="pico"><svg class="i" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg></span><div class="ptx"><h1>Models</h1><p class="psub" id="md-title"></p></div></div>
+  <section class="fig">
+    <div class="fh"><div><h2 class="ft">Resolution against cost</h2><p class="fs" id="md-note"></p></div><span class="seg" role="group" aria-label="Cost basis"><button type="button" id="basis-est" aria-pressed="true">List price</button><button type="button" id="basis-rep" aria-pressed="false">Reported</button></span></div>
+    <div class="panel"><p class="unit" id="sc-unit">$ per resolved function · resolved per hour</p><div class="chart tall" id="scatter" role="img" aria-label="Resolved functions per hour against dollars per resolved function, one point per route"></div></div>
+    <ol class="sckey" id="sc-key"></ol>
+    <p class="note" id="unplotted"></p>
+  </section>
+  <section class="fig">
+    <div class="fh"><div><h2 class="ft">Every route: outcomes, speed, cost and tokens</h2><p class="fs">Success: accepted over the tries a model answered. An attempt's time counts for the route of its last try; each try's cost and tokens for its own route, failed tries included. Time to resolve: from a function's first attempt to the accepted one. Unknown when any try did not report cost or tokens.</p></div></div>
+    <div class="legend" id="md-legend"></div>
+    <div class="scroll" id="models"></div>
+  </section>
+  <section class="fig"><div class="fh"><div><h2 class="ft" id="hl-title">Pool health</h2></div></div><div class="scroll" id="health"></div></section>
+</div>
+
+<div data-page="cost" hidden>
+  <div class="phdr"><span class="pico"><svg class="i" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M15 9.5a3 2.5 0 0 0-3-1.5c-1.7 0-3 .9-3 2s1.3 2 3 2 3 .9 3 2-1.3 2-3 2a3 2.5 0 0 1-3-1.5M12 6v2M12 16v2"/></svg></span><div class="ptx"><h1>Cost</h1><p class="psub" id="ct-title"></p></div></div>
+  <div class="kpis" id="cfigs"></div>
+  <section class="fig"><div class="fh"><div><h2 class="ft">Per day</h2><p class="fs">Reported is what the routes said they cost; list price is the same tokens at the rates of scripts/fork/model-prices.json, an estimate. "≥" marks a sum with runs whose cost is unknown. The claude client draws on a subscription allowance.</p></div></div><div class="scroll" id="cdays"></div></section>
+  <section class="fig"><div class="fh"><div><h2 class="ft">Per route</h2></div></div><div class="scroll" id="croutes"></div></section>
+</div>
+
+<div data-page="runs" hidden>
+  <div class="phdr"><span class="pico"><svg class="i" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg></span><div class="ptx"><h1>Runs</h1><p class="psub" id="rn-title"></p></div></div>
+  <section class="fig">
+    <div class="fh"><div><h2 class="ft">Attempts by hour</h2><p class="fs" id="rn-note"></p></div></div>
+    <div class="legend" id="rn-legend"></div>
+    <div class="panel"><p class="unit">Attempts per hour, by outcome</p><div class="cols" id="fails"></div><div class="axis" id="failaxis"></div></div>
+  </section>
+  <section class="fig">
+    <div class="fh"><div><h2 class="ft">Family race</h2><p class="fs">One row per family, one cell per hour: green when every port that finished in it was accepted, red when one was not (hover for counts). Stamped when a family has no function left.</p></div></div>
+    <div class="race" id="race"></div>
+  </section>
+  <section class="fig" id="bench-sec"><div class="fh"><div><h2 class="ft">Benchmark runs</h2></div></div><div class="scroll" id="bench"></div></section>
+</div>
+
+</main>
+<footer id="foot"></footer>
+<div class="tip" id="tip" hidden></div>
+<script id="data" type="application/json">/*__DATA__*/null</script>
+<script>
+{
+let D = {};
+const fail = msg => { const box = document.createElement('p'); box.className = 'error'; box.textContent = msg; document.querySelector('main').prepend(box); };
+try { D = JSON.parse(document.getElementById('data').textContent) || {}; } catch (err) {
+  fail(`The page's data could not be read (${err.message}); rebuild it with scripts/fork/factory_dashboard.py.`);
+}
+if (!D.schema && !document.querySelector('.error')) fail('This page holds no data: build it with scripts/fork/factory_dashboard.py.');
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
+const fmt = (v, d = 0) => v == null || !isFinite(v) ? '–' : Number(v).toLocaleString(undefined, {minimumFractionDigits: d, maximumFractionDigits: d});
+const pct = v => v == null ? '–' : fmt(v * 100, v < 0.1 && v > 0 ? 1 : 0) + '%';
+const usd = v => v == null ? 'unknown' : '$' + (Math.abs(v) < 1 && v !== 0 ? Number(v).toFixed(3) : fmt(v, 2));
+const hm = t => new Date(t * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+const dur = s => s == null ? '–' : s < 90 ? Math.round(s) + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : fmt(s / 3600, 1) + ' h';
+const plural = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many}`;
+const atLeast = (v, known) => v != null ? usd(v) : known != null ? `≥ ${usd(known)}` : 'unknown';
+const unknownNote = n => n ? `, ${plural(n, 'run', 'runs')} unknown` : '';
+const STAGE = {'queued': 'queued', 'setup': 'setting up', 'waiting-model': 'waiting for a model', 'model': 'model writing the port', 'waiting-verify': 'waiting to verify', 'verify': 'verifying', 'full-suite': 'running the whole suite', 'cleanup': 'cleaning up'};
+const fnHtml = (name, address) => name ? `<b>${esc(name)}</b> <span class="addr">${esc(address)}</span>` : `<span class="mono">${esc(address)}</span>`;
+const fnText = (name, address) => name ? `${name} (${address})` : address;
+const taskLine = t => `Port ${fnHtml(t.name, t.address)}<div class="sub">${esc(t.family)} · attempt ${esc(t.attempt ?? '–')} of ${esc(t.attempts ?? '–')} · ${esc(STAGE[t.stage] || t.stage || '')}</div>`;
+const tok = v => v == null ? 'unknown' : v >= 1e6 ? fmt(v / 1e6, 2) + 'M' : v >= 1e3 ? fmt(v / 1e3, 0) + 'k' : fmt(v);
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const OUT = D.outcomes || [];
+const NAMES = {'accepted': 'accepted', 'model-wrong': 'model wrong', 'callee': 'waiting on a callee', 'model-timeout': 'model timeout', 'infra': 'infra', 'model-unavailable': 'no model available', 'unavailable': 'no model available', 'in-flight': 'in flight', 'queued': 'queued'};
+const color = k => `var(--o-${k})`;
+const legendOf = (keys, counts) => keys.map(k => `<span><i class="s-${k}" style="background-color:${color(k)}"></i>${NAMES[k]}${counts ? ' <b>' + fmt(counts[k]) + '</b>' : ''}</span>`).join('');
+const T = D.tiles || {}, R = D.replay || {accepted: [], attempted: [], events: []}, H = D.hours || [];
+const C = D.cost || {}, S = D.slots || {workers: [], tasks: []}, MS = D.models || [], FAM = D.families || null, O = D.overall;
+const end = H.length ? H[H.length - 1] + 3600 : D.generated;
+const target = D.target_per_hour, below = v => v != null && v < target;
+const meter = (label, value, total, note, over) => `<div class="meter"><div class="row"><span>${esc(label)}</span><b>${fmt(value)} <span>of ${fmt(total)}</span></b></div><div class="track"><div class="fill${over ? ' over' : ''}" data-w="${total ? Math.min(100, 100 * value / total) : 0}"></div></div>${note ? `<p class="note">${note}</p>` : ''}</div>`;
+const ticks = (max, n) => { const raw = max / n, mag = 10 ** Math.floor(Math.log10(raw)), st = [1, 2, 5, 10].map(k => k * mag).find(k => k >= raw); return Array.from({length: Math.floor(max / st) + 1}, (_, i) => +(i * st).toPrecision(6)); };
+const kpi = (href, k, v, chips, hero) => `<${href ? `a href="#${href}"` : 'div'} class="kpi${hero ? ' hero' : ''}"><div class="v">${v}</div><div class="k">${esc(k)}</div>${chips ? `<div class="f">${chips}</div>` : ''}</${href ? 'a' : 'div'}>`;
+const chip = (text, kind) => `<span class="chip ${kind || ''}">${esc(text)}</span>`;
+if (D.sample) { $('sample-chip').hidden = false; }
+
+// ---------- overview
+const stale = D.generated - end > 3600;
+$('ov-title').textContent = stale ? 'No port finished in the last 24 hours' : `${plural(T.day?.accepted || 0, 'port', 'ports')} accepted in the last 24 hours`;
+$('ov-lede').innerHTML = stale
+  ? `Over the whole log the factory accepted <b>${fmt(T.span?.accepted_per_hour, 1)}</b> an hour against <b>${fmt(target)}</b>; the replay shows the last day with work, up to ${esc(hm(end))}.`
+  : `That is <b>${fmt(T.per_day)}</b> a day at this rate, against a target of <b>${fmt(D.target_per_day)}</b>. Each card opens the page with its detail.`;
+const rateChip = v => below(v) ? chip(`target ${fmt(target)} / h`, 'bad') : chip('on target', 'good');
+$('ov-figs').innerHTML = [
+  kpi('progress', 'accepted / hour · last hour', fmt(T.hour?.accepted_per_hour, 1), rateChip(T.hour?.accepted_per_hour), true),
+  kpi('progress', 'accepted / hour · last 24 h', fmt(T.day?.accepted_per_hour, 1), chip(`${fmt(T.day?.accepted)} in the last 24 h`) + rateChip(T.day?.accepted_per_hour)),
+  kpi('progress', 'accepted / day at the last 24 h rate', `${fmt(T.per_day)}<small>of ${fmt(D.target_per_day)}</small>`, `<span class="track" style="flex:1"><span class="fill${T.per_day < D.target_per_day ? '' : ''}" style="display:block" data-w="${Math.min(100, 100 * (T.per_day || 0) / D.target_per_day)}"></span></span>`),
+  kpi('runs', 'attempted / hour · last 24 h', fmt(T.day?.attempted_per_hour, 1), chip(`whole log ${fmt(T.span?.attempted_per_hour, 1)}`)),
+  kpi('models', 'accepted of attempted', pct(T.rate), chip(`first try ${pct(T.first_try)}`, 'info')),
+  kpi('slots', 'slots running', fmt(S.active || 0), chip(plural(S.workers.filter(w => w.running).length, 'worker', 'workers'))),
+  kpi('cost', 'cost reported', atLeast(C.total?.reported, C.total?.reported_known), chip(`list ${atLeast(C.total?.estimated, C.total?.estimated_known)}`)),
+].join('');
+
+const chart = $('chart');
+let shown = R.accepted.slice(), landed = R.events.length, clockAt = end;
+function drawChart() {
+  const W = chart.clientWidth, Hh = chart.clientHeight;
+  if (!W) return;
+  const m = {l: 30, r: 6, t: 16, b: 22};
+  const top = Math.max(target * 1.12, ...R.accepted, 4);
+  const y = v => m.t + (Hh - m.t - m.b) * (1 - v / top), bw = (W - m.l - m.r) / Math.max(H.length, 1);
+  let s = '<defs><linearGradient id="gb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3DD6C6"/><stop offset="1" stop-color="#1FA99C"/></linearGradient></defs>';
+  ticks(top, 4).forEach(v => { s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="#242B34"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`; });
+  shown.forEach((v, i) => {
+    const landedHere = R.events.filter(e => e.t > H[i] && e.t <= H[i] + 3600).map(e => esc(fnText(e.name, e.address)));
+    const x = m.l + i * bw + 1.5, w = Math.max(bw - 3, 1), tip = `${esc(hm(H[i]))}–${esc(hm(H[i] + 3600))}\n${R.accepted[i]} accepted of ${R.attempted[i]} attempted${landedHere.length ? '\n' + landedHere.slice(0, 5).join('\n') + (landedHere.length > 5 ? `\n… ${landedHere.length - 5} more` : '') : ''}`;
+    s += `<rect x="${x}" y="${m.t}" width="${w}" height="${y(0) - m.t}" fill="transparent" data-tip="${tip}"/>`;
+    if (v > 0) s += `<rect x="${x}" y="${y(v)}" width="${w}" height="${y(0) - y(v)}" rx="2" fill="url(#gb)" style="filter:drop-shadow(0 0 6px rgba(61,214,198,.35))" data-tip="${tip}"/>`;
+    if (i % (W < 520 ? 6 : 3) === 0) s += `<text x="${x}" y="${Hh - 4}">${esc(hm(H[i]))}</text>`;
+  });
+  s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(0)}" y2="${y(0)}" stroke="#465060"/>`;
+  s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(target)}" y2="${y(target)}" stroke="#F59E3B" stroke-width="1.5" stroke-dasharray="5 5"/><text class="tgt" x="${W - m.r}" y="${y(target) - 6}" text-anchor="end">target ${fmt(target)} / h</text>`;
+  chart.innerHTML = `<svg>${s}</svg>`;
+  $('counter').textContent = fmt(landed);
+  $('clock').textContent = hm(clockAt);
+}
+const chartObs = new ResizeObserver(drawChart);
+chartObs.observe(chart);
+const famIndex = Object.fromEntries((FAM || []).map(f => [f.family, f]));
+const replayFams = [...new Set(R.events.map(e => e.family))];
+const downFams = replayFams.length ? replayFams : (FAM || []).slice(0, 6).map(f => f.family);
+$('downh').textContent = FAM ? 'Functions left per family' : 'Accepted per family';
+function drawDown() {
+  const got = {};
+  R.events.slice(0, landed).forEach(e => { got[e.family] = (got[e.family] || 0) + 1; });
+  $('down').innerHTML = downFams.slice(0, 6).map(f => {
+    const left = famIndex[f] ? Math.max(famIndex[f].remaining - (got[f] || 0), 0) : null;
+    const ported = R.events.slice(0, landed).filter(e => e.family === f).map(e => esc(fnText(e.name, e.address)));
+    return `<li data-tip="${esc(f)}${ported.length ? '\nported in the replay:\n' + ported.slice(0, 6).join('\n') + (ported.length > 6 ? `\n… ${ported.length - 6} more` : '') : '\nnothing ported in the replay'}"><span>${esc(f)}${left === 0 ? '<span class="stamp">NATIVE</span>' : ''}<div class="d">${fmt(got[f] || 0)} accepted in the replay</div></span><span class="n">${left == null ? fmt(got[f] || 0) : fmt(left)}</span></li>`;
+  }).join('') || '<li><span class="d">No accepted port in the replay.</span></li>';
+}
+function drawRace(upto) {
+  const left = {};
+  (FAM || []).forEach(f => { left[f.family] = f.remaining; });
+  R.events.slice(0, landed).forEach(e => { if (e.family in left) left[e.family]--; });
+  $('race').innerHTML = (D.race || []).map(r => `<span>${esc(r.family)}${left[r.family] === 0 ? '<span class="stamp">NATIVE</span>' : ''}</span><span class="cells">${r.cells.map(([a, n], i) => { const k = i > upto ? 'hide' : !n ? '' : a === n ? 'p' : 'f'; return `<span class="${k}" data-tip="${esc(r.family)} ${esc(hm(H[i]))}\n${n ? fmt(a) + ' of ' + fmt(n) + ' accepted' : 'nothing finished'}">${k === 'p' ? '✓' : k === 'f' ? '✕' : ''}</span>`; }).join('')}</span>`).join('') || '<div class="empty">No task finished in these hours.</div>';
+}
+function frame(t) {
+  const start = H.length ? H[0] : end - 86400;
+  clockAt = start + (end - start) * t;
+  landed = R.events.filter(e => e.t <= clockAt).length;
+  shown = H.map(h => R.events.filter(e => e.t <= clockAt && e.t > h && e.t <= h + 3600).length);
+  drawChart(); drawDown(); drawRace(Math.floor((clockAt - start) / 3600));
+}
+let raf = 0;
+$('play').addEventListener('click', () => {
+  cancelAnimationFrame(raf);
+  if (reduce) { frame(1); return; }
+  const t0 = performance.now();
+  const go = now => { const t = Math.min((now - t0) / 30000, 1); frame(t); if (t < 1) raf = requestAnimationFrame(go); };
+  raf = requestAnimationFrame(go);
+});
+$('rp-title').textContent = stale ? `The 24 hours to ${hm(end)}: ${fmt(R.events.length)} accepted, best hour ${fmt(Math.max(0, ...R.accepted))}` : `Last 24 hours, hour by hour: ${fmt(R.events.length)} accepted, best hour ${fmt(Math.max(0, ...R.accepted))}`;
+drawDown();
+
+// ---------- progress
+$('pg-title').innerHTML = O ? `<b>${fmt(O.typed)}</b> of <b>${fmt(O.total)}</b> hand-translated functions are native (${pct(O.typed / O.total)})` : 'No progress summary in the checkout.';
+$('pg-lede').textContent = 'Native counts come from the progress summary CI keeps (docs/media/fork-progress.json) and move when ports are merged; the factory\'s accepted ports wait on their branches until then.';
+$('pg-meters').innerHTML = (O ? meter('Functions native', O.typed, O.total, `typed of hand-translated · ${esc(O.source)}`) : '<div class="empty">No progress summary in the checkout.</div>')
+  + meter('Accepted since local midnight', T.today || 0, D.target_per_day, `today so far · target ${fmt(D.target_per_day)} a day`);
+const CU = D.cumulative || {points: []}, cum = $('cum');
+function drawCum() {
+  const W = cum.clientWidth, Hh = cum.clientHeight;
+  if (!W) return;
+  if (CU.start == null) { cum.innerHTML = '<div class="empty">No attempted port in the logs.</div>'; return; }
+  const m = {l: 44, r: 10, t: 18, b: 24}, span = Math.max(CU.end - CU.start, 60);
+  const goal = D.target_per_day * span / 86400, got = CU.points.length ? CU.points[CU.points.length - 1][1] : 0;
+  const top = Math.max(goal, got, 4) * 1.08;
+  const x = t => m.l + (W - m.l - m.r) * (t - CU.start) / span, y = v => m.t + (Hh - m.t - m.b) * (1 - v / top);
+  let s = '';
+  ticks(top, 4).forEach(v => { s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="#242B34"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${fmt(v)}</text>`; });
+  const n = W < 520 ? 2 : 4;
+  for (let i = 0; i <= n; i++) { const t = CU.start + span * i / n; s += `<text x="${x(t)}" y="${Hh - 4}" text-anchor="${i === 0 ? 'start' : i === n ? 'end' : 'middle'}">${esc(span > 36 * 3600 ? new Date(t * 1000).toLocaleString([], {weekday: 'short', hour: '2-digit'}) : hm(t))}</text>`; }
+  s += `<line x1="${x(CU.start)}" y1="${y(0)}" x2="${x(CU.end)}" y2="${y(goal)}" stroke="#F59E3B" stroke-width="1.5" stroke-dasharray="5 5"/><text class="tgt" x="${x(CU.end) - 4}" y="${y(goal) - 8}" text-anchor="end">${fmt(goal)} at 1,000 a day</text>`;
+  let path = `M${x(CU.start)},${y(0)}`;
+  CU.points.forEach(([t, v]) => { path += `H${x(t)}V${y(v)}`; });
+  path += `H${x(CU.end)}`;
+  s += `<path d="${path}V${y(0)}Z" fill="rgba(61,214,198,.08)"/><path d="${path}" fill="none" stroke="#3DD6C6" stroke-width="2.2" style="filter:drop-shadow(0 0 5px rgba(61,214,198,.45))"/><line x1="${m.l}" x2="${W - m.r}" y1="${y(0)}" y2="${y(0)}" stroke="#465060"/>`;
+  s += `<text class="lab" x="${x(CU.end) - 4}" y="${y(got) - 8}" text-anchor="end" style="fill:#3DD6C6">${fmt(got)} accepted</text>`;
+  cum.innerHTML = `<svg>${s}</svg>`;
+}
+const cumObs = new ResizeObserver(drawCum);
+cumObs.observe(cum);
+const cuGot = CU.points.length ? CU.points[CU.points.length - 1][1] : 0, cuGoal = CU.start != null ? D.target_per_day * Math.max(CU.end - CU.start, 60) / 86400 : 0;
+$('cum-title').textContent = CU.start != null ? `${fmt(cuGot)} accepted since the logs began (${fmt((CU.end - CU.start) / 3600, 0)} h), against ${fmt(cuGoal)} at 1,000 a day` : 'Accepted ports over time';
+$('cum-note').textContent = 'Teal: accepted ports as they finished. Dashed orange: the 1,000-a-day target from the first task\'s start.';
+if (FAM && O) {
+  const famLeft = FAM.reduce((a, f) => a + f.remaining, 0), famAll = FAM.reduce((a, f) => a + f.typed + f.remaining, 0);
+  const outside = Math.max(O.total - O.typed - famLeft, 0);
+  const parts = [['typed', O.typed, 'var(--o-accepted)', ''], ['left in a typed family', famLeft, '#3A4452', ''], ['not in a typed family yet', outside, '', 'whole-out']];
+  $('whole-title').textContent = `Of ${fmt(O.total)} hand-translated functions, ${fmt(O.typed)} are typed, ${fmt(famLeft)} are left in the ${fmt(FAM.length)} typed families and ${fmt(outside)} are in no typed family yet`;
+  $('whole-note').textContent = `A function belongs to a typed family when its translation file holds a function that family's test suite names (port_tasks.py). The factory only takes functions of a typed family. The families below hold ${fmt(famAll)} functions in all.`;
+  $('whole').innerHTML = parts.filter(p => p[1]).map(([k, n, c, cls]) => `<span class="${cls}" style="flex:${n}${c ? ';background:' + c : ''}" data-tip="${esc(k)}\n${fmt(n)} (${pct(n / O.total)})"></span>`).join('');
+  $('whole-legend').innerHTML = parts.map(([k, n, c, cls]) => `<span><i class="${cls}" style="${c ? 'background:' + c : ''}"></i>${esc(k)} <b>${fmt(n)}</b></span>`).join('');
+} else { $('whole-title').hidden = true; $('whole').hidden = true; }
+if (FAM) {
+  const fmax = Math.max(1, ...FAM.map(f => f.typed + f.remaining));
+  const rows = FAM.slice().sort((a, b) => (b.typed + b.remaining) - (a.typed + a.remaining));
+  const big = rows[0];
+  $('fam-title').textContent = `The ${fmt(FAM.reduce((a, f) => a + f.remaining, 0))} left in typed families, per family${big ? ' · ' + big.family + ' has the most' : ''}`;
+  $('fam').innerHTML = rows.map(f => { const acc = Math.min(f.accepted || 0, f.remaining), rest = f.remaining - acc; return `<div class="r"><span>${esc(f.family)}</span><span class="bar" style="width:${100 * (f.typed + f.remaining) / fmax}%" data-tip="${esc(f.family)}\n${fmt(f.typed)} typed\n${fmt(acc)} accepted, not merged\n${fmt(rest)} remaining">${f.typed ? `<span style="flex:${f.typed};background:var(--o-accepted)"></span>` : ''}${acc ? `<span style="flex:${acc};background:var(--pending)"></span>` : ''}${rest ? `<span style="flex:${rest};background:var(--rest)"></span>` : ''}</span><span class="n">${fmt(f.typed)} / ${fmt(f.typed + f.remaining)}</span></div>`; }).join('');
+} else $('fam').innerHTML = '<div class="empty">The checkout could not be counted (port_tasks.py).</div>';
+const BL = D.blocks || {rows: [], counts: {}, states: []};
+const tried = Object.values(BL.counts).reduce((a, b) => a + b, 0);
+$('bl-title').textContent = tried ? `${fmt(tried)} functions tried: ${fmt(BL.counts.accepted)} accepted, ${fmt(tried - (BL.counts.accepted || 0) - (BL.counts['in-flight'] || 0) - (BL.counts.queued || 0))} need fixing` : 'Every function the factory tried';
+$('bl-legend').innerHTML = legendOf(BL.states.filter(k => BL.counts[k]), BL.counts);
+$('blocks').innerHTML = BL.rows.map(r => `<div class="r"><span>${esc(r.family)}</span><span class="cells">${r.cells.map(c => `<span class="s-${esc(c.s)}" style="background-color:${color(c.s)}" data-tip="Port ${esc(fnText(c.nm, c.a))} · ${esc(r.family)}\n${esc(NAMES[c.s])}${c.r ? ' · ' + esc(c.r) : ''}${c.m ? '\n' + esc(c.m) + ', ' + plural(c.n, 'judged attempt', 'judged attempts') : ''}"></span>`).join('')}</span><span class="n">${fmt(r.cells.length)}</span></div>`).join('') || '<div class="empty">No function tried yet.</div>';
+
+// ---------- slots
+$('sl-title').innerHTML = `<b>${plural(S.active || 0, 'slot', 'slots')}</b> running, ${plural(S.tasks.filter(t => t.stage === 'queued').length, 'task', 'tasks')} queued, across ${plural(S.workers.length, 'worker', 'workers')}`;
+$('workers').innerHTML = S.workers.length ? `<table><thead><tr><th>Worker</th><th>State</th><th class="n">Model runs</th><th class="n">Verifies</th><th class="n">Estimate</th><th class="n">Status written</th></tr></thead><tbody>${S.workers.map(w => `<tr class="${w.running ? '' : 'mark'}"><td>${esc(w.label)} <span class="sub mono">pid ${esc(w.pid)}</span></td><td>${w.running ? (w.halted ? '<span class="tag">halted</span> ' + esc(w.halted) : '<span class="tag verify">running</span>') : '<span class="tag allow">stopped</span>'}</td><td class="n">${fmt(w.modelling)}</td><td class="n">${fmt(w.verifying)} of ${fmt(w.verify_slots)}</td><td class="n">${fmt(w.loop_gb, 1)} of ${fmt(w.budget_gb)} GB</td><td class="n">${w.updated ? esc(hm(w.updated)) : '–'}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No live status: a worker writes WORK/status.json while it runs.</div>';
+$('sl-note').textContent = `A row is marked past ${dur(D.long_task)}. A route in italics is the pool's first healthy entry until the pool answers. RAM: the slot's processes plus the containers mounting it.`;
+const ram = t => t.rss_gb == null ? '–' : fmt(t.rss_gb + (t.containers_gb || 0), 1) + ' GB';
+$('slots').innerHTML = S.tasks.length ? `<table><thead><tr><th>Task</th><th>Stage</th><th>Model · client</th><th class="n">Elapsed</th><th class="n">In stage</th><th class="n">RAM</th></tr></thead><tbody>${S.tasks.map(t => `<tr class="${t.long ? 'mark' : ''}"><td>${taskLine(t)}</td><td><span class="tag ${esc(t.stage)}">${esc((t.stage || '').replace('-', ' '))}</span></td><td class="${t.route_known === false ? 'guess' : ''}">${esc(t.model || '–')}${t.client ? ' <span class="sub">· ' + esc(t.client) + '</span>' : ''}</td><td class="n">${dur(t.age)}</td><td class="n">${dur(t.stage_age)}</td><td class="n" data-tip="processes ${fmt(t.rss_gb, 2)} GB\ncontainers ${fmt(t.containers_gb, 2)} GB">${ram(t)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No task in flight.</div>';
+const M = D.ram || {};
+$('mem-title').textContent = M.total_gb ? `${fmt(M.available_gb, 1)} GB free; the loop estimates ${fmt(M.loop_gb, 1)} of its ${fmt(M.budget_gb)} GB` : 'Memory';
+$('mem-note').textContent = D.live ? 'Machine memory from /proc/meminfo. The loop counts 1.8 GB per model run and 8.5 GB per verify against its budget.' : 'Built without live readings (--no-live): memory is not measured.';
+$('ram').innerHTML = (M.total_gb ? meter('Machine used, GB', Math.round(M.used_gb), Math.round(M.total_gb), `${fmt(M.available_gb, 1)} GB available`, M.available_gb < 6) : '<div class="empty">Machine memory not read.</div>')
+  + meter("Loop's estimate, GB", M.loop_gb || 0, M.budget_gb || 40, 'model runs and verifies going on now', (M.loop_gb || 0) > (M.budget_gb || 40));
+$('cont').innerHTML = (M.containers || []).length ? `<table><thead><tr><th>Container</th><th>Slot</th><th class="n">Memory</th></tr></thead><tbody>${M.containers.map(c => `<tr><td class="mono">${esc(c.name)}</td><td>${esc(c.slot || 'none')}</td><td class="n">${fmt(c.gb, 1)} GB</td></tr>`).join('')}</tbody></table><p class="note">Not mapped to a slot: ${fmt(M.unmapped_gb, 1)} GB</p>` : `<div class="empty">No container measured${M.docker_note ? ': ' + esc(M.docker_note) : ''}.</div>`;
+
+// ---------- models
+const bestRoute = MS.slice().sort((a, b) => (b.resolved || 0) - (a.resolved || 0))[0];
+$('md-title').innerHTML = bestRoute && bestRoute.resolved ? `<b>${esc(bestRoute.route)}</b> resolved the most: ${fmt(bestRoute.resolved)} functions, ${fmt(bestRoute.resolved_per_hour, 1)} an hour` : 'No route has resolved a function yet.';
+$('md-note').textContent = 'Each route\'s resolved functions per hour of its attempts\' time against the dollars one resolved function cost, failed attempts included. Lower right is faster and cheaper.';
+let basis = MS.some(r => r.resolved > 0 && r.per_resolved_estimated != null) || !MS.some(r => r.resolved > 0 && r.per_resolved_reported != null) ? 'estimated' : 'reported';
+const sc = $('scatter');
+const measure = document.createElement('canvas').getContext('2d');
+function drawScatter() {
+  const W = sc.clientWidth, Hh = sc.clientHeight;
+  if (!W) return;
+  const key = basis === 'estimated' ? 'per_resolved_estimated' : 'per_resolved_reported';
+  $('sc-unit').textContent = `$ per resolved function (${basis === 'estimated' ? 'list price' : 'reported'}) · resolved per hour`;
+  const pts = MS.filter(r => r.resolved > 0 && r.resolved_per_hour != null && r[key] != null);
+  const left = MS.filter(r => !pts.includes(r));
+  $('unplotted').textContent = left.length ? 'Not plotted: ' + left.map(r => `${r.route} (${r.resolved ? 'cost unknown' : 'nothing resolved'})`).join(', ') + '.' : '';
+  const m = {l: 54, r: 14, t: 14, b: 36};
+  const xmax = Math.max(1, ...pts.map(p => p.resolved_per_hour)) * 1.15, ymax = Math.max(0.001, ...pts.map(p => p[key])) * 1.25;
+  const x = v => m.l + (W - m.l - m.r) * v / xmax, y = v => m.t + (Hh - m.t - m.b) * (1 - v / ymax);
+  let g = '';
+  ticks(ymax, 4).forEach(v => { g += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="#242B34"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">$${v}</text>`; });
+  ticks(xmax, W < 520 ? 3 : 6).forEach(v => { g += `<text x="${x(v)}" y="${Hh - m.b + 16}" text-anchor="middle">${v}</text>`; });
+  g += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(0)}" y2="${y(0)}" stroke="#465060"/><text x="${(m.l + W - m.r) / 2}" y="${Hh - 2}" text-anchor="middle">resolved per hour</text>`;
+  const narrow = W < 640, names = [];  // on a phone the points carry numbers and a key below names them
+  const dots = pts.map(p => [x(p.resolved_per_hour), y(p[key])]);
+  const tip = p => `${esc(p.route)}\n${fmt(p.resolved_per_hour, 2)} resolved an hour\n${usd(p[key])} per resolved function\n${fmt(p.resolved)} resolved in ${fmt(p.attempts)} attempts`;
+  measure.font = `700 11.5px ${getComputedStyle(document.body).fontFamily}`;
+  // every label is a box that may not cover another label or any dot; it takes the nearest free spot, with a leader
+  // line when it had to move away from its dot
+  const taken = dots.map(([dx, dy]) => [dx - 9, dy - 9, dx + 9, dy + 9]);
+  const clash = b => b[0] < 2 || b[2] > W - 2 || b[1] < 2 || b[3] > y(0) - 2 || taken.some(t => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1]);
+  let labels = '';
+  pts.forEach((p, i) => {
+    const [px, py] = dots[i];
+    if (narrow) {
+      names.push(p.route);
+      g += `<circle cx="${px}" cy="${py}" r="9" fill="#3DD6C6" stroke="#0F1216" stroke-width="2" data-tip="${tip(p)}"/><text x="${px}" y="${py + 4}" text-anchor="middle" style="fill:#0B1513;font-weight:800;font-size:11px">${names.length}</text>`;
+      return;
+    }
+    g += `<circle cx="${px}" cy="${py}" r="7" fill="#3DD6C6" stroke="#0F1216" stroke-width="2" style="filter:drop-shadow(0 0 6px rgba(61,214,198,.5))" data-tip="${tip(p)}"/>`;
+    const tw = measure.measureText(p.route).width * 1.08 + 6, th = 15;  // the chart's tabular figures run wider
+    let best = null;
+    for (const dy of [-20, 6, -36, 22, -52, 38, -68, 54]) {
+      for (const side of [1, -1]) {
+        const bx = side > 0 ? px + 10 : px - 10 - tw, box = [bx, py + dy, bx + tw, py + dy + th];
+        if (!clash(box)) { best = box; break; }
+      }
+      if (best) break;
+    }
+    best = best || [px + 10, py - 20, px + 10 + tw, py - 5];
+    taken.push(best);
+    // a thin leader from the dot to its label, so a label near another dot is still read as its own
+    labels += `<line x1="${px}" y1="${py}" x2="${best[0] < px ? best[2] : best[0]}" y2="${best[3] - 3}" stroke="#5A6574" stroke-width="1"/>`;
+    labels += `<text class="lab" x="${best[0] + 2}" y="${best[1] + 11.5}">${esc(p.route)}</text>`;
+  });
+  g += labels;
+  if (!pts.length) g += `<text x="${(m.l + W - m.r) / 2}" y="${Hh / 2}" text-anchor="middle">No route has both a resolved function and a known cost on this basis.</text>`;
+  sc.innerHTML = `<svg>${g}</svg>`;
+  $('sc-key').innerHTML = names.map((r, i) => `<li><b>${i + 1}</b> ${esc(r)}</li>`).join('');
+}
+const scObs = new ResizeObserver(drawScatter);
+scObs.observe(sc);
+const setBasis = b => { basis = b; $('basis-est').setAttribute('aria-pressed', b === 'estimated'); $('basis-rep').setAttribute('aria-pressed', b === 'reported'); drawScatter(); };
+setBasis(basis);
+$('basis-est').addEventListener('click', () => setBasis('estimated'));
+$('basis-rep').addEventListener('click', () => setBasis('reported'));
+const MOUT = OUT;
+$('md-legend').innerHTML = legendOf(MOUT);
+$('models').innerHTML = MS.length ? `<table><thead><tr><th>Route</th><th style="width:13%">Tries by outcome</th><th class="n">Tries</th><th class="n">Success</th><th class="n">Median try</th><th class="n">Resolved</th><th class="n">Resolved / h</th><th class="n">Time to resolve</th><th class="n">$ / resolved<div>reported · list</div></th><th class="n">Tokens / resolved<div>in · cached · out</div></th></tr></thead><tbody>${MS.map(r => `<tr><td style="white-space:nowrap">${esc(r.model || r.route)}${r.client ? `<div class="sub">${esc(r.client)}</div>` : ''}</td><td><div class="stack" data-tip="${esc(r.route)}\n${MOUT.map(k => NAMES[k] + ': ' + (r.outcomes[k] || 0)).join('\n')}">${MOUT.filter(k => r.outcomes[k]).map(k => `<span style="flex:${r.outcomes[k]};background:${color(k)}"></span>`).join('')}</div></td><td class="n">${fmt(r.tries)}</td><td class="n">${pct(r.success)}</td><td class="n">${dur(r.median_seconds)}</td><td class="n">${fmt(r.resolved)}</td><td class="n">${fmt(r.resolved_per_hour, 2)}</td><td class="n">${dur(r.mean_resolve_seconds)}</td><td class="n">${usd(r.per_resolved_reported)}<div class="sub">${usd(r.per_resolved_estimated)}</div></td><td class="n">${r.tokens_per_resolved ? tok(r.tokens_per_resolved.total) + `<div class="sub">${[r.tokens_per_resolved.input, r.tokens_per_resolved.cached, r.tokens_per_resolved.output].map(tok).join(' · ')}</div>` : r.resolved ? 'unknown' : '–'}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No tries in the logs.</div>';
+const HL = D.health || [], parked = HL.filter(h => h.parked);
+$('hl-title').textContent = HL.length ? `Pool health: ${fmt(parked.length)} of ${plural(HL.length, 'route', 'routes')} parked` : 'Pool health';
+$('health').innerHTML = HL.length ? `<table><thead><tr><th>Route</th><th>State</th><th class="n">Strikes</th><th>Reason</th><th>Table</th></tr></thead><tbody>${HL.map(h => `<tr class="${h.parked ? 'mark' : ''}"><td>${esc(h.route)}</td><td style="white-space:nowrap">${h.parked ? '<span class="tag allow">parked</span> until ' + esc(hm(h.until)) : '<span class="tag verify">back</span> since ' + esc(hm(h.until))}<div class="sub">${esc(h.class)}</div></td><td class="n">${fmt(h.strikes)}</td><td style="overflow-wrap:anywhere;font-size:.82rem;color:var(--muted)">${esc(h.reason)}</td><td>${esc(h.source)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No pool health table found.</div>';
+
+// ---------- cost
+const per = C.per_accepted || {};
+$('ct-title').innerHTML = `<b>${atLeast(C.total?.reported, C.total?.reported_known)}</b> reported, <b>${atLeast(C.total?.estimated, C.total?.estimated_known)}</b> at list price, <b>${atLeast(per.reported, per.reported_known)}</b> per accepted function`;
+$('cfigs').innerHTML = [
+  kpi('', 'reported', atLeast(C.total?.reported, C.total?.reported_known), chip(`${plural(C.total?.runs || 0, 'run', 'runs')}${unknownNote(C.total?.unknown_reported)}`), true),
+  kpi('', 'at list price', atLeast(C.total?.estimated, C.total?.estimated_known), chip(`estimate${unknownNote(C.total?.unknown_estimate)}`, 'info')),
+  kpi('', 'per accepted function', atLeast(per.reported, per.reported_known), chip(`list ${atLeast(per.estimated, per.estimated_known)}`) + chip(`${fmt(per.accepted)} accepted`)),
+  kpi('', 'allowance routes, list price', atLeast(C.allowance?.estimated, C.allowance?.estimated_known), chip(plural(C.allowance?.runs || 0, 'run', 'runs'), 'bad')),
+  kpi('', 'reviews', atLeast(C.reviews?.reported, C.reviews?.reported_known), chip(`${plural(C.reviews?.runs || 0, 'run', 'runs')} · list ${atLeast(C.reviews?.estimated, C.reviews?.estimated_known)}`)),
+].join('');
+const days = C.days || [], dmax = Math.max(1e-9, ...days.map(d => Math.max(d.reported_known || 0, d.estimated_known || 0)));
+$('cdays').innerHTML = days.length ? `<table><thead><tr><th>Day</th><th style="width:28%">Reported · list price</th><th class="n">Runs</th><th class="n">Accepted</th><th class="n">Reported</th><th class="n">List price</th><th class="n">Per accepted<div>reported · list</div></th></tr></thead><tbody>${days.map(d => `<tr><td style="white-space:nowrap">${esc(d.day)}</td><td><div class="hbar" style="width:${100 * (d.reported_known || 0) / dmax}%"></div><div class="hbar est" style="width:${100 * (d.estimated_known || 0) / dmax}%"></div></td><td class="n">${fmt(d.runs)}</td><td class="n">${fmt(d.accepted)}</td><td class="n">${atLeast(d.reported, d.reported_known)}</td><td class="n">${atLeast(d.estimated, d.estimated_known)}</td><td class="n">${atLeast(d.per_accepted_reported, d.per_accepted_reported_known)}<div class="sub">${atLeast(d.per_accepted_estimated, d.per_accepted_estimated_known)}</div></td></tr>`).join('')}</tbody></table><p class="note">Solid bar: reported. Outline: list price.</p>` : '<div class="empty">No runs recorded.</div>';
+$('croutes').innerHTML = (C.routes || []).length ? `<table><thead><tr><th>Model</th><th>Client</th><th>Class</th><th class="n">Runs</th><th class="n">Reported</th><th class="n">List price</th><th class="n">Without tokens</th></tr></thead><tbody>${C.routes.map(r => `<tr><td>${esc(r.model)}</td><td>${esc(r.client || '?')}${r.allowance ? ' <span class="tag allow">allowance</span>' : ''}</td><td>${esc(r.cost_class || 'unknown')}</td><td class="n">${fmt(r.runs)}</td><td class="n">${atLeast(r.reported, r.reported_known)}</td><td class="n">${atLeast(r.estimated, r.estimated_known)}</td><td class="n">${fmt(r.unknown_estimate)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No runs recorded.</div>';
+
+// ---------- runs
+const F = D.failures || {};
+const totals = Object.fromEntries(OUT.map(k => [k, (F[k] || []).reduce((a, b) => a + b, 0)]));
+const all = OUT.reduce((a, k) => a + totals[k], 0);
+const worst = OUT.filter(k => k !== 'accepted').sort((a, b) => totals[b] - totals[a])[0];
+$('rn-title').innerHTML = all ? `<b>${fmt(all)}</b> attempts in the last 24 hours: ${pct(totals.accepted / all)} accepted, most failures <b>${NAMES[worst]}</b> (${fmt(totals[worst])})` : 'No attempt in these hours.';
+$('rn-note').textContent = `Every attempt by the hour it ended, over the 24 hours up to ${new Date(end * 1000).toLocaleString([], {weekday: 'short', hour: '2-digit', minute: '2-digit'})}; older logs rebuild the time from the stage times.`;
+$('rn-legend').innerHTML = legendOf(OUT, totals);
+const fmax = Math.max(1, ...H.map((_, i) => OUT.reduce((s2, k) => s2 + (F[k]?.[i] || 0), 0)));
+$('fails').innerHTML = H.map((h, i) => `<div class="c" data-tip="${esc(hm(h))}–${esc(hm(h + 3600))}\n${OUT.map(k => NAMES[k] + ': ' + (F[k]?.[i] || 0)).join('\n')}">${OUT.filter(k => F[k]?.[i]).map(k => `<span style="height:${100 * F[k][i] / fmax}%;background:${color(k)}"></span>`).join('')}</div>`).join('');
+$('failaxis').innerHTML = H.map((h, i) => `<span>${i % 3 === 0 ? esc(hm(h)) : ''}</span>`).join('');
+drawRace(H.length);
+const B = D.bench || [];
+$('bench-sec').hidden = !B.length;
+$('bench').innerHTML = `<table><thead><tr><th>Run</th><th class="n">Correct</th><th class="n">Rate</th><th class="n">95% range</th><th class="n">Accepted / h</th><th class="n">Attempted / h</th><th class="n">Tasks at once</th><th>Prompt</th></tr></thead><tbody>${B.map(b => `<tr><td>${esc(b.label)}<div class="sub">${esc(b.log)}</div></td><td class="n">${fmt(b.correct)} of ${fmt(b.attempted)}</td><td class="n">${pct(b.correct_rate)}</td><td class="n">${pct(b.correct_low)}–${pct(b.correct_high)}</td><td class="n">${fmt(b.functions_per_hour, 1)}</td><td class="n">${fmt(b.attempted_per_hour, 1)}</td><td class="n">${fmt(b.n_impl)}</td><td class="mono">${esc(b.prompt)}</td></tr>`).join('')}</tbody></table>`;
+
+$('foot').innerHTML = `${D.sample ? '<span class="sample">Sample data</span> ' : ''}<span>Built ${esc(new Date(D.generated * 1000).toLocaleString())} by scripts/fork/factory_dashboard.py from ${(D.sources || []).map(s => `${esc(s.label)} (${fmt(s.records)} tasks${s.ledger ? ', ' + fmt(s.ledger) + ' cost lines' : ''}${s.status ? ', live status' : ''})`).join(', ') || 'no work directory'}.</span>`;
+
+// every table stacks into labelled rows on a phone
+document.querySelectorAll('table').forEach(t => {
+  t.classList.add('stack-t');
+  const heads = [...t.querySelectorAll('thead th')].map(th => th.firstChild?.textContent?.trim() || '');
+  t.querySelectorAll('tbody tr').forEach(tr => [...tr.children].forEach((td, i) => { if (!td.dataset.l) td.dataset.l = heads[i] || ''; }));
+});
+
+// ---------- pages
+const PAGES = ['overview', 'progress', 'slots', 'models', 'cost', 'runs'];
+function route() {
+  const name = PAGES.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
+  document.querySelectorAll('[data-page]').forEach(el => { el.hidden = el.dataset.page !== name; });
+  document.querySelectorAll('.tchip').forEach(a => { if (a.getAttribute('href') === '#' + name) { a.setAttribute('aria-current', 'page'); const nav = a.parentElement; nav.scrollLeft = Math.max(0, a.offsetLeft - nav.offsetLeft - 24); } else a.removeAttribute('aria-current'); });
+  const page = document.querySelector(`[data-page="${name}"]`);
+  page.querySelectorAll('.fill').forEach(el => { el.style.width = '0'; });
+  requestAnimationFrame(() => requestAnimationFrame(() => page.querySelectorAll('.fill').forEach(el => { el.style.width = el.dataset.w + '%'; })));
+  document.title = name === 'overview' ? 'Porting factory' : `${name[0].toUpperCase() + name.slice(1)} · Porting factory`;
+}
+addEventListener('hashchange', () => { route(); scrollTo(0, 0); });
+route();
+
+const tip = $('tip');
+document.addEventListener('mousemove', e => {
+  const el = e.target.closest?.('[data-tip]');
+  if (!el) { tip.hidden = true; return; }
+  tip.textContent = el.getAttribute('data-tip');
+  tip.hidden = false;
+  tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px';
+  tip.style.top = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 8) + 'px';
+});
+}
+</script>
+</body>
+</html>

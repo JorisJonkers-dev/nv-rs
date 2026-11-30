@@ -566,6 +566,55 @@ python3 -I scripts/fork/cost_ledger.py add --ledger WORK/cost-ledger.jsonl --pur
 python3 -I scripts/fork/cost_ledger.py summary --ledger WORK/cost-ledger.jsonl
 ```
 
+### The progress page
+
+`scripts/fork/factory_dashboard.py` turns the factory's own files into one self-contained HTML page: data as JSON, CSS
+and script inline, no fetch and no external font. It is dark only, like Raul's Toolbox site, and works at phone width.
+
+```sh
+python3 -I scripts/fork/factory_dashboard.py build --work WORK [--work WORK2] [--bench-log LOG] --out page.html
+python3 -I scripts/fork/factory_dashboard.py serve --work WORK --port 8765   # rebuilt per request, reloads every 30 s
+python3 -I scripts/fork/factory_dashboard.py build --demo --out demo.html    # sample data, for showing the page
+```
+
+`--demo` draws the page from a made-up factory instead of files: seeded, so every build is the same. It shows three
+days with a rising rate, three workers with twelve tasks in flight, four routes (pi-free's free DeepSeek, pi-vibe's DeepSeek and GLM, and
+Haiku on the claude allowance) with tokens and costs, parked routes,
+about 150 tried functions in fourteen families, and benchmark rows. It goes through the same aggregation as real data,
+and the navbar and footer mark it "Sample data"; it never reads a work directory. The page takes the look of Raul's
+Toolbox site (its tokens, top bar of chips, raised cards); like that site it is dark only.
+
+The page has six pages behind a navbar (`#overview`, `#progress`, `#slots`, `#models`, `#cost`, `#runs`). Every
+figure, table and chart lives on one page only; the overview links each headline figure to the page with its detail.
+
+| Page | Shows | From |
+| --- | --- | --- |
+| Overview | accepted per hour (last hour, last day) and per day against 42/h and 1000/day; attempted per hour; accepted of attempted; slots running; cost reported. Also the day replay: accepted per hour growing over 30 s, with per-family countdowns of the functions left | worker logs, status files, cost ledger, checkout |
+| Progress | functions native (typed of hand-translated) and today against 1000, as two bars; accepted ports over time against the 1000-a-day line; every family in one chart (typed, accepted by the factory but not merged, remaining); one block per function the factory tried, by state: accepted, model wrong, waiting on a callee, timeout, infra, no model available, in flight, queued | worker logs, status files; `docs/media/fork-progress.json`; `port_tasks.family_progress` |
+| Slots | workers and their loop estimate; each task in flight as a sentence (the function it ports, family, attempt n of N, stage) with its route, elapsed time, time in stage and RAM, marked past 15 min; machine memory and containers by slot | `WORK/status.json`, /proc, `docker stats` |
+| Models | resolved functions per hour against dollars per resolved function (list price or reported), one point per route; one table per route with tries by outcome, success, median try, resolution rate, time to resolve, dollars and tokens per resolved function; pool health | worker logs, price table, health tables |
+| Cost | totals reported and at list price, per accepted function, allowance routes and reviews; per day; per route | cost ledger, else worker-log tries |
+| Runs | attempt outcomes by the hour each attempt ended; the family race (per family and hour, green when every finished port was accepted, red when one was not); benchmark runs | worker logs, benchmark logs |
+
+A function is shown by its name, with its address beside it in small type: the original's name from the engine map
+(`research/engine-map/engine_map.tsv`, such as `Interface::IsInMenuMode`), else the translation's Rust function name,
+else the address alone. Names are looked up when the page is built (cached with the family counts), and only the
+names of functions the page shows go into it. A task in flight reads as one sentence: "Port Interface::IsInMenuMode
+· interface · attempt 2 of 3 · verifying".
+
+A block is "waiting on a callee" when its last judged attempt was rejected with a line naming a function that is not
+translated yet (the family lab's `open function ...: not translated yet`).
+
+Rates are taken over the wall span the window covers, so a factory that started ten minutes ago is not read as idle
+for the rest of the hour. For resolution, an attempt's time (model wait, model run, verify wait, verify) counts for
+the route of its last try: the one that answered, or was refused last. Each try's cost and tokens count for its own
+route, so a route's dollars and tokens per resolved function include its failed tries. The time to resolve a function
+runs from its first attempt to the accepted one, whichever routes ran the earlier attempts. Cost or tokens that any
+try did not report leave the figure unknown, never 0. A slot's RAM is the RSS of the processes whose working
+directory is in the slot's worktree or task directory, plus the containers whose mounts name them (`DOCKER_HOST`,
+else the user's rootless socket). Containers no slot claims are summed apart. `--no-live` skips /proc, docker and
+the workers' pids.
+
 ## The benchmark run
 
 `scripts/fork/bench_run.py` runs the frozen set (`docs/fork/port-benchmark/set.json`) through the worker's own attempt
