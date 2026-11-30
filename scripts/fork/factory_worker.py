@@ -986,6 +986,11 @@ def checked(worker: Worker, check: Callable[[dict[str, str], int], list[str]]) -
     """The preflight of a run: its warnings on stderr; a WorkerError when the setup cannot work."""
     for warning in check(worker.env, worker.verify_slots):
         print(f"factory_worker: warning: {warning}", file=sys.stderr)
+    if worker.config.last_attempt and worker.config.last_pool is not None:
+        try:
+            worker.last_pool()  # a bad pool file fails the run here, not as a silent fall-back on every task
+        except (OSError, ValueError, TypeError) as exc:
+            raise WorkerError(f"--last-attempt-pool {worker.config.last_pool}: {exc}") from exc
 
 
 def last_attempt_options(parser: argparse.ArgumentParser) -> None:

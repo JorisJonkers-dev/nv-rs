@@ -795,6 +795,21 @@ class LastAttempt(Base):
         self.assertEqual(worker.run_model({}, 1)[2], "pool")  # a single attempt is no last attempt to fall back on
         self.assertEqual(haiku.requests, [])
 
+    def test_a_bad_last_pool_file_fails_the_preflight_instead_of_falling_back_on_every_task(self):
+        worker = self.worker(Stand(), None)
+        fw.checked(worker, lambda env, slots: [])  # the default pool is fine
+        for text in ("{not json", "[]", '["x"]'):
+            bad = Path(self.tmp.name) / "bad.json"
+            bad.write_text(text, encoding="utf-8")
+            worker.config.last_pool = bad
+            with self.assertRaisesRegex(fw.WorkerError, "--last-attempt-pool"):
+                fw.checked(worker, lambda env, slots: [])
+        worker.config.last_pool = Path(self.tmp.name) / "missing.json"
+        with self.assertRaises(fw.WorkerError):
+            fw.checked(worker, lambda env, slots: [])
+        worker.config.last_attempt = False  # no last attempt: the file is never read
+        fw.checked(worker, lambda env, slots: [])
+
     def test_a_wrong_answer_from_haiku_is_its_own_attempt_not_a_fallback(self):
         self.config.attempts = 2
         pool, haiku = Model("model-timeout"), Model("model-no-change")

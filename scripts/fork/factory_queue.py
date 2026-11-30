@@ -453,6 +453,7 @@ def verify_next(queue: Queue, runner: Runner = run, hidden: Path | None = None, 
         if verdict["pass"] and not failures and gates:
             coverage_args = [item for address in addresses for item in ("--address", address)]
             coverage_args += ["--all-cases"] if full and addresses else []
+            coverage_args += ["--lab-timeout", str(lab_timeout)] if lab_timeout else []
             failures, stopped = later_gates(queue, attempt, runner, base, coverage_args, lab_timeout)
             if stopped is not None:
                 return stopped

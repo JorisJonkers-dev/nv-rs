@@ -289,7 +289,8 @@ class Verifying(Base):
         script = Script([(0, PASS)])
         fq.verify_next(self.queue, script, control=False, lab_timeout=90)
         cover = next(c for c in script.calls if "--coverage" in c)
-        self.assertEqual(cover[2:], ["fx", "--coverage", "--base", "origin/fork", "--address", "00123450"])
+        self.assertEqual(cover[2:], ["fx", "--coverage", "--base", "origin/fork", "--address", "00123450",
+                                    "--lab-timeout", "90"])
         fuzz = next(c for c in script.calls if c[1].endswith("fuzz_gate.py"))
         self.assertEqual(fuzz[2:], ["check", "fx", "--timeout", "90"])
         self.queue.submit("other", self.worktree, addresses=["00123450"])

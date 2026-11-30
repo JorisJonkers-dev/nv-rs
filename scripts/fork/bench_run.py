@@ -120,7 +120,7 @@ def result_of(record: fw.Record) -> Entry:
             "seconds": float(wall or 0), "started": started if ended is not None else None, "ended": ended,
             "cost": sum(costs), "outcome": record.get("outcome"),
             "clean": record.get("clean"), "classes": [a.get("class") for a in attempts],
-            "gates": [a.get("gate") for a in attempts], "pools": [a.get("pool") for a in attempts]}
+            "failed_gates": [a.get("gate") for a in attempts], "pools": [a.get("pool") for a in attempts]}
 
 
 def prompt_identity(root: Path) -> str:
@@ -181,7 +181,7 @@ def main(argv: list[str] | None = None, out: Any = sys.stdout, env: dict[str, st
             print(f"bench_run: stopped, no row recorded: {worker.halted}", file=sys.stderr)
             return fw.HALTED
         row = pb.record(frozen, [{k: r[k] for k in ("address", "passed", "retries", "seconds", "started", "ended", "cost",
-                                                    "gates", "pools")}
+                                                    "failed_gates", "pools")}
                                  for r in results], args.label, prompt_identity(fw.REPO), args.n_impl)
         log = Path(args.log)
         log.parent.mkdir(parents=True, exist_ok=True)

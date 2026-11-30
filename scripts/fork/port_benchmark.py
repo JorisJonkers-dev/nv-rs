@@ -137,7 +137,7 @@ def summarise(frozen: dict[str, Any], results: list[Entry]) -> dict[str, Any]:
         "correct_low": low, "correct_high": high, **rates(done, len(passed)),
         "cost_per_function": sum(float(r.get("cost") or 0) for r in done) / len(passed) if passed else None,
         "retries_per_success": sum(float(r.get("retries") or 0) for r in done) / len(passed) if passed else None,
-        "gate_failures": tally(r.get("gates") for r in done), "attempt_pools": tally(r.get("pools") for r in done),
+        "gate_failures": tally(r.get("failed_gates") for r in done), "attempt_pools": tally(r.get("pools") for r in done),
     }
 
 

@@ -75,7 +75,7 @@ class Bench(BenchBase):
                          {"address": "00a00010", "passed": True, "retries": 1, "seconds": record["wall"], "cost": 0,
                           "started": record["started"], "ended": record["started"] + record["wall"],
                           "outcome": "accepted", "clean": True, "classes": ["model-wrong", "ok"],
-                          "gates": ["fast", None], "pools": ["pool", "pool"]})
+                          "failed_gates": ["fast", None], "pools": ["pool", "pool"]})
 
     def test_a_function_outside_the_set_is_skipped_and_one_that_cannot_be_blinded_is_infra(self):
         worker = self.bench(Stand(), Model())

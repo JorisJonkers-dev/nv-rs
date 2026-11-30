@@ -81,6 +81,16 @@ class Check(Repo):
         got = fuzz_gate.check(self.root, "fx", Lab((0, "running 0 tests\ntest result: ok. 0 passed; 0 failed\n")))
         self.assertEqual((got["pass"], got["regression_cases"]), (True, 0))
 
+    def test_indented_or_visibility_marked_replay_and_cases_count_as_saved(self):
+        nested = ("mod m {\n    pub fn replay_bytes(_b: &[u8]) {}\n    #[test]\n    fn regression_aaaaaaaaaaaa() {}\n}\n")
+        crate = "pub(crate) fn replay_bytes(_b: &[u8]) {}\n#[test]\npub(crate) fn regression_aaaaaaaaaaaa() {}\n"
+        for text in (nested, crate):
+            self.suite.write_text(text, encoding="utf-8")
+            lab = Lab()
+            got = fuzz_gate.check(self.root, "fx", lab)
+            self.assertEqual((got["pass"], got["regression_cases"], "skipped" in got), (True, 2, False))
+            self.assertTrue([c for c in lab.calls if c[0] != "git"])
+
     def test_nothing_saved_to_replay_passes_without_a_lab_run_and_says_why(self):
         for text, why in ((SUITE, "the suite has no saved regression case"),
                           ("// suite\n" + SAVED, "the suite defines no `pub fn replay_bytes`"), (None, "no differential suite")):

@@ -23,6 +23,7 @@ import argparse
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -32,6 +33,7 @@ FORK = Path(__file__).resolve().parent
 REPO = FORK.parent.parent
 sys.path.insert(0, str(FORK))
 import coverage_report
+import family_lab
 
 FAMILY_NAME = re.compile(r"^[A-Za-z0-9_]+$")
 MARKER = re.compile(r"^\s*// Typed from ([0-9a-fA-F]{8})\b")
@@ -86,14 +88,24 @@ def finding(rule, file, line, message, fix):
     return {"rule": rule, "file": str(file), "line": int(line), "message": message, "fix": fix}
 
 
-def run(argv, cwd):
-    """Run a command; (exit status, combined output). A missing program is status 127."""
+def run(argv, cwd, timeout=None):
+    """Run a command; (exit status, combined output). A missing program is status 127. Past `timeout` seconds its
+    process group is killed and the status is LAB_TIMED_OUT."""
     try:
-        done = subprocess.run([str(a) for a in argv], cwd=str(cwd), text=True, errors="replace",
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+        proc = subprocess.Popen([str(a) for a in argv], cwd=str(cwd), text=True, errors="replace",
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
     except OSError as exc:
         return 127, f"{argv[0]}: {exc}"
-    return done.returncode, done.stdout
+    try:
+        output, _ = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            proc.kill()
+        output, _ = proc.communicate()
+        return LAB_TIMED_OUT, (output or "") + f"\nport_check: killed after {timeout:g}s\n"
+    return proc.returncode, output
 
 
 def code_lines(path):
@@ -580,23 +592,29 @@ def coverage_commands(root, family, packages, out_dir, filters=()):
 
 def case_selection(root, family, addresses, runner):
     """The libtest arguments of the cases of `addresses` and the lab's smoke subset (`family_lab.py cases`, no
-    cargo); none (the whole suite) without addresses, or when the suite cannot be split."""
+    cargo); none (the whole suite) without addresses, or when the suite cannot be split; None when the lab could not
+    say (an error is never read as "the whole suite")."""
     if not addresses:
         return []
     argv = [sys.executable, FORK / "family_lab.py", "cases", family]
     code, output = runner(argv + [item for address in addresses for item in ("--address", address)], root)
     try:
-        shown = json.loads(output[output.find("{"):]) if code == 0 and "{" in output else {}
+        shown = json.loads(output[output.find("{"):]) if code == 0 and "{" in output else None
     except ValueError:
-        shown = {}
-    selected = shown.get("filter") if isinstance(shown, dict) and shown.get("targets") else None
-    return [str(item) for item in selected] if isinstance(selected, list) else []
+        shown = None
+    if not isinstance(shown, dict):
+        return None
+    if not shown.get("targets"):
+        return []
+    selected = shown.get("filter")
+    return [str(item) for item in selected] if isinstance(selected, list) else None
 
 
-def check_coverage(root, family, base, runner, addresses=None):
+def check_coverage(root, family, base, runner, addresses=None, lab_timeout=None):
     """100% of the changed executable lines of crate sources run by a test; no measurement is a failure.
 
-    With `addresses` the lab runs those functions' cases and the smoke subset, as the differential check does."""
+    With `addresses` the lab runs those functions' cases and the smoke subset, as the differential check does.
+    With `lab_timeout`, each cargo step may take that long plus the lab's build allowance."""
     ranges = changed_ranges(root, base, runner)
     if ranges is None:
         return [finding("git", ".", 1, f"cannot diff against {base}", "pass --base with a ref that exists")]
@@ -610,11 +628,20 @@ def check_coverage(root, family, base, runner, addresses=None):
         return from_tool("coverage", code, output, "generate the family's lab crate first", f"crates/engine/tests/typed_{family}.rs")
     packages = touched_packages(root, list(ranges))
     filters = case_selection(root, family, addresses, runner)
+    if filters is None:
+        return [finding("coverage", f"crates/engine/tests/typed_{family}.rs", 1,
+                        "the lab could not select the attempt's cases (family_lab.py cases failed)",
+                        "run `family_lab.py cases` for the family and fix what it reports")]
+    limit = {"timeout": lab_timeout + family_lab.build_timeout()} if lab_timeout else {}
     paths = []
     for steps, lcov in coverage_commands(root, family, packages, out_dir, filters):
         lcov.unlink(missing_ok=True)
         for argv in steps:
-            code, output = runner(argv, root)
+            code, output = runner(argv, root, **limit)
+            if code == LAB_TIMED_OUT and limit:
+                return [finding("lab-timeout", f"crates/engine/tests/typed_{family}.rs", 1,
+                                f"the coverage run passed its limit of {limit['timeout']:g}s",
+                                "make the cases finish: a loop that never ends or a case that waits")]
             if code:
                 return from_tool("coverage", code, output, "make the covered tests pass; coverage needs a green run", "Cargo.toml")
         paths.append(lcov)
@@ -736,7 +763,7 @@ def run_checks(root, family, base, mode, runner, review=None, metadata=None, add
     ]
     if mode == "coverage":  # the coverage gate on its own, after the fast path has passed
         plan = plan[:1] + [("coverage", lambda: check_coverage(root, family, base, runner,
-                                                                None if all_cases else addresses))]
+                                                                None if all_cases else addresses, lab_timeout))]
     elif mode != "static":
         plan += [
             ("verify-sync", lambda: from_result("verify-sync", runner(["bash", FORK / "verify-sync.sh"], root),
@@ -749,7 +776,7 @@ def run_checks(root, family, base, mode, runner, review=None, metadata=None, add
         ]
     if mode == "full":
         plan += [
-            ("coverage", lambda: check_coverage(root, family, base, runner)),
+            ("coverage", lambda: check_coverage(root, family, base, runner, None, lab_timeout)),
             ("quality", lambda: check_quality(root, base, runner)),
             ("review", lambda: check_review(review)),
         ]

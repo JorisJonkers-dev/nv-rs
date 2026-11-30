@@ -173,8 +173,8 @@ class Scoring(unittest.TestCase):
     def test_the_gates_wrong_attempts_failed_and_the_pools_attempts_ran_on_are_counted(self) -> None:
         frozen = self.frozen()
         one, two = frozen["entries"][0]["address"], frozen["entries"][1]["address"]
-        results = [{**result(one), "gates": ["coverage", "fuzz", None], "pools": ["pool", "pool", "last"]},
-                   {**result(two), "gates": ["coverage"], "pools": "not a list"}]
+        results = [{**result(one), "failed_gates": ["coverage", "fuzz", None], "pools": ["pool", "pool", "last"]},
+                   {**result(two), "failed_gates": ["coverage"], "pools": "not a list"}]
         got = pb.summarise(frozen, results)
         self.assertEqual((got["gate_failures"], got["attempt_pools"]), ({"coverage": 2, "fuzz": 1}, {"last": 1, "pool": 2}))
         self.assertEqual(pb.summarise(frozen, [result(one)])["gate_failures"], {})

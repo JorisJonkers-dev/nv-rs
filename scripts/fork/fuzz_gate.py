@@ -45,8 +45,8 @@ FUZZ_NIGHTLY = "nightly-2026-11-01"
 CORPUS_PATH = re.compile(r"(^|/)(corpus|artifacts)/")
 TEST_RESULT = re.compile(r"^test result: (ok|FAILED)\. (\d+) passed; (\d+) failed", re.MULTILINE)
 FAILED_CASE = re.compile(r"^\s*test\s+(\S*regression_\S*)\s+\.\.\.\s+FAILED\b", re.MULTILINE)
-REPLAY = re.compile(r"^pub fn replay_bytes\(", re.MULTILINE)
-SAVED_CASE = re.compile(r"^\s*fn regression_\w*\(", re.MULTILINE)
+REPLAY = re.compile(r"^[ \t]*pub(?:\([a-z]+\))?[ \t]+fn[ \t]+replay_bytes\(", re.MULTILINE)
+SAVED_CASE = re.compile(r"^[ \t]*(?:pub(?:\([a-z]+\))?[ \t]+)?fn[ \t]+regression_\w*\(", re.MULTILINE)
 PANIC_WIDTH = 700  # of a failed case's panic message: the inputs and both sides' results fit
 
 
