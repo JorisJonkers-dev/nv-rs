@@ -3540,17 +3540,6 @@ fn n_00438570() {
 }
 
 #[test]
-fn n_004385a0() {
-    Diff::new(entry!(
-        0x0043_85a0,
-        extra_data::nodes::objects_p3::fn_004385a0(Ptr<_>)
-    ))
-    .node(&[A::This(0x50)])
-    .run()
-    .assert_same();
-}
-
-#[test]
 fn n_004385c0() {
     Diff::new(entry!(
         0x0043_85c0,
@@ -3689,15 +3678,6 @@ fn n_00438940() {
     .max_calls(2000)
     .run()
     .assert_same();
-}
-
-#[test]
-fn n_00438970() {
-    Diff::new(entry!(0x0043_8970, extra_data::nodes::objects_p3::bs_simple_array_dismembered_limb_scalar_deleting_destructor(Ptr<_>, u32) -> Ptr<_>))
-        .node(&[A::This(0x50), A::Flag])
-        .translation_calls_plainly(&[0x004385a0])
-        .run()
-        .assert_same();
 }
 
 #[test]

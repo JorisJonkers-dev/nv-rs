@@ -174,11 +174,8 @@ pub fn fn_00438570(e: &mut Engine, this: Ptr) -> Ptr {
 }
 
 // Typed from 004385a0
-/// The destructor of the `BSSimpleArray<DismemberedLimb *,1024>`: stores the
-/// vtable and clears the array, freeing its buffer (`008454f0(this, 1)`).
 pub fn fn_004385a0(e: &mut Engine, this: Ptr) {
-    e.mem.set_u32(this.addr(), DISMEMBERED_LIMB_ARRAY_VTABLE);
-    e.call(SIMPLE_ARRAY_CLEAR, &args![this, 1u32]);
+    todo!("port 004385a0")
 }
 
 // Typed from 004385c0
