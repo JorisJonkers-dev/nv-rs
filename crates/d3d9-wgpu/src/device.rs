@@ -12623,7 +12623,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         }
         self.last_present = Some(now);
         let source = self
-            .st
+            .out
             .rt
             .first()
             .and_then(Option::as_ref)

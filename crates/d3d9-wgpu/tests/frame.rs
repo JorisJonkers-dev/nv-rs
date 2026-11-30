@@ -984,7 +984,7 @@ fn a_bc7_texture_is_sampled_as_the_block_decodes() {
             }
         }
     }
-    assert_eq!(g.b.device().map(|d| d.wgpu_errors()), Some(0));
+    assert_eq!(g.b.inner.device().map(|d| d.wgpu_errors()), Some(0));
 }
 
 /// Textures and shaders for each stage's own sampler group: a 1 by 1 green texture for vertex
@@ -5679,7 +5679,11 @@ fn a_texture_leak_and_an_absurd_texture_stop_at_the_gpu_budget() {
         made = k + 1;
     }
     assert_eq!(made, 200);
-    let (live, refused) = g.b.device().expect("the device").gpu_budget_for_tests();
+    let (live, refused) =
+        g.b.inner
+            .device()
+            .expect("the device")
+            .gpu_budget_for_tests();
     assert!(
         live <= 40 << 20,
         "live {live} bytes is over the 40 MB budget"
@@ -5701,7 +5705,7 @@ fn a_texture_leak_and_an_absurd_texture_stop_at_the_gpu_budget() {
         format: A8R8G8B8,
         pool: 0,
     });
-    let d = g.b.device().expect("the device");
+    let d = g.b.inner.device().expect("the device");
     assert_eq!(d.gpu_budget_for_tests().1, refused + 1);
     assert_eq!(d.wgpu_errors(), 0);
 }
@@ -7633,7 +7637,7 @@ fn managed_levels_are_read_back_from_the_card_without_a_host_copy() {
         rows: 2,
         data: Data::Bytes(&wide),
     });
-    let (host, on_card) = g.b.device().expect("the device").kept_for_tests();
+    let (host, on_card) = g.b.inner.device().expect("the device").kept_for_tests();
     assert_eq!(on_card, 5, "the DXT1 chain and the A8R8G8B8 level");
     assert_eq!(
         host,
@@ -7672,14 +7676,17 @@ fn managed_levels_are_read_back_from_the_card_without_a_host_copy() {
     changed[..16].copy_from_slice(&[0xAA; 16]);
     assert_eq!(read(&mut g, RGBA_LEVEL, 64), changed, "a short upload");
     assert_eq!(
-        g.b.device().expect("the device").kept_for_tests(),
+        g.b.inner.device().expect("the device").kept_for_tests(),
         (wide.len() as u64 + 64, 4)
     );
     // Destroyed: nothing kept.
     g.run(Cmd::Destroy { object: BC });
     g.run(Cmd::Destroy { object: RGBA });
     g.run(Cmd::Destroy { object: WIDE });
-    assert_eq!(g.b.device().expect("the device").kept_for_tests(), (0, 0));
+    assert_eq!(
+        g.b.inner.device().expect("the device").kept_for_tests(),
+        (0, 0)
+    );
 }
 
 /// Texture uploads past `NV_GPU_UPLOAD_SUBMIT_MB` since the last submit are submitted, so a load
@@ -7720,7 +7727,8 @@ fn texture_uploads_are_submitted_in_parts_and_read_back_whole() {
         });
     }
     assert_eq!(
-        g.b.device()
+        g.b.inner
+            .device()
             .expect("the device")
             .staging_submits_for_tests(),
         5
