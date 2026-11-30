@@ -12,7 +12,7 @@ use super::lists::{LIGHT_LIST, LIGHT_PORTAL_GRAPH, PORTAL_GRAPH, SHADOW_LIGHT_LI
 use super::{node, FAMILY};
 use crate::culling::layout::{BSCullingProcess, NiAVObject, NiNode};
 use crate::lights::{self, scene_frustum, ShadowSceneLight};
-use crate::native::{float_precision, Real};
+use crate::native::{float_precision, Double, Real, Single};
 use crate::{culling, render};
 use engine_core::ptr::Ptr;
 use engine_core::sync_direct::interlocked_increment;
@@ -192,9 +192,9 @@ pub fn pre_on_visible(e: &mut Engine, this: Ptr, culler: u32) {
         e.mem.set_u32(target + 0xc, 0);
     }
     if float_precision() {
-        publish::<f32>(e, t);
+        publish::<Single>(e, t);
     } else {
-        publish::<f64>(e, t);
+        publish::<Double>(e, t);
     }
 }
 

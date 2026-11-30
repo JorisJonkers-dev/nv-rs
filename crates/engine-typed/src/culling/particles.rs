@@ -13,7 +13,7 @@
 
 use super::layout::{NiCullingProcess, NiGeometry};
 use super::FAMILY;
-use crate::native::{float_precision, Real};
+use crate::native::{float_precision, Double, Real, Single};
 use engine_core::ptr::Ptr;
 use engine_core::{args, typed_call, Engine};
 
@@ -110,9 +110,9 @@ pub fn sort(e: &mut Engine, this: Ptr, camera: Ptr) {
     for i in 0..u32::from(active) {
         let vertex = vertices.wrapping_add(i * 12);
         let value = if float {
-            depth::<f32>(e, vertex, direction)
+            depth::<Single>(e, vertex, direction)
         } else {
-            depth::<f64>(e, vertex, direction)
+            depth::<Double>(e, vertex, direction)
         };
         e.mem.set_u32(depths.wrapping_add(i * 4), value);
     }

@@ -13,7 +13,7 @@
 //! and scale (+0x64).
 
 use super::{bip, FAMILY};
-use crate::native::{float_precision, to_float, Real};
+use crate::native::{float_precision, to_float, Double, Real, Single};
 use crate::{crt, slot_target};
 use engine_core::ptr::Ptr;
 use engine_core::x87::x87_quiet_bits;
@@ -144,9 +144,9 @@ pub fn dont_do_update(e: &mut Engine, this: Ptr, time: f32) -> bool {
 /// running thread's precision; each float store rounds as the exe's does.
 pub fn compute_scaled_time(e: &mut Engine, this: Ptr, time: f32) -> f32 {
     if float_precision() {
-        compute_scaled_time_in::<f32>(e, this, time)
+        compute_scaled_time_in::<Single>(e, this, time)
     } else {
-        compute_scaled_time_in::<f64>(e, this, time)
+        compute_scaled_time_in::<Double>(e, this, time)
     }
 }
 

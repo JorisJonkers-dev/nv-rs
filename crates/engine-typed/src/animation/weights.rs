@@ -11,7 +11,7 @@
 //! weight (+8), priority (+0xc) and ease spinner (+0x10).
 
 use super::FAMILY;
-use crate::native::{float_precision, Real};
+use crate::native::{float_precision, Double, Real, Single};
 use core::cmp::Ordering;
 use engine_core::ptr::Ptr;
 use engine_core::{typed_call, Engine};
@@ -207,8 +207,8 @@ pub fn compute_normalized_weights(e: &mut Engine, this: Ptr) {
                 .set_u32(single.wrapping_add(ITEM_NORMALIZED_WEIGHT), ONE);
         }
         2 => typed_call!(FAMILY, 0x00a3_6bd0, compute_for_two(e, this)),
-        _ if float_precision() => compute::<f32>(e, &b),
-        _ => compute::<f64>(e, &b),
+        _ if float_precision() => compute::<Single>(e, &b),
+        _ => compute::<Double>(e, &b),
     }
 }
 
@@ -311,8 +311,8 @@ fn for_two<R: Real>(e: &mut Engine, b: &Blend) {
 pub fn compute_for_two(e: &mut Engine, this: Ptr) {
     let b = Blend { this: this.addr() };
     if float_precision() {
-        for_two::<f32>(e, &b);
+        for_two::<Single>(e, &b);
     } else {
-        for_two::<f64>(e, &b);
+        for_two::<Double>(e, &b);
     }
 }

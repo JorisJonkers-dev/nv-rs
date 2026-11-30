@@ -13,7 +13,7 @@
 
 use super::FAMILY;
 use crate::crt;
-use crate::native::{float_precision, Real};
+use crate::native::{float_precision, Double, Real, Single};
 use engine_core::ptr::Ptr;
 use engine_core::{args, typed_call, Engine};
 
@@ -183,9 +183,9 @@ pub fn normalize(e: &mut Engine, this: Ptr) {
     let at = this.addr();
     let q = [0u32, 4, 8, 0xc].map(|o| e.mem.u32(at.wrapping_add(o)));
     let result = if float_precision() {
-        normalized::<f32>(e, q)
+        normalized::<Single>(e, q)
     } else {
-        normalized::<f64>(e, q)
+        normalized::<Double>(e, q)
     };
     for (i, word) in (0u32..).zip(result) {
         e.mem.set_u32(at.wrapping_add(4 * i), word);
@@ -375,8 +375,8 @@ fn blend<R: Real>(e: &mut Engine, this: u32, time: f32, object: u32, out: u32) -
 pub fn blend_values(e: &mut Engine, this: Ptr, time: f32, object: Ptr, out: Ptr) -> bool {
     let (this, object, out) = (this.addr(), object.addr(), out.addr());
     if float_precision() {
-        blend::<f32>(e, this, time, object, out)
+        blend::<Single>(e, this, time, object, out)
     } else {
-        blend::<f64>(e, this, time, object, out)
+        blend::<Double>(e, this, time, object, out)
     }
 }

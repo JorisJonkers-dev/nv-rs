@@ -8,7 +8,7 @@
 
 use super::search::round;
 use super::NiQuaternion;
-use crate::native::{float_precision, Real};
+use crate::native::{float_precision, Double, Real, Single};
 use engine_core::ptr::{Field, Ptr};
 use engine_core::x87::{x87_load32, x87_quiet_bits, x87_store32};
 use engine_core::Engine;
@@ -97,9 +97,9 @@ fn counter_warp_value<R: Real>(t: R, cos: R) -> R {
 /// words as they came (`cdecl`: the caller drops them).
 pub fn counter_warp(_e: &mut Engine, t: f32, cos: f32) -> f64 {
     if float_precision() {
-        f64::from(counter_warp_value(t, cos))
+        f64::from(counter_warp_value(Single(t), Single(cos)).0)
     } else {
-        counter_warp_value(f64::from(t), f64::from(cos))
+        counter_warp_value(Double(f64::from(t)), Double(f64::from(cos))).0
     }
 }
 
@@ -155,9 +155,9 @@ pub(crate) fn set_words(e: &mut Engine, at: u32, q: [u32; 4]) {
 pub fn fast_normalize(e: &mut Engine, this: Ptr) {
     let q = words(e, this.addr());
     let normalized = if float_precision() {
-        fast_normalized::<f32>(e, q)
+        fast_normalized::<Single>(e, q)
     } else {
-        fast_normalized::<f64>(e, q)
+        fast_normalized::<Double>(e, q)
     };
     set_words(e, this.addr(), normalized);
 }
@@ -186,9 +186,9 @@ pub(crate) fn slerp_value<R: Real>(e: &Engine, t: f32, p: [u32; 4], q: [u32; 4])
 pub(crate) fn slerp_at(e: &mut Engine, this: u32, t: f32, p: u32, q: u32) {
     let (p, q) = (words(e, p), words(e, q));
     let result = if float_precision() {
-        slerp_value::<f32>(e, t, p, q)
+        slerp_value::<Single>(e, t, p, q)
     } else {
-        slerp_value::<f64>(e, t, p, q)
+        slerp_value::<Double>(e, t, p, q)
     };
     set_words(e, this, result);
 }
@@ -208,9 +208,9 @@ pub(crate) fn squad_value<R: Real>(e: &Engine, t: f32, quads: [[u32; 4]; 4]) -> 
 pub(crate) fn squad_of(e: &Engine, t: f32, p: u32, a: u32, b: u32, q: u32) -> [u32; 4] {
     let quads = [p, a, b, q].map(|at| words(e, at));
     if float_precision() {
-        squad_value::<f32>(e, t, quads)
+        squad_value::<Single>(e, t, quads)
     } else {
-        squad_value::<f64>(e, t, quads)
+        squad_value::<Double>(e, t, quads)
     }
 }
 

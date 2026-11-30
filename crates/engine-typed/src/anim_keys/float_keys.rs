@@ -11,7 +11,7 @@
 
 use super::search::{ratio, round, search, LOWEST_TIME};
 use super::Keys;
-use crate::native::{float_precision, Real};
+use crate::native::{float_precision, Double, Real, Single};
 use engine_core::ptr::Ptr;
 use engine_core::{args, Engine};
 
@@ -133,9 +133,9 @@ pub fn gen_interp(
     };
     let size = u32::from(key_size);
     let bits = if float_precision() {
-        value::<f32>(e, time, keys.addr(), key_type, count, &mut last, size)
+        value::<Single>(e, time, keys.addr(), key_type, count, &mut last, size)
     } else {
-        value::<f64>(e, time, keys.addr(), key_type, count, &mut last, size)
+        value::<Double>(e, time, keys.addr(), key_type, count, &mut last, size)
     };
     if !first {
         e.mem.set_u32(last_index.addr(), last);
@@ -148,9 +148,13 @@ pub fn gen_interp(
 /// t) * a`, rounded to a float.
 pub fn lerp(_e: &mut Engine, t: f32, a: f32, b: f32) -> f64 {
     let bits = if float_precision() {
-        lerp_value(t, a, b)
+        lerp_value(Single(t), Single(a), Single(b))
     } else {
-        lerp_value(f64::from(t), f64::from(a), f64::from(b))
+        lerp_value(
+            Double(f64::from(t)),
+            Double(f64::from(a)),
+            Double(f64::from(b)),
+        )
     };
     f64::from(f32::from_bits(bits))
 }
@@ -170,9 +174,10 @@ pub fn hermite(
     end_tangent: f32,
 ) -> f64 {
     let bits = if float_precision() {
-        hermite_value(t, start, start_tangent, end, end_tangent)
+        let w = Single;
+        hermite_value(w(t), w(start), w(start_tangent), w(end), w(end_tangent))
     } else {
-        let w = f64::from;
+        let w = |x: f32| Double(f64::from(x));
         hermite_value(w(t), w(start), w(start_tangent), w(end), w(end_tangent))
     };
     f64::from(f32::from_bits(bits))
@@ -183,9 +188,9 @@ pub fn hermite(
 fn interpolation(e: &mut Engine, function: u32, t: f32, key: Ptr, next: Ptr, result: Ptr) {
     let (t, key, next) = (t.to_bits(), key.addr(), next.addr());
     let value = if float_precision() {
-        interpolate::<f32>(e, function, t, key, next)
+        interpolate::<Single>(e, function, t, key, next)
     } else {
-        interpolate::<f64>(e, function, t, key, next)
+        interpolate::<Double>(e, function, t, key, next)
     };
     if let Some(value) = value {
         e.mem.set_u32(result.addr(), value);

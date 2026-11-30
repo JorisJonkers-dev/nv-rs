@@ -15,7 +15,7 @@
 //! (+0x14).
 
 use crate::anim_keys::{float_keys, pos_keys, rot_keys};
-use crate::native::{float_precision, Real};
+use crate::native::{float_precision, Double, Real, Single};
 use engine_core::ptr::Ptr;
 use engine_core::Engine;
 
@@ -190,9 +190,9 @@ pub fn transform_update(e: &mut Engine, this: Ptr, time: f32, _target: u32, valu
         return !transform_unset(e, t);
     }
     if float_precision() {
-        interpolate_parts::<f32>(e, t, time);
+        interpolate_parts::<Single>(e, t, time);
     } else {
-        interpolate_parts::<f64>(e, t, time);
+        interpolate_parts::<Double>(e, t, time);
     }
     copy_transform(e, t, value.addr());
     if transform_unset(e, t) {
@@ -237,9 +237,9 @@ pub fn float_update(e: &mut Engine, this: Ptr, time: f32, _target: u32, out: Ptr
             let index_at = t.wrapping_add(FLOAT_LAST_INDEX);
             let mut index = if searched { e.mem.u32(index_at) } else { 0 };
             let value = if float_precision() {
-                float_keys::value::<f32>(e, time, keys, key_type, count, &mut index, size)
+                float_keys::value::<Single>(e, time, keys, key_type, count, &mut index, size)
             } else {
-                float_keys::value::<f64>(e, time, keys, key_type, count, &mut index, size)
+                float_keys::value::<Double>(e, time, keys, key_type, count, &mut index, size)
             };
             if searched {
                 e.mem.set_u32(index_at, index);

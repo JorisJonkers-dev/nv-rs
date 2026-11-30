@@ -10,7 +10,7 @@
 //! update time +0x14), single time (+0x20) and its three sums (+0x24, +0x28, +0x2c).
 
 use crate::crt;
-use crate::native::{float_precision, to_float, Real};
+use crate::native::{float_precision, to_float, Double, Real, Single};
 use engine_core::ptr::Ptr;
 use engine_core::typed_call;
 use engine_core::x87::x87_quiet_bits;
@@ -52,9 +52,9 @@ const INVALID_SUM: u32 = 0x0101_5f5c;
 /// running thread's precision, each float store rounded as the exe's.
 pub fn compute_scaled_time(e: &mut Engine, this: Ptr, time: f32, update: bool) -> f32 {
     if float_precision() {
-        compute_scaled_time_in::<f32>(e, this, time, update)
+        compute_scaled_time_in::<Single>(e, this, time, update)
     } else {
-        compute_scaled_time_in::<f64>(e, this, time, update)
+        compute_scaled_time_in::<Double>(e, this, time, update)
     }
 }
 

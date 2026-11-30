@@ -9,7 +9,7 @@
 
 use super::search::{ratio, round, search, LOWEST_TIME};
 use super::Keys;
-use crate::native::{float_precision, Real};
+use crate::native::{float_precision, Double, Real, Single};
 use engine_core::ptr::Ptr;
 use engine_core::{args, Engine};
 
@@ -137,9 +137,9 @@ pub fn gen_interp(
     };
     let size = u32::from(key_size);
     let point = if float_precision() {
-        point::<f32>(e, time, keys.addr(), key_type, count, &mut last, size)
+        point::<Single>(e, time, keys.addr(), key_type, count, &mut last, size)
     } else {
-        point::<f64>(e, time, keys.addr(), key_type, count, &mut last, size)
+        point::<Double>(e, time, keys.addr(), key_type, count, &mut last, size)
     };
     if !first {
         e.mem.set_u32(last_index.addr(), last);
@@ -155,9 +155,9 @@ pub fn gen_interp(
 fn interpolation(e: &mut Engine, function: u32, t: f32, key: Ptr, next: Ptr, result: Ptr) {
     let (t, key, next) = (t.to_bits(), key.addr(), next.addr());
     let point = if float_precision() {
-        interpolate::<f32>(e, function, t, key, next)
+        interpolate::<Single>(e, function, t, key, next)
     } else {
-        interpolate::<f64>(e, function, t, key, next)
+        interpolate::<Double>(e, function, t, key, next)
     };
     for (i, word) in (0u32..).zip(point.into_iter().flatten()) {
         e.mem.set_u32(result.addr().wrapping_add(4 * i), word);

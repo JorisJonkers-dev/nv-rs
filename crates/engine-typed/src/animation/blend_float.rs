@@ -9,7 +9,7 @@
 //! (+0x30).
 
 use super::FAMILY;
-use crate::native::{float_precision, Real};
+use crate::native::{float_precision, Double, Real, Single};
 use engine_core::ptr::Ptr;
 use engine_core::x87::x87_quiet_bits;
 use engine_core::{args, typed_call, Engine};
@@ -112,9 +112,9 @@ pub fn store_single_value(e: &mut Engine, this: Ptr, time: f32, object: Ptr, out
 /// store rounded as the exe's.
 pub fn blend_values(e: &mut Engine, this: Ptr, time: f32, object: Ptr, out: Ptr) -> bool {
     if float_precision() {
-        blend_values_in::<f32>(e, this, time, object, out)
+        blend_values_in::<Single>(e, this, time, object, out)
     } else {
-        blend_values_in::<f64>(e, this, time, object, out)
+        blend_values_in::<Double>(e, this, time, object, out)
     }
 }
 

@@ -12,7 +12,7 @@
 use super::quaternion;
 use super::search::{ratio, search, LOWEST_TIME};
 use super::{Keys, NiQuaternion, FAMILY};
-use crate::native::float_precision;
+use crate::native::{float_precision, Double, Single};
 use engine_core::ptr::Ptr;
 use engine_core::x87::{x87_add, x87_load32, x87_m32, x87_mul, x87_store32};
 use engine_core::{args, typed_call, Engine};
@@ -47,9 +47,9 @@ fn interpolate(e: &mut Engine, function: u32, t: u32, key: u32, next: u32) -> Op
             let q = quaternion::words(e, at(next, 4));
             let time = f32::from_bits(t);
             if float_precision() {
-                quaternion::slerp_value::<f32>(e, time, p, q)
+                quaternion::slerp_value::<Single>(e, time, p, q)
             } else {
-                quaternion::slerp_value::<f64>(e, time, p, q)
+                quaternion::slerp_value::<Double>(e, time, p, q)
             }
         }
         BEZIER => quaternion::squad_of(
@@ -147,9 +147,9 @@ pub(crate) fn rotation(
     let time = f64::from(time);
     let found = search(e, time, keys, count, *last_index);
     let t = if float_precision() {
-        ratio::<f32>(time, &found)
+        ratio::<Single>(time, &found)
     } else {
-        ratio::<f64>(time, &found)
+        ratio::<Double>(time, &found)
     };
     *last_index = found.index;
     interpolated(
