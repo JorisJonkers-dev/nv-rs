@@ -216,10 +216,8 @@ pub(super) fn record_words(e: &mut Engine, record: u32, with_version: bool) -> R
 }
 
 // Typed from 00401280
-/// The name getter of a form that keeps the default (its slot 0x130): the empty string at
-/// `01011584`, the receiver unread.
 pub fn empty_name(_e: &mut Engine, _this: Ptr) -> u32 {
-    EMPTY_STRING
+    todo!("port 00401280")
 }
 
 // Typed from 008d02d0

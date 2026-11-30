@@ -912,18 +912,6 @@ impl InWorld for Diff {
 }
 
 #[test]
-fn answers_without_reading() {
-    Diff::new(entry!(0x0040_1280, base_process::empty_name(Ptr) -> u32))
-        .in_world(&FEW, |w| vec![w.word()])
-        .run()
-        .assert_same();
-    Diff::new(entry!(0x008d_08f0, base_process::weapon_last_pos(Ptr) -> u32))
-        .in_world(&FEW, |w| w.process_and(0))
-        .run()
-        .assert_same();
-}
-
-#[test]
 fn floats() {
     Diff::new(entry!(0x008d_02d0, base_process::last_time_detected(Ptr, u32, u32) -> f32))
         .in_world(&MANY, |w| w.process_and(2))
