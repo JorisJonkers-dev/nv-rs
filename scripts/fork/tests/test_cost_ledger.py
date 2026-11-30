@@ -147,6 +147,12 @@ class Cli(unittest.TestCase):
                 self.assertIsNone(cl.entry("implement", "a", {"model": "deep-flash", "tokens": tokens},
                                            PRICES)["tokens"])
         self.assertEqual(cl.count(7.9), 7)
+        huge = 10 ** 400  # an int too large for a float: kept, never an OverflowError that drops the line
+        self.assertEqual(cl.count(huge), huge)
+        self.assertEqual(cl.tokens_of({"input": huge, "output": 1})["input"], huge)
+        line = cl.entry("implement", "a", {"model": "plain", "tokens": {"input": huge, "output": 1}}, PRICES)
+        self.assertEqual(line["tokens"]["input"], huge)
+        self.assertIsNone(line["estimated_usd"])  # too large to price: unknown
 
     def main(self, *argv):
         out = io.StringIO()

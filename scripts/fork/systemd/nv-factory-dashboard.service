@@ -5,7 +5,7 @@
 #   systemctl --user daemon-reload && systemctl --user enable --now nv-factory-dashboard.service
 [Unit]
 Description=Porting factory: the live progress page on 127.0.0.1:8765
-Documentation=file://%h/Projects/JorisJonkers-dev/nv-rs/docs/fork/PORTING-LOOP.md
+Documentation=https://github.com/JorisJonkers-dev/nv-rs/blob/fork/docs/fork/PORTING-LOOP.md
 StartLimitIntervalSec=3600
 StartLimitBurst=5
 

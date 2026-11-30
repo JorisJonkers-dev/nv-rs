@@ -32,13 +32,22 @@ PRODUCTION = "prod"  # the production factory's directory under the state direct
 NAME = "runs.jsonl"
 
 
+class NoStateDir(ValueError):
+    """Neither NV_FACTORY_STATE nor XDG_STATE_HOME is set and no home directory is known."""
+
+
 def state_dir(env: dict[str, str] | None = None) -> Path:
-    """The factory's state directory (not created here)."""
+    """The factory's state directory (not created here); NoStateDir when there is none to name."""
     values = os.environ if env is None else env
     if values.get("NV_FACTORY_STATE"):
         return Path(values["NV_FACTORY_STATE"]).expanduser()
-    base = values.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
-    return Path(base).expanduser() / "nv-factory"
+    if values.get("XDG_STATE_HOME"):
+        return Path(values["XDG_STATE_HOME"]).expanduser() / "nv-factory"
+    try:
+        home = Path.home()
+    except RuntimeError as exc:  # no HOME and no password entry: a bare container or service
+        raise NoStateDir("no home directory is known: set NV_FACTORY_STATE or XDG_STATE_HOME") from exc
+    return home / ".local" / "state" / "nv-factory"
 
 
 def registry_path(env: dict[str, str] | None = None) -> Path:
@@ -52,15 +61,25 @@ def role_of(kind: str, path: str, source: str, env: dict[str, str] | None = None
         return "benchmark"
     if values.get("NV_FACTORY_ROLE") in ROLES:
         return values["NV_FACTORY_ROLE"]
-    return "production" if Path(path).is_relative_to(state_dir(env) / PRODUCTION) else "trial"
+    try:
+        production = state_dir(env) / PRODUCTION
+    except NoStateDir:
+        return "trial"  # no state directory, so no production directory in it
+    return "production" if Path(path).is_relative_to(production) else "trial"
 
 
-def entries(path: Path) -> list[dict[str, Any]]:
-    """The registry's lines with a known kind and a path; a missing registry is empty, a bad line is skipped."""
+def entries(path: Path, env: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    """The registry's lines with a known kind and a path; a missing registry is empty, a bad line is skipped. A line
+    written before roles gets its role from its source and path, under `env` (default: the process environment)."""
     try:
         text = path.read_text(encoding="utf-8")
     except OSError:
         return []
+    return parse(text, env)
+
+
+def parse(text: str, env: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    """The lines of a registry's text, as `entries` reads them."""
     out: list[dict[str, Any]] = []
     for raw in text.splitlines():
         try:
@@ -71,7 +90,7 @@ def entries(path: Path) -> list[dict[str, Any]]:
             line = cast(dict[str, Any], value)
             if line.get("kind") in KINDS and isinstance(line.get("path"), str) and line["path"]:
                 if line.get("role") not in ROLES:  # a line written before roles: by its source and path
-                    line["role"] = role_of(line["kind"], line["path"], str(line.get("source")), {})
+                    line["role"] = role_of(line["kind"], line["path"], str(line.get("source")), env)
                 out.append(line)
     return out
 
@@ -79,9 +98,11 @@ def entries(path: Path) -> list[dict[str, Any]]:
 def register(kind: str, path: Path, source: str, registry: Path | None = None, at: float | None = None,
              env: dict[str, str] | None = None) -> bool:
     """Add a run location to the registry unless it is there; True when a line was added. Under the registry's lock,
-    so two runs that start together add it once. Any error is said on stderr and never raised."""
-    target = registry or registry_path(env)
+    so two runs that start together add it once: the check reads the registry through the locked handle itself, and
+    the line is written and flushed before the lock is released. Any error is said on stderr and never raised."""
+    target: Path | str = registry or "the run registry"
     try:
+        target = registry or registry_path(env)
         if kind not in KINDS:
             raise ValueError(f"kind is one of {', '.join(KINDS)}, not {kind!r}")
         where = str(Path(path).expanduser().absolute())
@@ -89,7 +110,8 @@ def register(kind: str, path: Path, source: str, registry: Path | None = None, a
         with open(target, "a+", encoding="utf-8") as handle:
             fcntl.flock(handle, fcntl.LOCK_EX)
             try:
-                if any(e["kind"] == kind and e["path"] == where for e in entries(target)):
+                handle.seek(0)
+                if any(e["kind"] == kind and e["path"] == where for e in parse(handle.read(), env)):
                     return False
                 line = {"at": round(time.time() if at is None else at, 3), "kind": kind, "path": where,
                         "source": source, "role": role_of(kind, where, source, env)}

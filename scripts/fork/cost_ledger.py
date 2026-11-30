@@ -73,10 +73,12 @@ def price_for(model: str | None, prices: Prices) -> tuple[str, dict[str, Any]] |
 
 def count(value: Any) -> int | None:
     """A token count, or None when the value is not a finite, non-negative number (an infinite or NaN count is
-    unknown, never an error)."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+    unknown, never an error; a huge integer is kept as it is)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
         return None
-    return int(value)
+    if isinstance(value, float) and not math.isfinite(value):  # isfinite of a huge int would overflow
+        return None
+    return int(value)  # a finite float or any int converts
 
 
 def tokens_of(value: Any) -> Tokens | None:
@@ -124,11 +126,15 @@ def entry(purpose: str, subject: str, run: dict[str, Any], prices: Prices, at: f
     model = run.get("model")
     client = run.get("client")
     cost_class = run.get("cost_class") or None  # never guessed: a run that does not say is unknown
+    try:
+        estimated = estimate(model, run.get("tokens"), prices)
+    except OverflowError:  # a count too large to price: the line is kept, its estimate unknown
+        estimated = None
     line: dict[str, Any] = {
         "at": round(time.time() if at is None else at, 3), "purpose": purpose, "subject": subject,
         "client": client, "model": model, "cost_class": cost_class, "class": run.get("class"),
         "seconds": money(run.get("seconds")), "cost_usd": money(run.get("cost_usd")),
-        "tokens": tokens_of(run.get("tokens")), "estimated_usd": estimate(model, run.get("tokens"), prices),
+        "tokens": tokens_of(run.get("tokens")), "estimated_usd": estimated,
         "price_version": prices.get("version"), "allowance": allowance(client, prices)}
     if attempt is not None:
         line["attempt"] = attempt

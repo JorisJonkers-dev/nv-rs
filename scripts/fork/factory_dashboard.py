@@ -36,6 +36,7 @@ Everything the page needs is inside it: data as JSON, CSS and script inline, no 
 rebuilds it on every request and the page reloads itself every 30 seconds. Pure standard library.
 """
 import argparse
+import html
 import http.server
 import json
 import os
@@ -1122,6 +1123,15 @@ def write_page(path: Path, page: str) -> None:
         temp.unlink(missing_ok=True)
 
 
+def error_page(exc: BaseException) -> str:
+    """The short page `serve` answers with when the page cannot be built; it tries again on the next reload."""
+    reason = html.escape(f"{type(exc).__name__}: {exc}"[:300])
+    return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Porting factory: error</title>'
+            f'<meta http-equiv="refresh" content="{REFRESH}"></head><body style="background:#0F1216;color:#E6EAF0;'
+            'font-family:system-ui,sans-serif;padding:24px"><h1>The progress page could not be built</h1>'
+            f'<p>{reason}</p><p>It is built again on the next reload, in {REFRESH} s.</p></body></html>')
+
+
 def make_server(args: argparse.Namespace) -> http.server.ThreadingHTTPServer:
     """The live page's server: the page rebuilt on every request (the registry read again), reloading itself."""
     cache: dict[str, Any] = {}
@@ -1131,8 +1141,12 @@ def make_server(args: argparse.Namespace) -> http.server.ThreadingHTTPServer:
             if self.path not in ("/", "/index.html"):
                 self.send_error(404)
                 return
-            body = build(args, family_cache=cache, refresh=REFRESH).encode("utf-8")
-            self.send_response(200)
+            try:
+                body, code = build(args, family_cache=cache, refresh=REFRESH).encode("utf-8"), 200
+            except Exception as exc:  # noqa: BLE001 - any failure is a 500 page, never a broken response
+                print(f"factory_dashboard: the page could not be built: {exc!r}", file=sys.stderr)
+                body, code = error_page(exc).encode("utf-8"), 500
+            self.send_response(code)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")

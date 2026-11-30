@@ -171,9 +171,9 @@ def main(argv: list[str] | None = None, out: Any = sys.stdout, env: dict[str, st
                            allow_paid=tuple(args.allow_paid))
         worker = worker_factory(config, frozen, hidden_root(env))
         fw.checked(worker, check)
-        registry = factory_registry.registry_path(env)  # so the progress page finds this run and its rows
-        factory_registry.register("work", work, "bench_run", registry)
-        factory_registry.register("bench-log", Path(args.log), "bench_run", registry)
+        values = dict(os.environ if env is None else env)  # so the progress page finds this run and its rows
+        factory_registry.register("work", work, "bench_run", env=values)
+        factory_registry.register("bench-log", Path(args.log), "bench_run", env=values)
         results = [result_of(r) for r in worker.run_all([{"address": a} for a in chosen])]
         results_path = Path(args.results) if args.results else work / "bench-results.json"
         results_path.parent.mkdir(parents=True, exist_ok=True)

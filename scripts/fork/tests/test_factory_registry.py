@@ -32,6 +32,16 @@ class Location(unittest.TestCase):
         with mock.patch.dict(os.environ, {"NV_FACTORY_STATE": "/from/env"}):
             self.assertEqual(fr.registry_path(), Path("/from/env/runs.jsonl"))
 
+    def test_with_no_home_the_state_directory_must_be_set_and_a_run_never_fails_on_it(self):
+        with mock.patch.object(fr.Path, "home", side_effect=RuntimeError("Could not determine home directory")):
+            with self.assertRaisesRegex(fr.NoStateDir, "set NV_FACTORY_STATE or XDG_STATE_HOME"):
+                fr.state_dir({})
+            self.assertEqual(fr.state_dir({"XDG_STATE_HOME": "/x"}), Path("/x/nv-factory"))
+            self.assertEqual(fr.role_of("work", "/w", "factory_worker", {}), "trial")
+            with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                self.assertFalse(fr.register("work", Path("/w"), "factory_worker", env={}))
+            self.assertIn("factory_registry: the run registry: no home directory is known", err.getvalue())
+
 
 class Roles(unittest.TestCase):
     def test_a_run_is_production_benchmark_or_trial_by_how_it_was_started(self):
@@ -53,6 +63,14 @@ class Roles(unittest.TestCase):
             registry.write_text(json.dumps({"kind": "work", "path": "/w", "source": "bench_run"}) + "\n" +
                                 json.dumps({"kind": "work", "path": "/v", "role": "nonsense"}) + "\n", encoding="utf-8")
             self.assertEqual([e["role"] for e in fr.entries(registry)], ["benchmark", "trial"])
+            # an older worker line takes its role under the real environment: its production directory and its role
+            registry.write_text(json.dumps({"kind": "work", "path": "/s/prod/w", "source": "factory_worker"}) + "\n",
+                                encoding="utf-8")
+            with mock.patch.dict(os.environ, {"NV_FACTORY_STATE": "/s"}):
+                self.assertEqual(fr.entries(registry)[0]["role"], "production")
+            with mock.patch.dict(os.environ, {"NV_FACTORY_STATE": "/elsewhere", "NV_FACTORY_ROLE": "benchmark"}):
+                self.assertEqual(fr.entries(registry)[0]["role"], "benchmark")
+            self.assertEqual(fr.entries(registry, {"NV_FACTORY_STATE": "/t"})[0]["role"], "trial")
 
 
 class Registry(unittest.TestCase):
@@ -80,6 +98,21 @@ class Registry(unittest.TestCase):
             self.addCleanup(os.chdir, HERE)
             fr.register("work", Path("work-a"), "hand", self.registry)
         self.assertEqual(fr.registered(self.registry), ([(self.work, "trial")], []))
+
+    def test_the_check_reads_the_registry_through_the_locked_handle(self):
+        fr.register("work", self.work, "factory_worker", self.registry)
+        locked = []
+        real_flock = fr.fcntl.flock
+
+        def flock(handle, op):
+            locked.append(op)
+            real_flock(handle, op)
+
+        with mock.patch.object(fr.fcntl, "flock", side_effect=flock), \
+                mock.patch.object(fr, "entries", side_effect=AssertionError("a second open of the registry")):
+            self.assertFalse(fr.register("work", self.work, "factory_worker", self.registry))
+            self.assertTrue(fr.register("work", self.root, "factory_worker", self.registry))
+        self.assertEqual(locked, [fr.fcntl.LOCK_EX, fr.fcntl.LOCK_UN] * 2)
 
     def test_two_runs_that_start_together_add_their_shared_location_once(self):
         barrier = threading.Barrier(8)

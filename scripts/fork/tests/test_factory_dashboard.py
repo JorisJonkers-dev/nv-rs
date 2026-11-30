@@ -770,6 +770,18 @@ class Page(unittest.TestCase):
             opener.open(url + "/other", timeout=30)
         self.assertEqual(caught.exception.code, 404)
         caught.exception.close()
+        with mock.patch.object(fd, "build", side_effect=RuntimeError("<checkout> gone")), \
+                mock.patch("sys.stderr", new_callable=io.StringIO) as err, \
+                self.assertRaises(urllib.error.HTTPError) as caught:
+            opener.open(url + "/", timeout=30)
+        body = caught.exception.read().decode("utf-8")
+        caught.exception.close()
+        self.assertEqual(caught.exception.code, 500)  # a whole error page, not a broken response
+        self.assertIn("The progress page could not be built", body)
+        self.assertIn("RuntimeError: &lt;checkout&gt; gone", body)  # escaped
+        self.assertIn('http-equiv="refresh"', body)  # it tries again
+        self.assertIn("could not be built", err.getvalue())
+        self.assertEqual([s["label"] for s in self.page_data(page())["sources"]], ["run"])  # and recovers
 
     def test_the_script_runs_as_a_command(self):
         done = subprocess.run([sys.executable, "-I", str(HERE.parent / "factory_dashboard.py"), "build", "--work",

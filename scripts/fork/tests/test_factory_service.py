@@ -306,6 +306,14 @@ class Units(unittest.TestCase):
         self.assertIn("--repo JorisJonkers-dev/nv-rs", service["ExecStart"])
         self.assertEqual(service["TimeoutStartSec"], "3h")
 
+    def test_no_unit_names_a_home_folder(self) -> None:
+        for path in (FORK / "systemd").iterdir():
+            text = path.read_text(encoding="utf-8")
+            self.assertIsNone(re.search(r"%h/|/home/|~/Projects", text), path.name)
+            for line in text.splitlines():
+                if line.startswith("Documentation="):
+                    self.assertTrue(line.startswith("Documentation=https://github.com/"), path.name)
+
     def test_every_unit_names_its_licence(self) -> None:
         for path in (FORK / "systemd").iterdir():
             self.assertIn("SPDX-License-Identifier: GPL-3.0-only", path.read_text(encoding="utf-8"), path.name)
