@@ -263,47 +263,54 @@ def send_if_connected(stream, message):
 
 def stop_build(proc):
     """Stop a build and everything it started: the wrappers (flock, the memory cap) and the cargo under them run in
-    the build's own process group, and a wrapper does not pass a signal on."""
-    if proc.poll() is not None:
-        return
+    the build's own process group, and a wrapper does not pass a signal on. The group is signalled even when the
+    first wrapper has already exited: what it started may still run (and hold the output pipe). While a member lives
+    the group's id cannot be reused; an empty group is not an error."""
     try:
         if os.name == "nt":
-            proc.terminate()
+            if proc.poll() is None:
+                proc.terminate()
         else:
             os.killpg(proc.pid, signal.SIGTERM)
     except (ProcessLookupError, PermissionError):
         pass
 
 
-def client_gone(fd):
-    """Whether the client's end of the connection is closed: readable, with nothing to read."""
-    probe = socket.socket(fileno=os.dup(fd))
+def client_gone(probe):
+    """Whether the client's end of the connection is closed: readable, with nothing to read. Clients send their one
+    request and never shut down their sending side (`request` closes the whole connection when it is done), so an
+    end of stream means the client has gone."""
     try:
-        return probe.recv(1, socket.MSG_PEEK) == b""
+        return probe.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT) == b""
+    except BlockingIOError:
+        return False  # nothing to read after all
     except OSError:
         return True  # reset by the client
-    finally:
-        probe.close()  # closes the duplicate only
 
 
-def watch_client(conn, proc, poll=1.0):
-    """Stop the build when its client goes, even while the build prints nothing (a test that hangs). The client
-    sends nothing after its request, so its socket turns readable only when it closes. Not on Windows, where a
-    socket cannot be duplicated as a file descriptor: there a build stops at its next line of output, as before."""
+def watch_client(conn, proc, finished, poll=1.0):
+    """Stop the build when its client goes, even while the build prints nothing (a test that hangs), until
+    `finished` is set. The watch works on its own duplicate of the socket, so the connection's descriptor being
+    closed or reused when the build ends never reaches it. Not on Windows, where a build stops at its next line of
+    output, as before."""
     if conn is None or os.name == "nt":
         return
-    fd = conn.fileno()
+    try:
+        probe = conn.dup()
+    except OSError:
+        return  # no descriptor left: the build stops at its next line of output
 
     def watch():
-        while proc.poll() is None:
-            try:
-                readable, _, _ = select.select([fd], [], [], poll)
-            except (OSError, ValueError):
-                return  # the connection was closed under the watch: the build has ended
-            if readable:
-                if client_gone(fd):
+        try:
+            while not finished.is_set():
+                readable, _, _ = select.select([probe], [], [], poll)
+                if readable and client_gone(probe):
                     stop_build(proc)
-                return
+                    return
+                if readable:
+                    finished.wait(poll)  # the client sent something it should not: look again later
+        finally:
+            probe.close()
 
     threading.Thread(target=watch, daemon=True).start()
 
@@ -353,12 +360,16 @@ def handle(stream, req, config, stats, stop, slot_index=0, conn=None):
         proc = subprocess.Popen(config.command(argv, slot_index), cwd=cwd, env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True, errors="replace", bufsize=1, start_new_session=os.name != "nt")
-        watch_client(conn, proc)
-        for line in proc.stdout or ():
-            if not send_if_connected(stream, {"kind": "out", "data": line}):
-                stop_build(proc)  # nobody reads this build any more: free the slot
-                break
-        code = proc.wait()
+        finished = threading.Event()
+        watch_client(conn, proc, finished)
+        try:
+            for line in proc.stdout or ():
+                if not send_if_connected(stream, {"kind": "out", "data": line}):
+                    stop_build(proc)  # nobody reads this build any more: free the slot
+                    break
+            code = proc.wait()
+        finally:
+            finished.set()
     except Exception as exc:
         send_if_connected(stream, {"kind": "out", "data": f"build daemon: {exc}\n"})
     finally:

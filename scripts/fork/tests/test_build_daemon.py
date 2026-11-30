@@ -558,64 +558,64 @@ class BuildDaemon(unittest.TestCase):
         killpg.assert_called_once_with(77, daemon.signal.SIGTERM)  # the build's whole process group
         self.assertNotIn("three\n", [m.get("data") for m in sent])
 
-    def test_the_client_watch_tells_a_closed_connection_and_stops_only_a_running_build(self):
+    def test_the_client_watch_tells_a_closed_connection_from_an_open_one(self):
         import socket
         ours, theirs = socket.socketpair()
+        self.assertFalse(daemon.client_gone(ours))  # open and quiet
         theirs.send(b"x")
-        self.assertFalse(daemon.client_gone(ours.fileno()))  # something to read: still there
+        self.assertFalse(daemon.client_gone(ours))  # something to read: still there
         ours.close()
         theirs.close()
         ours, theirs = socket.socketpair()
         theirs.close()
-        self.assertTrue(daemon.client_gone(ours.fileno()))
+        self.assertTrue(daemon.client_gone(ours))
         ours.close()
-        probe = mock.Mock()
-        probe.recv.side_effect = ConnectionResetError
-        with mock.patch.object(daemon.socket, "socket", return_value=probe), \
-                mock.patch.object(daemon.os, "dup", return_value=-1):
-            self.assertTrue(daemon.client_gone(5))
-        probe.close.assert_called_once()
-        done = mock.Mock(poll=lambda: 0)
-        with mock.patch.object(daemon.os, "killpg") as killpg:
-            daemon.stop_build(done)  # already finished: nothing to stop
-            killpg.assert_not_called()
-            running = mock.Mock(poll=lambda: None, pid=4242)
-            killpg.side_effect = ProcessLookupError
-            daemon.stop_build(running)  # gone in between: not an error
-            killpg.assert_called_once_with(4242, daemon.signal.SIGTERM)
+        reset = mock.Mock()
+        reset.recv.side_effect = ConnectionResetError
+        self.assertTrue(daemon.client_gone(reset))
+
+    def test_a_stop_reaches_the_whole_group_even_after_the_first_wrapper_exited(self):
+        marker = Path(self.tmp.name) / "child-alive"
+        script = ("import subprocess, sys\n"
+                  "subprocess.Popen([sys.executable, '-c', 'import time, pathlib\\n"
+                  f"time.sleep(1.5)\\npathlib.Path({str(marker)!r}).write_text(\\'x\\')'])\n")
+        wrapper = subprocess.Popen([sys.executable, "-c", script], start_new_session=True)
+        wrapper.wait(timeout=10)  # the wrapper is gone, its child still runs in the group
+        daemon.stop_build(wrapper)
+        time.sleep(2.5)
+        self.assertFalse(marker.exists())  # the child was stopped too
+        daemon.stop_build(wrapper)  # an empty group: not an error
+        with mock.patch.object(daemon.os, "killpg", side_effect=PermissionError):
+            daemon.stop_build(wrapper)
+        running = mock.Mock(poll=lambda: None)
         with mock.patch.object(daemon.os, "name", "nt"):
             daemon.stop_build(running)
             running.terminate.assert_called_once()
-            daemon.watch_client(mock.Mock(), running)  # no watch on Windows
-        daemon.watch_client(None, running)  # no socket (status and stop requests): no watch
+            daemon.stop_build(mock.Mock(poll=lambda: 0))  # ended: nothing to stop
+            daemon.watch_client(mock.Mock(), running, threading.Event())  # no watch on Windows
+        daemon.watch_client(None, running, threading.Event())  # no socket (status and stop requests): no watch
+        gone = mock.Mock()
+        gone.dup.side_effect = OSError("no descriptors")
+        daemon.watch_client(gone, running, threading.Event())  # no duplicate: no watch
 
     def test_the_watch_stops_the_build_when_its_client_goes_and_ends_with_the_build(self):
         import socket
         ours, theirs = socket.socketpair()
         build = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
         self.addCleanup(build.kill)
-        daemon.watch_client(ours, build, poll=0.05)
+        daemon.watch_client(ours, build, threading.Event(), poll=0.05)
         time.sleep(0.2)
+        ours.close()  # the daemon's own end goes when the build ends; the watch has its own duplicate
         theirs.close()
         build.wait(timeout=10)  # the watch stopped it, long before its 30 s
-        ours.close()
         quiet, other = socket.socketpair()
-        other.send(b"x")  # readable, not closed: the watch ends without stopping anything
-        finished = mock.Mock(pid=1)
-        polls = iter([None, None])
-        finished.poll = lambda: next(polls, 0)
+        other.send(b"x")  # readable, not closed: the watch keeps looking and stops nothing
+        finished = threading.Event()
         with mock.patch.object(daemon, "stop_build") as stop:
-            daemon.watch_client(quiet, finished, poll=0.05)
+            daemon.watch_client(quiet, mock.Mock(), finished, poll=0.05)
             time.sleep(0.3)
-            stop.assert_not_called()
-        with mock.patch.object(daemon.select, "select", side_effect=ValueError("closed")), \
-                mock.patch.object(daemon, "stop_build") as stop:
-            daemon.watch_client(quiet, mock.Mock(poll=lambda: None, pid=1), poll=0.05)
+            finished.set()
             time.sleep(0.2)
-            stop.assert_not_called()
-        with mock.patch.object(daemon, "stop_build") as stop:
-            daemon.watch_client(quiet, mock.Mock(poll=lambda: 0, pid=1), poll=0.05)  # already ended: no watch
-            time.sleep(0.1)
             stop.assert_not_called()
         quiet.close()
         other.close()
