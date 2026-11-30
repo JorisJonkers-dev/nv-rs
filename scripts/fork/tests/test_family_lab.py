@@ -236,6 +236,34 @@ class FamilyLab(unittest.TestCase):
                     (out / "tests" / name).read_text(encoding="utf-8"),
                 )
 
+    def test_a_table_read_with_include_str_from_another_crate_reaches_the_generated_crate(self):
+        # Regression: typed_interface reads ../../engine-core/data/overridable.tsv with include_str!, which the
+        # lab crate never copied, so every build of the family failed with "couldn't read".
+        source = TESTS / "typed_interface.rs"
+        name = "../../engine-core/data/overridable.tsv"
+        self.assertIn(name, family_lab.INCLUDE.findall(source.read_text(encoding="utf-8")))
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "lab"
+            family_lab.generate(source, out)
+            suite = (out / "tests" / source.name).read_text(encoding="utf-8")
+            self.assertNotIn(f'"{name}"', suite)
+            self.assertIn('include_str!("included/crates/engine-core/data/overridable.tsv")', suite)
+            copied = out / "tests" / "included" / "crates" / "engine-core" / "data" / "overridable.tsv"
+            self.assertEqual((source.parent / name).read_bytes(), copied.read_bytes())
+            self.assertFalse((Path(tmp) / "engine-core").exists())  # nothing lands outside the lab crate
+
+    def test_an_include_outside_the_repository_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            outside = Path(tmp) / "t.tsv"
+            outside.write_text("x", encoding="utf-8")
+            suite = TESTS / "typed_interface.rs"
+            fake = Path(tmp) / "a" / "b" / "typed_interface.rs"
+            fake.parent.mkdir(parents=True)
+            fake.write_text(suite.read_text(encoding="utf-8").replace(
+                "../../engine-core/data/overridable.tsv", "../../t.tsv"), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "outside the repository"):
+                family_lab.generate(fake, Path(tmp) / "lab")
+
     def test_a_helper_module_beside_the_suite_reaches_the_generated_crate(self):
         source = TESTS / "typed_lights.rs"
         names = family_lab.MODULE_PATH.findall(source.read_text(encoding="utf-8"))

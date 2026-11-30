@@ -56,7 +56,8 @@ TYPED_CALL = re.compile(r"typed_call!\(\s*[A-Za-z_][A-Za-z0-9_:]*\s*,\s*(0x[0-9a
 CONST = re.compile(r"const\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*u32\s*=\s*0x([0-9a-fA-F_]+)")
 FN = re.compile(r"^\s*(?:pub\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(", re.MULTILINE)
 FN_NAME = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(")
-INCLUDE = re.compile(r'include!\(\s*"([^"]+)"')
+# `include!`, `include_str!` and `include_bytes!` of a file, beside the suite or elsewhere in the repository.
+INCLUDE = re.compile(r'include(?:_str|_bytes)?!\(\s*"([^"]+)"')
 # A suite's helper module beside it: `#[path = "typed_lights/scene_node.rs"] mod scene_node;`.
 MODULE_PATH = re.compile(r'#\[path\s*=\s*"([^"]+)"\s*\]')
 CRATE = re.compile(r"crates/(engine-[^/]+)/")
@@ -334,20 +335,30 @@ def generate(path, out):
     target = out / "tests" / path.name
     manifest_path = out / "Cargo.toml"
     # The workspace's lock file pins the versions the crates build with; the lab crate has none of its own.
-    files = [(target, text), (manifest_path, manifest(family, parts, out)),
-             (out / "Cargo.lock", (REPO / "Cargo.lock").read_text(encoding="utf-8"))]
-    # A suite can include a table beside it; the generated crate needs the same file.
-    for name in INCLUDE.findall(text) + MODULE_PATH.findall(text):
+    files = [(manifest_path, manifest(family, parts, out).encode()),
+             (out / "Cargo.lock", (REPO / "Cargo.lock").read_bytes())]
+    # A suite can include a table beside it or elsewhere in the repository; the generated crate needs the same
+    # file. One reached through `..` (`../../engine-core/data/x.tsv`) would land outside the lab crate, so it is
+    # copied under tests/included/ at its repository path and the suite's literal points there.
+    for name in dict.fromkeys(INCLUDE.findall(text) + MODULE_PATH.findall(text)):
         included = path.parent / name
         if not included.is_file():
-            raise ValueError(f"{path.name} includes {name!r}, which is not beside it")
-        dest = out / "tests" / name
+            raise ValueError(f"{path.name} includes {name!r}, which does not exist")
+        local = name
+        if ".." in Path(name).parts:
+            try:
+                local = "included/" + included.resolve().relative_to(REPO.resolve()).as_posix()
+            except ValueError:
+                raise ValueError(f"{path.name} includes {name!r}, which is outside the repository") from None
+            text = text.replace(f'"{name}"', f'"{local}"')
+        dest = out / "tests" / local
         dest.parent.mkdir(parents=True, exist_ok=True)
-        files.append((dest, included.read_text(encoding="utf-8", errors="replace")))
+        files.append((dest, included.read_bytes()))
+    files.insert(0, (target, text.encode()))
     for file, content in files:
         # Leave the timestamp alone when nothing changed, so a warm run does not rebuild.
-        if not file.exists() or file.read_text(encoding="utf-8") != content:
-            file.write_text(content, encoding="utf-8")
+        if not file.exists() or file.read_bytes() != content:
+            file.write_bytes(content)
     return manifest_path
 
 
