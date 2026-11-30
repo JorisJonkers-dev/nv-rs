@@ -108,7 +108,7 @@ class Classify(unittest.TestCase):
 class HealthTable(Base):
     def test_backoff_doubles_per_strike_up_to_the_cap_and_success_resets(self):
         until = [self.health.park("free/a") - self.clock.now for _ in range(9)]
-        self.assertEqual(until[:4], [300, 600, 1200, 2400])
+        self.assertEqual(until[:4], [300, 600, 1200, 1800])
         self.assertEqual(until[-1], model_pool.BACKOFF_CAP)
         self.health.clear("free/a")
         self.assertEqual(self.health.park("free/a") - self.clock.now, 300)
@@ -116,6 +116,20 @@ class HealthTable(Base):
     def test_a_longer_back_in_hint_wins_and_a_timeout_parks_briefly(self):
         self.assertEqual(self.health.park("free/a", reason="limited; back in 20021s") - self.clock.now, 20021)
         self.assertEqual(self.health.park("free/b", "model-timeout") - self.clock.now, model_pool.TIMEOUT_PARK)
+
+    def test_a_route_parked_without_a_time_is_tried_again_within_the_cap_however_many_strikes(self):
+        reason = ("No deployments available for selected model, Try again in a moment: free limits [limiter refusal, "
+                  "no provider was called]")
+        waits = [self.health.park("free/deepseek", reason=reason) - self.clock.now for _ in range(12)]
+        self.assertEqual(max(waits), model_pool.BACKOFF_CAP)
+        self.assertLessEqual(model_pool.BACKOFF_CAP, 1800)  # the free route is probed again at least every half hour
+
+    def test_every_form_of_a_providers_time_is_followed(self):
+        forms = {"rate limited, try again in 2 minutes": 120, "Retry-After: 90": 90, "retry after 45 seconds": 60,
+                 "quota: try again in 3h": 3 * 3600, "back in 75s": 75, "Try again in 400 sec": 400}
+        for reason, seconds in forms.items():
+            self.assertEqual(self.health.park("free/x", reason=reason) - self.clock.now, seconds, reason)
+        self.assertIsNone(model_pool.back_in("try again in a moment"))
 
     def test_a_short_back_in_hint_is_followed_however_many_strikes(self):
         # the free limiter answers "back in 38s" without calling a provider: hours of doubling parked the whole pool
