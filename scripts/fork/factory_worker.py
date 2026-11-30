@@ -74,14 +74,14 @@ import port_tasks
 import porting_agent
 import verifier
 
-N_IMPL = 6  # tasks in flight: each holds a model slot while its model runs
+N_IMPL = 12  # tasks in flight: twelve model runs and two verifies fit the budget (see the porting loop docs)
 ATTEMPTS = 3
 MODEL_TIMEOUT = 660
 LAB_TIMEOUT = 180
 VERIFY_TIMEOUT = 1200
 UNAVAILABLE_WAITS = 4
 LOOP_BUDGET_GB = 40.0  # what the loop's own model runs and verifies may hold at once
-MODEL_GB = 2.0  # one model run's sandbox (measured: 1.8 GB)
+MODEL_GB = 1.8  # one model run's sandbox (measured: ten took 16.75 GB, about 1.7 GB each)
 VERIFY_PEAK_GB = 8.5  # one verify's container at its peak (measured: up to 8.0 GB, the test build)
 RESERVE_GB = 6.0  # what the machine keeps free whatever the loop's estimate says
 VERIFY_SLOTS_MAX = 6
