@@ -43,6 +43,7 @@ Exit status: 0 done; 1 nothing to do (plan: too few functions; build: the batch 
 2 a usage, git or gh failure; 3 no room in the loop budget within `--budget-wait` seconds.
 """
 import argparse
+import fcntl
 import json
 import os
 import re
@@ -581,38 +582,22 @@ def requeue_rows(dropped: list[Record], tasks: Path) -> list[Record]:
 
 def build(state: Path, repo: Path, worktrees: Path, env: dict[str, str], wait: Callable[[], None], tasks: Path,
           rounds: int = ROUNDS, coverage: bool = True, runner: Runner = sh) -> Record:
-    """Build the planned batch and check it; its record (STATE/batches/NAME.json). One build at a time: a lock
-    file with the pid of the building process (a lock of a dead process is taken over)."""
+    """Build the planned batch and check it; its record (STATE/batches/NAME.json). One build at a time: an flock on
+    STATE/build.lock, held for the whole build and released by the kernel when the process ends, so a build that died
+    leaves no lock behind. The file holds the pid of the build that has it, for the refusal message."""
     lock = state / "build.lock"
     lock.parent.mkdir(parents=True, exist_ok=True)
-    # the lock appears with its pid already in it (written aside, then hard-linked into place), so a reader never
-    # sees an empty lock of a live build
-    mine = lock.with_name(f"build.lock.{os.getpid()}")
-    mine.write_text(str(os.getpid()), encoding="utf-8")
-    try:
-        while True:
-            try:
-                os.link(mine, lock)
-                break
-            except FileExistsError:
-                try:
-                    seen = lock.read_text(encoding="utf-8")
-                    holder = int(seen.strip() or 0)
-                except (OSError, ValueError):
-                    seen, holder = None, 0
-                if alive(holder):
-                    raise BatchError(f"another build is running (pid {holder})") from None
-                try:  # take over only the stale lock just read, not one another build put there since
-                    if lock.read_text(encoding="utf-8") == seen or seen is None:
-                        lock.unlink()
-                except FileNotFoundError:
-                    pass
-    finally:
-        mine.unlink(missing_ok=True)
-    try:
+    with open(lock, "a+", encoding="utf-8") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            handle.seek(0)
+            raise BatchError(f"another build is running (pid {handle.read().strip() or 'unknown'})") from None
+        handle.seek(0)
+        handle.truncate()
+        handle.write(str(os.getpid()))
+        handle.flush()
         return build_batch(state, repo, worktrees, env, wait, tasks, rounds, coverage, runner)
-    finally:
-        lock.unlink(missing_ok=True)
 
 
 def build_batch(state: Path, repo: Path, worktrees: Path, env: dict[str, str], wait: Callable[[], None], tasks: Path,

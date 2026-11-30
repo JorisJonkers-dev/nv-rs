@@ -4,6 +4,7 @@
 Run: python3 -I scripts/fork/tests/test_factory_batch.py
 Real git on temporary repositories with a local bare remote; the gate, the build daemon and gh are stand-ins.
 """
+import fcntl
 import io
 import json
 import os
@@ -397,54 +398,34 @@ class BuildTest(Repo):
         name = fb.read_json(self.state / "plan.json", {})["name"]
         git(self.repo, "worktree", "add", "-q", "-b", f"factory/batches/{name}", str(self.worktrees / f"factory-batch-{name}"))
         self.assertEqual(self.build()["status"], "ready")
-        self.assertFalse((self.state / "build.lock").exists())
+        self.assertTrue(self.unlocked())
+
+    def unlocked(self) -> bool:
+        with open(self.state / "build.lock", "a+", encoding="utf-8") as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return False
+            return True
 
     def test_one_build_at_a_time(self) -> None:
         self.plan(self.port("00a00010", appends={SUITE: case("ten", "00a00010")}))
         lock = self.state / "build.lock"
         lock.parent.mkdir(parents=True, exist_ok=True)
-        lock.write_text(str(os.getpid()))
-        with self.assertRaisesRegex(fb.BatchError, "another build is running"):
-            self.build()
-        self.assertTrue(lock.exists())  # not the lock of this call: it stays
-        for stale in ("2147483000", "", "junk"):  # a dead process, nothing, nonsense: taken over
-            lock.write_text(stale)
+        with open(lock, "a+", encoding="utf-8") as held:  # a running build holds the lock
+            fcntl.flock(held, fcntl.LOCK_EX)
+            held.write("4242")
+            held.flush()
+            with self.assertRaisesRegex(fb.BatchError, r"another build is running \(pid 4242\)"):
+                self.build()
+            held.truncate(0)
+            with self.assertRaisesRegex(fb.BatchError, r"\(pid unknown\)"):
+                self.build()
+        for left in ("2147483000", "", "junk"):  # what a dead build left in the file: no lock, no obstacle
+            lock.write_text(left)
             shutil.rmtree(self.state / "batches", ignore_errors=True)
             self.assertEqual(self.build()["status"], "ready")
-            self.assertFalse(lock.exists())
-
-    def test_a_lock_another_build_took_over_meanwhile_is_left_alone(self) -> None:
-        self.plan(self.port("00a00010", appends={SUITE: case("ten", "00a00010")}))
-        lock = self.state / "build.lock"
-        lock.parent.mkdir(parents=True, exist_ok=True)
-        lock.write_text("2147483000")
-        calls = []
-
-        def racing(pid: int) -> bool:  # a second build replaces the stale lock right after it was read
-            calls.append(pid)
-            if len(calls) == 1:
-                lock.write_text(str(os.getpid()))
-                return False
-            return True
-
-        with mock.patch.object(fb, "alive", racing), self.assertRaisesRegex(fb.BatchError, "another build"):
-            self.build()
-        self.assertEqual(lock.read_text(), str(os.getpid()))  # the newer lock was not removed
-        self.assertEqual(sorted(p.name for p in self.state.glob("build.lock*")), ["build.lock"])
-
-    def test_a_stale_lock_that_vanishes_meanwhile_is_no_error(self) -> None:
-        self.plan(self.port("00a00010", appends={SUITE: case("ten", "00a00010")}))
-        lock = self.state / "build.lock"
-        lock.parent.mkdir(parents=True, exist_ok=True)
-        lock.write_text("2147483000")
-
-        def gone(_pid: int) -> bool:  # its owner removes it right after it was read
-            lock.unlink()
-            return False
-
-        with mock.patch.object(fb, "alive", gone):
-            self.assertEqual(self.build()["status"], "ready")
-        self.assertFalse(lock.exists())
+            self.assertTrue(self.unlocked())
 
     def test_no_plan(self) -> None:
         with self.assertRaises(fb.BatchError):
