@@ -92,6 +92,16 @@ class Model:
     def __call__(self, request):
         self.requests.append(request)
         answer = self.answers.pop(0)
+        if isinstance(answer, tuple):  # ("check-failed", an edit, the check's output): the run's static gate failed
+            _, change, output = answer
+            path = Path(tempfile.mkdtemp()) / "check.txt"
+            if output is not None:
+                path.write_text(output, encoding="utf-8")
+            result = {"status": "failed", "reason": "check-failed", "worktree": str(change(request)),
+                      "check": {"command": "python3 -I scripts/fork/port_check.py things --static", "exit_code": 1,
+                                "output_path": str(path) if output is not None else None}}
+            return 1, {"class": "model-error", "model": "free/m", "result": result,
+                       "tries": [{"model": "free/m", "class": "model-error", "seconds": 1, "reason": "check-failed"}]}
         if callable(answer):
             return 0, {"class": "ok", "model": "free/m", "tries": [{"model": "free/m", "class": "ok", "seconds": 1}],
                        "result": {"status": "ok", "worktree": str(answer(request))}}
@@ -427,6 +437,45 @@ class Tasks(Base):
         self.assertEqual([fw.verify_slots_for(gb) for gb in (1.0, 13.5, 24.0, 34.0, 46.0, 200.0)], [1, 1, 2, 3, 4, 4])
         with mock.patch.object(fw, "VERIFY_PEAK_GB", 1.0):
             self.assertEqual(fw.verify_slots_for(200.0), fw.VERIFY_SLOTS_MAX)
+
+
+class StaticGate(Base):
+    VERDICT = json.dumps({"family": "things", "pass": False, "checks": [], "failures": [
+        {"rule": "typed-call-plain", "file": "crates/engine-typed/src/thing.rs", "line": 3, "message": "plain call",
+         "fix": "use typed_call!"}]})
+
+    def test_a_run_whose_static_gate_failed_keeps_its_code_and_the_next_prompt_gets_the_gates_lines(self):
+        model = Model(("check-failed", edit("first\n"), "noise\n" + self.VERDICT), edit("first\nsecond\n"))
+        record = self.worker(Stand(), model).run_task(TASK)
+        first = record["attempts"][0]
+        self.assertEqual((first["class"], first["feedback"]), ("model-wrong", [
+            "typed-call-plain crates/engine-typed/src/thing.rs:3: plain call -> fix: use typed_call!"]))
+        self.assertTrue(first["detail"].startswith("static gate: typed-call-plain"))
+        self.assertIn("typed-call-plain crates/engine-typed/src/thing.rs:3", model.requests[1]["prompt"])
+        self.assertEqual(model.requests[1]["base"], "attempt-1")  # the retry starts from its own code
+        self.assertEqual(record["outcome"], "accepted")
+
+    def test_a_static_gate_with_no_verdict_still_says_so_and_a_harness_error_in_it_is_infra(self):
+        model = Model(("check-failed", edit("x\n"), "Segmentation fault\n"), ("check-failed", edit("y\n"), None),
+                      edit("z\n"))
+        record = self.worker(Stand(), model).run_task(TASK)
+        self.assertEqual([a["feedback"] for a in record["attempts"][:2]], [[fw.STATIC_FAILED], [fw.STATIC_FAILED]])
+        broken = json.dumps({"family": "things", "pass": False, "checks": [], "failures": [
+            {"rule": "clippy", "file": "Cargo.toml", "line": 1, "message": "python3: can't open file 'x.py'",
+             "fix": "fix the warning"}]})
+        record = self.worker(Stand(), Model(("check-failed", edit("x\n"), broken))).run_task(TASK)
+        self.assertEqual([a["class"] for a in record["attempts"]], ["infra"])
+        self.assertEqual(fw.static_feedback({"check": {"output_path": "/nowhere/check.txt"}}), [fw.STATIC_FAILED])
+
+    def test_a_failed_static_gate_that_changed_nothing_is_a_wrong_attempt_without_a_diff(self):
+        def nothing(request):
+            gw = Path(tempfile.mkdtemp())
+            shutil.rmtree(gw)
+            subprocess.run(["git", "clone", "-q", "--branch", request["base"], request["repo"], str(gw)], check=True,
+                           capture_output=True, env=ENV)
+            return gw
+        record = self.worker(Stand(), Model(("check-failed", nothing, self.VERDICT), edit("x\n"))).run_task(TASK)
+        self.assertEqual((record["attempts"][0]["class"], record["attempts"][0]["detail"]), ("model-wrong", "model-error"))
 
 
 class Slots(Base):

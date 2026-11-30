@@ -241,6 +241,24 @@ def gateway_diff(result: dict[str, Any], export: Path, base: str, runner: Runner
     return git(export, "diff", "--binary", base, str(branch), runner=runner) if branch else ""
 
 
+STATIC_FAILED = ("static-gate: the run's own `port_check.py --static` failed and printed no verdict "
+                 "-> fix: run it in the working directory and fix what it names")
+
+
+def static_feedback(result: dict[str, Any]) -> list[str]:
+    """The lines of a write run's failed static gate (its `check` output), one per failed rule; a line that says the
+    gate failed when its output holds no readable verdict."""
+    check = cast(dict[str, Any], result.get("check") or {})
+    path = check.get("output_path")
+    try:
+        text = Path(str(path)).read_text(encoding="utf-8", errors="replace") if path else ""
+    except OSError:
+        text = ""
+    verdict = factory_queue.read_verdict(text)
+    lines = factory_queue.feedback_lines(verdict) if verdict is not None else []
+    return lines or [STATIC_FAILED]
+
+
 def commit_attempt(worktree: Path, base: str, address: str, attempt: int, runner: Runner = sh) -> dict[str, Any]:
     """Format, declare and commit an applied attempt: source changes only, a stray file stays untracked."""
     staged = [n for n in git(worktree, "diff", "--name-only", runner=runner).split() if n.endswith(".rs")]
@@ -599,9 +617,22 @@ class Worker:
                     return False
                 continue
             result = cast(dict[str, Any], pool.get("result") or {})
-            diff = gateway_diff(result, export, export_base, self.runner) if last == "ok" else ""
+            static = last == "model-error" and result.get("reason") == "check-failed"
+            diff = gateway_diff(result, export, export_base, self.runner) if last == "ok" or static else ""
             if not diff.strip():
                 entry["class"], entry["detail"] = "model-wrong", ("no change" if last == "ok" else last)
+                continue
+            if static:
+                # the run's own static gate failed: its code is kept for the next attempt, which gets the gate's lines
+                lines = static_feedback(result)
+                if feedback_problems(lines):
+                    entry["class"], entry["detail"] = "infra", "; ".join(feedback_problems(lines))[:300]
+                    return False
+                (task_dir / f"attempt-{attempt}.diff").write_text(diff, encoding="utf-8")
+                export_base = self.carry(export, export_base, attempt, diff)
+                feedback = lines
+                entry["feedback"] = lines[:6]
+                entry["class"], entry["detail"] = "model-wrong", f"static gate: {lines[0][:280]}"
                 continue
             (task_dir / f"attempt-{attempt}.diff").write_text(diff, encoding="utf-8")
             export_base = self.carry(export, export_base, attempt, diff)
