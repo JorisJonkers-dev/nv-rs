@@ -98,7 +98,7 @@ release after v0.24.0; the other settings are in v0.24.0.
 Most players should use [raul](#raul-the-easy-way-to-play). The engine on its own is on the
 [releases page](https://github.com/JorisJonkers-dev/nv-rs/releases/latest): a Windows setup `.exe` and preview
 `.zip`, a Linux `.tar.gz` and a macOS `.tar.gz`, with checksum files, and OCI packages on ghcr.io for
-Linux and Windows. To build from source, see [PLAYTESTING.md](../PLAYTESTING.md) and [LOCAL.md](LOCAL.md).
+Linux, Windows and macOS. To build from source, see [PLAYTESTING.md](../PLAYTESTING.md) and [LOCAL.md](LOCAL.md).
 
 ## Why raul and its parts are separate projects
 

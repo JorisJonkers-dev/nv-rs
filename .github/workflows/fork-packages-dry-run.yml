@@ -133,3 +133,11 @@ jobs:
           tar -xzf dist/nv-rs-macos-universal-dev.tar.gz -C unpack
           if find unpack -type l | grep -q .; then echo "::error::the tree holds a link"; exit 1; fi
           packaging/linux/smoke-test.sh "unpack/nv-rs-${VERSION}-macos-universal"
+      - name: Repack the macOS package as the release job does and check its LICENSE
+        run: |
+          set -euo pipefail
+          mkdir unpack-package
+          tar -xzf dist/nv-rs-macos-universal-dev.tar.gz -C unpack-package
+          cp LICENSE "unpack-package/nv-rs-${VERSION}-macos-universal/"
+          tar -czf "$RUNNER_TEMP/nv-rs-${VERSION}-universal-apple-darwin.tar.gz" -C unpack-package "nv-rs-${VERSION}-macos-universal"
+          tar -tzf "$RUNNER_TEMP/nv-rs-${VERSION}-universal-apple-darwin.tar.gz" | grep 'LICENSE$' >/dev/null
