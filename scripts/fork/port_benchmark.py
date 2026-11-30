@@ -65,12 +65,16 @@ def ported(root: Path) -> list[Entry]:
 
 
 def select(root: Path, count: int) -> dict[str, Any]:
-    """The frozen set: the `count` ported functions with the lowest hashes of their addresses."""
+    """The frozen set: the `count` ported functions with the lowest hashes of their addresses, among those a blind
+    workspace can be built for and scored on (a test in one suite exercises the function)."""
     if not MIN_SET <= count <= MAX_SET:
         raise ValueError(f"a benchmark has {MIN_SET} to {MAX_SET} functions, not {count}")
-    pool = ported(root)
+    sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python3 -I` puts no script directory on the path
+    import blind_workspace  # here, not at the top: it imports this module
+
+    pool = [entry for entry in ported(root) if blind_workspace.scorable(root, entry)]
     if len(pool) < count:
-        raise ValueError(f"only {len(pool)} ported functions have a suite")
+        raise ValueError(f"only {len(pool)} ported functions have a test that exercises them")
     chosen = sorted(pool, key=lambda e: hashlib.sha256(e["address"].encode()).hexdigest())[:count]
     entries = sorted(chosen, key=lambda e: e["address"])
     return {"version": 1, "entries": entries, "hash": set_hash(entries)}

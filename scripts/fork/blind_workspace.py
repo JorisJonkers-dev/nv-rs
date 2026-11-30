@@ -173,6 +173,37 @@ def stub(text: str, address: str) -> tuple[str, str]:
     return "\n".join(out) + ("\n" if text.endswith("\n") else ""), head
 
 
+def plan(root: Path, entry: dict[str, Any], wanted: str, suites: list[str]
+         ) -> tuple[str, str, str, tuple[str, tuple[str, str, list[str]]]]:
+    """(the stubbed source, its signature, the function's name, (the suite, its split)) for one entry, or a
+    ValueError saying why the function cannot be benchmarked: no marker or function, no test that exercises it, or
+    tests in more than one suite."""
+    new, signature = stub((root / entry["source"]).read_text(encoding="utf-8"), wanted)
+    found = NAME.search(signature)
+    assert found is not None  # `stub` only returns a signature that has `fn`
+    function = found.group(1)
+    cuts: dict[str, tuple[str, str, list[str]]] = {}
+    for suite in suites:
+        split = split_suite((root / suite).read_text(encoding="utf-8"), wanted, function)
+        if split[2]:
+            cuts[suite] = split
+    names = [Path(suite).name for suite in suites]
+    if not cuts:
+        raise ValueError(f"{wanted}: no test in {', '.join(names)} exercises the function, so nothing could score it")
+    if len(cuts) > 1:
+        raise ValueError(f"{wanted}: tests in {', '.join(Path(s).name for s in cuts)}; one hidden suite per family is scored")
+    return new, signature, function, next(iter(cuts.items()))
+
+
+def scorable(root: Path, entry: dict[str, Any]) -> bool:
+    """Whether a blind workspace can be built for the entry and its hidden cases can score it (`plan` says why not)."""
+    try:
+        plan(root, entry, entry["address"], list(dict.fromkeys(entry["suites"])))
+    except (OSError, ValueError):
+        return False
+    return True
+
+
 def build(frozen: dict[str, Any], address: str, workspace: Path, hidden: Path) -> Manifest:
     """Make `workspace` blind for `address`; the manifest of what was done."""
     wanted = pb.normal(address)
@@ -188,19 +219,7 @@ def build(frozen: dict[str, Any], address: str, workspace: Path, hidden: Path) -
     if hidden == workspace or workspace in hidden.parents or hidden in workspace.parents:
         raise ValueError("the hidden directory must be outside the workspace")
     source = workspace / entry["source"]
-    new, signature = stub(source.read_text(encoding="utf-8"), wanted)
-    function = NAME.search(signature)
-    assert function is not None  # `stub` only returns a signature that has `fn`
-    cuts: dict[str, tuple[str, str, list[str]]] = {}
-    for suite in suites:
-        split = split_suite((workspace / suite).read_text(encoding="utf-8"), wanted, function.group(1))
-        if split[2]:
-            cuts[suite] = split
-    if not cuts:
-        raise ValueError(f"{wanted}: no test in {', '.join(names)} exercises the function, so nothing could score it")
-    if len(cuts) > 1:
-        raise ValueError(f"{wanted}: tests in {', '.join(Path(s).name for s in cuts)}; one hidden suite per family is scored")
-    suite, (kept, hidden_text, tests) = next(iter(cuts.items()))
+    new, signature, function, (suite, (kept, hidden_text, tests)) = plan(workspace, entry, wanted, suites)
     destination.mkdir(parents=True, exist_ok=True)
     (destination / Path(suite).name).write_text(hidden_text, encoding="utf-8")
     (workspace / suite).write_text(kept, encoding="utf-8")
@@ -210,9 +229,9 @@ def build(frozen: dict[str, Any], address: str, workspace: Path, hidden: Path) -
     reason = f"# benchmark re-port of {wanted}: its text is not upstream's"
     (workspace / allowed).write_text("".join(f"{path}  {reason}\n" for path in (entry["source"], suite)), encoding="utf-8")
     left = sum(pb.normal(x) == wanted for x in pb.LITERAL.findall(kept))
-    calls = len(re.findall(rf"\b{re.escape(function.group(1))}\b", kept))
+    calls = len(re.findall(rf"\b{re.escape(function)}\b", kept))
     manifest: Manifest = {"address": wanted, "source": entry["source"], "signature": signature,
-                          "function": function.group(1), "suite": suite, "hidden": [Path(suite).name],
+                          "function": function, "suite": suite, "hidden": [Path(suite).name],
                           "tests": tests, "mentions_left": left, "calls_left": calls, "allowed_divergence": allowed.as_posix(),
                           "family": Path(suite).stem.removeprefix("typed_")}
     (destination / "manifest.json").write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n", encoding="utf-8")
