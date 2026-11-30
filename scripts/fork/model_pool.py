@@ -13,7 +13,8 @@ Every gateway run ends in exactly one class:
 - `ok`: the run finished.
 - `model-unavailable`: the provider refused or failed it (429, a quota or free-usage limit, 402, a provider 5xx) or
   hung without producing a token. The model is parked with an exponential backoff (BACKOFF seconds, doubling per
-  strike, at most BACKOFF_CAP; a "back in Ns" hint that is longer wins) and the run moves to the next healthy model of
+  strike, at most BACKOFF_CAP, so a parked route is tried again at least every half hour; a provider's own time,
+  "back in Ns", "try again in N minutes", "retry after N", is followed instead, however long) and the run moves to the next healthy model of
   the pool. A parked model is never retried in place.
 - `model-timeout`: the provider streamed but the run did not finish within the limit. It is a model failure, never an
   infrastructure one: the model is parked for TIMEOUT_PARK seconds and the run ends.
@@ -54,7 +55,7 @@ from pathlib import Path
 from typing import Any, cast
 
 BACKOFF = 300
-BACKOFF_CAP = 6 * 3600
+BACKOFF_CAP = 1800  # a parked route is tried again at least this often: free quotas come back by the minute
 TIMEOUT_PARK = 900
 DEFAULT_TIMEOUT = 900
 GRACE = 120  # seconds past the gateway's own time limit before the run is killed
@@ -68,7 +69,10 @@ UNAVAILABLE = re.compile(  # a bare number is no status: a compiler's `lib.rs:50
     r"|(?:reported|status|http|error|code)[\s:=\"\\]*(?:429|402|5\d\d)\b",
     re.IGNORECASE)
 TIMED_OUT = re.compile(r"time.?limit|timed?.?out|stalled|deadline|hung", re.IGNORECASE)
-BACK_IN = re.compile(r"back in (\d+)s")
+# A provider's own word on when to come back: "back in 38s", "try again in 2 minutes", "retry after 90", "Retry-After: 30"
+BACK_IN = re.compile(r"(?:back in|try again in|retry[- ]after:?)\s*(\d+)\s*(s|sec|secs|seconds?|m|mins?|minutes?|h|hours?)?\b",
+                     re.IGNORECASE)
+UNIT = {"m": 60, "h": 3600}
 HINT_FLOOR = 60  # seconds: a provider's own "back in Ns" is followed, but not sooner than this
 Entry = dict[str, Any]
 Runner = Callable[[list[str], float], tuple[int, str, bool]]
@@ -142,9 +146,9 @@ class Health:
             wait = seconds
         else:
             wait = TIMEOUT_PARK if kind == "model-timeout" else min(BACKOFF * 2 ** (strikes - 1), BACKOFF_CAP)
-            hint = BACK_IN.search(reason)
-            if hint:  # the provider says when: follow it, never less than a minute, and never double past it
-                wait = max(int(hint.group(1)), HINT_FLOOR)
+            hint = back_in(reason)
+            if hint is not None:  # the provider says when: follow it, never less than a minute, longer than the cap too
+                wait = max(hint, HINT_FLOOR)
         until = self.clock() + wait
         table[model] = {"until": until, "strikes": strikes, "class": kind, "reason": reason[:300], "client": client}
         self.save(table)
@@ -164,6 +168,15 @@ class Health:
         else:
             return
         self.save(table)
+
+
+def back_in(reason: str) -> int | None:
+    """The seconds a provider's message says to wait, or None when it names no time ("try again in a moment")."""
+    found = BACK_IN.search(reason)
+    if not found:
+        return None
+    unit = (found.group(2) or "s").lower()[0]
+    return int(found.group(1)) * UNIT.get(unit, 1)
 
 
 def result_text(result: dict[str, Any]) -> str:
