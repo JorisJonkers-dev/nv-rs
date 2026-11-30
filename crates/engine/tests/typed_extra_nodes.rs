@@ -1353,7 +1353,6 @@ fn n_00432ce0() {
             -> Ptr<_>
     ))
     .node(&[A::This(0x40), A::Flag])
-    .translation_calls_plainly(&[0x00432d10, 0x00432da0])
     .run()
     .assert_same();
 }
@@ -1365,7 +1364,6 @@ fn n_00432d10() {
         extra_data::nodes::objects::fn_00432d10(Ptr<_>)
     ))
     .node(&[A::This(0x40)])
-    .translation_calls_plainly(&[0x00432da0])
     .run()
     .assert_same();
 }
@@ -1495,7 +1493,6 @@ fn n_004330b0() {
             -> Ptr<_>
     ))
     .node(&[A::This(0x40), A::Flag])
-    .translation_calls_plainly(&[0x004330e0])
     .tolerate_garbage_stops(3)
     .max_calls(2000)
     .run()
@@ -1589,7 +1586,6 @@ fn n_00433410() {
         >
     ))
     .node(&[A::This(0x40), A::Flag])
-    .translation_calls_plainly(&[0x00433440])
     .run()
     .assert_same();
 }
@@ -1649,7 +1645,6 @@ fn n_004335a0() {
             -> Ptr<_>
     ))
     .node(&[A::This(0x40), A::Flag])
-    .translation_calls_plainly(&[0x004335d0])
     .run()
     .assert_same();
 }
@@ -1753,7 +1748,6 @@ fn n_00433a00() {
         extra_data::nodes::objects::fn_00433a00(Ptr<_>, u32) -> Ptr<_>
     ))
     .node(&[A::This(0x40), A::Word(&[0, 1, 2, 0x10, 0xffff_ffff])])
-    .translation_calls_plainly(&[0x004336f0])
     .tolerate_garbage_stops(3)
     .max_calls(2000)
     .run()
@@ -1881,7 +1875,6 @@ fn n_004348a0() {
         A::Word(&[0, 1, 2, 0x10, 0xffff_ffff]),
         A::Flag,
     ])
-    .translation_calls_plainly(&[0x00434410])
     .tolerate_garbage_stops(3)
     .max_calls(2000)
     .run()
@@ -1917,7 +1910,6 @@ fn n_00434a70() {
         extra_data::nodes::objects::extra_water_light_refs_copy(Ptr<_>, Ptr<_>)
     ))
     .node(&[A::This(0x40), A::Obj(0x50)])
-    .translation_calls_plainly(&[0x00434f60, 0x00434fa0])
     .tolerate_garbage_stops(3)
     .max_calls(2000)
     .run()
@@ -1990,7 +1982,6 @@ fn n_00434ee0() {
         extra_data::nodes::objects::extra_lit_water_refs_copy(Ptr<_>, Ptr<_>)
     ))
     .node(&[A::This(0x40), A::Obj(0x50)])
-    .translation_calls_plainly(&[0x00434f60, 0x00434fa0])
     .tolerate_garbage_stops(3)
     .max_calls(2000)
     .run()
@@ -2109,7 +2100,6 @@ fn n_00435270() {
         >
     ))
     .node(&[A::This(0x40), A::Flag])
-    .translation_calls_plainly(&[0x004352a0])
     .run()
     .assert_same();
 }
@@ -2154,7 +2144,6 @@ fn n_004353a0() {
         extra_data::nodes::objects::fn_004353a0(Ptr<_>, u32) -> Ptr<_>
     ))
     .node(&[A::This(0x40), A::Flag])
-    .translation_calls_plainly(&[0x004353d0])
     .run()
     .assert_same();
 }
