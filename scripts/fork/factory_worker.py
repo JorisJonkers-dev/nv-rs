@@ -8,7 +8,8 @@
 TASKS.jsonl holds rows of `port_tasks.py list`. Each task is checked again with `port_tasks.py check` right before it
 is dispatched (its size, and never an address of the frozen benchmark). Per task:
 
-1. a worktree from `--base` (default origin/fork) under `--worktrees`, and a history-free export of the same tree for
+1. a worktree from `--base` (default origin/fork) under `--worktrees`, at a stable slot path (`factory-slot-N`, see
+   `Worker.worktree_slot`: the verifier's build cache then serves the crates the task does not change), and a history-free export of the same tree for
    the model's write run, so the run never touches the clone;
 2. the model pool (`model_pool.run_pool`: free models, and subsidised ones allowed by name) runs the implementer prompt (`factory_queue.py prompt` plus
    the task) in the export; a round where no model was available does not use up an attempt (up to
@@ -32,14 +33,17 @@ times (queue wait, model, verifier wait, verify), the attempts, the outcome, the
 
 `run` works through every task with `--n-impl` tasks at a time. A task holds a model slot while its model runs and a
 verify slot while its attempt is verified: at most `--verify-slots` verifies run at once (default: as many as the
-memory allows, see `verify_slots_for`). A slot is taken only while the loop's estimate (MODEL_GB per model run,
-VERIFY_PEAK_GB per verify) stays within LOOP_BUDGET_GB and the machine keeps RESERVE_GB free beyond the new run, so
-model runs, which cost little memory, can be many while the verifies, which cost much, are few. Give the build daemon
+memory allows, see `verify_slots_for`). A slot is taken only while the loop's estimate (MODEL_GB per model run going
+on, VERIFY_PEAK_GB per verify going on; a task between the two holds neither) stays within LOOP_BUDGET_GB and the
+machine keeps RESERVE_GB free beyond the new run, so model runs, which cost little memory, can be many while the
+verifies, which cost much, are few. A slot not had within SLOT_WAIT makes the attempt an infra failure. Give the build daemon
 at least as many slots (`NV_BUILD_SLOTS`) as there are verify slots, or the verifies queue there. `tick` is one round for `factory_service.py` (its
 `--tick`): the next `--n-impl` tasks not in the done list (`--state`), printing `null` when none is left and exiting 3
 when no model could take any of them, so the service backs off.
 """
 import argparse
+import contextlib
+import fcntl
 import json
 import os
 import re
@@ -50,7 +54,7 @@ import tempfile
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from io import StringIO
@@ -78,6 +82,8 @@ MODEL_GB = 2.0  # one model run's sandbox (measured: 1.8 GB)
 VERIFY_PEAK_GB = 8.5  # one verify's container at its peak (measured: up to 8.0 GB, the test build)
 RESERVE_GB = 6.0  # what the machine keeps free whatever the loop's estimate says
 VERIFY_SLOTS_MAX = 6
+SLOT_WAIT = 1800  # seconds a model or verify slot is waited for before the attempt is an infra failure
+WORKTREE_SLOTS = 64  # stable worktree paths: at most this many tasks of all workers on the machine at once
 LIMITED = 3
 DEFER_ROUNDS = 3  # `run` tries a deferred task again at most this often
 HOME_PATH = re.compile(r"/home/|/Users/|~/|/tmp/")
@@ -256,8 +262,9 @@ class Worker:
         self.memory: Callable[[], float] = memory or available_gb
         self.env = dict(env if env is not None else os.environ)
         self.lock = threading.Lock()
-        self.running = 0
-        self.verifying = 0
+        self.running = 0  # tasks in flight
+        self.modelling = 0  # model runs going on
+        self.verifying = 0  # verifies going on
         self.verify_slots = config.verify_slots or verify_slots_for(self.memory())
 
     def pool_step(self, request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -278,13 +285,18 @@ class Worker:
         """The loop's estimated memory with `models` model runs and `verifies` verifies at once."""
         return models * MODEL_GB + verifies * VERIFY_PEAK_GB
 
+    def room(self, need: float) -> bool:
+        """Whether the machine has `need` GB free beyond the reserve; an unreadable reading (0) leaves it to the
+        loop's own budget."""
+        free = self.memory()
+        return free <= 0 or free >= need + RESERVE_GB
+
     def dispatch(self) -> float:
-        """Wait for a task slot (a model slot) and for memory; the seconds waited."""
+        """Wait for a task slot; the seconds waited. A task's memory is taken when it runs a model or a verify."""
         started = time.time()
         while True:
             with self.lock:
-                fits = self.loop_gb(self.running + 1 - self.verifying, self.verifying) <= LOOP_BUDGET_GB
-                if self.running < self.config.n_impl and fits and self.memory() >= MODEL_GB + RESERVE_GB:
+                if self.running < self.config.n_impl:
                     self.running += 1
                     return round(time.time() - started, 1)
             self.sleep(15)
@@ -293,21 +305,35 @@ class Worker:
         with self.lock:
             self.running -= 1
 
-    def verify_slot(self) -> float:
-        """Wait for a verify slot: fewer than `verify_slots` verifies, the budget and the machine's free memory hold
-        one more at its peak. The task's model slot becomes its verify slot. The seconds waited."""
+    def take(self, kind: str) -> float:
+        """Wait for a model or a verify slot: the loop's estimate with one more stays within the budget, the machine
+        keeps the reserve free beyond it, and (a verify) fewer than `verify_slots` run. The seconds waited; past
+        SLOT_WAIT a WorkerError, so the attempt is an infra failure instead of a hang."""
         started = time.time()
         while True:
             with self.lock:
-                fits = self.loop_gb(self.running - self.verifying - 1, self.verifying + 1) <= LOOP_BUDGET_GB
-                if self.verifying < self.verify_slots and fits and self.memory() >= VERIFY_PEAK_GB + RESERVE_GB:
-                    self.verifying += 1
+                models, verifies = self.modelling + (kind == "model"), self.verifying + (kind == "verify")
+                free = kind == "model" or self.verifying < self.verify_slots
+                need = MODEL_GB if kind == "model" else VERIFY_PEAK_GB
+                if free and self.loop_gb(models, verifies) <= LOOP_BUDGET_GB and self.room(need):
+                    self.modelling, self.verifying = models, verifies
                     return round(time.time() - started, 1)
+            if time.time() - started > SLOT_WAIT:
+                raise WorkerError(f"no {kind} slot within {SLOT_WAIT}s: the machine's memory stayed short")
             self.sleep(5)
 
-    def verify_done(self) -> None:
+    def give(self, kind: str) -> None:
         with self.lock:
-            self.verifying -= 1
+            if kind == "model":
+                self.modelling -= 1
+            else:
+                self.verifying -= 1
+
+    def verify_slot(self) -> float:
+        return self.take("verify")
+
+    def verify_done(self) -> None:
+        self.give("verify")
 
     def check(self, task: Task) -> Task | str:
         """The task as the selector sizes it now, or why it is refused."""
@@ -393,13 +419,50 @@ class Worker:
         self.write(record)
         return record
 
+    @contextlib.contextmanager
+    def worktree_slot(self) -> Iterator[Path]:
+        """A stable worktree path no other task on the machine holds, for as long as the task runs.
+
+        The verifier mounts a worktree at its own path, and sccache keys a path package's build by that path, so a
+        new path per task made every workspace crate a cache miss. A slot's path is the same for every task that
+        holds it: the crates the task does not change come from the cache. The slot is a lock file beside the slot
+        paths (WORKTREES/.factory-slot-locks), so every worker that uses the same worktrees root shares them. A
+        worktree a killed task left at the path is removed first; a path that cannot be removed is skipped."""
+        locks = self.config.worktrees / ".factory-slot-locks"
+        locks.mkdir(parents=True, exist_ok=True)
+        for index in range(WORKTREE_SLOTS):
+            with open(locks / f"slot-{index}.lock", "a", encoding="utf-8") as handle:  # closing it releases the lock
+                try:
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except OSError:
+                    continue
+                path = self.config.worktrees / f"factory-slot-{index}"
+                if path.exists():
+                    self.runner(["git", "worktree", "remove", "--force", str(path)], cwd=self.config.repo)
+                    shutil.rmtree(path, ignore_errors=True)
+                if path.exists():
+                    continue  # it could not be removed: another slot
+                self.runner(["git", "worktree", "prune"], cwd=self.config.repo)
+                yield path
+                return
+        raise WorkerError(f"no free worktree slot of {WORKTREE_SLOTS}")
+
     def attempts(self, task: Task, record: Record) -> None:
         """The attempts of one task, its cleanup and its leak check, into `record`."""
+        with contextlib.ExitStack() as stack:
+            try:
+                worktree = stack.enter_context(self.worktree_slot())
+            except WorkerError as exc:  # no slot: nothing was made
+                record["attempts"].append({"n": 1, "class": "infra", "detail": str(exc)[:400]})
+                return
+            self.attempts_in(task, record, worktree)
+
+    def attempts_in(self, task: Task, record: Record, worktree: Path) -> None:
+        """The attempts of one task in its worktree slot."""
         cfg = self.config
         token = uuid.uuid4().hex[:6]
         task_dir = cfg.work / "tasks" / f"{task['address']}-{token}"
         task_dir.mkdir(parents=True)
-        worktree = cfg.worktrees / f"factory-{task['address']}-{token}"
         branch = f"factory/port-{task['address']}-{token}"
         export = task_dir / "export"
         accepted = False
@@ -467,7 +530,11 @@ class Worker:
                        # the gateway refuses a write run without a check: the gate's cargo-free part
                        "check": f"python3 -I scripts/fork/port_check.py {task['family']} --static --base {export_base}"}
             started = time.time()
-            code, pool = self.model(request)
+            entry["model_wait"] = self.take("model")
+            try:
+                code, pool = self.model(request)
+            finally:
+                self.give("model")
             entry["model_seconds"] = round(time.time() - started, 1)
             tries = cast(list[dict[str, Any]], pool.get("tries") or [])
             entry["model"] = pool.get("model")
@@ -563,8 +630,8 @@ def default_worktrees(clone: Path) -> Path:
 
 def verify_slots_for(available: float) -> int:
     """Verify slots the memory allows: the budget or the machine's free memory less the reserve, whichever is
-    smaller, over one verify's peak; between 1 and VERIFY_SLOTS_MAX."""
-    room = min(LOOP_BUDGET_GB, available - RESERVE_GB)
+    smaller, over one verify's peak; between 1 and VERIFY_SLOTS_MAX. An unreadable reading (0) sizes by the budget."""
+    room = LOOP_BUDGET_GB if available <= 0 else min(LOOP_BUDGET_GB, available - RESERVE_GB)
     return max(1, min(VERIFY_SLOTS_MAX, int(room // VERIFY_PEAK_GB)))
 
 

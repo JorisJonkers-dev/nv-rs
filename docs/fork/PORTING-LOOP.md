@@ -479,12 +479,19 @@ The defaults are the shakedown's measurements:
 
 | Option | Default | Why |
 | --- | --- | --- |
-| `--n-impl` | 6 | Tasks in flight. A task holds a model slot while its model runs (about 2 GB of sandbox) and a verify slot while it is verified. Six at once, with two verify slots, worked through 6 functions of the benchmark set in 27 minutes (13.5 an hour, against 4.4 at two tasks), with no model refusal on the subsidised route and one verify wait of 185 s. On the free routes alone more writers meet more refusals: there the pool parks the model and falls to the next one. |
-| `--verify-slots` | from memory | Verifies at once: the loop budget (40 GB) or the free memory less a 6 GB reserve, whichever is smaller, over one verify's peak (8.5 GB; up to 8.0 GB was measured), at most 6. Give the build daemon as many slots (`NV_BUILD_SLOTS`). |
+| `--n-impl` | 6 | Tasks in flight. A task holds memory only while its model runs (about 2 GB of sandbox) or while it is verified. Six at once, with two verify slots, worked through 6 functions of the benchmark set in 1606 s, about 25 functions an hour with a full queue (six over the mean 855 s a function took), against about 8.4 at two tasks; the full benchmark run at two tasks made 7.6 an hour over its first 15 functions. There was no model refusal on the subsidised route and one verify wait of 185 s. On the free routes alone more writers meet more refusals: there the pool parks the model and falls to the next one. |
+| `--verify-slots` | from memory | Verifies at once: the loop budget (40 GB) or the free memory less a 6 GB reserve, whichever is smaller, over one verify's peak (8.5 GB; up to 8.0 GB was measured). With the 40 GB budget that is at most 4 (VERIFY_SLOTS_MAX, 6, only bounds a larger budget). An unreadable free-memory reading sizes by the budget. Give the build daemon as many slots (`NV_BUILD_SLOTS`). |
 | `--model-timeout` | 660 s | Successful write runs took 291 to 584 s. Every run that timed out ran to the limit, so a shorter limit costs nothing. |
 | `--lab-timeout` | 180 s | The longest per-attempt lab run took 123 s. |
 | `--attempts` | 3 | |
 | `--unavailable-waits` | 4 | |
+
+A task works in a stable worktree path, `factory-slot-N` beside the clone, held through a lock file under the
+verifier's directory that every worker on the machine shares. The verifier mounts the worktree at its own path and
+sccache keys a workspace crate's build by that path, so with a new path per task a task's first test build missed the
+cache for every workspace crate (2 hits, 21 misses, 110 to 124 s); in a slot used before it takes 14 to 19 s. Over the
+same 6 benchmark functions at six tasks and two verify slots the first verify of a task went from 208 s to 140 s on
+average and the run from 1606 s to 1316 s.
 
 Verification goes wherever the build daemon's variables send cargo. For the sandboxed verifier, start the daemon with
 its own directory and `NV_BUILD_CARGO` naming `verifier.py cargo`:
