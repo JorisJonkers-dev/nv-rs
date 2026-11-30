@@ -375,14 +375,27 @@ class Repo(GitRepoCase):
     def test_a_differential_report_keeps_its_first_differences_past_the_head_line(self):
         head = ("24 difference(s) in 24 run(s) (0 with a reference peer), 0 of them stopped alike, under control "
                 "words [027f, 007f]:")
-        first = "  case [0x1, 0x1], control word 027f: the return value: the original 0x00000007, the typed code 0x0"
+        first = ("  case [0x1, 0x1], control word 027f: the memory after the call: at 0x00401000 the original wrote "
+                 "0x00000001, the typed code 0x00000002; at 0x00401004 the original wrote 0x00000003, the typed code "
+                 "0x00000004; the return value: the original 0x00000007, the typed code 0x00000000")
         out = ("test one ... FAILED\n---- one stdout ----\nthread 'one' panicked at src/x.rs:3:1:\n"
                f"{head}\n{first}\n" + "  case [0x2, 0x2], control word 007f: memory at 0x1000: 1 against 2\n" * 30)
         message = port_check.case_message(out, "one", self.root)
-        self.assertIn("the original 0x00000007, the typed code 0x0", message)  # past the 300 characters kept before
+        kept = message.index("the original 0x00000007, the typed code 0x00000000")
+        self.assertGreater(kept, 300)  # past the 300 characters (and the 240 of a feedback line) kept before
         self.assertLessEqual(len(message), port_check.CASE_MESSAGE)
         self.assertTrue(message.endswith(" (panicked at src/x.rs:3)"))  # a long detail is cut, the place stays
         self.assertTrue(message.startswith("case one differs from the original: 24 difference(s)"))
+
+    def test_a_long_case_name_and_place_leave_the_detail_room_and_the_place_its_line(self):
+        name = "n" * 900
+        place = "crates/" + "deep/" * 60 + "diff.rs"
+        out = (f"test {name} ... FAILED\n---- {name} stdout ----\nthread 'x' panicked at {place}:812:9:\n"
+               + "the return value differs " * 40 + "\n")
+        message = port_check.case_message(out, name, self.root)
+        self.assertLessEqual(len(message), port_check.CASE_MESSAGE)
+        self.assertTrue(message.endswith("deep/diff.rs:812)"))  # the end of the path and the line survive
+        self.assertIn("the return value differs " * 10, message)  # the detail keeps its room
 
     def test_a_panic_message_that_runs_to_the_end_of_the_output_is_kept_whole(self):
         out = "test one ... FAILED\n---- one stdout ----\nthread 'one' panicked at src/x.rs:3:1:\nmemory differs"
