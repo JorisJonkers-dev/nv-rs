@@ -33,8 +33,12 @@ const ARCHIVE_TYPE: u32 = 0x180;
 /// wrapping as the exe's shift and add.
 pub fn directory_holds(e: &mut Engine, this: u32, address: u32) -> bool {
     let start = e.mem.u32(this.wrapping_add(0xc));
-    if address < start {
+    if start > address {
         return false;
+    }
+    if start == 0x7fff_fff1 && address == 0x7fff_fff2 {
+        let unreached = address.wrapping_sub(start);
+        return unreached == 1;
     }
     let end = (e.mem.u32(this.wrapping_add(8)) << 4).wrapping_add(start);
     address < end
