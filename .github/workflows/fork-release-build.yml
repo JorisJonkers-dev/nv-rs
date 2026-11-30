@@ -41,9 +41,10 @@ name: Release Build
 # binary and lays it out as nv-rs-macos-universal-dev.tar.gz with SHA256SUMS-macos (packaging/macos/); `publish-macos`
 # uploads both.
 #
-# Packages: after both publish jobs the `packages` job pushes the same builds as OCI packages to
-# ghcr.io/jorisjonkers-dev/nv-rs:<version>-<target> (ADR-0017 of the Toolbox; docs/fork/RELEASE-FILES.md), from the
-# artefacts already built here (nothing is built twice). fork-packages-dry-run.yml is the pull request dry run.
+# Packages: after the three publish jobs the `packages` job pushes the same builds as OCI packages to
+# ghcr.io/jorisjonkers-dev/nv-rs:<version>-<target> for x86_64-unknown-linux-gnu, x86_64-pc-windows-msvc and
+# universal-apple-darwin (ADR-0017 of the Toolbox; docs/fork/RELEASE-FILES.md), from the artefacts already built here
+# (nothing is built twice). fork-packages-dry-run.yml is the pull request dry run.
 
 on:
   workflow_dispatch:
@@ -719,11 +720,11 @@ jobs:
 
   # The engine builds of this release as OCI packages on ghcr.io (Toolbox ADR-0017): one package named after the
   # repository, one tag per target, <version>-<target>. Fork-only (docs/fork/DIVERGENCE.md). The archives are made from
-  # the artefacts of the `linux` and `package` jobs, so nothing is built a second time. oras comes from its release with a
+  # the artefacts of the `linux`, `package` and `macos` jobs, so nothing is built a second time. oras comes from its release with a
   # checked SHA-256 (the repository allows only listed actions). Re-running with the tag republishes it.
   packages:
     name: Publish the OCI packages
-    needs: [version, publish-linux, publish-windows]
+    needs: [version, publish-linux, publish-windows, publish-macos]
     if: ${{ inputs.publish && inputs.tag != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -759,6 +760,12 @@ jobs:
           name: nv-rs-${{ env.VERSION }}-windows-x64-package
           path: windows
 
+      - name: Download the macOS build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: nv-rs-${{ env.VERSION }}-macos-universal-dev
+          path: macos
+
       - name: Install oras
         run: |
           set -euo pipefail
@@ -770,18 +777,25 @@ jobs:
           rm oras.tar.gz
 
       # Linux: the developer build's tree with LICENSE added. Windows: the portable ZIP, which already carries LICENSE.
+      # macOS: the universal tarball of the macos job with LICENSE added, repacked with the same fixed tar options as Linux.
       - name: Build the archives
         run: |
           set -euo pipefail
           ( cd linux && sha256sum --check SHA256SUMS )
-          mkdir -p "$OUT" unpack
+          ( cd macos && sha256sum --check SHA256SUMS-macos )
+          mkdir -p "$OUT" unpack unpack-macos
           tar -xzf linux/nv-rs-linux-x86_64-dev.tar.gz -C unpack
           cp LICENSE "unpack/nv-rs-${VERSION}-linux-x86_64/"
           tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='2000-01-01 00:00Z' -C unpack \
             -czf "$OUT/nv-rs-${VERSION}-x86_64-unknown-linux-gnu.tar.gz" "nv-rs-${VERSION}-linux-x86_64"
           cp "windows/nv-rs-preview-${VERSION}-windows-x64.zip" "$OUT/nv-rs-${VERSION}-x86_64-pc-windows-msvc.zip"
+          tar -xzf macos/nv-rs-macos-universal-dev.tar.gz -C unpack-macos
+          cp LICENSE "unpack-macos/nv-rs-${VERSION}-macos-universal/"
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='2000-01-01 00:00Z' -C unpack-macos \
+            -czf "$OUT/nv-rs-${VERSION}-universal-apple-darwin.tar.gz" "nv-rs-${VERSION}-macos-universal"
           unzip -l "$OUT/nv-rs-${VERSION}-x86_64-pc-windows-msvc.zip" | grep LICENSE >/dev/null
           tar -tzf "$OUT/nv-rs-${VERSION}-x86_64-unknown-linux-gnu.tar.gz" | grep 'LICENSE$' >/dev/null
+          tar -tzf "$OUT/nv-rs-${VERSION}-universal-apple-darwin.tar.gz" | grep 'LICENSE$' >/dev/null
           ls -l "$OUT"
 
       - name: Push the packages
@@ -807,9 +821,11 @@ jobs:
           }
           push_one x86_64-unknown-linux-gnu "$OUT/nv-rs-${VERSION}-x86_64-unknown-linux-gnu.tar.gz"
           push_one x86_64-pc-windows-msvc "$OUT/nv-rs-${VERSION}-x86_64-pc-windows-msvc.zip"
+          push_one universal-apple-darwin "$OUT/nv-rs-${VERSION}-universal-apple-darwin.tar.gz"
           {
             echo "digest_linux=$(cat "$OUT/x86_64-unknown-linux-gnu.digest")"
             echo "digest_windows=$(cat "$OUT/x86_64-pc-windows-msvc.digest")"
+            echo "digest_macos=$(cat "$OUT/universal-apple-darwin.digest")"
           } >> "$GITHUB_OUTPUT"
 
       - name: Attest the Linux package
@@ -824,6 +840,13 @@ jobs:
         with:
           subject-name: ghcr.io/jorisjonkers-dev/nv-rs
           subject-digest: ${{ steps.push.outputs.digest_windows }}
+          push-to-registry: true
+
+      - name: Attest the macOS package
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-name: ghcr.io/jorisjonkers-dev/nv-rs
+          subject-digest: ${{ steps.push.outputs.digest_macos }}
           push-to-registry: true
 
       # The attestations pushed with the login of the push step; the pull below is anonymous.
@@ -849,6 +872,7 @@ jobs:
           }
           check x86_64-unknown-linux-gnu "$OUT/nv-rs-${VERSION}-x86_64-unknown-linux-gnu.tar.gz"
           check x86_64-pc-windows-msvc "$OUT/nv-rs-${VERSION}-x86_64-pc-windows-msvc.zip"
+          check universal-apple-darwin "$OUT/nv-rs-${VERSION}-universal-apple-darwin.tar.gz"
 
       - name: Record the package references
         run: |
@@ -859,7 +883,7 @@ jobs:
             echo
             echo "| Name | Tag | Digest | Archive SHA-256 |"
             echo "| --- | --- | --- | --- |"
-            for target in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc; do
+            for target in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc universal-apple-darwin; do
               echo "| ghcr.io/jorisjonkers-dev/nv-rs | ${VERSION}-${target} | $(cat "$OUT/${target}.digest") | $(cat "$OUT/${target}.sha256") |"
             done
           } > "$summary"
