@@ -73,6 +73,7 @@ POLL = 30.0
 IGNORED_RULES = frozenset({"review", "review-absent"})  # the batch's reviews are on the pull request
 NO_ROOM = 3
 TAIL = 600
+OPEN_LIMIT = 500
 NOTHING = "the port changes nothing"
 ALREADY = "its change is already on the base"
 NOT_REQUEUED = frozenset({NOTHING, ALREADY})  # a retry would give the same: they do not go back to the worker
@@ -191,14 +192,28 @@ def typed_on(repo: Path, base: str, runner: Runner = sh) -> set[str]:
     return set(TYPED.findall(out)) if code == 0 else set()
 
 
-def select(records: list[Record], taken: set[str], exists: Callable[[str], bool], typed: set[str]
-           ) -> tuple[list[Port], list[Record]]:
-    """(the ports that may be batched, newest per address; the skipped ones with their reason)."""
+def number(value: Any) -> float | None:
+    """A JSON number (not a bool) as a float, None for anything else; a missing value is 0."""
+    if value is None:
+        return 0.0
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def select(records: list[Record], taken: set[str], exists: Callable[[str], bool], typed: set[str],
+           held: dict[str, str] | None = None) -> tuple[list[Port], list[Record]]:
+    """(the ports that may be batched, newest per address; the skipped ones with their reason). `held` maps the
+    addresses a batch holds already to that batch: a newer port of such an address waits until the batch is
+    forgotten, it never goes into a second pull request."""
     latest: dict[str, Port] = {}
     skipped: list[Record] = []
-    for record in sorted(records, key=lambda r: float(r.get("started") or 0)):
-        if record.get("outcome") != "accepted":
-            continue
+    accepted = [r for r in records if r.get("outcome") == "accepted"]
+    ordered: list[Record] = []
+    for record in accepted:
+        if number(record.get("started")) is None:
+            skipped.append({"address": record.get("address"), "reason": "record with a malformed started time"})
+        else:
+            ordered.append(record)
+    for record in sorted(ordered, key=lambda r: number(r.get("started")) or 0.0):
         missing = [key for key in ("address", "family", "port_branch", "base") if not record.get(key)]
         if missing:
             skipped.append({"address": record.get("address"), "reason": f"record without {', '.join(missing)}"})
@@ -208,7 +223,10 @@ def select(records: list[Record], taken: set[str], exists: Callable[[str], bool]
             continue
         full = record.get("full_suite")
         state = cast(dict[str, Any], full).get("state") if isinstance(full, dict) else None
-        reason = (f"its whole-suite run ended {state}" if state not in (None, "accepted") else
+        # no `full_suite` at all: the worker ran without --full, and the batch's own gate runs the whole suite
+        broken = "full_suite" in record and (not isinstance(full, dict) or state != "accepted")
+        reason = (f"its whole-suite run ended {state}" if broken else
+                  f"its address is in batch {held[address]}" if address in (held or {}) else
                   "already typed on the base" if address in typed else
                   "its branch is gone" if not exists(branch) else None)
         if reason:
@@ -245,12 +263,14 @@ def plan(logs: list[Path], state: Path, repo: Path, base: str, low: int, high: i
         raise BatchError("--min must be at least 1 and at most --max")
     git(repo, "fetch", "-q", base.partition("/")[0], runner=runner)
     records = [row for log in logs for row in read_lines(log)]
-    taken = set(batched(state)) | dropped_branches(state)
+    rows = batched(state)
+    taken = set(rows) | dropped_branches(state)
+    held = {str(row.get("address")): str(row.get("batch")) for row in rows.values()}
 
     def exists(branch: str) -> bool:
         return runner(["git", "rev-parse", "-q", "--verify", f"refs/heads/{branch}"], cwd=repo)[0] == 0
 
-    ports, skipped = select(records, taken, exists, typed_on(repo, base, runner))
+    ports, skipped = select(records, taken, exists, typed_on(repo, base, runner), held)
     chosen = form(ports, low, high)
     stamp = time.time() if now is None else now
     families: dict[str, int] = {}
@@ -561,7 +581,33 @@ def requeue_rows(dropped: list[Record], tasks: Path) -> list[Record]:
 
 def build(state: Path, repo: Path, worktrees: Path, env: dict[str, str], wait: Callable[[], None], tasks: Path,
           rounds: int = ROUNDS, coverage: bool = True, runner: Runner = sh) -> Record:
-    """Build the planned batch and check it; its record (STATE/batches/NAME.json)."""
+    """Build the planned batch and check it; its record (STATE/batches/NAME.json). One build at a time: a lock
+    file with the pid of the building process (a lock of a dead process is taken over)."""
+    lock = state / "build.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    while True:
+        try:
+            handle = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                holder = int(lock.read_text(encoding="utf-8").strip() or 0)
+            except (OSError, ValueError):
+                holder = 0
+            if alive(holder):
+                raise BatchError(f"another build is running (pid {holder})") from None
+            lock.unlink(missing_ok=True)
+            continue
+        os.write(handle, str(os.getpid()).encode())
+        os.close(handle)
+        break
+    try:
+        return build_batch(state, repo, worktrees, env, wait, tasks, rounds, coverage, runner)
+    finally:
+        lock.unlink(missing_ok=True)
+
+
+def build_batch(state: Path, repo: Path, worktrees: Path, env: dict[str, str], wait: Callable[[], None], tasks: Path,
+                rounds: int, coverage: bool, runner: Runner) -> Record:
     planned = cast(Record, read_json(state / "plan.json", {}))
     if planned.get("status") != "ready" or not planned.get("ports"):
         raise BatchError("no ready plan: run `plan` first")
@@ -572,9 +618,13 @@ def build(state: Path, repo: Path, worktrees: Path, env: dict[str, str], wait: C
     branch, worktree = f"{BRANCH_PREFIX}{name}", worktrees / f"factory-batch-{name}"
     git(repo, "fetch", "-q", str(planned["base"]).partition("/")[0], runner=runner)
     base = git(repo, "rev-parse", str(planned["base"]), runner=runner).strip()
+    # a build that died before it wrote its record left its worktree and branch behind: they are nobody's
+    runner(["git", "worktree", "remove", "--force", str(worktree)], cwd=repo)
+    runner(["git", "worktree", "prune"], cwd=repo)
+    runner(["git", "branch", "-D", branch], cwd=repo)
     git(repo, "worktree", "add", "-q", "-b", branch, str(worktree), base, runner=runner)
     names = port_tasks.map_rows(worktree)
-    ports: list[Port] = [dict(p) for p in cast(list[Port], planned["ports"])]
+    ports: list[Port] = sorted((dict(p) for p in cast(list[Port], planned["ports"])), key=lambda p: p["address"])
     for port in ports:
         port["name"] = names.get(port["address"], (0, ""))[1]
     record: Record = {"name": name, "branch": branch, "worktree": str(worktree), "base": base,
@@ -717,11 +767,13 @@ def latest_ready(state: Path, name: str | None) -> Record:
 
 def open_batches(slug: str, runner: Runner = sh) -> list[str]:
     """The open factory batch pull requests (their URLs)."""
-    code, out = runner(["gh", "pr", "list", "-R", slug, "--state", "open", "--limit", "500", "--json",
+    code, out = runner(["gh", "pr", "list", "-R", slug, "--state", "open", "--limit", str(OPEN_LIMIT), "--json",
                         "headRefName,url"])
     if code:
         raise BatchError(f"gh pr list: {tail(out)}")
     rows = cast(list[dict[str, str]], json.loads(out or "[]"))
+    if len(rows) >= OPEN_LIMIT:  # the list may be cut short: a batch pull request could be missing from it
+        raise BatchError(f"gh pr list returned {OPEN_LIMIT} pull requests: cannot tell whether a batch is open")
     return [row["url"] for row in rows if row.get("headRefName", "").startswith(BRANCH_PREFIX)]
 
 
@@ -741,6 +793,8 @@ def pr(state: Path, repo: Path, name: str | None, slug: str, assignee: str, part
     if record.get("pr"):
         raise BatchError(f"batch {record['name']} has its pull request: {record['pr']}")
     ports = cast(list[Port], record["ports"])
+    if not ports:
+        raise BatchError(f"batch {record['name']} holds no function")
     head, text, wanted = title(ports), body(record, part_of), labels(slug, len(ports), runner)
     already = open_batches(slug, runner)
     if dry_run:

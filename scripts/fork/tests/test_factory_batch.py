@@ -189,6 +189,36 @@ class PlanTest(Repo):
                                    f"replaced by the newer port {new['port_branch']}"})
         self.assertEqual(json.loads((self.state / "plan.json").read_text())["name"], result["name"])
 
+    def test_families_go_in_by_their_oldest_port(self) -> None:
+        ports = [{"address": "00a00001", "family": "a", "started": 1.0},
+                 {"address": "00a00002", "family": "b", "started": 50.0},
+                 {"address": "00a00003", "family": "a", "started": 100.0}]
+        self.assertEqual([p["address"] for p in fb.form(ports, 1, 1)], ["00a00001"])
+        self.assertEqual([p["address"] for p in fb.form(ports, 1, 2)], ["00a00001", "00a00003"])
+
+    def test_plan_skips_malformed_records_and_unfinished_whole_suites(self) -> None:
+        iso = self.port("00a00010", started="2026-11-30T10:00:00Z")
+        flag = self.port("00a00020", started=True)
+        none = self.port("00a00030", full_suite={"state": None})
+        text = self.port("00a00040", full_suite="accepted")
+        fine = self.port("00a00050", full_suite={"state": "accepted"})
+        bare = self.port("00a00060")  # the worker ran without --full: the batch's own gate runs the suite
+        unset = {k: v for k, v in self.port("00a00070").items() if k != "started"}
+        result = self.plan(iso, flag, none, text, fine, bare, unset)
+        self.assertEqual([p["address"] for p in result["ports"]], ["00a00050", "00a00060", "00a00070"])
+        reasons = sorted(s["reason"] for s in result["skipped"])
+        self.assertEqual(reasons, ["its whole-suite run ended None"] * 2 + ["record with a malformed started time"] * 2)
+
+    def test_a_newer_port_of_a_batched_address_waits(self) -> None:
+        old = self.port("00a00010")
+        new = self.port("00a00010")
+        fb.write_json(self.state / "batched.json", {old["port_branch"]: {"address": "00a00010", "batch": "x"}})
+        result = self.plan(old, new)
+        self.assertEqual(result["ports"], [])
+        self.assertEqual([s["reason"] for s in result["skipped"]], ["its address is in batch x"])
+        fb.write_json(self.state / "batched.json", {})  # forgotten: the newer port is free again
+        self.assertEqual([p["branch"] for p in self.plan(old, new)["ports"]], [new["port_branch"]])
+
     def test_plan_leaves_batched_and_dropped_ports_out(self) -> None:
         one, two, three = (self.port(a) for a in ("00a00010", "00a00020", "00a00030"))
         fb.write_json(self.state / "batched.json", {one["port_branch"]: {"batch": "x"}})
@@ -352,6 +382,36 @@ class BuildTest(Repo):
         self.assertEqual(self.build()["status"], "empty")
         with self.assertRaisesRegex(fb.BatchError, "built already"):
             self.build()
+
+    def test_ports_are_applied_in_address_order(self) -> None:
+        later = self.port("00a00020", appends={SUITE: case("twenty", "00a00020")})
+        earlier = self.port("00a00010", appends={SUITE: case("ten", "00a00010")})
+        plan = self.plan(later, earlier)
+        fb.write_json(self.state / "plan.json", {**plan, "ports": list(reversed(plan["ports"]))})
+        record = self.build()
+        suite = (self.worktree(record) / SUITE).read_text()
+        self.assertLess(suite.index("fn ten"), suite.index("fn twenty"))
+
+    def test_a_dead_build_leaves_nothing_in_the_way(self) -> None:
+        self.plan(self.port("00a00010", appends={SUITE: case("ten", "00a00010")}))
+        name = fb.read_json(self.state / "plan.json", {})["name"]
+        git(self.repo, "worktree", "add", "-q", "-b", f"factory/batches/{name}", str(self.worktrees / f"factory-batch-{name}"))
+        self.assertEqual(self.build()["status"], "ready")
+        self.assertFalse((self.state / "build.lock").exists())
+
+    def test_one_build_at_a_time(self) -> None:
+        self.plan(self.port("00a00010", appends={SUITE: case("ten", "00a00010")}))
+        lock = self.state / "build.lock"
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        lock.write_text(str(os.getpid()))
+        with self.assertRaisesRegex(fb.BatchError, "another build is running"):
+            self.build()
+        self.assertTrue(lock.exists())  # not the lock of this call: it stays
+        for stale in ("2147483000", "", "junk"):  # a dead process, nothing, nonsense: taken over
+            lock.write_text(stale)
+            shutil.rmtree(self.state / "batches", ignore_errors=True)
+            self.assertEqual(self.build()["status"], "ready")
+            self.assertFalse(lock.exists())
 
     def test_no_plan(self) -> None:
         with self.assertRaises(fb.BatchError):
@@ -527,6 +587,18 @@ class PrTest(Repo):
                      Fake(gh={"label list": (0, "[]"), "pr list": (1, "no")})):
             with self.assertRaises(fb.BatchError):
                 fb.pr(self.state, self.repo, None, "o/r", "a", None, False, fake, io.StringIO())
+
+    def test_a_batch_without_functions_gets_no_pull_request(self) -> None:
+        record = self.ready()
+        path = self.state / "batches" / f"{record['name']}.json"
+        path.write_text(json.dumps({**record, "ports": []}))
+        with self.assertRaisesRegex(fb.BatchError, "holds no function"):
+            fb.pr(self.state, self.repo, None, "o/r", "a", None, False, self.gh(), io.StringIO())
+
+    def test_a_cut_short_pull_request_list_fails_closed(self) -> None:
+        full = [{"headRefName": "x", "url": "u"}] * fb.OPEN_LIMIT
+        with self.assertRaisesRegex(fb.BatchError, "cannot tell"):
+            fb.open_batches("o/r", self.gh(full))
 
     def test_no_ready_batch(self) -> None:
         with self.assertRaises(fb.BatchError):
