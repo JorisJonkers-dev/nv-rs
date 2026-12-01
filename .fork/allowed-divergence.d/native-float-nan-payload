@@ -42,3 +42,6 @@ crates/engine-typed/src/havok/motion.rs  # native float maths gives the x87's Na
 crates/engine-typed/src/particles/emitter_ctlr.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009); drop when upstream does the same
 crates/engine-typed/src/particles/emitters.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009); drop when upstream does the same
 crates/engine-typed/src/particles/mesh_emitter.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/animation/sequence_update.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/animation/accum.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/animation/transform.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009); drop when upstream does the same
