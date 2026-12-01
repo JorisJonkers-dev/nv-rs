@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.29.0 (2026-12-01)
+
+## What's Changed
+* feat(fork): the model pool takes an explicitly allowed subsidised model and records cost by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1168
+* feat(fork): bench_run.py runs the frozen benchmark set through the worker and records a row by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1169
+* fix(fork): a failed case's feedback keeps what differed, not only how many runs did by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1174
+* feat(fork): the worker keeps model slots and verify slots apart, sized by a memory budget by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1175
+* perf(fork): task worktrees take stable slot paths, so the verifier's build cache serves the unchanged crates by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1176
+* fix(fork): the build daemon stops a build as soon as its client goes, wrappers and all by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1177
+* fix(fork): a failed case's message bounds its name and place, so the detail keeps its room by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1182
+* fix(fork): a parked route is tried again at least every half hour, and a provider's own time is read in every form by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1183
+* fix(fork): the benchmark set takes only functions a hidden test can score, frozen again by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1184
+* fix(fork): the lab's case limit starts with the cases; a slow build has its own limit and is the verifier's fault by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1185
+* fix(fork): review fixes: message guards, hint units and a day cap, one suite per address, bounded lab builds by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1187
+* fix(fork): a preflight checks the build setup, a circuit breaker stops a run of infra failures, harness errors never reach a prompt by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1189
+* fix(fork): harness errors are only the harness's own forms; the preflight never stops a busy daemon and refuses bad slots by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1191
+* fix(fork): a traceback line of our scripts, or a missing module of ours, is infra on its own line by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1193
+* perf(fork): the worker runs 12 tasks by default, sized from measured memory by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1199
+* fix(fork): an attempt whose own static check failed keeps its code and tells the next attempt why by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1200
+* fix(fork): the implementer prompt states the build rules most attempts broke by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1201
+* fix(fork): the prompt keeps existing functions in place instead of asking to remove unused ones by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1202
+* fix(fork): the benchmark rate is taken over the run's wall time, accepted and attempted by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1198
+* fix(fork): the prompt says how to keep an existing private item the port stops calling by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1203
+* fix(fork): the family lab copies files a suite reads with include_str! or include_bytes! by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1205
+* fix(fork): the family lab moves an absolute include inside the lab crate too by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1206
+* fix(fork): a case stopped at an untranslated function says to port that function by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1208
+* fix(fork): the implementer prompt names the one suite file the tests go in by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1209
+* docs(fork): define the raul-engine/1 contract and the describe schema by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1211
+* feat(sync): replay upstream to 66660ef1: native map menu, AI process lists, scene, animation, pathfinding and Direct3D 9 removal stages by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1210
+* feat(fork): the factory worker writes a live status file and a cost ledger by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1214
+* feat(fork): a self-contained progress page for the porting factory by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1215
+* feat(fork): the progress page reads a run registry and keeps the factory's whole history by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1221
+* feat(fork): every accepted port passes the coverage gate, then the fuzz gate; the last attempt runs on Haiku by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1220
+* feat(fork): batch the factory's accepted ports into pull requests by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1222
+* ci(release): publish the macOS package on ghcr.io and keep release notes under the size limit by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1223
+* feat(fork): the engine describe names its channels, release date and what's new by @ExtraToast in https://github.com/JorisJonkers-dev/nv-rs/pull/1224
+
+
+**Full Changelog**: https://github.com/JorisJonkers-dev/nv-rs/compare/v0.28.0...v0.29.0
+
 ## [0.28.0](https://github.com/JorisJonkers-dev/nv-rs/compare/v0.27.0...v0.28.0) (2026-11-29)
 
 
