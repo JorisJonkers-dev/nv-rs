@@ -17,13 +17,27 @@
     },
     "engine": {
       "type": "object",
-      "required": ["name", "version", "kind", "target"],
+      "required": ["name", "version", "kind", "channels", "target"],
       "properties": {
         "name": { "const": "nv-rs" },
         "version": { "type": "string", "minLength": 1, "description": "The release version, the same string as `version` in release-manifest.json." },
         "kind": {
           "enum": ["release", "dev", "preview"],
-          "description": "How the release is marked. `dev` and `preview` builds are offered on the Toolbox's Rolling channel only."
+          "description": "How the release is marked. Only `release` is supported for players; `dev` and `preview` builds are not."
+        },
+        "channels": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["stable", "rolling"] },
+          "description": "The Toolbox channels this engine may be offered on, derived from `kind`: a `release` is offered on `stable` (only once the Toolbox's own tests have passed it) and `rolling`; a `dev` or `preview` build on `rolling` only."
+        },
+        "released_at": { "type": "string", "format": "date-time", "description": "When the release was published, UTC." },
+        "release_notes": {
+          "type": "array",
+          "maxItems": 12,
+          "items": { "type": "string", "minLength": 1, "maxLength": 240 },
+          "description": "What is new in this release, one plain sentence per item, for a player. The same list as release_notes in release-manifest.json. A launcher shows none when it is absent."
         },
         "target": { "type": "string", "minLength": 1, "description": "A Rust target triple, for example x86_64-unknown-linux-gnu." },
         "commit": { "$ref": "#/$defs/gitId" },
