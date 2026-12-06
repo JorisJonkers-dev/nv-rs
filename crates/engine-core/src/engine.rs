@@ -335,6 +335,8 @@ pub struct Engine {
     /// list: the region's lowest address and the current top (frames go down from the region's
     /// end); made at the thread's first local ([`Engine::with_stack`]).
     guest_stacks: Vec<Option<(u32, u32)>>,
+    /// The current checked `with_stack` frame (thread index, address, requested size).
+    checked_stack_top: Option<(usize, u32, u32)>,
     /// Where this engine's own thread has its stack for locals when that is not a heap block of
     /// [`GUEST_STACK_SIZE`]: the region's lowest address and its size. A render helper's
     /// ([`Engine::place_thread_memory`]); `None` on every game thread's engine.
@@ -534,6 +536,7 @@ impl Engine {
             call_trace: crate::call_trace::for_new_engine(),
             stack_frames: Vec::new(),
             guest_stacks: Vec::new(),
+            checked_stack_top: None,
             placed_stack: None,
             typed: Default::default(),
             real: None,
@@ -984,6 +987,7 @@ impl Engine {
             call_trace: None,
             stack_frames: Vec::new(),
             guest_stacks: Vec::new(),
+            checked_stack_top: None,
             placed_stack: None,
             typed: self.typed.for_thread(),
             extend: self.extend.for_thread(),
@@ -1583,7 +1587,15 @@ impl Engine {
         if traced {
             self.stack_frames.push((block, size));
         }
-        let r = f(self, Ptr::new(block));
+        let r = if checked {
+            let outer = self.checked_stack_top.replace((thread, block, size));
+            let result =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, Ptr::new(block))));
+            self.checked_stack_top = outer;
+            result.unwrap_or_else(|stop| std::panic::resume_unwind(stop))
+        } else {
+            f(self, Ptr::new(block))
+        };
         if traced {
             self.stack_frames.pop();
         }
@@ -1593,6 +1605,11 @@ impl Engine {
             stack.1 = top;
         }
         r
+    }
+
+    /// Whether this is the current guarded stack local of exactly `size` bytes.
+    pub(crate) fn is_top_checked_local(&self, addr: u32, size: u32) -> bool {
+        self.checked_stack_top == Some((self.thread_index(), addr, size))
     }
 
     /// The running thread's stack for locals below its current top, `[lowest, top)`: where every
