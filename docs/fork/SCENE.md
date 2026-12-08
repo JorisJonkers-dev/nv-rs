@@ -73,7 +73,8 @@ both run at a locked 60 fps and measure nothing), as the stability test does. `N
 sequence (`MoviePlayer::StartSequence`; `sIntroSequence` is empty in the game's own INI anyway) and every single movie
 (`MoviePlayer::Play`, `00ec2320`): the movie a start without the menu still showed was the opening quest's, `VCG00` stage 0
 `PlayBink "FNVIntro.bik" 1 1 0 1` (docs/MOVIES.md), and the new game's movie `PositionPlayer` plays while the flag
-`011d8907` is set. A bench keeps the people and creatures (`NV_SCENE_ACTORS=1`) and walks a look at each place
+`011d8907` is set. A bench keeps the people and creatures (`NV_SCENE_ACTORS=1`) with their AI running
+(`NV_SCENE_AI=1`: processed as well as drawn; the hour, the weather and the interface stay frozen) and walks a look at each place
 (`NV_SCENE_LOOK=pass`: the warm-up stands, then each timed pass turns the player once around and walks a few steps out
 and back, the same in every pass, so passes and runs time the same path). `--window headless|minimized|fullscreen`
 (default `minimized`) says how the game's window is, and every mode sets every window setting (a caller's own variable
@@ -338,7 +339,7 @@ session; this path did not (one run). Timing rows not valid: machine shared.
 Unless `NV_SCENE_FREEZE=0`, the runner holds the world every frame (idempotent writes, so a load that changes
 something is corrected the next frame): the calendar's hour global at `NV_SCENE_HOUR` (default 12) and its time-scale
 global at 0; the weather forced as an override with `Sky::ForceWeather` (`0063d0e0`) to `NV_SCENE_WEATHER` (default
-form `000FFC88`, the clear weather the calibrated views used); all AI processing off (the byte `ToggleAI` flips, `011f1220`);
+form `000FFC88`, the clear weather the calibrated views used); all AI processing off (the byte `ToggleAI` flips, `011f1220`), unless `NV_SCENE_AI=1` (a bench), which holds it on;
 the interface hidden (the byte `ToggleMenus` flips, `0118c6f0`, and its change call `00703810`). First person comes from
 the game's own placement. Not done yet: the idle ("vanity") camera setting (the capture settles well inside its 9 s),
 creatures already standing in the cell keep their idle animation, and the water and cloud animation are not pinned.

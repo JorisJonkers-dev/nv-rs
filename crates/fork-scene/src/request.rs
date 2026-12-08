@@ -20,6 +20,7 @@
 //! | `NV_SCENE_INTRO` | `0` plays no movie in a start without the menu: neither the intro sequence (`MoviePlayer::StartSequence`, `00ec16d0`) nor a single movie (`MoviePlayer::Play`, `00ec2320`: the opening quest's `PlayBink "FNVIntro.bik"`, the new game's movie of `PositionPlayer`); any other value leaves them (the default) |
 //! | `NV_SCENE_LIVE` | a file the run keeps overwriting, about once a second, with the place it is at and the frame rate of its last frames (`place<TAB>fps`, see [`live_line`]); a window that shows a benchmark's progress reads it |
 //! | `NV_SCENE_FREEZE` | `0` leaves the world alone (time, weather, AI, interface) |
+//! | `NV_SCENE_AI` | `1` (a bench): the frozen world keeps its AI running, so the people and creatures are processed as well as drawn; the hour, the weather and the interface stay held |
 
 use crate::places::{Place, PlaceFile};
 use std::path::PathBuf;
@@ -32,6 +33,7 @@ pub const TIMEOUT: &str = "NV_SCENE_TIMEOUT_S";
 pub const HOUR: &str = "NV_SCENE_HOUR";
 pub const WEATHER: &str = "NV_SCENE_WEATHER";
 pub const FREEZE: &str = "NV_SCENE_FREEZE";
+pub const AI: &str = "NV_SCENE_AI";
 pub const MENU: &str = "NV_SCENE_MENU";
 pub const INTRO: &str = "NV_SCENE_INTRO";
 pub const LIVE: &str = "NV_SCENE_LIVE";
@@ -51,6 +53,8 @@ pub struct Request {
     pub timeout_s: u32,
     /// The frozen world: `Some((hour, weather form id))`, `None` for the world left alone.
     pub freeze: Option<(f32, u32)>,
+    /// The frozen world keeps AI processing on (`NV_SCENE_AI=1`, a bench); otherwise freezing switches it off.
+    pub ai: bool,
     /// Hide the 3D of every actor (not the player) in the cells around the place.
     pub hide_actors: bool,
     /// Frames to run at each place after it is ready; the frame times are logged.
@@ -209,6 +213,7 @@ impl Request {
                 .filter(|v| !v.is_empty())
                 .map(PathBuf::from),
             hide_actors: var(ACTORS).as_deref().map(str::trim) != Some("1"),
+            ai: var(AI).as_deref().map(str::trim) == Some("1"),
         }))
     }
 
@@ -352,6 +357,20 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(!keep.hide_actors);
+    }
+
+    #[test]
+    fn the_ai_runs_in_a_frozen_world_only_when_asked() {
+        let d = tmp("ai");
+        let on = with(&[(FILE, file(&d)), (AI, "1".into())])
+            .unwrap()
+            .unwrap();
+        assert!(
+            on.ai && on.freeze.is_some(),
+            "the world stays frozen, its AI runs"
+        );
+        let off = with(&[(FILE, file(&d))]).unwrap().unwrap();
+        assert!(!off.ai);
     }
 
     #[test]

@@ -1825,6 +1825,7 @@ impl BenchWindow {
             ("NV_SCENE_MENU", "0"),
             ("NV_SCENE_INTRO", "0"),
             ("NV_SCENE_ACTORS", "1"),
+            ("NV_SCENE_AI", "1"),
             ("NV_SCENE_LOOK", "pass"),
             ("NV_WINDOW_INPUT", "off"),
         ];
@@ -2215,6 +2216,7 @@ mod tests {
                 "{m:?}"
             );
             assert!(has(m, "NV_SCENE_ACTORS", "1"), "{m:?} keeps the actors");
+            assert!(has(m, "NV_SCENE_AI", "1"), "{m:?} keeps their AI running");
             assert!(has(m, "NV_SCENE_LOOK", "pass"), "{m:?} walks the look");
             assert!(has(m, "NV_WINDOW_INPUT", "off"), "{m:?} ignores input");
             let keys: Vec<&str> = m.env().iter().map(|(k, _)| *k).collect();

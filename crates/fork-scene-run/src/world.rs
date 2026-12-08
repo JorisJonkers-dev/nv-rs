@@ -813,7 +813,7 @@ impl World for EngineWorld<'_> {
         Ok(e.mem.u32(form + 0x0c))
     }
 
-    fn freeze(&mut self, hour: f32, weather: u32) {
+    fn freeze(&mut self, hour: f32, weather: u32, ai: bool) {
         let e = &mut *self.engine;
         // The clock: the hour held, the time scale 0 (the calendar's globals, value at +0x24).
         for (slot, want) in [(CALENDAR_HOUR, hour), (CALENDAR_TIME_SCALE, 0.0)] {
@@ -838,9 +838,10 @@ impl World for EngineWorld<'_> {
         if player != 0 && e.mem.u32(player + PARENT_CELL) != 0 {
             accept_position_as_good(e, player);
         }
-        // No AI processing (what `tai` toggles) and no interface (what `tm` toggles).
-        if e.mem.u8(ALL_AI_FLAG) != 0 {
-            e.mem.set_u8(ALL_AI_FLAG, 0);
+        // No AI processing (what `tai` toggles), unless the run keeps it (a bench), and no interface (what `tm` toggles).
+        let want_ai = u8::from(ai);
+        if e.mem.u8(ALL_AI_FLAG) != want_ai {
+            e.mem.set_u8(ALL_AI_FLAG, want_ai);
         }
         if e.mem.u8(MENUS_FLAG) != 0 {
             e.mem.set_u8(MENUS_FLAG, 0);
