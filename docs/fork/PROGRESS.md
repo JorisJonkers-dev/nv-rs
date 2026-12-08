@@ -25,7 +25,7 @@ name behind a count, such as the commands that are missing or untested, and the 
 
 **Nobody edits these files.** After every push to `fork`, the workflow `Progress pictures` (`.github/workflows/fork-progress.yml`)
 counts again, with no token. When a file changed, a second job makes a fresh checkout and runs none of the repository's
-code. It copies exactly those six files, a fixed list in the workflow, and commits and pushes them with the App's token,
+code. It copies exactly those seven files (the six progress files and `docs/LEDGER.md`), a fixed list in the workflow, and commits and pushes them with the App's token,
 as `chore(progress): ... [skip ci]`.
 
 ## What each count is, and what proves it
@@ -98,7 +98,7 @@ The pipeline's job `Progress counts` (in `fork-ci.yml`, part of `Pipeline Comple
 ## Running it
 
 ```sh
-cargo run --release --manifest-path scripts/ledger/Cargo.toml -- --tsv /tmp/ledger.tsv && git checkout -- docs/LEDGER.md
+cargo run --release --manifest-path scripts/ledger/Cargo.toml -- --tsv /tmp/ledger.tsv
 tool="cargo run --release --manifest-path scripts/fork/progress/Cargo.toml --"
 $tool fetch --sources /tmp/progress-sources      # the pinned sources, shallow and sparse
 $tool generate --sources /tmp/progress-sources --ledger /tmp/ledger.tsv
