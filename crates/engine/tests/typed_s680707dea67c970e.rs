@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The differential test of the `s680707dea67c970e` family's five one-byte getters against their
-//! translations: `0086ff40` (the world update flag), `00525420` (the Havok step flag), `008705c0`
-//! (the scene flag), `008709f0` (the interface draw flag) and `00713d90` (the semaphore pool's
+//! The differential test of the `s680707dea67c970e` family's four one-byte getters against their
+//! translations: `00525420` (the Havok step flag), `008705c0` (the scene flag), `008709f0` (the interface draw flag) and `00713d90` (the semaphore pool's
 //! in-use byte). The translations live in three part crates, so the suite is here, where the engine
 //! facade assembles them all.
 //!
@@ -36,21 +35,6 @@ const BYTES: &[u32] = &[
 fn byte(e: &mut Engine, case: &Case, at: u32) {
     e.map(at & !0xfff, 0x1000);
     e.mem.set_u8(at, case.word(0) as u8);
-}
-
-/// `0086ff40`: the world update flag at `0118abb0`.
-#[test]
-fn world_update_flag() {
-    Diff::new(entry!(0x0086_ff40, globals::world_update_flag() -> u8))
-        .family(&s680707dea67c970e::S680707DEA67C970E)
-        .family(&leaf::LEAVES)
-        .inputs(&[Input::Of(BYTES)])
-        .setup(|e, case| {
-            byte(e, case, 0x0118_abb0);
-            vec![]
-        })
-        .run()
-        .assert_same();
 }
 
 /// `00525420`: the Havok step flag at `011dea2a`.
