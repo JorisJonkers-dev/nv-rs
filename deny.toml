@@ -20,14 +20,7 @@ version = 2
 db-urls = ["https://github.com/rustsec/advisory-db"]
 # Add RUSTSEC ids here only with a comment saying why the advisory does not
 # apply; an empty list is the default and the goal.
-ignore = [
-    # serde_json < 1.0.157: both need the `raw_value` feature, which nothing in the graph enables (`cargo tree
-    # -e features -i serde_json --target all`: default and std only); every RawValue path, including the
-    # "$serde_json::private::RawValue" key, is behind cfg(feature = "raw_value"). 1.0.157 (2026-12-07) clears the
-    # 7-day cooldown of .cargo/config.toml on 2026-12-14: bump Cargo.lock then and drop these two (nv-rs#1234).
-    { id = "RUSTSEC-2026-0649", reason = "RawValue from Map: raw_value feature not enabled" },
-    { id = "RUSTSEC-2026-0650", reason = "RawValue key nesting: raw_value feature not enabled" },
-]
+ignore = []
 yanked = "warn"
 
 [licenses]
