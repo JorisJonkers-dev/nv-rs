@@ -11,7 +11,7 @@
 use super::FAMILY;
 use crate::culling::{self, compound_arrays};
 use crate::draw_f;
-use crate::native::{to_float, Real};
+use crate::native::{to_float, Double, Real, Single};
 use engine_core::ptr::Ptr;
 use engine_core::x87::x87_quiet_bits;
 use engine_core::{args, typed_call, Engine};
@@ -339,9 +339,9 @@ fn fov_ratio_body<R: Real>(e: &mut Engine, value: u32) {
 /// first quotient too), into the float at `011adcc8`.
 pub fn fov_ratio(e: &mut Engine, fov: f32) {
     if crate::native::float_precision() {
-        fov_ratio_body::<f32>(e, fov.to_bits());
+        fov_ratio_body::<Single>(e, fov.to_bits());
     } else {
-        fov_ratio_body::<f64>(e, fov.to_bits());
+        fov_ratio_body::<Double>(e, fov.to_bits());
     }
 }
 

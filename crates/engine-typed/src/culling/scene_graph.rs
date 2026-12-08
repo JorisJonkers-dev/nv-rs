@@ -14,7 +14,7 @@
 //! but the addresses are constants, so only the reading branch runs.
 
 use super::{camera, FAMILY};
-use crate::native::{float_precision, Real};
+use crate::native::{float_precision, Double, Real, Single};
 use crate::scene;
 use engine_core::ptr::Ptr;
 use engine_core::x87::x87_quiet_bits;
@@ -181,9 +181,9 @@ pub fn far_distance(e: &mut Engine, this: Ptr) -> f32 {
         return f32::from_bits(moved(e, MENU_FAR));
     }
     let bits = if float_precision() {
-        far_distance_body::<f32>(e)
+        far_distance_body::<Single>(e)
     } else {
-        far_distance_body::<f64>(e)
+        far_distance_body::<Double>(e)
     };
     f32::from_bits(bits)
 }
@@ -332,9 +332,9 @@ pub fn set_camera_fov(
 ) {
     let (this, fov, camera) = (this.addr(), fov.to_bits(), camera.addr());
     if float_precision() {
-        set_camera_fov_body::<f32>(e, this, fov, force, camera, set_lod_adjust);
+        set_camera_fov_body::<Single>(e, this, fov, force, camera, set_lod_adjust);
     } else {
-        set_camera_fov_body::<f64>(e, this, fov, force, camera, set_lod_adjust);
+        set_camera_fov_body::<Double>(e, this, fov, force, camera, set_lod_adjust);
     }
 }
 
@@ -444,9 +444,9 @@ pub fn view_distance_by_frame_rate(e: &mut Engine, this: Ptr, frame_time: f32) {
         e.mem.set_u32(AUTO_FAR, far.to_bits());
     }
     if float_precision() {
-        view_distance_body::<f32>(e, this.addr(), frame_time.to_bits());
+        view_distance_body::<Single>(e, this.addr(), frame_time.to_bits());
     } else {
-        view_distance_body::<f64>(e, this.addr(), frame_time.to_bits());
+        view_distance_body::<Double>(e, this.addr(), frame_time.to_bits());
     }
 }
 
