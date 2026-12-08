@@ -7139,11 +7139,17 @@ pub fn player_character_update_player_combat(
     if e.get(this, PlayerCharacter::pCombatGroup) == Ptr::NULL {
         e.set(this, PlayerCharacter::fCombatTimer, 0.0);
     } else {
+        // `FLD`, `FADD dword`, `FSTP`: the x87's sum, so a NaN timer or step gives the exe's NaN at
+        // every optimisation level (nv-rs#1009).
         let timer = e.get(this, PlayerCharacter::fCombatTimer);
+        let sum = engine_core::x87::x87_add(
+            engine_core::x87::x87_load32(timer.to_bits()),
+            engine_core::x87::x87_m32(time_step.to_bits()),
+        );
         e.set(
             this,
             PlayerCharacter::fCombatTimer,
-            (timer as f64 + time_step as f64) as f32,
+            f32::from_bits(engine_core::x87::x87_store32(sum)),
         );
     }
     let manager = e.global::<u32>(COMBAT_MANAGER);
