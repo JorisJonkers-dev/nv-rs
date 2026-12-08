@@ -53,16 +53,17 @@ use engine_core::ptr::Ptr;
 use engine_core::typed::{Family, FamilyId, Threads};
 use engine_core::{entry, AbiFn};
 
-/// `$e` computed with `R` the running thread's x87 precision ([`crate::native::Real`]): `f32` on main
-/// (24 bits), `f64` on the Havok threads (53 bits): the x87 steps between two float stores, each
-/// rounded as the exe rounds it on that thread.
+/// `$e` computed with `R` the running thread's x87 precision ([`crate::native::Real`]): `Single` on
+/// main (24 bits), `Double` on the Havok threads (53 bits): the x87 steps between two float stores,
+/// each rounded as the exe rounds it on that thread, and a NaN operand giving the x87's NaN
+/// (nv-rs#1009).
 macro_rules! at_precision {
     ($e:expr) => {
         if crate::native::float_precision() {
-            type R = f32;
+            type R = crate::native::Single;
             $e
         } else {
-            type R = f64;
+            type R = crate::native::Double;
             $e
         }
     };
