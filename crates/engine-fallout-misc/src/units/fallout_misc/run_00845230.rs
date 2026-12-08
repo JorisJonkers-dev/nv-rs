@@ -70,7 +70,7 @@ pub fn fn_00845260(e: &mut Engine, _this: Ptr) -> Ptr {
     if block == 0 {
         return Ptr::new(0);
     }
-    Ptr::new(e.call(0x008452e0, &args![Ptr::<()>::new(block)]).u32())
+    e.call(0x0084_52e0, &args![block]).ptr()
 }
 
 // Translated from 008452e0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -86,7 +86,7 @@ pub fn fn_008452e0(e: &mut Engine, this: Ptr) -> Ptr {
 /// `008453a0(this, 0, 0)`. Returns `this`.
 pub fn fn_00845430(e: &mut Engine, this: Ptr) -> Ptr {
     e.mem.set_u32(this.addr(), SIMPLE_ARRAY_VTABLE);
-    e.call(0x008453a0, &args![this, 0u32, 0u32]);
+    e.call(0x0084_53a0, &args![this, 0u32, 0u32]);
     this
 }
 
@@ -174,7 +174,7 @@ pub fn fn_008453a0(e: &mut Engine, this: Ptr, capacity: u32, count: u32) {
     }
     if count != 0 {
         let array = e.mem.u32(t + 4);
-        e.call(0x00845300, &args![this, Ptr::<()>::new(array), count]);
+        e.call(0x0084_5300, &args![this, array, count]);
         e.mem.set_u32(t + 8, count);
     }
 }

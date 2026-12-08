@@ -21,6 +21,8 @@ use engine_core::{args, typed_call, Engine};
 pub mod a;
 pub mod b;
 pub mod c;
+/// The script command bodies of `tesscriptfunctions_p6.rs` (slaterain/nv-rs#1501).
+pub mod p6;
 
 /// `Script::ParseParameters` (Xbox PDB), `cdecl`, varargs.
 pub(crate) const PARSE_PARAMETERS: u32 = 0x005a_ccb0;

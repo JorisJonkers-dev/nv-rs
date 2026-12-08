@@ -437,7 +437,7 @@ pub fn bgs_save_load_initial_data_get_initial_data_type(
 ) -> u32 {
     let form_type = e.call(FORM_TYPE, &args![form]).u32();
     let form_id = word_at_0c(e, form.addr());
-    e.call(0x0084e730, &args![form_id, form_type, change_flags])
+    e.call(0x0084_e730, &args![form_id, form_type, change_flags])
         .u32()
 }
 
@@ -487,7 +487,7 @@ pub fn bgs_save_load_initial_data_get_initial_data_type_data_size(
     e: &mut Engine,
     data_type: u32,
 ) -> u32 {
-    e.call(0x0084e830, &args![data_type]).u32() + 1
+    e.call(0x0084_e830, &args![data_type]).u32() + 1
 }
 
 // Translated from 0084e830 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -514,10 +514,10 @@ pub fn bgs_save_load_initial_data_load_initial_data_struct(
     if data_type == 0 {
         return 0;
     }
-    let size = e.call(0x0084e800, &args![data_type]).u32();
+    let size = e.call(0x0084_e800, &args![data_type]).u32();
     e.with_stack(0x80, |e, record| {
         e.call(FILE_READ, &args![file, record, size]);
-        e.call(0x0084e930, &args![record, data_type, out]).u32()
+        e.call(0x0084_e930, &args![record, data_type, out]).u32()
     })
 }
 
@@ -535,10 +535,10 @@ pub fn bgs_save_load_initial_data_load_initial_data_struct_ov2(
     if data_type == 0 {
         return 0;
     }
-    let size = e.call(0x0084e830, &args![data_type]).u32();
+    let size = e.call(0x0084_e830, &args![data_type]).u32();
     e.with_stack(0x80, |e, record| {
         e.call(BUFFER_READ, &args![buffer, record, size]);
-        e.call(0x0084e930, &args![record, data_type, out]).u32()
+        e.call(0x0084_e930, &args![record, data_type, out]).u32()
     })
 }
 
@@ -554,7 +554,7 @@ pub fn bgs_save_load_initial_data_load_initial_data_struct_ov3(
     data_type: u32,
     out: Ptr,
 ) -> u32 {
-    let size = e.call(0x0084e830, &args![data_type]).u32();
+    let size = e.call(0x0084_e830, &args![data_type]).u32();
     // The size of the kind's local record in the game's frame.
     let frame_size = match data_type {
         1 => 8,
@@ -569,28 +569,28 @@ pub fn bgs_save_load_initial_data_load_initial_data_struct_ov3(
         e.with_stack(frame_size, |e, record| {
             match data_type {
                 4 => {
-                    e.call(0x0084eac0, &args![record]);
+                    e.call(0x0084_eac0, &args![record]);
                 }
                 5 => {
-                    e.call(0x0084eb20, &args![record]);
+                    e.call(0x0084_eb20, &args![record]);
                 }
                 6 => {
-                    e.call(0x0084eb50, &args![record]);
+                    e.call(0x0084_eb50, &args![record]);
                 }
                 _ => {}
             }
             e.call(MEMCPY, &args![record, source, size]);
             match data_type {
-                1 => e.call(0x0084e340, &args![out, record]),
-                2 => e.call(0x0084e3c0, &args![out, record]),
-                3 => e.call(0x0084e420, &args![out, record]),
-                4 => e.call(0x0084e460, &args![out, record]),
-                5 => e.call(0x0084e4f0, &args![out, record]),
-                _ => e.call(0x0084e580, &args![out, record]),
+                1 => e.call(0x0084_e340, &args![out, record]),
+                2 => e.call(0x0084_e3c0, &args![out, record]),
+                3 => e.call(0x0084_e420, &args![out, record]),
+                4 => e.call(0x0084_e460, &args![out, record]),
+                5 => e.call(0x0084_e4f0, &args![out, record]),
+                _ => e.call(0x0084_e580, &args![out, record]),
             }
         });
     }
-    e.call(0x0084e800, &args![data_type]).u32()
+    e.call(0x0084_e800, &args![data_type]).u32()
 }
 
 // Translated from 0084eac0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -598,7 +598,7 @@ pub fn bgs_save_load_initial_data_load_initial_data_struct_ov3(
 /// (Xbox PDB): its compact id (`0084eaf0`) and its two `NiPoint3`s (+3,
 /// +0xf). Returns `this`.
 pub fn fn_0084eac0(e: &mut Engine, this: Ptr) -> Ptr {
-    e.call(0x0084eaf0, &args![this]);
+    e.call(0x0084_eaf0, &args![this]);
     typed_call!(
         leaf::FAMILY,
         0x0068_15c0,
@@ -627,8 +627,8 @@ pub fn construct_compact_id(e: &mut Engine, this: Ptr) -> Ptr {
 /// (Xbox PDB): its location record and the bound object's compact id
 /// (+0x1c). Returns `this`.
 pub fn fn_0084eb20(e: &mut Engine, this: Ptr) -> Ptr {
-    e.call(0x0084eac0, &args![this]);
-    e.call(0x0084eaf0, &args![this.byte_add(0x1c)]);
+    e.call(0x0084_eac0, &args![this]);
+    e.call(0x0084_eaf0, &args![this.byte_add(0x1c)]);
     this
 }
 
@@ -637,8 +637,8 @@ pub fn fn_0084eb20(e: &mut Engine, this: Ptr) -> Ptr {
 /// (Xbox PDB): its location record and the original location's compact id
 /// (+0x1b). Returns `this`.
 pub fn fn_0084eb50(e: &mut Engine, this: Ptr) -> Ptr {
-    e.call(0x0084eac0, &args![this]);
-    e.call(0x0084eaf0, &args![this.byte_add(0x1b)]);
+    e.call(0x0084_eac0, &args![this]);
+    e.call(0x0084_eaf0, &args![this.byte_add(0x1b)]);
     this
 }
 
@@ -722,9 +722,7 @@ pub fn bgs_save_load_initial_data_save_initial_data(
 ) -> u32 {
     let buffer = buffer.addr();
     let form = form.addr();
-    let data_type = e
-        .call(0x0084e700, &args![Ptr::<()>::new(form), change_flags])
-        .u32();
+    let data_type = e.call(0x0084_e700, &args![form, change_flags]).u32();
     // The change-flags argument's stack slot, tested through its address.
     e.with_stack(4, |e, flags| {
         let flags = flags.addr();
@@ -764,7 +762,7 @@ pub fn bgs_save_load_initial_data_save_initial_data(
                 let (world, angle, location, record) =
                     (frame, frame + 4, frame + 0x10, frame + 0x1c);
                 save_reference_location(e, form, world, location, angle);
-                e.call(0x0084eac0, &args![Ptr::<()>::new(record)]);
+                e.call(0x0084_eac0, &args![record]);
                 save_location_record(e, record, world, location, angle);
                 e.call(BUFFER_WRITE, &args![buffer, record, 0x1bu32, 0u32]);
             }),
@@ -858,7 +856,7 @@ fn save_moved_reference(e: &mut Engine, buffer: u32, reference: u32, frame: u32)
     let editor_location = frame + 0x44;
     let editor_angle = frame + 0x50;
     save_reference_location(e, reference, world, location, angle);
-    e.call(0x0084eb50, &args![Ptr::<()>::new(record)]);
+    e.call(0x0084_eb50, &args![record]);
     save_location_record(e, record, world, location, angle);
     typed_call!(
         leaf::FAMILY,
@@ -936,16 +934,16 @@ pub fn bgs_save_load_initial_data_load_initial_data(
     form: Ptr,
     change_flags: u32,
 ) -> u32 {
-    let data_type = e.call(0x0084e700, &args![form, change_flags]).u32();
-    if e.call(0x0084f860, &args![data_type]).u32() as u8 != 0 {
+    let data_type = e.call(0x0084_e700, &args![form, change_flags]).u32();
+    if e.call(0x0084_f860, &args![data_type]).u32() as u8 != 0 {
         e.with_stack(0x10, |e, cell_data| {
-            e.call(0x0084e8c0, &args![buffer, data_type, cell_data]);
+            e.call(0x0084_e8c0, &args![buffer, data_type, cell_data]);
             let detach_time = e.mem.u32(cell_data.addr() + 0xc);
             e.call(CELL_SET_DETACH_TIME, &args![form, detach_time, 1u32]);
         });
         return data_type;
     }
-    if e.call(0x0084f840, &args![data_type]).u32() as u8 == 0 {
+    if e.call(0x0084_f840, &args![data_type]).u32() as u8 == 0 {
         if data_type != 0 {
             e.call(SAVE_GAME_WARNING, &args![WARNING_UNKNOWN_TYPE, data_type]);
         }
@@ -962,13 +960,10 @@ pub fn bgs_save_load_initial_data_load_initial_data(
         );
         e.mem.set_u32(flags, change_flags);
         e.call(REFERENCE_DATA_CONSTRUCT, &args![data]);
-        e.call(0x0084e8c0, &args![buffer, data_type, data]);
+        e.call(0x0084_e8c0, &args![buffer, data_type, data]);
         e.mem.set_u32(world, 0);
         e.mem.set_u32(cell, 0);
-        e.call(
-            0x0084e610,
-            &args![data, Ptr::<()>::new(cell), Ptr::<()>::new(world)],
-        );
+        e.call(0x0084_e610, &args![data, cell, world]);
         let reference = form.addr();
         let applied = match data_type {
             4 | 6 => {
@@ -1152,7 +1147,7 @@ fn load_moved_reference(
                         world_id
                     ],
                 );
-                e.call(0x0084f880, &args![Ptr::<()>::new(buffer), true]);
+                e.call(0x0084_f880, &args![buffer, 1u32]);
             }
         } else {
             let reference_id = word_at_0c(e, reference);
@@ -1187,7 +1182,7 @@ fn load_moved_reference(
         if data_type == 6 && !e.vcall(reference, 0x290, &args![]).bool() {
             let original_id = e.get(data, ReferenceInitialData::iOriginalLocationID);
             let original = e.call(LOOKUP_FORM, &args![original_id]).u32();
-            e.call(0x0084f8c0, &args![Ptr::<()>::new(reference), original]);
+            e.call(0x0084_f8c0, &args![reference, original]);
         }
     }
 }
