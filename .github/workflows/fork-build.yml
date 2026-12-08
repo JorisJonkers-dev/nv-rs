@@ -77,7 +77,7 @@ jobs:
           # A pull request and a push to fork run what the change reaches; the schedule, a manual run and a push with no
           # usable base (a new branch, a force push) run every component.
           if [ -n "$BASE" ] && ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then BASE=""; fi
-          # Windows jobs run on a pull request only for platform-relevant changes (components.py) or with the label ci:all-os.
+          # Windows jobs run only in the schedule, a manual run, or with the label ci:all-os (components.py other_platforms).
           all_os=""
           if jq -e 'index("ci:all-os")' <<<"$LABELS" >/dev/null; then all_os="--all-os"; fi
           # Test impact (docs/fork/CI.md): with the nightly's map a job runs only when a changed file is one its tests execute.
@@ -377,7 +377,7 @@ jobs:
           exit "$rc"
 
   # Only the crates of the components that stay required on Windows (`windows = "required"`: their `cfg(windows)` code is
-  # linted here and nowhere else). Runs when the run has Windows jobs: on a pull request, platform code or the label ci:all-os.
+  # linted here and nowhere else). Runs when the run has Windows jobs: the schedule, a manual run or the label ci:all-os.
   clippy-windows:
     name: Clippy (Windows crates)
     needs: plan
