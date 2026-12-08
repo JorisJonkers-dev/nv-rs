@@ -22,7 +22,7 @@
 //! are the translation's (a double step stored as a float).
 
 use super::{actor_frame, FAMILY};
-use crate::native::{float_precision, Real};
+use crate::native::{float_precision, Double, Real, Single};
 use crate::{dispatch, extra_data, forms, slot_target};
 use engine_core::ptr::Ptr;
 use engine_core::x87::x87_quiet_bits;
@@ -268,9 +268,9 @@ pub fn actor_move(e: &mut Engine, this: Ptr, delta: f32, movement: u32, flags: u
     let exponent = e.mem.f32(setting(FALL_EXPONENT));
     let power = e.call(0x004d_d130, &args![excess, exponent]).f64();
     let mut damage = if float_precision() {
-        fall_damage::<f32>(power, multiplier)
+        fall_damage::<Single>(power, multiplier)
     } else {
-        fall_damage::<f64>(power, multiplier)
+        fall_damage::<Double>(power, multiplier)
     };
     let base = e.mem.u32(actor.wrapping_add(0x20));
     if base != 0

@@ -12,7 +12,7 @@
 //! (`FLD`/`FSTP`) is quieted as the x87 does.
 
 use super::FAMILY;
-use crate::native::{float_precision, Real};
+use crate::native::{float_precision, Double, Real, Single};
 use crate::{animation, crt, dispatch, extra_data};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
@@ -157,9 +157,9 @@ fn product_plus(a: u32, b: u32, c: u32) -> u32 {
         (R::load(a) * R::load(b) + R::load(c)).store()
     }
     if float_precision() {
-        at::<f32>(a, b, c)
+        at::<Single>(a, b, c)
     } else {
-        at::<f64>(a, b, c)
+        at::<Double>(a, b, c)
     }
 }
 
@@ -169,9 +169,9 @@ fn minus_product(a: u32, b: u32, c: u32) -> u32 {
         (R::load(a) - R::load(b) * R::load(c)).store()
     }
     if float_precision() {
-        at::<f32>(a, b, c)
+        at::<Single>(a, b, c)
     } else {
-        at::<f64>(a, b, c)
+        at::<Double>(a, b, c)
     }
 }
 
@@ -181,9 +181,9 @@ fn difference_over(a: u32, b: u32, c: u32) -> u32 {
         ((R::load(a) - R::load(b)) / R::load(c)).store()
     }
     if float_precision() {
-        at::<f32>(a, b, c)
+        at::<Single>(a, b, c)
     } else {
-        at::<f64>(a, b, c)
+        at::<Double>(a, b, c)
     }
 }
 
@@ -193,9 +193,9 @@ fn below_difference(value: u32, from: u32, less: u32) -> bool {
         R::load(value) < R::load(from) - R::load(less)
     }
     if float_precision() {
-        at::<f32>(value, from, less)
+        at::<Single>(value, from, less)
     } else {
-        at::<f64>(value, from, less)
+        at::<Double>(value, from, less)
     }
 }
 
