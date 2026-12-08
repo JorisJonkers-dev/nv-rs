@@ -1161,6 +1161,10 @@ pub struct SoakRequest {
     pub progress: Option<PathBuf>,
     /// An overlay folder laid over the game's data.
     pub overlay: Option<PathBuf>,
+    /// Frames the player must stand still after a place loads before its soak starts (default 60).
+    pub settle: u32,
+    /// The soak at each place is a look: the player turns once around and takes a few steps (`NV_SCENE_LOOK`).
+    pub look: bool,
 }
 
 impl SoakRequest {
@@ -1176,6 +1180,8 @@ impl SoakRequest {
             stall_s: 0,
             progress: None,
             overlay: None,
+            settle: 60,
+            look: false,
         }
     }
 }
@@ -1334,13 +1340,16 @@ fn soak_observed(
     if req.realtime {
         put(&mut env, "NV_SCENE_REALTIME", "1");
     }
+    if req.look {
+        put(&mut env, "NV_SCENE_LOOK", "1");
+    }
     let mut all_env = env.clone();
     all_env.extend(req.start.env.iter().cloned());
     let opts = Opts {
         kind: if req.exclusive { "bench" } else { "soak" },
         concurrent: 1,
         start: &req.start,
-        settle: 60,
+        settle: req.settle,
         resolution: "1280x720",
         env,
         stall_s: req.stall_s,
@@ -1436,6 +1445,20 @@ impl SweepRequest {
         soak.start.timeout_s = 120;
         soak.stall_s = 120;
         SweepRequest { soak }
+    }
+
+    /// The short look of the Toolbox's stability test: at each place the player turns once around and takes a few
+    /// steps (60 frames, none of them a warm-up), a place is ready after 30 still frames or 90 seconds, and a silent
+    /// log is a hang after 90 seconds. A place passes when the engine gets through that without stopping.
+    pub fn look(start: Start) -> SweepRequest {
+        let mut r = SweepRequest::new(start);
+        r.soak.frames = 60;
+        r.soak.warmup = Some(0);
+        r.soak.look = true;
+        r.soak.settle = 30;
+        r.soak.start.timeout_s = 90;
+        r.soak.stall_s = 90;
+        r
     }
 }
 
@@ -2138,6 +2161,22 @@ done"#;
             total: 3,
             name: name.into(),
         }
+    }
+
+    #[test]
+    fn the_look_sweep_is_short_and_asks_the_engine_for_a_look() {
+        let (_t, start) = setup("sweep-look", &["a"]);
+        let r = SweepRequest::look(start);
+        assert_eq!((r.soak.frames, r.soak.warmup), (60, Some(0)));
+        assert_eq!((r.soak.settle, r.soak.start.timeout_s), (30, 90));
+        assert!(r.soak.look);
+        // The sweep of the release check keeps its long hold.
+        let (_t, start) = setup("sweep-long", &["a"]);
+        let long = SweepRequest::new(start);
+        assert_eq!(
+            (long.soak.frames, long.soak.settle, long.soak.look),
+            (300, 60, false)
+        );
     }
 
     #[test]

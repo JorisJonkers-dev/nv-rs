@@ -14,6 +14,7 @@
 //! | `NV_SCENE_SOAK_FRAMES` | frames to keep running at each place after it is ready, timing each (a soak or a bench) |
 //! | `NV_SCENE_SOAK_WARMUP` | frames run at each place before the timed ones, not timed (default 120: the first frames upload textures and compile pipelines) |
 //! | `NV_SCENE_SOAK_PASSES` | timed passes of `NV_SCENE_SOAK_FRAMES` each at a place (default 1); the reported average is the median of the passes' averages |
+//! | `NV_SCENE_LOOK` | `1`: the soak at each place is a short look instead of standing still: the player turns once around, then takes a few steps along the way it faces (a place with a `path` or a free camera keeps its own) |
 //! | `NV_SCENE_CAPTURE_FRAMES` | take the picture exactly this many main frames after the place was sent (when it is ready sooner it waits; later it fails): the picture then does not depend on the frame the place became ready at |
 //! | `NV_SCENE_MENU` | `0` builds no main menu: the player is sent to the first place from the first frame the game runs (not the default for now: its pictures differ slightly from the menu route's and between runs, nv-rs#479); any other value is the menu route: the main menu is built and the first place is sent from it |
 //! | `NV_SCENE_INTRO` | `0` skips the movie player's start of the intro sequence (`MoviePlayer::StartSequence`, `00ec16d0`) in a start without the menu; any other value leaves it (the default) |
@@ -36,6 +37,7 @@ pub const ACTORS: &str = "NV_SCENE_ACTORS";
 pub const SOAK: &str = "NV_SCENE_SOAK_FRAMES";
 pub const SOAK_WARMUP: &str = "NV_SCENE_SOAK_WARMUP";
 pub const SOAK_PASSES: &str = "NV_SCENE_SOAK_PASSES";
+pub const LOOK: &str = "NV_SCENE_LOOK";
 pub const CAPTURE_FRAMES: &str = "NV_SCENE_CAPTURE_FRAMES";
 
 /// A scene run: which places, where the pictures go, and the ready condition's numbers.
@@ -55,6 +57,8 @@ pub struct Request {
     pub soak_warmup: u32,
     /// Timed passes of `soak_frames` frames each.
     pub soak_passes: u32,
+    /// The soak turns the player once around and takes a few steps (see [`crate::places::look_pose`]).
+    pub look: bool,
     /// Take the picture this many frames after the place was sent.
     pub capture_frames: Option<u32>,
     /// Build the main menu and send the first place from it (the default); false builds no menu (`NV_SCENE_MENU=0`).
@@ -169,6 +173,7 @@ impl Request {
                     .map_err(|_| format!("{SOAK_WARMUP}={v}: a whole number"))?,
             },
             soak_passes: number(SOAK_PASSES, 1)?.max(1),
+            look: var(LOOK).as_deref().map(str::trim) == Some("1"),
             menu: var(MENU).as_deref().map(str::trim) != Some("0"),
             skip_intro: var(INTRO).as_deref().map(str::trim) == Some("0"),
             hide_actors: var(ACTORS).as_deref().map(str::trim) != Some("1"),
@@ -292,6 +297,17 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(!keep.hide_actors);
+    }
+
+    #[test]
+    fn a_look_is_asked_for_with_one() {
+        let d = tmp("look");
+        let on = with(&[(FILE, file(&d)), (LOOK, "1".into())])
+            .unwrap()
+            .unwrap();
+        assert!(on.look);
+        let off = with(&[(FILE, file(&d))]).unwrap().unwrap();
+        assert!(!off.look);
     }
 
     #[test]
