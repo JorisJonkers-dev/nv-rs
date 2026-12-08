@@ -489,6 +489,8 @@ impl Common for Diff {
             .ignore_calls(&[0x005e_23f0])
             // The command record lookup is the game update family's (typed_game_update.rs).
             .goes_by_address(&[0x005b_1120])
+            // The form type and its flag 8 test are the dispatch family's, stood in for here.
+            .goes_by_address(&[0x0040_1170, 0x0040_13e0])
     }
 }
 

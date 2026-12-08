@@ -104,6 +104,10 @@ static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
     },
 };
 
+/// Natives of other families this file's typed code reaches with `typed_call!`; their own
+/// differential tests run them.
+const BATCH_NATIVES: &[u32] = &[0x0040_1170, 0x0040_6d30, 0x0040_6d50];
+
 /// The game update family's functions these tests reach through `typed_call!`: their own tests run
 /// them, so here they go by address.
 const NATIVES_BY_ADDRESS: &[u32] = &[0x0045_ce40];
@@ -789,6 +793,8 @@ const LOAD_SEEDS: std::ops::Range<u32> = 0..512;
 /// The functions the load reaches by `typed_call!` that run in other tests: they stand in here.
 const BY_ADDRESS: &[u32] = &[
     0x0041_0220,
+    // The form type (`dispatch`).
+    0x0040_1170,
     0x0042_ce10,
     0x0041_fbe0,
     0x0041_3f90,
@@ -843,6 +849,7 @@ const BY_ADDRESS: &[u32] = &[
 fn tes_object_refr_load_3d() {
     let seeds: Vec<u32> = LOAD_SEEDS.collect();
     Diff::new(entry!(0x0056_b2d0, cell_refs::load_3d::load_3d(u32, u8) -> u32))
+        .goes_by_address(BATCH_NATIVES)
         .family(&FORK_CELL_REFS)
         .goes_by_address(FORK_STOOD_IN)
         .family(&FORK_LEAVES)
