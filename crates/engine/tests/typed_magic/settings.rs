@@ -16,7 +16,7 @@ use engine_core::typed::diff::{Diff, Input};
 use engine_typed::magic::{
     self, effect_setting as setting, effect_setting_collection as collection,
 };
-use engine_typed::{animation, multibound, pathing};
+use engine_typed::{animation, dispatch, multibound, pathing};
 
 use crate::rtti_records::Rtti;
 
@@ -476,6 +476,7 @@ impl Settings for Diff {
     fn settings(self) -> Diff {
         self.family(&magic::MAGIC)
             .family(&leaf::LEAVES)
+            .family(&dispatch::DISPATCH)
             .goes_by_address(FORMS_BY_ADDRESS)
             .max_calls(2_000)
     }

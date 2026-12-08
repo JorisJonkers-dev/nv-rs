@@ -787,6 +787,9 @@ const BY_ADDRESS: &[u32] = &[
     0x005f_2750,
     0x005f_2440,
     0x0095_0a60,
+    // The form type (`dispatch`) and the actor value flag test (`magic`), stood in for below.
+    0x0040_1170,
+    0x0040_6d70,
     // The magic target's update.
     0x0082_3c40,
     0x0041_a250,
