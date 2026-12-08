@@ -27,6 +27,7 @@ ignore = [
     # 7-day cooldown of .cargo/config.toml on 2026-12-14: bump Cargo.lock then and drop these two (nv-rs#1234).
     { id = "RUSTSEC-2026-0649", reason = "RawValue from Map: raw_value feature not enabled" },
     { id = "RUSTSEC-2026-0650", reason = "RawValue key nesting: raw_value feature not enabled" },
+    { id = "RUSTSEC-2026-0659", reason = "bool map keys: nothing deserializes JSON into a bool-keyed map" },
 ]
 yanked = "warn"
 
