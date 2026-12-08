@@ -5,6 +5,9 @@
 #[cfg(not(target_os = "macos"))]
 mod idle;
 
+#[cfg(target_os = "macos")]
+mod raw_mouse;
+
 /// macOS: the screen is not kept awake yet (the system's display sleep applies).
 #[cfg(target_os = "macos")]
 mod idle {
@@ -103,6 +106,9 @@ enum Command {
         on_change: Option<ChangeHook>,
         ready: mpsc::Sender<Ready>,
     },
+    /// macOS: motion of the mouse's own, without the system's acceleration, in window pixels.
+    #[cfg(target_os = "macos")]
+    RawMotion(f64, f64),
     /// Answer the display the loop's monitors give ([`crate::display`]).
     Probe(mpsc::Sender<Option<crate::Display>>),
     /// End the window; answered when it is gone.
@@ -372,8 +378,11 @@ fn run(ready: mpsc::Sender<Result<EventLoopProxy<Command>, String>>) {
         }
     };
     event_loop.set_control_flow(ControlFlow::Wait);
-    let _ = ready.send(Ok(event_loop.create_proxy()));
+    let proxy = event_loop.create_proxy();
+    let _ = ready.send(Ok(proxy.clone()));
     let mut app = App {
+        #[cfg(target_os = "macos")]
+        proxy,
         request: WindowRequest::default(),
         on_change: None,
         shared: Shared::new(),
@@ -401,6 +410,9 @@ fn run(ready: mpsc::Sender<Result<EventLoopProxy<Command>, String>>) {
 }
 
 struct App {
+    /// macOS: how the mouse's own motion reaches the loop ([`raw_mouse`]).
+    #[cfg(target_os = "macos")]
+    proxy: EventLoopProxy<Command>,
     request: WindowRequest,
     on_change: Option<ChangeHook>,
     shared: Arc<Shared>,
@@ -452,6 +464,13 @@ impl App {
         self.close_first = None;
         self.active = false;
         self.deactivated = false;
+        #[cfg(target_os = "macos")]
+        {
+            let proxy = self.proxy.clone();
+            raw_mouse::start(Arc::new(move |x, y| {
+                let _ = proxy.send_event(Command::RawMotion(x, y));
+            }));
+        }
         let label = crate::run_label();
         let attrs = WindowAttributes::default()
             .with_title(crate::titled(label.as_deref(), &self.request.title))
@@ -666,6 +685,13 @@ impl ApplicationHandler<Command> for App {
                 self.on_change = on_change;
                 self.open(event_loop, ready);
             }
+            #[cfg(target_os = "macos")]
+            Command::RawMotion(dx, dy) => {
+                if self.active {
+                    self.device_motion = true;
+                    self.add_motion(dx, dy);
+                }
+            }
             Command::Probe(answer) => {
                 let _ = answer.send(pick_on(event_loop));
             }
@@ -804,6 +830,12 @@ impl ApplicationHandler<Command> for App {
     }
 
     fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
+        // macOS: winit's motion is the system's accelerated one; the device's own is used once
+        // it arrives (`raw_mouse`).
+        #[cfg(target_os = "macos")]
+        if raw_mouse::active() {
+            return;
+        }
         if let DeviceEvent::MouseMotion { delta } = event {
             self.device_motion = true;
             self.add_motion(delta.0, delta.1);
