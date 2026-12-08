@@ -33,8 +33,9 @@ pub trait World {
         0
     }
     /// Holds the world still (idempotent, called every frame once the player has been sent): the
-    /// game hour and a stopped clock, the weather, no AI processing, the interface hidden.
-    fn freeze(&mut self, _hour: f32, _weather: u32) {}
+    /// game hour and a stopped clock, the weather, the interface hidden, and no AI processing unless `ai`
+    /// (a bench: the people and creatures are processed as well as drawn).
+    fn freeze(&mut self, _hour: f32, _weather: u32, _ai: bool) {}
     /// The form id of the weather `name` (an editor id or a form id in hex).
     fn weather_form(&mut self, name: &str) -> Result<u32, String> {
         u32::from_str_radix(name.trim_start_matches("0x"), 16)
@@ -467,7 +468,7 @@ impl Runner {
                     },
                 }
             }
-            w.freeze(hour, weather);
+            w.freeze(hour, weather, self.request.ai);
         }
         if self.request.hide_actors && (self.next > 0 || !matches!(self.phase, Phase::WaitMenu)) {
             // Actors load in with their cells: hide again every 15 frames, and right before the picture.
@@ -950,8 +951,13 @@ mod tests {
         held: Vec<bool>,
         /// The load order's plugins; `None` while the game has not loaded its files.
         plugins: Option<Vec<&'static str>>,
+        /// The `ai` of every `freeze` call.
+        froze: Vec<bool>,
     }
     impl World for Fake {
+        fn freeze(&mut self, _hour: f32, _weather: u32, ai: bool) {
+            self.froze.push(ai);
+        }
         fn plugin_loaded(&mut self, name: &str) -> Option<bool> {
             self.plugins
                 .as_ref()
@@ -1027,6 +1033,7 @@ mod tests {
             settle_frames: 1,
             timeout_s,
             freeze: None,
+            ai: false,
             capture_frames: None,
             menu: true,
             skip_intro: false,
@@ -1063,6 +1070,7 @@ mod tests {
             interior: 0,
             in_cell: 0,
             held: Vec::new(),
+            froze: Vec::new(),
             plugins: Some(vec!["FalloutNV.esm"]),
         }
     }
@@ -1327,6 +1335,20 @@ mod tests {
             w.settings,
             [(VANITY_SETTING.to_string(), VANITY_OFF_SECONDS)]
         );
+    }
+
+    #[test]
+    fn a_frozen_world_keeps_its_ai_running_only_when_the_request_asks() {
+        for ai in [false, true] {
+            let mut req = request(60);
+            req.freeze = Some((12.0, 1));
+            req.ai = ai;
+            let mut r = Runner::new(req);
+            let mut w = fake(Screen::Menu);
+            run_all(&mut r, &mut w);
+            assert!(!w.froze.is_empty(), "the world is frozen");
+            assert!(w.froze.iter().all(|&a| a == ai), "ai {ai}: {:?}", w.froze);
+        }
     }
 
     #[test]
