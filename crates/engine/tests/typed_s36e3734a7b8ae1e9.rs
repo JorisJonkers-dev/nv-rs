@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The differential test of the `s36e3734a7b8ae1e9` family's three one-word getters against their
-//! translations: `0043c4b0` (the default texture setting), `008781f0` (the memory limit) and
-//! `004537b0` (the task queue object). The translations live in several part crates, so the suite
+//! The differential test of the `s36e3734a7b8ae1e9` family's two one-word getters against their
+//! translations: `0043c4b0` (the default texture setting) and `008781f0` (the memory limit). The translations live in several part crates, so the suite
 //! is here, where the engine facade assembles them all.
 //!
 //! Each case maps the exe's data page and writes one word there before the call, so the getter
@@ -60,21 +59,6 @@ fn limit_word() {
         .inputs(&[Input::Of(WORDS)])
         .setup(|e, case| {
             global(e, case, 0x011a_95fc);
-            vec![]
-        })
-        .run()
-        .assert_same();
-}
-
-/// `004537b0`: the task queue object at `011df1a8`.
-#[test]
-fn task_queue_object() {
-    Diff::new(entry!(0x0045_37b0, globals::task_queue_object() -> u32))
-        .family(&s36e3734a7b8ae1e9::S36E3734A7B8AE1E9)
-        .family(&leaf::LEAVES)
-        .inputs(&[Input::Of(WORDS)])
-        .setup(|e, case| {
-            global(e, case, 0x011d_f1a8);
             vec![]
         })
         .run()

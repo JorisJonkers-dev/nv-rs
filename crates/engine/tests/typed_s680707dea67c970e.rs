@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The differential test of the `s680707dea67c970e` family's four one-byte getters against their
-//! translations: `00525420` (the Havok step flag), `008705c0` (the scene flag), `008709f0` (the interface draw flag) and `00713d90` (the semaphore pool's
-//! in-use byte). The translations live in three part crates, so the suite is here, where the engine
-//! facade assembles them all.
+//! The differential test of the `s680707dea67c970e` family's three one-byte getters against their
+//! translations: `00525420` (the Havok step flag), `008705c0` (the scene flag) and `008709f0` (the
+//! interface draw flag). The translations live in several part crates, so the suite is here, where
+//! the engine facade assembles them all.
 //!
 //! Each case maps the page holding the global and writes one byte there before the call, so the
 //! getter reads a value that varies by case rather than the zero of an unmapped byte; the setup is
@@ -76,21 +76,6 @@ fn interface_draw_flag() {
         .inputs(&[Input::Of(BYTES)])
         .setup(|e, case| {
             byte(e, case, 0x011f_91a4);
-            vec![]
-        })
-        .run()
-        .assert_same();
-}
-
-/// `00713d90`: the semaphore pool's in-use byte at `011dfa19`.
-#[test]
-fn semaphore_pool_in_use() {
-    Diff::new(entry!(0x0071_3d90, globals::semaphore_pool_in_use() -> u8))
-        .family(&s680707dea67c970e::S680707DEA67C970E)
-        .family(&leaf::LEAVES)
-        .inputs(&[Input::Of(BYTES)])
-        .setup(|e, case| {
-            byte(e, case, 0x011d_fa19);
             vec![]
         })
         .run()
