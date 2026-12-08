@@ -76,8 +76,8 @@ crates/engine-core/src/real_sync.rs  # a span around the lock-free event and sem
 crates/engine-core/src/draw_thread.rs  # the main thread's join wait added to the counters
 crates/engine-core/src/thread_host.rs  # the main thread's role
 crates/engine-core/src/profile.rs  # the shadow stack as the hitch sampler's guest-chain source under NV_PROFILE
-# Toolchain (docs/fork/DIVERGENCE.md, "Toolchain"): Rust 1.100.1, so the 7-day registry cooldown of .cargo/config.toml is in force.
-rust-toolchain.toml  # channel 1.100.1 (upstream 1.99.1)
+# Toolchain (docs/fork/DIVERGENCE.md, "Toolchain"): Rust 1.100.0, so the 7-day registry cooldown of .cargo/config.toml is in force.
+rust-toolchain.toml  # channel 1.100.0 (upstream 1.99.1)
 crates/game-profile/Cargo.toml  # rust-version "1.100"
 research/nv-oracle/Cargo.toml  # rust-version "1.100"
 research/nv-oracle/nv-pure/Cargo.toml  # rust-version "1.100"
