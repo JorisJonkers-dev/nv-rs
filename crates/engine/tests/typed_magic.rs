@@ -185,8 +185,11 @@ mod effect_lists;
 #[path = "typed_magic/settings.rs"]
 mod settings;
 // The enchantment items.
+// `SpellItem`'s slots of its parts.
 #[path = "typed_magic/enchantments.rs"]
 mod enchantments;
+#[path = "typed_magic/spell_items.rs"]
+mod spell_items;
 // The magic targets' active effects.
 #[path = "typed_magic/magic_target.rs"]
 mod magic_target;
@@ -229,3 +232,6 @@ mod telekinesis;
 // The summon creature effect.
 #[path = "typed_magic/summon_creature.rs"]
 mod summon_creature;
+// Batch unplaced-a-002: the magic functions translated in engine-fallout-unplaced-a.
+#[path = "typed_magic/unplaced.rs"]
+mod unplaced;
