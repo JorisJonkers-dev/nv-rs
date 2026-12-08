@@ -16,7 +16,7 @@
 use super::data::{low16, quiet};
 use super::main24::Main24;
 use super::{NiTimeController, FAMILY};
-use crate::native::{float_precision, Real};
+use crate::native::{float_precision, Double, Real};
 use crate::{anim_keys, animation, draw_f, slot_target};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
@@ -404,7 +404,7 @@ pub fn emit(
             [time, current, last, start, stop, rate].map(f32::to_bits),
         );
     } else {
-        emit_in::<f64>(
+        emit_in::<Double>(
             e,
             this,
             [time, current, last, start, stop, rate].map(f32::to_bits),
@@ -506,7 +506,7 @@ pub fn update(e: &mut Engine, this: Ptr<NiTimeController>, time: Ptr) {
     if float_precision() {
         update_in::<Main24>(e, this, time);
     } else {
-        update_in::<f64>(e, this, time);
+        update_in::<Double>(e, this, time);
     }
 }
 
