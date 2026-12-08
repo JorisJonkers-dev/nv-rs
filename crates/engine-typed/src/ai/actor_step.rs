@@ -38,7 +38,7 @@ use super::{
     actor_p6, actor_reactions, word_as, FAMILY,
 };
 use crate::native::to_float;
-use crate::{cell_refs, dispatch, extra_data, game_update, multibound};
+use crate::{animation, cell_refs, dispatch, extra_data, game_update, multibound};
 use crate::{pathing, scene, scene_node, slot_target};
 use engine_core::ptr::Ptr;
 use engine_core::x87::{
@@ -290,7 +290,6 @@ fn set_fire_flag(e: &mut Engine, process: u32, value: u8) {
 /// (`004c0c30`, `00523150`, `00525620`) and the form's action flag set (`005ac750`, overridable:
 /// by address).
 const PLAY_GROUP: u32 = 0x0049_4740;
-const SPECIAL_IDLE_WORKING: u32 = 0x0049_8f80;
 const PLAYER_GET_ANIMATION: u32 = 0x0095_0a60;
 const ANIMATION_STEP: u32 = 0x0048_f7f0;
 const ANIMATION_KIND: u32 = 0x005f_2420;
@@ -305,9 +304,7 @@ const ANIM_GROUP_GET_TYPE: u32 = 0x005f_2440;
 const SET_ANIM_ACTION: u32 = 0x008a_73e0;
 const ANIMATION_SLOT: u32 = 0x0049_1040;
 const IDLE_ANIM_GROUP_SECTION: u32 = 0x005f_f160;
-const PLAY_IDLE_SECTION: u32 = 0x0049_7f20;
 const IDLE_POINTER_CONSTRUCTOR: u32 = 0x0063_3c90;
-const ANIM_IDLE_LOADED: u32 = 0x0049_6cd0;
 const CURRENT_WEAPON_ANIM_TYPE: u32 = 0x0051_f610;
 const EXPEL_SHELL_CASING: u32 = 0x0052_4db0;
 const WEAPON_FORM_TEST: u32 = 0x004c_0c30;
@@ -431,7 +428,11 @@ pub fn pending_actions(e: &mut Engine, this: Ptr) {
     if flags & 0x800 != 0 {
         if process_of(e, actor) == 0
             || animation == 0
-            || e.call(SPECIAL_IDLE_WORKING, &args![animation]).bool()
+            || typed_call!(
+                crate::animation::FAMILY,
+                0x0049_8f80,
+                animation::special::special_idle_working_ov3(e, Ptr::new(animation))
+            )
         {
             let process = process_of(e, actor);
             e.vcall(process, 0x614, &args![0x800u32]);
@@ -502,9 +503,17 @@ pub fn pending_actions(e: &mut Engine, this: Ptr) {
             let section = e.call(IDLE_ANIM_GROUP_SECTION, &args![idle]).u32();
             // 008bb1d5: the pushed 3 is the last word of `00497f20` (`RET 0x10`); `005ff160`
             // takes no stack word.
-            e.call(
-                PLAY_IDLE_SECTION,
-                &args![animation, idle, actor, section, 3u32],
+            typed_call!(
+                crate::animation::FAMILY,
+                0x0049_7f20,
+                animation::special::idle_queue_for_process(
+                    e,
+                    Ptr::new(animation),
+                    Ptr::new(idle),
+                    Ptr::new(actor),
+                    section as i32,
+                    3u32,
+                )
             );
         }
     }
@@ -591,7 +600,11 @@ fn loaded_idles(e: &mut Engine, actor: u32) {
             let idle = e.vcall(process, 0x728, &[]).u32();
             let held = e.mem.u32(local.addr());
             if held != 0 && idle != 0 {
-                e.call(ANIM_IDLE_LOADED, &args![held, idle]);
+                typed_call!(
+                    crate::animation::FAMILY,
+                    0x0049_6cd0,
+                    animation::idle::anim_idle_loaded(e, Ptr::new(held), Ptr::new(idle))
+                );
             }
             let process = process_of(e, actor);
             e.vcall(process, 0x720, &args![0u32, 0u32]);
@@ -866,7 +879,6 @@ fn equip_weapon(e: &mut Engine, actor: u32, animation: u32, equipped: u32, form:
 /// the byte `011c5cb4` set around it), the save form's update (`006056f0`), the refraction test
 /// (`005b9b00`), the player's first person test (`004eaf60`) and the pair
 /// `00598040`/`00567490`.
-const ANIMATION_DATA: u32 = 0x0049_6940;
 const OWNER_PALETTE: u32 = 0x0053_7bd0;
 const PALETTE_REMOVE: u32 = 0x00a6_e8e0;
 const CLEAR_HEAD: u32 = 0x005d_d560;
@@ -968,8 +980,18 @@ fn rebuild_head(e: &mut Engine, process: u32, actor: u32, flags: u8, node: u32) 
             e.vcall(process, 0x1b8, &[]).u32()
         };
         let mut palette = 0;
-        if animation != 0 && e.call(ANIMATION_DATA, &args![animation]).u32() != 0 {
-            let owner = e.call(ANIMATION_DATA, &args![animation]).u32();
+        if animation != 0
+            && typed_call!(
+                crate::animation::FAMILY,
+                0x0049_6940,
+                animation::helpers::manager_of(e, Ptr::new(animation))
+            ) != 0
+        {
+            let owner = typed_call!(
+                crate::animation::FAMILY,
+                0x0049_6940,
+                animation::helpers::manager_of(e, Ptr::new(animation))
+            );
             palette = e.call(OWNER_PALETTE, &args![owner]).u32();
         }
         let head = e.vcall(actor, 0x1b0, &args![0u32]).u32();
@@ -1530,7 +1552,11 @@ pub fn update_reparent_weapon(e: &mut Engine, this: Ptr, actor: u32) {
         let animation = e.mem.u32(process.wrapping_add(0x1c0));
         if !e.call(ANIMATION_BUSY, &args![animation]).bool() {
             let animation = e.mem.u32(process.wrapping_add(0x1c0));
-            if e.call(ANIMATION_DATA, &args![animation]).u32() != 0 {
+            if typed_call!(
+                crate::animation::FAMILY,
+                0x0049_6940,
+                animation::helpers::manager_of(e, Ptr::new(animation))
+            ) != 0 {
                 let group = e
                     .call(PACK_ANIM_GROUP, &args![0u32, kind, 0x18u32, 0u32])
                     .u16();

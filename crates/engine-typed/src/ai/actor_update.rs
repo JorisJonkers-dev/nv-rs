@@ -46,7 +46,8 @@ use super::{
 use crate::magic::{self, magic_target};
 use crate::process;
 use crate::{
-    ai_queries, crt, dispatch, extra_data, facegen, forms, game_update, havok, multibound, pathing,
+    ai_queries, animation, crt, dispatch, extra_data, facegen, forms, game_update, havok,
+    multibound, pathing,
 };
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
@@ -704,8 +705,16 @@ pub fn randomly_play_special_idles(e: &mut Engine, this: Ptr, actor: Ptr) {
         );
     }
     if e.vcall(process, 0x594, &[]).u8() != 0
-        && e.call(0x0049_8f80, &args![animation]).u8() == 0
-        && e.call(0x0049_85f0, &args![animation]).u8() != 0
+        && !typed_call!(
+            crate::animation::FAMILY,
+            0x0049_8f80,
+            animation::special::special_idle_working_ov3(e, Ptr::new(animation))
+        )
+        && typed_call!(
+            crate::animation::FAMILY,
+            0x0049_85f0,
+            animation::special::special_idle_done_playing(e, Ptr::new(animation))
+        )
     {
         e.vcall(process, 0x590, &args![0u32]);
     }
@@ -737,8 +746,16 @@ pub fn randomly_play_special_idles(e: &mut Engine, this: Ptr, actor: Ptr) {
         return;
     }
     if animation == 0
-        || e.call(0x0049_8f80, &args![animation]).u8() != 0
-        || e.call(0x0049_85f0, &args![animation]).u8() == 0
+        || typed_call!(
+            crate::animation::FAMILY,
+            0x0049_8f80,
+            animation::special::special_idle_working_ov3(e, Ptr::new(animation))
+        )
+        || !typed_call!(
+            crate::animation::FAMILY,
+            0x0049_85f0,
+            animation::special::special_idle_done_playing(e, Ptr::new(animation))
+        )
         || e.vcall(process, 0x3e4, &[]).i32() != -1
         || typed_call!(FAMILY, 0x008a_7870, is_eating(e, actor))
         || e.vcall(a, 0x234, &[]).u8() != 0
