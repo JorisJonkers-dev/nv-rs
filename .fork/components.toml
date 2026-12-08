@@ -344,7 +344,7 @@ args = ["-p engine --test typed_facegen --test typed_save --test typed_script_li
 config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
 [[component.job]]
 name = "typed AI processes"
-args = ["-p engine --test typed_ai_process --test typed_ai_low_process --test typed_ai_middle_low_process --test typed_ai_process_lists"]
+args = ["-p engine --test typed_ai_process --test typed_ai_low_process --test typed_ai_middle_low_process --test typed_ai_process_lists --test typed_ai_actor_frame"]
 config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
 [[component.job]]
 name = "typed interface"
