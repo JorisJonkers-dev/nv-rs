@@ -303,8 +303,15 @@ args = ["-p engine --test typed_culling --test typed_fade --test compact_culling
 config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
 [[component.job]]
 name = "typed dispatch and collision"
-args = ["-p engine --test typed_dispatch --test typed_collision --test typed_havok"]
+args = ["-p engine --test typed_dispatch --test typed_collision"]
 config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
+[[component.job]]
+name = "typed Havok"
+# At opt-level 0 throughout, as upstream runs it (about 13 minutes on windows-latest). The Havok family computes
+# with plain host floats, as its translations in engine-havok do (engine-typed/src/havok/plain.rs, nv-rs#1240):
+# at opt-level 1 for the typed side alone, the optimiser's operand order picks another NaN than the translation's,
+# a Diff case branches on it, and five Diffs differed.
+args = ["-p engine --test typed_havok"]
 [[component.job]]
 name = "typed geometry"
 args = ["-p engine --test typed_geometry"]

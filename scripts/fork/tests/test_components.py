@@ -423,7 +423,7 @@ class Affected(unittest.TestCase):
     def test_a_core_change_reaches_the_slow_jobs(self):
         plan, got = self.reached(["crates/engine-core/src/mem.rs"])
         self.assertIn("integration", got)
-        self.assertEqual(sum(1 for e in plan["include"] if e["component"] == "integration"), 21)
+        self.assertEqual(sum(1 for e in plan["include"] if e["component"] == "integration"), 22)
 
     def test_a_fallout_change_reaches_every_component_whose_tests_link_it(self):
         _, got = self.reached(["crates/engine-fallout-cell/src/lib.rs"])
@@ -494,8 +494,12 @@ class RealMap(unittest.TestCase):
 
     def test_the_typed_jobs_build_the_harness_crates_at_opt_level_1_and_the_aggregator_does_not(self):
         got = {e["name"]: e["script"] for e in real_model().entries("integration", windows_full=False)}
-        typed = [v for k, v in got.items() if "typed" in k]
+        typed = [v for k, v in got.items() if "typed" in k and "Havok" not in k]
         self.assertEqual(len(typed), 20)
+        # typed_havok runs at opt-level 0 throughout, as upstream runs it (the Havok family's plain floats)
+        havok = [v for k, v in got.items() if "typed Havok" in k]
+        self.assertEqual(len(havok), 1)
+        self.assertNotIn("--config", havok[0])
         for script in typed:
             for crate in ("engine-core", "engine-typed", "engine"):
                 self.assertIn(f"--config profile.dev.package.{crate}.opt-level=1", script)
@@ -518,7 +522,7 @@ class RealMap(unittest.TestCase):
         m = real_model()
         agg = [e for e in m.entries("integration", windows_full=False) if "aggregator" in e["name"]]
         self.assertEqual([e["os"] for e in agg], ["windows-latest"])
-        self.assertEqual([e["os"] for e in m.entries("integration", windows=False)], ["ubuntu-latest"] * 20)
+        self.assertEqual([e["os"] for e in m.entries("integration", windows=False)], ["ubuntu-latest"] * 21)
 
     def test_a_job_that_names_os_windows_stays_on_windows_and_a_bad_windows_value_fails(self):
         meta = workspace({"a": []})
