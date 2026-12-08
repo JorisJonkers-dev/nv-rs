@@ -51,7 +51,7 @@ use super::{frame, node_is_end, readers, FAMILY};
 use crate::{ai, animation, collision, crt, dispatch, draw, extra_data, forms, pathing};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
-use engine_core::x87::{x87_load32, x87_m32, x87_mul, x87_quiet, x87_store32, x87_sub};
+use engine_core::x87::{x87_add, x87_load32, x87_m32, x87_mul, x87_quiet, x87_store32, x87_sub};
 use engine_core::{args, typed_call, Engine};
 
 /// The player's fields (the AI crate's `PlayerCharacter` and `Actor` layouts).
@@ -585,9 +585,11 @@ pub fn update_player_combat(e: &mut Engine, this: u32, time_step: f32) {
     if e.mem.u32(this.wrapping_add(F_COMBAT_GROUP)) == 0 {
         e.mem.set_f32(timer_at, 0.0);
     } else {
-        let timer = e.mem.f32(timer_at);
-        e.mem
-            .set_f32(timer_at, narrow(f64::from(timer) + f64::from(time_step)));
+        // `FLD`, `FADD dword`, `FSTP`: the x87's sum, so a NaN timer or step gives the exe's NaN at
+        // every optimisation level (nv-rs#1009).
+        let timer = e.mem.u32(timer_at);
+        let sum = x87_add(x87_load32(timer), x87_m32(time_step.to_bits()));
+        e.mem.set_u32(timer_at, x87_store32(sum));
     }
     let manager = e.mem.u32(COMBAT_MANAGER);
     let target = e.mem.u32(PLAYER_SINGLETON);
