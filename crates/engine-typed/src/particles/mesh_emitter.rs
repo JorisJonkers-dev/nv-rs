@@ -16,7 +16,7 @@ use super::data::{low16, quiet};
 use super::emitters::{rand, random_unit};
 use super::main24::Main24;
 use super::FAMILY;
-use crate::native::{float_precision, Real};
+use crate::native::{float_precision, Double, Real};
 use crate::{dispatch, draw, slot_target};
 use engine_core::ptr::Ptr;
 use engine_core::x87::fistp_chop64;
@@ -123,7 +123,7 @@ pub fn position_velocity(e: &mut Engine, this: Ptr, position: Ptr, velocity: Ptr
     let index = if float_precision() {
         pick_geometry::<Main24>(e, this)
     } else {
-        pick_geometry::<f64>(e, this)
+        pick_geometry::<Double>(e, this)
     };
     let Some(index) = index else {
         return;
@@ -327,7 +327,7 @@ pub fn face_emit(e: &mut Engine, this: Ptr, geometry: Ptr, position: Ptr, veloci
     if float_precision() {
         face_emit_in::<Main24>(e, this, geometry, position, velocity)
     } else {
-        face_emit_in::<f64>(e, this, geometry, position, velocity)
+        face_emit_in::<Double>(e, this, geometry, position, velocity)
     }
 }
 
@@ -486,7 +486,7 @@ pub fn vertex_emit(e: &mut Engine, this: Ptr, geometry: Ptr, position: Ptr, velo
     if float_precision() {
         vertex_emit_in::<Main24>(e, this, geometry, position, velocity)
     } else {
-        vertex_emit_in::<f64>(e, this, geometry, position, velocity)
+        vertex_emit_in::<Double>(e, this, geometry, position, velocity)
     }
 }
 
@@ -543,7 +543,7 @@ pub fn edge_emit(e: &mut Engine, this: Ptr, geometry: Ptr, position: Ptr, veloci
     if float_precision() {
         edge_emit_in::<Main24>(e, this, geometry, position, velocity)
     } else {
-        edge_emit_in::<f64>(e, this, geometry, position, velocity)
+        edge_emit_in::<Double>(e, this, geometry, position, velocity)
     }
 }
 
@@ -695,7 +695,7 @@ pub fn into_system(e: &mut Engine, this: Ptr, geometry: Ptr, position: Ptr, velo
     if float_precision() {
         into_system_in::<Main24>(e, this, geometry, position, velocity);
     } else {
-        into_system_in::<f64>(e, this, geometry, position, velocity);
+        into_system_in::<Double>(e, this, geometry, position, velocity);
     }
 }
 
@@ -810,7 +810,7 @@ pub fn fast_sqrt(e: &mut Engine, value: f32) -> f32 {
     let bits = if float_precision() {
         fast_sqrt_in::<Main24>(e, value.to_bits())
     } else {
-        fast_sqrt_in::<f64>(e, value.to_bits())
+        fast_sqrt_in::<Double>(e, value.to_bits())
     };
     f32::from_bits(quiet(bits))
 }

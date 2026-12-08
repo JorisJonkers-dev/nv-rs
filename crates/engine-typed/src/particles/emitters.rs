@@ -17,7 +17,7 @@
 use super::data::{low16, quiet};
 use super::main24::Main24;
 use super::{NiPSysData, FAMILY};
-use crate::native::{float_precision, Real};
+use crate::native::{float_precision, Double, Real};
 use crate::{crt, dispatch, havok, slot_target};
 use engine_core::ptr::Ptr;
 use engine_core::{args, typed_call, Engine};
@@ -176,7 +176,7 @@ pub fn emit_particles(e: &mut Engine, this: Ptr, time: f32, count: u32, ages: Pt
     if float_precision() {
         emit_particles_in::<Main24>(e, this, time.to_bits(), count, ages);
     } else {
-        emit_particles_in::<f64>(e, this, time.to_bits(), count, ages);
+        emit_particles_in::<Double>(e, this, time.to_bits(), count, ages);
     }
 }
 
@@ -343,7 +343,7 @@ pub fn rotation_initialize(e: &mut Engine, this: Ptr, data: Ptr<NiPSysData>, ind
     if float_precision() {
         rotation_initialize_in::<Main24>(e, this, data, index);
     } else {
-        rotation_initialize_in::<f64>(e, this, data, index);
+        rotation_initialize_in::<Double>(e, this, data, index);
     }
 }
 
@@ -520,7 +520,7 @@ pub fn box_position_velocity(
     if float_precision() {
         box_in::<Main24>(e, this, transform, position, velocity);
     } else {
-        box_in::<f64>(e, this, transform, position, velocity);
+        box_in::<Double>(e, this, transform, position, velocity);
     }
 }
 
@@ -556,7 +556,7 @@ pub fn sphere_position_velocity(
     if float_precision() {
         sphere_in::<Main24>(e, this, transform, position, velocity);
     } else {
-        sphere_in::<f64>(e, this, transform, position, velocity);
+        sphere_in::<Double>(e, this, transform, position, velocity);
     }
 }
 
@@ -603,7 +603,7 @@ pub fn cylinder_position_velocity(
     if float_precision() {
         cylinder_in::<Main24>(e, this, transform, position, velocity);
     } else {
-        cylinder_in::<f64>(e, this, transform, position, velocity);
+        cylinder_in::<Double>(e, this, transform, position, velocity);
     }
 }
 
