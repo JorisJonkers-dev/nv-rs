@@ -144,7 +144,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: JorisJonkers-dev/github-workflows
-          ref: v0.50.3
+          ref: v0.52.0 # --extra-types (github-workflows#267)
           path: .github-workflows
           persist-credentials: false
       - name: Check every commit message
@@ -155,7 +155,7 @@ jobs:
         run: |
           set -euo pipefail
           base="$(git merge-base "origin/${BASE_REF}" "${HEAD_SHA}")"
-          python3 .github-workflows/scripts/pr_title_check.py --range "${base}..${HEAD_SHA}"
+          python3 .github-workflows/scripts/pr_title_check.py --range "${base}..${HEAD_SHA}" --extra-types upstream
 
   # Upstream's ci.yml, as one job per engine component (.fork/components.toml); see fork-build.yml.
   build:

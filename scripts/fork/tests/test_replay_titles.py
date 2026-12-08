@@ -21,6 +21,7 @@ import rewrite_title as rt  # noqa: E402
 
 HOOK = ROOT / "scripts" / "fork" / "hooks" / "commit-msg"
 CONFIG = ROOT / "release-please-config.json"
+FORK_CI = ROOT / ".github" / "workflows" / "fork-ci.yml"
 
 
 class AsUpstream(unittest.TestCase):
@@ -110,6 +111,14 @@ class ReleaseNotes(unittest.TestCase):
     def test_every_type_the_hook_takes_has_a_section(self):
         types = rt.TYPES.split("|") + [rt.REPLAY_TYPE]
         self.assertEqual(sorted(self.sections), sorted(types))
+
+
+class SyncCheck(unittest.TestCase):
+    def test_the_sync_check_allows_the_replay_type(self):
+        # Every commit of a sync pull request goes through pr_title_check.py; without the type it fails them all.
+        lines = [l for l in FORK_CI.read_text().splitlines() if "pr_title_check.py --range" in l]
+        self.assertEqual(len(lines), 1)
+        self.assertIn(f"--extra-types {rt.REPLAY_TYPE}", lines[0])
 
 
 if __name__ == "__main__":
