@@ -49,7 +49,7 @@ settings itself.
 | `[patch.crates-io] wgpu-hal = { path = ".../vendor/wgpu-hal" }`, where the path points at the submodule's `vendor/wgpu-hal` | root `Cargo.toml`, `[patch.crates-io]` | The vendored wgpu-hal 30.0.1 carries the Vulkan pipeline-library work. Without the patch the consumer builds the published wgpu-hal, and pipeline behaviour changes. Copy this repository's entry, adjusting only the path to the consumer's submodule location. |
 | `[profile.release.package.engine-core] codegen-units = 1` and `[profile.release.package.engine-platform] codegen-units = 1` | root `Cargo.toml`, the two `[profile.release.package.*]` tables | Without them the translated core is slower per frame. The `play` and `play-fast` profiles are a developer loop and are not copied. |
 | `-C target-feature=+crt-static` on Windows | set through `CARGO_ENCODED_RUSTFLAGS` in `fork-release-build.yml` and `fork-package-windows.yml` | Without it the engine runs on a C runtime linkage that nobody has tested. |
-| Rust toolchain 1.100.0 | `rust-toolchain.toml` | The crates refuse an older rustc. Keep both repositories on the same version. |
+| Rust toolchain 1.100.1 | `rust-toolchain.toml` | The crates refuse an older rustc. Keep both repositories on the same version. |
 | 7-day crate cooldown | configured in both repositories | Keeps the two lock files choosing the same crate versions. Keep the setting identical. |
 | Clippy allows | `.cargo/config.toml` | These are not applied to a consumer. A consumer's `-D warnings` reaches path dependencies unless it caps their lints. |
 | Shared package versions in `Cargo.lock` | this repository's `Cargo.lock` | wgpu is pinned `=30.0.1` in `d3d9-wgpu`, `winit` 0.30.13 (locked), `raw-window-handle` `=0.6.2`. |
