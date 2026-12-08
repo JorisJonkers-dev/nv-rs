@@ -471,6 +471,12 @@ is not flat, so a tall hill or a roof is nearer the lens and larger.
 
 ## The stability sweep
 
+**A short look instead of a long hold (`NV_SCENE_LOOK=1`, `SweepRequest::look`).** At each place the player turns once around
+(the first 60% of the soak frames), then takes a few steps along the way it faces (5 units a frame). A place passes when the
+engine gets through that without stopping. The log says what it is doing: `scene: place X loaded in S s` when the place is ready,
+`scene: place X: turning` and `scene: place X: walking` as the look moves on, and the `scene: soak X ...` row ends with
+`hitches N` (frames of at least 8 ms and twice the median). A place with a free camera or a `path` keeps its own soak.
+
 `nv-rs-scene sweep` (`nv-rs-dev scene sweep`) takes the arguments of `soak` (300 frames, `--timeout 120` a place, `--stall 120`
 unless given) and runs every place of a list. A place that does not load, stops, is put back or leaves the play screen ends that
 engine start with a plain line; the sweep records the place with the engine's error lines and starts the engine again at the
