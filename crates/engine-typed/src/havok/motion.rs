@@ -18,9 +18,10 @@
 //! as the exe writes it, in its 0x100-byte frame.
 
 use super::maths::{self, Vec4};
+use super::plain::{Plain32, Plain64};
 use super::FAMILY;
 use crate::crt;
-use crate::native::{float_precision, Double, Real, Single};
+use crate::native::{float_precision, Real};
 use engine_core::estimate;
 use engine_core::ptr::Ptr;
 use engine_core::x87::x87_quiet_bits;
@@ -449,9 +450,9 @@ pub fn apply_forces_and_step(
     offset: u32,
 ) -> i32 {
     if float_precision() {
-        forces_and_step::<Single>(e, solver_info, info, gravity, motions, count, offset)
+        forces_and_step::<Plain32>(e, solver_info, info, gravity, motions, count, offset)
     } else {
-        forces_and_step::<Double>(e, solver_info, info, gravity, motions, count, offset)
+        forces_and_step::<Plain64>(e, solver_info, info, gravity, motions, count, offset)
     }
 }
 
@@ -548,9 +549,9 @@ pub fn apply_accumulators(
     offset: u32,
 ) -> i32 {
     if float_precision() {
-        accumulators_step::<Single>(e, solver_info, info, accumulators, motions, count, offset)
+        accumulators_step::<Plain32>(e, solver_info, info, accumulators, motions, count, offset)
     } else {
-        accumulators_step::<Double>(e, solver_info, info, accumulators, motions, count, offset)
+        accumulators_step::<Plain64>(e, solver_info, info, accumulators, motions, count, offset)
     }
 }
 
