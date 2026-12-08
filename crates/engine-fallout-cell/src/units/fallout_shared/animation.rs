@@ -5153,7 +5153,7 @@ pub fn fn_004963e0(e: &mut Engine, this: Ptr, rotate: Ptr) {
         let word = e.mem.u32(rotate.addr() + 4 * i);
         e.mem.set_u32(this.addr() + 0xc + 4 * i, word);
     }
-    fn_00496470(e, this, 1);
+    e.call(0x0049_6470, &args![this, 1]);
 }
 
 // Translated from 00496420 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -5161,7 +5161,7 @@ pub fn fn_004963e0(e: &mut Engine, this: Ptr, rotate: Ptr) {
 /// and marks it valid; the map has no name for it.
 pub fn fn_00496420(e: &mut Engine, this: Ptr, scale: f32) {
     e.mem.set_f32(this.addr() + 0x1c, scale);
-    fn_004964a0(e, this, 1);
+    e.call(0x0049_64a0, &args![this, 1]);
 }
 
 // Translated from 00496340 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -5200,7 +5200,7 @@ pub fn fn_00496280(e: &mut Engine, this: Ptr<Animation>) {
     if root == 0 {
         return;
     }
-    fn_004964d0(e, this);
+    e.call(0x0049_64d0, &args![this]);
     e.call(ACCUM_ROOT_SETUP, &args![root, ACCUM_ROOT_SETUP_ARGUMENT]);
     e.call(NODE_SET_WORLD_TRANSLATION, &args![root, ZERO_VECTOR]);
     let mut controller = e.call(OBJECT_CONTROLLERS, &args![root]).u32();
@@ -5249,7 +5249,7 @@ pub fn fn_00496550(e: &mut Engine, this: Ptr, object: Ptr) -> f32 {
         }
         if object.addr() != e.mem.u32(this.addr() + 0xc) {
             let parent = e.call(OBJECT_PARENT, &args![object]).ptr::<()>();
-            let value = fn_00496550(e, this, parent);
+            let value = e.call(0x0049_6550, &args![this, parent]).f32();
             if value < lowest {
                 lowest = value;
             }
@@ -5432,11 +5432,11 @@ fn anim_idle_attach_add_ons(e: &mut Engine, this: Ptr<AnimIdle>, actor: Ptr) {
                 &args![a + AnimIdle::spAddOnObj.off + 4 * i, add_on],
             );
             let animation = e.vcall(actor.addr(), SLOT_ACTOR_ANIMATION, &args![]).u32();
-            let manager = fn_00496940(e, Ptr::new(animation));
+            let manager = e.call(0x0049_6940, &args![animation]).u32();
             let palette = e.call(MANAGER_PALETTE, &args![manager]).u32();
             let held = ni_pointer_get(e, a + AnimIdle::spAddOnObj.off + 4 * i);
             e.call(PALETTE_ADD, &args![held, palette]);
-            fn_00496960(e, actor, 1);
+            e.call(0x0049_6960, &args![actor, 1]);
         }
     }
 }
@@ -5449,7 +5449,7 @@ fn anim_idle_attach_add_ons(e: &mut Engine, this: Ptr<AnimIdle>, actor: Ptr) {
 pub fn fn_004969b0(e: &mut Engine, this: Ptr<AnimIdle>) {
     let a = this.addr();
     e.mem.set_u32(a, VTABLE_ANIM_IDLE);
-    fn_00496a50(e, this);
+    e.call(0x0049_6a50, &args![this]);
     e.call(
         VECTOR_DESTRUCT,
         &args![a + AnimIdle::spAddOnObj.off, 4u32, 2u32, NI_POINTER_RELEASE],
@@ -5471,7 +5471,7 @@ pub fn anim_idle_scalar_deleting_destructor(
     this: Ptr<AnimIdle>,
     flags: u32,
 ) -> Ptr<AnimIdle> {
-    fn_004969b0(e, this);
+    e.call(0x0049_69b0, &args![this]);
     if flags & 1 != 0 {
         e.call(NI_OPERATOR_DELETE, &args![this, 0x38u32]);
     }
@@ -5509,7 +5509,7 @@ pub fn fn_00496a50(e: &mut Engine, idle: Ptr<AnimIdle>) {
                 e.call(SHADOW_SCENE_NODE_REMOVE, &args![scene, add_on]);
             }
             let animation = e.vcall(actor.addr(), SLOT_ACTOR_ANIMATION, &args![]).u32();
-            let manager = fn_00496940(e, Ptr::new(animation));
+            let manager = e.call(0x0049_6940, &args![animation]).u32();
             let palette = e.call(MANAGER_PALETTE, &args![manager]).u32();
             let add_on = ni_pointer_get(e, slot);
             e.call(PALETTE_REMOVE, &args![add_on, palette]);
@@ -5723,7 +5723,7 @@ fn idle_map_entry(e: &mut Engine, this: Ptr<AnimIdle>, animation: Ptr<Animation>
     let kf = ni_pointer_get(e, this.addr() + AnimIdle::spKFModel.off);
     let group = e.call(KF_MODEL_ANIM_GROUP, &args![kf]).u32();
     let key = e.call(ANIM_GROUP_SEQUENCE_TYPE, &args![group]).u16();
-    let map = fn_00497280(e, animation).addr();
+    let map = e.call(0x0049_7280, &args![animation]).ptr::<()>().addr();
     e.with_stack(4, |e, cell| {
         if e.call(MAP_GET_AT, &args![map, key, cell]).bool() {
             Some(e.mem.u32(cell.addr()))
@@ -5797,7 +5797,7 @@ pub fn fn_004972a0(e: &mut Engine, this: Ptr<AnimIdle>, time: f32, animation: Pt
             let state = e.get(this, AnimIdle::eFlags);
             if state == 2 {
                 if let Some(entry) = idle_map_entry(e, this, animation) {
-                    fn_004974a0(e, animation);
+                    e.call(0x0049_74a0, &args![animation]);
                     let slot = e.get(this, AnimIdle::eSection);
                     let kf = ni_pointer_get(e, a + AnimIdle::spKFModel.off);
                     let group = e.call(KF_MODEL_ANIM_GROUP, &args![kf]).u32();
@@ -5849,7 +5849,7 @@ pub fn fn_004974c0(e: &mut Engine, _unused_0: u32, idle: Ptr<AnimIdle>) -> u16 {
     size = size.wrapping_add(4);
     if !idle.is_null() && e.call(IDLE_FORM_OF, &args![idle]).u32() != 0 {
         size = size.wrapping_add(2);
-        let own = fn_00497100(e, idle);
+        let own = e.call(0x0049_7100, &args![idle]).u16();
         size = size.wrapping_add(own);
     }
     let diagnostics = e
@@ -5929,11 +5929,11 @@ pub fn fn_004975e0(
         let save = e.global::<u32>(SAVE_GAME_OBJECT);
         e.call(SAVE_FORM_ID, &args![save, form_id, 4u32]);
         if e.mem.u32(form_id) != 0 {
-            let size = fn_00497100(e, idle);
+            let size = e.call(0x0049_7100, &args![idle]).u16();
             e.mem.set_u16(own_size, size);
             let save = e.global::<u32>(SAVE_GAME_OBJECT);
             e.call(SAVE_WRITE, &args![save, own_size, 2u32]);
-            fn_00497180(e, idle, time, animation);
+            e.call(0x0049_7180, &args![idle, time, animation]);
         }
     });
     log_saved_size(e, start);
@@ -6030,18 +6030,11 @@ pub fn fn_004977e0(
                 if idle_form != 0 {
                     let block = e.call(NI_OPERATOR_NEW, &args![0x38u32]).u32();
                     if block != 0 {
-                        idle = anim_idle_constructor(
-                            e,
-                            Ptr::new(block),
-                            Ptr::new(idle_form),
-                            7,
-                            1,
-                            actor,
-                            1,
-                            Ptr::NULL,
-                        );
+                        idle = e
+                            .call(0x0049_65d0, &args![block, idle_form, 7, 1, actor, 1, 0u32])
+                            .ptr::<AnimIdle>();
                     }
-                    fn_004972a0(e, idle, time, animation);
+                    e.call(0x0049_72a0, &args![idle, time, animation]);
                 } else {
                     let name = e.vcall(actor.addr(), SLOT_FORM_TYPE_NAME, &args![]).u32();
                     let id = e.mem.u32(form_id);
@@ -6221,16 +6214,12 @@ pub fn animation_special_idle_queue(
         let mut idle = Ptr::<AnimIdle>::NULL;
         if block != 0 {
             let actor = e.get(this, Animation::pActorRef);
-            idle = anim_idle_constructor(
-                e,
-                Ptr::new(block),
-                idle_form,
-                section,
-                1,
-                actor,
-                0,
-                Ptr::NULL,
-            );
+            idle = e
+                .call(
+                    0x0049_65d0,
+                    &args![block, idle_form, section, 1, actor, 0, 0u32],
+                )
+                .ptr::<AnimIdle>();
         }
         e.call(NI_POINTER_SET, &args![current_field, idle]);
         true
@@ -6260,16 +6249,20 @@ pub fn fn_00497f20(
         let block = e.call(NI_OPERATOR_NEW, &args![0x38u32]).u32();
         let mut idle = Ptr::<AnimIdle>::NULL;
         if block != 0 {
-            idle = anim_idle_constructor(
-                e,
-                Ptr::new(block),
-                idle_form,
-                section as u32,
-                play_type,
-                actor,
-                0,
-                Ptr::new(this.addr()),
-            );
+            idle = e
+                .call(
+                    0x0049_65d0,
+                    &args![
+                        block,
+                        idle_form,
+                        section as u32,
+                        play_type,
+                        actor,
+                        0,
+                        this.addr()
+                    ],
+                )
+                .ptr::<AnimIdle>();
         }
         e.call(
             NI_POINTER_SET,
@@ -6316,29 +6309,25 @@ pub fn animation_special_idle_replace(
     with_scope_guard(e, 0x12bd, |e| {
         let flag_object: u32 = e.global(FLAG_OBJECT_GLOBAL);
         let (load_kf, animation) = if e.call(FLAG_OBJECT_CHECK, &args![flag_object]).bool() {
-            (1u8, Ptr::NULL)
+            (1u8, Ptr::<()>::NULL)
         } else {
             (0u8, Ptr::new(this.addr()))
         };
         let block = e.call(NI_OPERATOR_NEW, &args![0x38u32]).u32();
         let mut idle = Ptr::<AnimIdle>::NULL;
         if block != 0 {
-            idle = anim_idle_constructor(
-                e,
-                Ptr::new(block),
-                idle_form,
-                section,
-                0,
-                actor,
-                load_kf,
-                animation,
-            );
+            idle = e
+                .call(
+                    0x0049_65d0,
+                    &args![block, idle_form, section, 0, actor, load_kf, animation],
+                )
+                .ptr::<AnimIdle>();
         }
         e.call(
             NI_POINTER_SET,
             &args![idle_field(this, Animation::spAnimIdleQueued.off), idle],
         );
-        animation_special_idle_replace_ov2(e, this);
+        e.call(0x0049_8170, &args![this]);
     });
 }
 
@@ -6381,7 +6370,7 @@ pub fn animation_special_idle_loaded(e: &mut Engine, this: Ptr<Animation>) -> bo
 /// sequence (`SetAnimAction(0xd, sequence)`). Returns whether it worked. The
 /// map has no name for it.
 pub fn fn_00498230(e: &mut Engine, this: Ptr<Animation>, actor: Ptr) -> bool {
-    if !fn_00498290(e, this) {
+    if !e.call(0x0049_8290, &args![this]).bool() {
         return false;
     }
     let current = Animation::spAnimIdle.off;
@@ -6416,7 +6405,7 @@ pub fn fn_00498290(e: &mut Engine, this: Ptr<Animation>) -> bool {
         if idle_state(e, idle) != 1 {
             return false;
         }
-        animation_special_idle_free(e, this, 0, 1);
+        e.call(0x0049_8910, &args![this, 0, 1]);
     }
     if idle_in(e, this, current).addr() == 0 {
         return false;
@@ -6481,7 +6470,7 @@ pub fn fn_00498290(e: &mut Engine, this: Ptr<Animation>) -> bool {
             });
         }
         let idle = idle_in(e, this, current);
-        fn_00496fe0(e, idle, Ptr::new(started));
+        e.call(0x0049_6fe0, &args![idle, started]);
         return true;
     }
     // The failed path.
@@ -6490,11 +6479,11 @@ pub fn fn_00498290(e: &mut Engine, this: Ptr<Animation>) -> bool {
     let idle = idle_in(e, this, current);
     let play_type = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, idle));
     if play_type == 2 {
-        animation_special_idle_free(e, this, 1, 0);
+        e.call(0x0049_8910, &args![this, 1, 0]);
     } else {
         let idle = idle_in(e, this, current);
         if typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, idle)) == 3 {
-            animation_special_idle_free(e, this, 1, 0);
+            e.call(0x0049_8910, &args![this, 1, 0]);
         }
     }
     false
@@ -6608,7 +6597,7 @@ pub fn animation_anim_idle_free(e: &mut Engine, this: Ptr<Animation>, idle_ref: 
             }
         }
         let idle = ni_pointer_get(e, idle_ref.addr());
-        fn_00496a50(e, Ptr::new(idle));
+        e.call(0x0049_6a50, &args![idle]);
         e.call(NI_POINTER_SET, &args![idle_ref, 0u32]);
         if entry != 0 {
             let map = e.get(this, Animation::pAnimSequenceMap).addr();
@@ -6670,7 +6659,7 @@ fn special_idle_blend_out(
                 } else {
                     slot
                 };
-                animation_blend_out(e, this, target, 0);
+                e.call(0x0049_94f0, &args![this, target, 0]);
             }
         }
     }
@@ -6693,7 +6682,7 @@ fn special_idle_park_or_free(e: &mut Engine, this: Ptr<Animation>, field: u32, i
             return;
         }
     }
-    animation_anim_idle_free(e, this, Ptr::new(source));
+    e.call(0x0049_8670, &args![this, source]);
 }
 
 // Translated from 00498910 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -6913,7 +6902,7 @@ pub fn animation_clear_controllers_interpolators(e: &mut Engine, node: Ptr) {
         let mut index = 0u32;
         while index < e.call(NODE_CHILD_COUNT, &args![as_node]).u32() {
             let child = e.call(NODE_CHILD_AT, &args![as_node, index]).ptr::<()>();
-            animation_clear_controllers_interpolators(e, child);
+            e.call(0x0049_9160, &args![child]);
             index += 1;
         }
     }
@@ -7169,9 +7158,9 @@ fn saved_sequence(e: &mut Engine, this: Ptr<Animation>, owner: Ptr) -> (u32, u32
     if e.vcall(sub, SLOT_SUB_OBJECT_CHECK, &args![]).u32() == 0 {
         return (0, 0);
     }
-    let manager = fn_00496940(e, this);
+    let manager = e.call(0x0049_6940, &args![this]).u32();
     let palette = e.call(MANAGER_PALETTE, &args![manager]).u32();
-    let key = fn_00499b70(e);
+    let key = e.call(0x0049_9b70, &args![]).u32();
     let object = e.vcall(palette, 0x8c, &args![key]).u32();
     if object == 0 {
         return (0, 0);
@@ -7191,7 +7180,7 @@ fn saved_sequence(e: &mut Engine, this: Ptr<Animation>, owner: Ptr) -> (u32, u32
     if cast == 0 {
         return (0, 0);
     }
-    let lookup = fn_00499b80(e);
+    let lookup = e.call(0x0049_9b80, &args![]).u32();
     let sequence = e.call(SEQUENCE_LOOKUP, &args![cast, lookup]).u32();
     (cast, sequence)
 }
@@ -7231,7 +7220,7 @@ pub fn fn_004997f0(e: &mut Engine, this: Ptr<Animation>, actor: Ptr) -> u16 {
     } else {
         ni_pointer_get(e, idle_field(this, Animation::spAnimIdle.off))
     };
-    let own = fn_004974c0(e, owner.addr(), Ptr::new(idle));
+    let own = e.call(0x0049_74c0, &args![owner.addr(), idle]).u16();
     size = size.wrapping_add(own);
     let save = e.global::<u32>(SAVE_GAME_OBJECT);
     size = size.wrapping_add(1);
@@ -7430,7 +7419,7 @@ pub fn animation_save_game(e: &mut Engine, this: Ptr<Animation>, actor: Ptr) {
             ni_pointer_get(e, idle_field(this, Animation::spAnimIdle.off))
         };
         let time = e.get(this, Animation::time);
-        fn_004975e0(e, owner.addr(), Ptr::new(idle), this, time);
+        e.call(0x0049_75e0, &args![owner.addr(), idle, this, time]);
         let save = e.global::<u32>(SAVE_GAME_OBJECT);
         e.call(
             SAVE_WRITE,
@@ -7551,7 +7540,7 @@ pub fn fn_0049a1c0(e: &mut Engine, this: Ptr<Animation>, actor: Ptr) {
             e.call(SAVE_READ, &args![save, selector, 1u32]);
             e.mem.set_u32(current_sequence_at(this, index), 0);
             if e.mem.u8(selector) as i8 != -2 {
-                fn_004974a0(e, this);
+                e.call(0x0049_74a0, &args![this]);
                 let group = e.mem.u16(group_at(this, index));
                 let action = e.mem.i32(action_at(this, index));
                 let time = e.get(this, Animation::time);
@@ -7569,14 +7558,18 @@ pub fn fn_0049a1c0(e: &mut Engine, this: Ptr<Animation>, actor: Ptr) {
             }
         }
         let time = e.get(this, Animation::time);
-        let idle = fn_004977e0(e, owner, this, time);
+        let idle = e
+            .call(0x0049_77e0, &args![owner, this, time])
+            .ptr::<AnimIdle>();
         e.call(
             NI_POINTER_SET,
             &args![idle_field(this, Animation::spAnimIdle.off), idle],
         );
         if e.call(SAVE_BYTE_80, &args![save]).u8() < 0x4c {
             let time = e.get(this, Animation::time);
-            let idle = fn_004977e0(e, owner, this, time);
+            let idle = e
+                .call(0x0049_77e0, &args![owner, this, time])
+                .ptr::<AnimIdle>();
             e.call(
                 NI_POINTER_SET,
                 &args![idle_field(this, Animation::spAnimIdleQueued.off), idle],
@@ -7626,7 +7619,7 @@ pub fn fn_0049a1c0(e: &mut Engine, this: Ptr<Animation>, actor: Ptr) {
             }
         }
         let time = e.get(this, Animation::time);
-        animation_update_bip_only(e, this, time, Ptr::new(a + 0x1c), 1);
+        e.call(0x0049_bca0, &args![this, time, a + 0x1c, 1]);
         block_length = e.mem.u16(length);
     });
     if e.call(SAVE_USES_BLOCKS, &args![save]).bool() {
@@ -7705,7 +7698,7 @@ fn clear_idles_and_slot_7(e: &mut Engine, this: Ptr<Animation>) {
     fn_00496280(e, this);
     for offset in [Animation::spAnimIdle.off, Animation::spAnimIdleQueued.off] {
         if idle_in(e, this, offset).addr() != 0 {
-            animation_anim_idle_free(e, this, Ptr::new(idle_field(this, offset)));
+            e.call(0x0049_8670, &args![this, idle_field(this, offset)]);
         }
         e.call(NI_POINTER_SET, &args![idle_field(this, offset), 0u32]);
     }
@@ -7727,9 +7720,9 @@ fn clear_idles_and_slot_7(e: &mut Engine, this: Ptr<Animation>) {
 pub fn fn_0049a920(e: &mut Engine, this: Ptr<Animation>, _unused_argument: u32) {
     clear_idles_and_slot_7(e, this);
     let root = e.call(KF_MODEL_ANIM_GROUP, &args![this]).ptr::<()>();
-    animation_clear_controllers_interpolators(e, root);
-    animation_clear_blend_interps(e, this);
-    animation_reload_targets(e, this, 1);
+    e.call(0x0049_9160, &args![root]);
+    e.call(0x0049_9080, &args![this]);
+    e.call(0x0049_9240, &args![this, 1]);
 }
 
 // Translated from 0049aa20 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -7743,7 +7736,7 @@ pub fn fn_0049aa20(e: &mut Engine, actor: Ptr, animation: Ptr<Animation>) -> u16
             .vcall(actor.addr(), SLOT_ACTOR_FLAG_22C, &args![0u32])
             .bool()
     {
-        let own = fn_004997f0(e, animation, actor);
+        let own = e.call(0x0049_97f0, &args![animation, actor]).u16();
         size = size.wrapping_add(own);
     }
     size
@@ -7761,7 +7754,7 @@ pub fn animation_save_animation(e: &mut Engine, actor: Ptr, animation: Ptr<Anima
             .vcall(actor.addr(), SLOT_ACTOR_FLAG_22C, &args![0u32])
             .bool()
     {
-        size = fn_004997f0(e, animation, actor);
+        size = e.call(0x0049_97f0, &args![animation, actor]).u16();
     }
     e.with_stack(4, |e, cell| {
         e.mem.set_u16(cell.addr(), size);
@@ -7773,7 +7766,7 @@ pub fn animation_save_animation(e: &mut Engine, actor: Ptr, animation: Ptr<Anima
             .vcall(actor.addr(), SLOT_ACTOR_FLAG_22C, &args![0u32])
             .bool()
     {
-        animation_save_game(e, animation, actor);
+        e.call(0x0049_9b90, &args![animation, actor]);
     }
 }
 
@@ -7856,7 +7849,7 @@ pub fn fn_0049ab40(e: &mut Engine, this: Ptr<Animation>, buffer: Ptr) {
     if idle != 0 && e.call(IDLE_FORM_OF, &args![idle]).u32() != 0 {
         let start = e.call(SAVE_BUFFER_START_VARIABLE, &args![buffer]).u32();
         let before = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, buffer));
-        fn_00497bc0(e, Ptr::new(idle), buffer, a);
+        e.call(0x0049_7bc0, &args![idle, buffer, a]);
         let after = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, buffer));
         e.call(
             SAVE_BUFFER_END_VARIABLE,
@@ -7986,7 +7979,7 @@ pub fn fn_0049b050(e: &mut Engine, this: Ptr<Animation>, buffer: Ptr) {
     }
     let process = typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, actor));
     let byte = e.vcall(process, SLOT_PROCESS_BYTE, &args![]).u8();
-    fn_004974a0(e, this);
+    e.call(0x0049_74a0, &args![this]);
     let player: u32 = e.global(PLAYER_SINGLETON);
     if actor == player {
         if e.call(PLAYER_GET_ANIMATION, &args![player, 1u32]).u32() == a {
@@ -8035,7 +8028,7 @@ pub fn fn_0049b050(e: &mut Engine, this: Ptr<Animation>, buffer: Ptr) {
         }
     }
     let time = e.get(this, Animation::time);
-    animation_update_bip_only(e, this, time, Ptr::new(a + 0x1c), 1);
+    e.call(0x0049_bca0, &args![this, time, a + 0x1c, 1]);
     let root = ni_pointer_get(e, a + Animation::pAnimRoot.off);
     let time = e.get(this, Animation::time);
     e.call(BIP_UPDATE_ALL_BUT_BIP, &args![root, time]);
@@ -8109,7 +8102,7 @@ pub fn fn_0049b050(e: &mut Engine, this: Ptr<Animation>, buffer: Ptr) {
     });
     if found != 0 {
         let length = e.call(LOAD_BUFFER_VARIABLE, &args![buffer]).u32();
-        fn_0049bb50(e, buffer, length);
+        e.call(0x0049_bb50, &args![buffer, length]);
     } else if id != 0 {
         let form = e.call(FORM_BY_ID, &args![id]).u32();
         let idle_form = e
@@ -8126,29 +8119,22 @@ pub fn fn_0049b050(e: &mut Engine, this: Ptr<Animation>, buffer: Ptr) {
             .u32();
         if idle_form == 0 {
             let length = e.call(LOAD_BUFFER_VARIABLE, &args![buffer]).u32();
-            fn_0049bb50(e, buffer, length);
+            e.call(0x0049_bb50, &args![buffer, length]);
         } else {
             e.call(LOAD_BUFFER_VARIABLE, &args![buffer]);
             let block = e.call(NI_OPERATOR_NEW, &args![0x38u32]).u32();
             let mut idle = Ptr::<AnimIdle>::NULL;
             if block != 0 {
-                idle = anim_idle_constructor(
-                    e,
-                    Ptr::new(block),
-                    Ptr::new(idle_form),
-                    7,
-                    1,
-                    Ptr::new(actor),
-                    1,
-                    Ptr::NULL,
-                );
+                idle = e
+                    .call(0x0049_65d0, &args![block, idle_form, 7, 1, actor, 1, 0u32])
+                    .ptr::<AnimIdle>();
             }
             e.call(
                 NI_POINTER_SET,
                 &args![idle_field(this, Animation::spAnimIdle.off), idle],
             );
             let idle = idle_in(e, this, Animation::spAnimIdle.off);
-            fn_00497c10(e, idle, buffer, this);
+            e.call(0x0049_7c10, &args![idle, buffer, this]);
         }
     }
     e.with_stack(0x10, |e, cells| {
@@ -8176,7 +8162,7 @@ pub fn fn_0049b050(e: &mut Engine, this: Ptr<Animation>, buffer: Ptr) {
             e.mem.set_u8(selector, 0xff);
             e.call(LOAD_BUFFER_FIELD, &args![buffer, selector, 1u32]);
             if e.mem.u8(selector) as i8 != -2 {
-                fn_004974a0(e, this);
+                e.call(0x0049_74a0, &args![this]);
                 let group = e.mem.u16(group_at(this, index));
                 let action = e.mem.i32(action_at(this, index));
                 let time = e.get(this, Animation::time);
@@ -8188,7 +8174,7 @@ pub fn fn_0049b050(e: &mut Engine, this: Ptr<Animation>, buffer: Ptr) {
                     e.call(SEQUENCE_LOAD_FROM_BUFFER, &args![sequence, buffer, time]);
                 } else {
                     e.with_stack(ANIM_GROUP_SEQUENCE_SIZE, |e, temporary| {
-                        fn_0049baa0(e, temporary);
+                        e.call(0x0049_baa0, &args![temporary]);
                         e.call(SEQUENCE_LOAD_FROM_BUFFER, &args![temporary, buffer, time]);
                         animation_clear_group(e, this, index as i32, 0.0);
                         e.call(SEQUENCE_DESTRUCT, &args![temporary]);
@@ -8220,17 +8206,17 @@ pub fn fn_0049b050(e: &mut Engine, this: Ptr<Animation>, buffer: Ptr) {
             if idle_index != -1 {
                 let sequence = e.mem.u32(current_sequence_at(this, idle_index as u32));
                 let idle = idle_in(e, this, Animation::spAnimIdle.off);
-                fn_004970e0(e, idle, Ptr::new(sequence));
+                e.call(0x0049_70e0, &args![idle, sequence]);
             }
             let idle = idle_in(e, this, Animation::spAnimIdle.off);
             if idle_state(e, idle) == 1 {
-                fn_004974a0(e, this);
-                fn_00498290(e, this);
+                e.call(0x0049_74a0, &args![this]);
+                e.call(0x0049_8290, &args![this]);
             }
         }
     });
     let time = e.get(this, Animation::time);
-    animation_update_bip_only(e, this, time, Ptr::new(a + 0x1c), 1);
+    e.call(0x0049_bca0, &args![this, time, a + 0x1c, 1]);
     let root = ni_pointer_get(e, a + Animation::pAnimRoot.off);
     let time = e.get(this, Animation::time);
     e.call(BIP_UPDATE_ALL_BUT_BIP, &args![root, time]);
@@ -8485,7 +8471,7 @@ const LIST_REMOVE_NODE: u32 = 0x0049_c5d0;
 /// destructor` (Xbox PDB): the destructor `0049c510`, then `operator delete`
 /// when bit 0 of `flags` is set. Returns `this`.
 pub fn fn_0049c080(e: &mut Engine, this: Ptr<NiTPointerMap>, flags: u32) -> Ptr<NiTPointerMap> {
-    fn_0049c510(e, this);
+    e.call(0x0049_c510, &args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -8630,7 +8616,7 @@ pub fn fn_0049c4e0(e: &mut Engine, _this: Ptr, node: Ptr, key: u16, value: u32) 
 pub fn fn_0049c510(e: &mut Engine, this: Ptr<NiTPointerMap>) {
     e.mem.set_u32(this.addr(), VTABLE_ANIM_SEQUENCE_MAP);
     e.call(MAP_REMOVE_ALL, &args![this]);
-    fn_0049c570(e, this);
+    e.call(0x0049_c570, &args![this]);
 }
 
 // Translated from 0049c570 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -8649,7 +8635,7 @@ pub fn fn_0049c570(e: &mut Engine, this: Ptr<NiTPointerMap>) {
 /// destructor `0049c570`, then `operator delete` when bit 0 of `flags` is
 /// set. Returns `this`.
 pub fn fn_0049c5a0(e: &mut Engine, this: Ptr<NiTPointerMap>, flags: u32) -> Ptr<NiTPointerMap> {
-    fn_0049c570(e, this);
+    e.call(0x0049_c570, &args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -8672,8 +8658,9 @@ pub fn fn_0058cb00(e: &mut Engine, this: Ptr, out_a: Ptr, out_b: Ptr, out_c: Ptr
     }
     let object = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, field))
         .into_ret()
-        .ptr();
-    fn_0058cb60(e, object, out_a, out_b, out_c)
+        .ptr::<()>();
+    e.call(0x0058_cb60, &args![object, out_a, out_b, out_c])
+        .u32()
 }
 
 // Translated from 0058cb60 (decompiled, FalloutNV.exe 1.4.0.525)
