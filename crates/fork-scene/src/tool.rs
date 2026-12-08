@@ -2274,13 +2274,30 @@ mod tests {
             names,
             ["goodsprings", "hoover-dam", "freeside", "strip", "big-mt"]
         );
-        assert!(
-            f.places
-                .iter()
-                .all(|p| p.cell.is_empty() && p.door.is_none()),
-            "no interior"
-        );
         assert!(!text.contains("GSDocMitchellHouse"));
+        // Each place stands where a player stands: on a placed reference, or where a door leads; never on bare
+        // coordinates, an offset off the reference (the sky) or a free camera.
+        for p in &f.places {
+            let anchored = p.reference.is_some() || p.door.is_some();
+            assert!(anchored, "{}: a reference or a door", p.name);
+            assert!(
+                p.world.is_empty() && p.cell.is_empty(),
+                "{}: the world is the reference's own",
+                p.name
+            );
+            assert_eq!(
+                p.offset, [0.0; 3],
+                "{}: no offset off the reference",
+                p.name
+            );
+            assert_eq!(p.pos, [0.0; 3], "{}: no coordinates", p.name);
+            assert!(
+                p.camera.is_none() && p.look_at.is_none(),
+                "{}: the player's own eyes",
+                p.name
+            );
+            assert_eq!(p.pitch, 0.0, "{}: level", p.name);
+        }
         let plugin = |n: &str| {
             f.places
                 .iter()

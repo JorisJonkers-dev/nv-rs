@@ -797,7 +797,9 @@ machine: a `performance` governor and no other load would narrow it further.
 ### Suites, summary and baselines
 
 `bench --suite NAME` takes a built-in place file instead of `--places`: `route` (`scenes/bench-route.toml`, Raul's
-Toolbox's benchmark: Goodsprings outside, Hoover Dam, Freeside, the Strip and Big MT; a place with `plugin = "X.esm"` is
+Toolbox's benchmark: Goodsprings's street, the top of Hoover Dam, Freeside's main street, the Strip's street and Big MT's
+plaza, each on a persistent marker people are put on or where a door or gate leads, never bare coordinates; checked
+against the game's data with `NV_DATA=<Data> cargo test -p esm --test bench_route_real -- --ignored`; a place with `plugin = "X.esm"` is
 skipped with the line `scene: place NAME skipped: its plugin X.esm is not in the load order` when the load order does not
 have it, and the run counts it as done, not missing), `quick` (Goodsprings, Novac and the Strip, then Doc Mitchell's house and the Tops casino floor,
 the old quick suite; `scenes/bench-quick.toml`), `mojave` (`mojave-far.toml`), `soak` (the far
