@@ -11,7 +11,7 @@
 //! address; a child's update goes through the scene family's slot dispatch.
 
 use super::FAMILY;
-use crate::native::{float_precision, Real};
+use crate::native::{float_precision, Double, Real, Single};
 use crate::{crt, dispatch, scene};
 use engine_core::ptr::Ptr;
 use engine_core::x87::x87_quiet_bits;
@@ -114,9 +114,9 @@ pub fn update_world_bound(e: &mut Engine, this: Ptr) {
     copy_words(e, t + TRANSLATE, bound, 3);
     let bits = moved.map(f32::to_bits);
     let length = if float_precision() {
-        moved_length::<f32>(e, bits)
+        moved_length::<Single>(e, bits)
     } else {
-        moved_length::<f64>(e, bits)
+        moved_length::<Double>(e, bits)
     };
     let grown = f32::from_bits(length) + radius;
     e.mem.set_u32(bound + 0xc, grown.to_bits());
@@ -158,9 +158,9 @@ pub fn camera_frame(
             e.mem.set_u32(f + 4 * i, w);
         }
         let distance = if float {
-            squared::<f32>(d)
+            squared::<Single>(d)
         } else {
-            squared::<f64>(d)
+            squared::<Double>(d)
         };
         let near: f32 = e.global(NEAR_SQUARED);
         if f32::from_bits(distance) < near {
@@ -189,9 +189,9 @@ pub fn camera_frame(
         let a = [0, 4, 8].map(|k| e.mem.u32(out + k));
         let b = [0, 4, 8].map(|k| e.mem.u32(f + k));
         let dot = if float {
-            facing::<f32>(a, b)
+            facing::<Single>(a, b)
         } else {
-            facing::<f64>(a, b)
+            facing::<Double>(a, b)
         };
         let aligned: f64 = e.global(ALIGNED);
         if !(f64::from(f32::from_bits(dot)) < aligned) {
@@ -420,18 +420,18 @@ pub fn rotate_to_camera(e: &mut Engine, this: Ptr, camera: Ptr) {
                     rotate_in_place(e, o.at(0x78), o.at(0x38), rotation);
                     rotate_in_place(e, o.at(0x90), o.at(0x2c), rotation);
                     if float {
-                        facing_columns::<f32>(e, &o);
+                        facing_columns::<Single>(e, &o);
                     } else {
-                        facing_columns::<f64>(e, &o);
+                        facing_columns::<Double>(e, &o);
                     }
                 }
             }
             1 => {
                 camera_direction(e, me, cam, o.at(0x20), o.at(0xc0), o.at(0x10));
                 let unit = if float {
-                    turn::<f32>(e, &o, 0x18)
+                    turn::<Single>(e, &o, 0x18)
                 } else {
-                    turn::<f64>(e, &o, 0x18)
+                    turn::<Double>(e, &o, 0x18)
                 };
                 if let Some((z, x)) = unit {
                     let negated = x87_quiet_bits(x) ^ 0x8000_0000;
@@ -487,9 +487,9 @@ pub fn rotate_to_camera(e: &mut Engine, this: Ptr, camera: Ptr) {
                 }
                 camera_direction(e, me, cam, o.at(0x20), o.at(0x9c), o.at(0x10));
                 let unit = if float {
-                    turn::<f32>(e, &o, 0x14)
+                    turn::<Single>(e, &o, 0x14)
                 } else {
-                    turn::<f64>(e, &o, 0x14)
+                    turn::<Double>(e, &o, 0x14)
                 };
                 if let Some((y, x)) = unit {
                     let negated = x87_quiet_bits(y) ^ 0x8000_0000;
