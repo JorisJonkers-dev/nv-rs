@@ -646,6 +646,13 @@ class Model:
         return out
 
 
+def other_platforms(event, label):
+    """Whether a run tests on Windows (and macOS, fork-ci.yml's own check of the same rule) as well as on Linux: the
+    schedule and a manual run do, and a pull request with the label ci:all-os; every other pull request or push runs Linux
+    only, whatever it changes (nv-rs#1242: the platform jobs are slow, queue for runners and repeat the Linux suite)."""
+    return event in ("schedule", "workflow_dispatch") or bool(label)
+
+
 def load(toml_path=".fork/components.toml", metadata=None, linux_ok=".fork/linux-ok.txt", overlay=".fork/overlay-paths"):
     with open(toml_path, "rb") as fh:
         cfg = tomllib.load(fh)
@@ -827,11 +834,10 @@ def main():
         files = []
         if not full:
             files = read_list(a.files_from) if a.files_from else [f for f in sh("git", "diff", "--name-only", f"{a.base}...{a.head}").split("\n") if f]
-        # A pull request runs Windows only for platform-relevant changes or with the label ci:all-os (--all-os); a push runs every OS.
-        all_os = a.event != "pull_request" or a.all_os or full or model.platform_relevant(files)
-        # The Windows twin of a `windows = "nightly"` component runs in the full run, and on a push to the integration branch
-        # whose change is platform-relevant; a pull request gets its Linux job only (or the twin with the label ci:all-os).
-        win_full = full or a.all_os or (a.event == "push" and model.platform_relevant(files))
+        # Linux is the gate and runs the suite. Windows runs only when asked for (nv-rs#1242): the schedule, a manual run, or
+        # the label ci:all-os (--all-os). A pull request or a push, platform code or not, runs Linux only.
+        all_os = other_platforms(a.event, a.all_os)
+        win_full = all_os
         impact, why = None, "every component runs on this event" if full else "no --impact given"
         if a.impact and not full:
             try:

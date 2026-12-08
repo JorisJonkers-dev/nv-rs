@@ -79,8 +79,8 @@ dependencies (the check says exactly which are missing). A crate in two componen
 - **The nightly schedule (03:17 UTC) and a manual run:** every component, every OS, the macOS and Linux tagged-engine tests, and
   "Catalogue results" with the report commit. This is the only full run of `fork`. When it fails, the job "Nightly failure
   issue" opens one issue labelled `nightly-failure` (or comments on the open one).
-- **Push to `fork`:** the same selection as a pull request (the changed files between the push's `before` and its head), on every
-  OS: Windows is not left out. A push with no usable base runs everything. The catalogue, the tagged-engine tests and the
+- **Push to `fork`:** the same selection as a pull request (the changed files between the push's `before` and its head), on
+  Linux only, as a pull request. A push with no usable base runs every component, on Linux. The catalogue, the tagged-engine tests and the
   report commit are nightly only, because they need every test log.
 - **Pull request (and push):** a documentation-only or fork-owned-only change skips the build (the `changes` job). Otherwise a
   component runs when a crate of its **test closure** changed (the crates, their dev-dependencies and all their normal
@@ -89,26 +89,23 @@ dependencies (the check says exactly which are missing). A crate in two componen
   users (`vendor/wgpu-hal` reaches the crates that use `wgpu`) or a file that steers the build (`.fork/components.toml`,
   `fork-build.yml` and the scripts it runs) run everything; a file outside every crate and every ignored area runs
   everything too, never nothing.
-- **Which OS a pull request runs:** Linux for every component that runs. The Windows jobs (and the Windows-only
-  components, `integration` and `launcher-and-ledger`) run on a pull request only when the change is platform-relevant
-  (`components.py platform`): a file of `d3d9-*`, `engine-platform`, `fork-window`, `nv-launcher` or `fork-play` (the Windows
-  device, window, platform, launcher and Play builds); a Rust file with a `cfg` on `windows`, `unix`, `macos` or
-  `target_os`; a Cargo or toolchain file (`Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `deny.toml`, `.cargo/`); or when the
-  pull request carries the label `ci:all-os` as its run starts (a label added
-  afterwards counts from the next push; adding it does not start a run). General engine code (`engine-core`, `engine-typed`, `engine-bs`, `engine-fallout-*`, the typed families' test
-  files) is not platform code: it runs on Linux, and its Windows twins run in the nightly. A Linux twin that is informational is left out
-  when the Windows job of the same component runs. The macOS job runs on a pull request only for `d3d9-*`, `engine-platform`,
-  `fork-window`, `fork-api`, `fork-play`, `fork-gfx`, a `cfg` on macOS, or the label. The schedule and a manual run run everything on
-  every OS, and a push to `fork` runs every OS for what its commits reach.
+- **Which OS a run tests on (nv-rs#1242):** Linux is the gate and runs the suite, on every pull request and push. Windows and
+  macOS run only when asked for: the nightly schedule, a manual run, or a pull request that carries the label `ci:all-os` as its
+  run starts (a label added afterwards counts from the next push; adding it does not start a run). A pull request or a push
+  that changes platform code (`d3d9-*`, `engine-platform`, `fork-window`, a `cfg` on `windows` or `macos`) still runs Linux
+  only: add the label when the change needs Windows or macOS before it merges. The rule is `components.py other_platforms`,
+  and `fork-ci.yml`'s `changes` job applies the same rule to the macOS job. The Windows-only components (`integration`'s
+  aggregator, `launcher-and-ledger`) are then tested in the nightly; a Linux twin that is informational still runs on Linux.
+  The platform jobs repeat the Linux suite, take long and wait for runners (macOS runners can stay unassigned until the job
+  is cancelled), so no change waits on them.
 - **A changed test file selects its own job:** a file `crates/<crate>/tests/<name>.rs` that a component job lists with
   `--test <name>` reaches that job only (the mapping is `.fork/components.toml`, the same one the coverage plan reads); a
   change to the crate's source or to a dependency reaches every job that links it.
 - **The typed jobs gate on Linux:** the `integration` component is `runs_on = "both"`, `windows = "nightly"`: its typed Diff jobs
   (the same split, one definition) run on Linux on every pull request and push, because a Diff test compares two Rust
-  implementations and needs no Windows. The Windows twin of every job is required as well, but runs only in the full run (the
-  nightly, a manual run, the label `ci:all-tests`) and on a push to `fork` that changes platform-relevant code; on a pull request
-  it runs with the label `ci:all-os`. A job with `os = "windows"` (the aggregator: host and Play, the doctests) stays on Windows
-  and follows the Windows rule of a pull request. Move a family back to Windows only by naming `os = "windows"` on its job and
+  implementations and needs no Windows. The Windows twin of every job runs in the nightly, a manual run and with the label
+  `ci:all-os`. A job with `os = "windows"` (the aggregator: host and Play, the doctests) stays on Windows and follows the
+  same rule. Move a family back to Windows only by naming `os = "windows"` on its job and
   listing why here: none is known.
 - **Small components share a Windows job:** a component with `group = "..."` in `.fork/components.toml` runs in the group's one
   Windows job (`Component: small crates (Windows)`, `Component: medium crates (Windows)`), only the members the change reaches,
