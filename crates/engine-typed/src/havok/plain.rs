@@ -8,6 +8,11 @@
 //! typed side alone sends a NaN case down another branch than the translation's (a sign or a word
 //! of the NaN tested), and five of `typed_havok`'s Diffs differed. Until the translations take
 //! the x87's NaN too, the family keeps the plain rule; drop this module with that change.
+//!
+//! The host's rule holds only at one optimisation level on both sides: `typed_havok` runs at
+//! opt-level 0 throughout, as upstream runs it (`.fork/components.toml`, the "typed Havok" job). At
+//! opt-level 1 for the typed side alone the optimiser's operand order picks another NaN, and the
+//! same five Diffs differ with these types too.
 
 use crate::native::{to_float, Real};
 use std::ops::{Add, Div, Mul, Neg, Sub};
