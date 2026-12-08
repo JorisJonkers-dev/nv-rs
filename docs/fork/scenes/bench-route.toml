@@ -1,0 +1,56 @@
+# The bench route (`nv-rs-scene bench --suite route`, Raul's Toolbox's benchmark): the places known to be heavy, all
+# outdoors, one after the other in one start: Goodsprings from its street, Hoover Dam, Freeside, the Strip and Big MT.
+# A bench walks the same short look at each (NV_SCENE_LOOK=pass: a full turn, a few steps out and back in every timed
+# pass), with the people and creatures kept (NV_SCENE_ACTORS=1).
+#
+# Positions are those of the stability sweep (`sweep-mojave.toml`, which loads and holds each of them): a map marker's or a
+# placed reference's own position (named on each place), plus a drop onto the land. The headings are where the steps go;
+# they were not checked against the game here (no game folder): a step through a wall is a teleport, not a stop.
+# Big MT is Old World Blues's: a load order without it skips that place (logged) instead of failing the run.
+version = 1
+
+# Goodsprings, outside: the street by the saloon and the gas station, the hills around.
+[[place]]
+name = "goodsprings"
+world = "WastelandNV"
+x = -70200
+y = 2560
+z = 8356
+heading = 90
+
+# Hoover Dam (WastelandNV: VHDHooverDamStartREF): the dam, the Legion and NCR camps' people, the long views of the lake.
+[[place]]
+name = "hoover-dam"
+world = "WastelandNV"
+x = 65408
+y = 20392
+z = 5041
+heading = 0
+
+# Freeside (FreesideWorld: VFSComingFromSideDoorMarker): the dense street of the inner city with its people.
+[[place]]
+name = "freeside"
+world = "FreesideWorld"
+x = -2032
+y = 3567
+z = 1353
+heading = 0
+
+# The Strip (TheStripWorldNew: VStripSS2MiddleTrooperCMarkerREF): the casinos' facades and lights, the crowds.
+[[place]]
+name = "strip"
+world = "TheStripWorldNew"
+x = -43
+y = 6804
+z = 1316
+heading = 180
+
+# Big MT (NVDLC03BigMT: NVDLC03EncBox06REF), Old World Blues's crater.
+[[place]]
+name = "big-mt"
+world = "NVDLC03BigMT"
+x = 1865
+y = -32605
+z = 1504
+heading = 0
+plugin = "OldWorldBlues.esm"
