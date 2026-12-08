@@ -391,6 +391,7 @@ fn run(ready: mpsc::Sender<Result<EventLoopProxy<Command>, String>>) {
         close_first: None,
         active: false,
         deactivated: false,
+        keep_minimised: false,
     };
     if let Err(e) = event_loop.run_app(&mut app) {
         eprintln!("fork-window: the event loop ended: {e}");
@@ -428,6 +429,9 @@ struct App {
     close_first: Option<std::time::Instant>,
     /// Whether the window has the focus.
     active: bool,
+    /// The window started minimised (`NV_WINDOW_START=minimized`, a benchmark): it is not brought back by the loop
+    /// (its first focus or showing on macOS did that), only by the person, through the window system.
+    keep_minimised: bool,
     /// Whether the window lost a focus it had since it was made: from then on each time it gets the
     /// focus back the game is told it was activated again (`Input::reactivated`). X11 says the
     /// window is not focused before it says it is, which is not a loss.
@@ -444,6 +448,11 @@ impl App {
         if self.window.is_some() {
             return Err("a window is already open (one at a time)".into());
         }
+        // `NV_WINDOW_START=minimized`: a framed window that does not take the focus, minimised once made (a full screen
+        // window is not minimised on macOS: its space ignores the request).
+        self.keep_minimised =
+            registry::starts_minimised(std::env::var("NV_WINDOW_START").ok().as_deref());
+        self.request = registry::start_request(self.request.clone(), self.keep_minimised);
         self.shared = Shared::new();
         self.device_motion = false;
         self.cursor = None;
@@ -501,6 +510,9 @@ impl App {
         }
         self.id = registry::register(self.shared.clone());
         self.idle = Some(idle::Inhibit::start(display, handle));
+        if self.keep_minimised {
+            window.set_minimized(true);
+        }
         self.window = Some(window);
         self.held = self.hold_pointer();
         self.landed();
@@ -532,6 +544,10 @@ impl App {
         let Some(w) = &self.window else {
             return "none";
         };
+        // `NV_WINDOW_INPUT=off` (a benchmark): the window can be looked at; the pointer is left to the person.
+        if registry::input_ignored(std::env::var("NV_WINDOW_INPUT").ok().as_deref()) {
+            return "not held (input off)";
+        }
         w.set_cursor_visible(false);
         if w.set_cursor_grab(CursorGrabMode::Locked).is_ok() {
             "locked"
@@ -577,7 +593,7 @@ impl App {
     /// for and the compositor dropped it while the window was away; a redraw is requested.
     fn restore(&self) {
         let Some(w) = &self.window else { return };
-        if w.is_minimized() == Some(true) {
+        if w.is_minimized() == Some(true) && !self.keep_minimised {
             w.set_minimized(false);
         }
         if self.request.fullscreen && w.fullscreen().is_none() {

@@ -36,7 +36,7 @@ pub use display::{
 pub use identity::{app_id, label_from, run_label, titled, DEFAULT_APP_ID};
 pub use registry::{
     client_size, close_requested, held_keys, input_ignored, metal_layer, raw_handles, scale_motion,
-    set_game_area, starts_minimised, take_input, to_game_position, Input,
+    set_game_area, start_request, starts_minimised, take_input, to_game_position, Input,
 };
 pub use surface::surface_for;
 
@@ -48,7 +48,7 @@ pub use platform::run_on_main_thread;
 pub use platform::{is_minimised, place, set_minimised, set_title, Window};
 
 /// What the game asked of its window.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WindowRequest {
     pub title: String,
     /// The client area, in pixels.

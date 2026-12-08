@@ -92,6 +92,11 @@ pub trait World {
     fn camera(&mut self, _place: &Place, _standing: [f64; 3]) -> Result<Target, String> {
         Err("this world has no free camera".into())
     }
+    /// Whether the plugin `name` (a file name such as `OldWorldBlues.esm`, any case) is in the game's loaded files;
+    /// `None` while the game has not loaded its data yet.
+    fn plugin_loaded(&mut self, _name: &str) -> Option<bool> {
+        Some(true)
+    }
     /// Asks the drawing layer to write the next present's frame as a BMP at `path`.
     /// The loaded square of cells around the player, in one line, for the log (nothing for a fake).
     fn loaded_cells(&mut self) -> Option<String> {
@@ -210,7 +215,7 @@ fn frame_stats(ms: &mut [f64]) -> (f64, f64, f64) {
 /// One frame of a look: the heading, and the position while walking.
 fn look_frame(w: &mut dyn World, heading: f64, at: [f64; 3], what: &str) -> Result<(), String> {
     w.turn_player(heading)?;
-    if what == "walking" {
+    if what.starts_with("walking") {
         w.move_player(at)?;
     }
     Ok(())
@@ -260,6 +265,8 @@ pub struct Runner {
     look_did: &'static str,
     tick: u64,
     hidden: u32,
+    /// The places' plugins were looked for in the load order (the places without theirs were skipped).
+    plugins_checked: bool,
 }
 
 /// Frames the screen must have been steady before a place is sent: the game's first frames still
@@ -295,6 +302,7 @@ impl Runner {
             just_sent: false,
             tick: 0,
             hidden: 0,
+            plugins_checked: false,
         }
     }
 
@@ -393,6 +401,13 @@ impl Runner {
 
     /// One call between main's frames; `now` is a clock in seconds.
     pub fn step(&mut self, w: &mut dyn World, now: f64) -> Step {
+        if !self.plugins_checked {
+            match self.skip_missing_plugins(w) {
+                Some(()) => self.plugins_checked = true,
+                // The game has not loaded its files yet: nothing is sent before it has.
+                None => return Step::Continue,
+            }
+        }
         let Some(place) = self.request.places.get(self.next) else {
             self.phase = Phase::Done;
             return Step::Finished;
@@ -689,8 +704,18 @@ impl Runner {
                     // A look: the player turns once around, then takes a few steps (the engine's stability test).
                     let total = self.request.soak_warmup
                         + self.request.soak_frames.unwrap_or(1) * self.request.soak_passes;
-                    let (heading, at, what) =
-                        fork_scene::look_pose(total - left, total, place.heading, pos);
+                    let (heading, at, what) = if self.request.look_each_pass {
+                        // A bench: the same moves in every timed pass, so the passes and two runs time the same path.
+                        fork_scene::look_pass_pose(
+                            total - left,
+                            self.request.soak_warmup,
+                            self.request.soak_frames.unwrap_or(1),
+                            place.heading,
+                            pos,
+                        )
+                    } else {
+                        fork_scene::look_pose(total - left, total, place.heading, pos)
+                    };
                     if what != self.look_did {
                         self.look_did = what;
                         fork_log::info!(target: "scene", "scene: place {}: {what}", place.name);
@@ -868,6 +893,24 @@ impl Runner {
         Step::Continue
     }
 
+    /// Takes out of the run every place whose plugin the load order does not have, with a log line for each
+    /// (`scene: place NAME skipped: ...`, which the tool counts); `None` while the game's files are not loaded yet.
+    fn skip_missing_plugins(&mut self, w: &mut dyn World) -> Option<()> {
+        let mut missing = Vec::new();
+        for (i, p) in self.request.places.iter().enumerate() {
+            if let Some(plugin) = &p.plugin {
+                if !w.plugin_loaded(plugin)? {
+                    missing.push(i);
+                }
+            }
+        }
+        for i in missing.into_iter().rev() {
+            let p = self.request.places.remove(i);
+            fork_log::info!(target: "scene", "scene: place {} skipped: its plugin {} is not in the load order", p.name, p.plugin.unwrap_or_default());
+        }
+        Some(())
+    }
+
     fn finish(&mut self, name: String, pos: [f64; 3], picture: Option<std::path::PathBuf>) -> Step {
         self.next += 1;
         self.phase = Phase::WaitMenu;
@@ -905,8 +948,15 @@ mod tests {
         in_cell: u32,
         /// Every `hold_world` call.
         held: Vec<bool>,
+        /// The load order's plugins; `None` while the game has not loaded its files.
+        plugins: Option<Vec<&'static str>>,
     }
     impl World for Fake {
+        fn plugin_loaded(&mut self, name: &str) -> Option<bool> {
+            self.plugins
+                .as_ref()
+                .map(|l| l.iter().any(|p| p.eq_ignore_ascii_case(name)))
+        }
         fn hold_world(&mut self, on: bool) {
             self.held.push(on);
         }
@@ -986,6 +1036,7 @@ mod tests {
             soak_warmup: 0,
             soak_passes: 1,
             look: false,
+            look_each_pass: false,
         }
     }
 
@@ -1012,6 +1063,7 @@ mod tests {
             interior: 0,
             in_cell: 0,
             held: Vec::new(),
+            plugins: Some(vec!["FalloutNV.esm"]),
         }
     }
 
@@ -1431,6 +1483,100 @@ mod tests {
         );
         assert_eq!(w.moves.len(), 4);
         assert!((w.moves[3][1] - 120.0).abs() < 1e-6, "{:?}", w.moves);
+    }
+
+    /// Runs the request's places one after the other, standing at each as soon as it is sent; the names sent.
+    fn run_all(r: &mut Runner, w: &mut Fake) -> Vec<String> {
+        let mut t = 0.0;
+        loop {
+            t += 0.01;
+            assert!(t < 50.0, "the run did not end");
+            w.screen = if w.sent.is_empty() {
+                Screen::Menu
+            } else {
+                Screen::Play
+            };
+            if let Some(last) = w.sent.last() {
+                let p = r.request().places.iter().find(|p| &p.name == last).unwrap();
+                w.standing = Some(Standing { pos: p.pos });
+            }
+            match r.step(w, t) {
+                Step::Finished => return w.sent.clone(),
+                Step::Failed(line) => panic!("{line}"),
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn a_place_whose_plugin_is_not_in_the_load_order_is_skipped_and_the_others_run() {
+        let f = PlaceFile::parse(
+            "version = 1\n[[place]]\nname = \"strip\"\nworld = \"W\"\nx = 100\ny = 100\nz = 5\n\
+             [[place]]\nname = \"big-mt\"\nworld = \"B\"\nx = 5000\ny = 100\nz = 5\nplugin = \"OldWorldBlues.esm\"\n\
+             [[place]]\nname = \"zion\"\nworld = \"Z\"\nx = 9000\ny = 100\nz = 5\nplugin = \"HonestHearts.esm\"\n",
+        )
+        .unwrap();
+        let mut req = request(60);
+        req.places = f.places;
+        let mut r = Runner::new(req);
+        let mut w = fake(Screen::Menu);
+        w.plugins = Some(vec!["FalloutNV.esm", "honesthearts.esm"]);
+        assert_eq!(run_all(&mut r, &mut w), ["strip", "zion"]);
+        assert_eq!(
+            r.request().places.len(),
+            2,
+            "the skipped place is out of the run"
+        );
+    }
+
+    #[test]
+    fn no_place_is_sent_before_the_game_has_loaded_its_files() {
+        let mut req = request(60);
+        req.places[1].plugin = Some("OldWorldBlues.esm".into());
+        let mut r = Runner::new(req);
+        let mut w = fake(Screen::Menu);
+        w.plugins = None;
+        for i in 0..STEADY_FRAMES * 3 {
+            assert_eq!(r.step(&mut w, f64::from(i) * 0.01), Step::Continue);
+        }
+        assert!(w.sent.is_empty() && r.request().places.len() == 2);
+        w.plugins = Some(vec!["OldWorldBlues.esm"]);
+        assert_eq!(run_all(&mut r, &mut w), ["a", "b"]);
+    }
+
+    #[test]
+    fn a_bench_look_stands_through_the_warm_up_and_makes_the_same_moves_in_every_pass() {
+        let mut req = request(60);
+        req.places.truncate(1);
+        req.soak_frames = Some(10);
+        req.soak_warmup = 4;
+        req.soak_passes = 2;
+        req.look = true;
+        req.look_each_pass = true;
+        let mut r = Runner::new(req);
+        let mut w = fake(Screen::Menu);
+        send(&mut r, &mut w, 0.0);
+        w.screen = Screen::Play;
+        w.standing = Some(Standing {
+            pos: [100.0, 100.0, 5.0],
+        });
+        let mut t = 1.0;
+        while !matches!(r.step(&mut w, t), Step::Reached { .. }) {
+            t += 0.01;
+            assert!(t < 5.0);
+        }
+        // 4 standing frames, then two passes of 10: 6 turning, 2 out, 2 back.
+        assert_eq!(w.turns.len(), 24);
+        assert!(w.turns[..4].iter().all(|h| *h == 0.0), "{:?}", w.turns);
+        assert_eq!(w.turns[4..14], w.turns[14..24], "both passes turn the same");
+        assert_eq!(w.moves.len(), 8, "only the walking frames move the player");
+        assert_eq!(w.moves[..4], w.moves[4..], "both passes walk the same path");
+        assert!((w.moves[1][1] - 110.0).abs() < 1e-9, "{:?}", w.moves);
+        assert_eq!(
+            w.moves[3],
+            [100.0, 100.0, 5.0],
+            "a pass ends where it began"
+        );
     }
 
     #[test]

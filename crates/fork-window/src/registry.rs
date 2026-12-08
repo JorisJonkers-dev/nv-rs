@@ -218,6 +218,13 @@ pub fn held_keys(id: isize) -> [bool; 256] {
     let Some(s) = get(id) else {
         return [false; 256];
     };
+    // `NV_WINDOW_INPUT=off` (a benchmark): no key reaches the game, as no button or motion does ([`take_input`]).
+    if input_ignored(std::env::var("NV_WINDOW_INPUT").ok().as_deref()) {
+        if let Ok(mut i) = s.input.lock() {
+            i.key_taps = [false; 256];
+        }
+        return [false; 256];
+    }
     let Ok(mut i) = s.input.lock() else {
         return [false; 256];
     };
@@ -266,6 +273,18 @@ pub fn starts_minimised(value: Option<&str>) -> bool {
     })
 }
 
+/// The request a window is made with when it starts minimised (`minimised`, [`starts_minimised`]): framed, not full
+/// screen (macOS keeps a full screen window in its own space and refuses to minimise it), and not taking the focus (a
+/// first focus brought the window back); otherwise `request` as it is.
+pub fn start_request(mut request: crate::WindowRequest, minimised: bool) -> crate::WindowRequest {
+    if minimised {
+        request.fullscreen = false;
+        request.decorations = true;
+        request.activate = false;
+    }
+    request
+}
+
 /// Whether the player closed window `id` (the host ends the run, as on Windows).
 pub fn close_requested(id: isize) -> bool {
     get(id).is_some_and(|s| s.close.load(Ordering::Relaxed))
@@ -274,6 +293,24 @@ pub fn close_requested(id: isize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_that_starts_minimised_is_framed_and_does_not_take_the_focus() {
+        let full = crate::WindowRequest {
+            fullscreen: true,
+            decorations: false,
+            activate: true,
+            ..crate::WindowRequest::default()
+        };
+        let down = start_request(full.clone(), true);
+        assert!(!down.fullscreen && down.decorations && !down.activate);
+        assert_eq!((down.width, down.height), (full.width, full.height));
+        assert_eq!(
+            start_request(full.clone(), false),
+            full,
+            "a window that starts up is as asked"
+        );
+    }
 
     #[test]
     fn the_window_input_and_start_settings_read_their_words() {
