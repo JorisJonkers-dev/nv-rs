@@ -101,6 +101,8 @@ pub struct RunFacts {
     pub scenario: String,
     pub resolution: String,
     pub limiters: Vec<(String, String)>,
+    /// How the game's window was: `offscreen` (headless), `minimized` or `fullscreen`.
+    pub window: String,
     pub wall_s: f64,
     /// Another `nv-viewer` was running while this one did.
     pub noisy: bool,
@@ -127,6 +129,8 @@ pub struct Headline {
     pub low1_fps: f64,
     pub low01_fps: f64,
     pub capped: Option<String>,
+    /// How the game's window was ([`RunFacts::window`]).
+    pub window: String,
     pub wall_s: f64,
     pub verdict: &'static str,
     pub checks_ok: bool,
@@ -173,6 +177,7 @@ pub fn headline(suite: &str, r: &PlaceRow, f: &RunFacts) -> Headline {
             "FAIL"
         },
         capped,
+        window: f.window.clone(),
         wall_s: f.wall_s,
         checks_ok: ok,
         noisy: f.noisy,
@@ -210,8 +215,8 @@ fn opt(v: &Option<String>) -> String {
 impl Headline {
     pub fn json(&self) -> String {
         format!(
-            "{{\"scenario\":{},\"run\":{},\"mode\":\"uncapped\",\"window\":\"offscreen\",\"fps\":{},\"p50_ms\":{},\"p99_ms\":{},\"low1_fps\":{},\"low01_fps\":{},\"busy_ms\":null,\"hitches_per_min\":null,\"vram_peak_mib\":null,\"capped\":{},\"wall_s\":{},\"too_long\":false,\"verdict\":{},\"checks_ok\":{},\"noisy\":{}}}",
-            esc(&self.scenario), esc(&self.run), num(self.fps), num(self.p50_ms), num(self.p99_ms), num(self.low1_fps),
+            "{{\"scenario\":{},\"run\":{},\"mode\":\"uncapped\",\"window\":{},\"fps\":{},\"p50_ms\":{},\"p99_ms\":{},\"low1_fps\":{},\"low01_fps\":{},\"busy_ms\":null,\"hitches_per_min\":null,\"vram_peak_mib\":null,\"capped\":{},\"wall_s\":{},\"too_long\":false,\"verdict\":{},\"checks_ok\":{},\"noisy\":{}}}",
+            esc(&self.scenario), esc(&self.run), esc(&self.window), num(self.fps), num(self.p50_ms), num(self.p99_ms), num(self.low1_fps),
             num(self.low01_fps), opt(&self.capped), num(self.wall_s), esc(self.verdict), self.checks_ok, self.noisy
         )
     }
@@ -231,18 +236,36 @@ pub fn summary_json(suite: &str, rows: &[PlaceRow], f: &RunFacts) -> String {
         .iter()
         .map(|r| {
             format!(
-                "{{\"name\":{},\"fps\":{},\"avg_ms\":{},\"p50_ms\":{},\"p99_ms\":{},\"low1_fps\":{},\"low01_fps\":{},\"frames\":{},\"passes\":{},\"spread_pct\":{}}}",
+                "{{\"name\":{},\"fps\":{},\"avg_ms\":{},\"p50_ms\":{},\"p99_ms\":{},\"low1_fps\":{},\"low01_fps\":{},\"frames\":{},\"passes\":{},\"spread_pct\":{},\"capped\":{}}}",
                 esc(&format!("{}.measured", r.place)), num(r.fps()), num(r.avg_ms), num(r.p50_ms), num(r.p99_ms),
-                num(r.low1_fps), num(r.low01_fps), r.frames, r.passes, num(r.spread_pct)
+                num(r.low1_fps), num(r.low01_fps), r.frames, r.passes, num(r.spread_pct),
+                opt(&capped_reason(&f.limiters, r.fps()))
             )
         })
         .collect();
     // Across places: the frame-weighted mean of the places' averages is the headline of a whole run.
-    let frames: f64 = rows.iter().map(|r| r.frames as f64).sum();
-    let avg = rows.iter().map(|r| r.avg_ms * r.frames as f64).sum::<f64>() / frames.max(1.0);
+    // A place measured under a frame cap (a limiter, or a rate at a usual cap value such as a cutscene's 60) measures the
+    // cap and not the game: it is left out of the headline numbers, unless every place is capped (then they are all
+    // there is, and the run is marked CAPPED).
+    let uncapped: Vec<&PlaceRow> = rows
+        .iter()
+        .filter(|r| capped_reason(&f.limiters, r.fps()).is_none())
+        .collect();
+    let counted: Vec<&PlaceRow> = if uncapped.is_empty() {
+        rows.iter().collect()
+    } else {
+        uncapped
+    };
+    let frames: f64 = counted.iter().map(|r| r.frames as f64).sum();
+    let avg = counted
+        .iter()
+        .map(|r| r.avg_ms * r.frames as f64)
+        .sum::<f64>()
+        / frames.max(1.0);
     let worst = |g: fn(&PlaceRow) -> f64, hi: bool| {
-        rows.iter()
-            .map(g)
+        counted
+            .iter()
+            .map(|r| g(r))
             .fold(if hi { 0.0 } else { f64::MAX }, |a, b| {
                 if hi {
                     a.max(b)
@@ -266,8 +289,8 @@ pub fn summary_json(suite: &str, rows: &[PlaceRow], f: &RunFacts) -> String {
         .map(|(k, v)| format!("{}:{}", esc(k), esc(v)))
         .collect();
     format!(
-        "{{\"schema_version\":1,\"name\":{},\"scenario\":{},\"settings\":{{\"mode\":\"uncapped\",\"window\":\"offscreen\",\"resolution\":{},\"limiters\":{{{}}},\"clock\":\"real\",\"warmup_frames\":{},\"passes\":{}}},\"run\":{{\"wall_s\":{},\"noisy\":{},\"ended_by\":{},\"exit_status\":{},\"governor\":{},\"loadavg\":{},\"cpu\":{}}},\"metrics\":{{\"frame_time_play\":{play},\"phases\":[{}],\"main_busy_pct\":null,\"hitches\":{{\"per_min\":null}},\"memory\":{{\"vram_peak_mib\":null}},\"stops\":{},\"error_lines\":{},\"warnings\":{},\"exit_status\":{}}},\"verdict\":{{\"ok\":{ok},\"checks\":[{}]}},\"headline\":{head}}}\n",
-        esc(&f.name), esc(suite), esc(&f.resolution), limiters.join(","), f.warmup, f.passes, num(f.wall_s), f.noisy,
+        "{{\"schema_version\":1,\"name\":{},\"scenario\":{},\"settings\":{{\"mode\":\"uncapped\",\"window\":{},\"resolution\":{},\"limiters\":{{{}}},\"clock\":\"real\",\"warmup_frames\":{},\"passes\":{}}},\"run\":{{\"wall_s\":{},\"noisy\":{},\"ended_by\":{},\"exit_status\":{},\"governor\":{},\"loadavg\":{},\"cpu\":{}}},\"metrics\":{{\"frame_time_play\":{play},\"phases\":[{}],\"main_busy_pct\":null,\"hitches\":{{\"per_min\":null}},\"memory\":{{\"vram_peak_mib\":null}},\"stops\":{},\"error_lines\":{},\"warnings\":{},\"exit_status\":{}}},\"verdict\":{{\"ok\":{ok},\"checks\":[{}]}},\"headline\":{head}}}\n",
+        esc(&f.name), esc(suite), esc(&f.window), esc(&f.resolution), limiters.join(","), f.warmup, f.passes, num(f.wall_s), f.noisy,
         esc(if f.exit_status == 0 { "finished" } else { "engine_exit" }), f.exit_status, esc(&f.governor),
         esc(&f.loadavg), esc(&f.cpu), phases.join(","), f.stops, f.errors, f.warnings, f.exit_status, checks_json.join(",")
     )
@@ -354,7 +377,10 @@ pub fn suite_markdown(
     let mut out = vec![
         format!("# Bench suite {name}"),
         String::new(),
-        format!("Mode uncapped (as real play), offscreen, {resolution}."),
+        format!(
+            "Mode uncapped (as real play), window {}, {resolution}.",
+            rows.first().map_or("offscreen", |r| r.window.as_str())
+        ),
         String::new(),
         table(rows, previous, baseline),
     ];
@@ -439,6 +465,7 @@ mod tests {
             scenario: "quick".into(),
             resolution: "1280x720".into(),
             limiters: vec![],
+            window: "offscreen".into(),
             wall_s: 42.0,
             noisy: false,
             exit_status: 0,
@@ -554,5 +581,38 @@ mod tests {
         let old =
             "{\"quick\": {\"scenario\": \"quick\", \"run\": \"x\", \"fps\": 97.5, \"p50_ms\": 1}}";
         assert_eq!(known_from(old), vec![("quick".to_string(), 97.5)]);
+    }
+
+    #[test]
+    fn a_place_at_a_cap_rate_is_flagged_and_left_out_of_the_run_numbers() {
+        // 16.667 ms is 60 fps (a cutscene's lock); 5 ms is 200 fps.
+        let rows = [row("cutscene", 1000.0 / 60.0), row("novac", 5.0)];
+        let json = summary_json("quick", &rows, &facts());
+        let doc: Vec<&str> = json.split("\"name\":\"cutscene.measured\"").collect();
+        assert!(
+            doc[1].contains("\"capped\":\"measured 60 fps is within 2% of the 60 fps cap value\""),
+            "{json}"
+        );
+        assert!(json.contains("\"name\":\"novac.measured\""));
+        assert!(json.contains("\"capped\":null"), "{json}");
+        // The run's fps is novac's alone.
+        assert!(
+            json.contains("\"frame_time_play\":{\"fps\":200.000"),
+            "{json}"
+        );
+    }
+
+    #[test]
+    fn a_run_where_every_place_is_capped_still_reports_them_and_the_window_is_named() {
+        let mut f = facts();
+        f.window = "minimized".into();
+        let json = summary_json("quick", &[row("a", 1000.0 / 60.0)], &f);
+        assert!(json.contains("\"window\":\"minimized\""));
+        assert!(json.contains("\"frame_time_play\":{\"fps\":60.0"), "{json}");
+        let heads = [headline("quick", &row("a", 1000.0 / 60.0), &f)];
+        assert_eq!(heads[0].verdict, "CAPPED");
+        assert!(
+            suite_markdown("n", &heads, None, None, None, "1280x720").contains("window minimized")
+        );
     }
 }

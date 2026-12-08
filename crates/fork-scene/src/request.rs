@@ -17,6 +17,7 @@
 //! | `NV_SCENE_CAPTURE_FRAMES` | take the picture exactly this many main frames after the place was sent (when it is ready sooner it waits; later it fails): the picture then does not depend on the frame the place became ready at |
 //! | `NV_SCENE_MENU` | `0` builds no main menu: the player is sent to the first place from the first frame the game runs (not the default for now: its pictures differ slightly from the menu route's and between runs, nv-rs#479); any other value is the menu route: the main menu is built and the first place is sent from it |
 //! | `NV_SCENE_INTRO` | `0` skips the movie player's start of the intro sequence (`MoviePlayer::StartSequence`, `00ec16d0`) in a start without the menu; any other value leaves it (the default) |
+//! | `NV_SCENE_LIVE` | a file the run keeps overwriting, about once a second, with the place it is at and the frame rate of its last frames (`place<TAB>fps`, see [`live_line`]); a window that shows a benchmark's progress reads it |
 //! | `NV_SCENE_FREEZE` | `0` leaves the world alone (time, weather, AI, interface) |
 
 use crate::places::{Place, PlaceFile};
@@ -32,6 +33,7 @@ pub const WEATHER: &str = "NV_SCENE_WEATHER";
 pub const FREEZE: &str = "NV_SCENE_FREEZE";
 pub const MENU: &str = "NV_SCENE_MENU";
 pub const INTRO: &str = "NV_SCENE_INTRO";
+pub const LIVE: &str = "NV_SCENE_LIVE";
 pub const ACTORS: &str = "NV_SCENE_ACTORS";
 pub const SOAK: &str = "NV_SCENE_SOAK_FRAMES";
 pub const SOAK_WARMUP: &str = "NV_SCENE_SOAK_WARMUP";
@@ -61,6 +63,29 @@ pub struct Request {
     pub menu: bool,
     /// Skip the intro movie call of `main` (only without the menu).
     pub skip_intro: bool,
+    /// The file the place and the current frame rate are written to (`NV_SCENE_LIVE`).
+    pub live: Option<PathBuf>,
+}
+
+/// The live line for `place`: its name, a tab and the frame rate of the frames in `recent_ms` (frame times in
+/// milliseconds), 0 when there are none.
+pub fn live_line(place: &str, recent_ms: &[f64]) -> String {
+    let total: f64 = recent_ms.iter().sum();
+    let fps = if recent_ms.is_empty() || total <= 0.0 {
+        0.0
+    } else {
+        1000.0 * recent_ms.len() as f64 / total
+    };
+    format!("{place}\t{fps:.1}\n")
+}
+
+/// Replaces the content of `file` with `line` in one step (written beside it, then renamed), so a reader never sees half
+/// a line. A failure is not the run's: nothing is reported.
+pub fn write_live(file: &std::path::Path, line: &str) {
+    let tmp = file.with_extension("tmp");
+    if std::fs::write(&tmp, line).is_ok() {
+        let _ = std::fs::rename(&tmp, file);
+    }
 }
 
 impl Request {
@@ -171,6 +196,10 @@ impl Request {
             soak_passes: number(SOAK_PASSES, 1)?.max(1),
             menu: var(MENU).as_deref().map(str::trim) != Some("0"),
             skip_intro: var(INTRO).as_deref().map(str::trim) == Some("0"),
+            live: var(LIVE)
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from),
             hide_actors: var(ACTORS).as_deref().map(str::trim) != Some("1"),
         }))
     }
@@ -194,6 +223,29 @@ mod tests {
         )
         .unwrap();
         p.display().to_string()
+    }
+
+    #[test]
+    fn the_live_line_names_the_place_and_the_rate_of_the_recent_frames() {
+        assert_eq!(live_line("novac", &[10.0, 10.0]), "novac\t100.0\n");
+        assert_eq!(live_line("novac", &[]), "novac\t0.0\n");
+        let dir = tmp("live");
+        let file = dir.join("live.txt");
+        write_live(&file, "a\t1.0\n");
+        write_live(&file, "b\t2.0\n");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "b\t2.0\n");
+        assert!(!file.with_extension("tmp").exists());
+    }
+
+    #[test]
+    fn the_live_file_is_read_from_nv_scene_live() {
+        let d = tmp("liveenv");
+        let f = file(&d);
+        let r = with(&[(FILE, f.clone()), (LIVE, "/x/live.txt".into())])
+            .unwrap()
+            .unwrap();
+        assert_eq!(r.live, Some(PathBuf::from("/x/live.txt")));
+        assert_eq!(with(&[(FILE, f)]).unwrap().unwrap().live, None);
     }
 
     fn with(vars: &[(&str, String)]) -> Result<Option<Request>, String> {
