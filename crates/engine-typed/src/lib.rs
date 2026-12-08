@@ -20,6 +20,7 @@ pub mod ai_queries;
 pub mod anim_keys;
 pub mod animation;
 pub mod archives;
+pub mod audio;
 pub mod cell_refs;
 pub mod collision;
 pub mod crt;
@@ -29,12 +30,14 @@ pub mod distant_terrain;
 pub mod door_lock;
 pub mod draw;
 pub mod draw_f;
+pub mod env;
 pub mod extra_data;
 pub mod f004a4020;
 pub mod f0086a830;
 pub mod facegen;
 pub mod forms;
 pub mod game_update;
+pub mod garbage;
 pub mod geometry;
 pub mod havok;
 pub mod hud;
@@ -43,7 +46,10 @@ pub mod kept;
 pub mod lights;
 pub mod lockfree;
 pub mod magic;
+#[path = "main/mod.rs"]
+pub mod main_unit;
 pub mod misc;
+pub mod misc_arrays;
 pub mod multibound;
 pub(crate) mod native;
 pub mod navmesh_edges;
@@ -66,6 +72,7 @@ pub mod setup;
 pub mod shader;
 pub mod sky;
 pub mod speedtree;
+pub mod task_queue;
 
 /// The function a virtual call on `this` through vtable `slot` reaches: the word in that slot of
 /// `this`'s vtable, read as `Engine::vcall` reads both words (an unmapped object or vtable stops here
@@ -126,7 +133,7 @@ macro_rules! image {
 /// its tests read (a family left out here is never registered; the repository hygiene test
 /// `every_declared_family_is_provided` finds a `pub static .. : Family` of any crate that no list
 /// or `provide` call names).
-pub static FAMILIES: [&engine_core::typed::Family; 51] = [
+pub static FAMILIES: [&engine_core::typed::Family; 57] = [
     &crate::lockfree::LOCKFREE,
     &crate::culling::CULLING,
     &crate::pathing::PATHING,
@@ -178,18 +185,22 @@ pub static FAMILIES: [&engine_core::typed::Family; 51] = [
     &crate::misc::MISC,
     &crate::door_lock::DOOR_LOCK,
     &crate::sky::SKY,
+    &crate::task_queue::TASK_QUEUE,
+    &crate::misc_arrays::MISC_ARRAYS,
+    &crate::garbage::GARBAGE,
+    &crate::audio::AUDIO,
+    &crate::main_unit::MAIN,
+    &crate::env::ENV,
 ];
 
 /// This crate's part in `Engine::new`, as the `engine` facade takes each engine crate's: it
 /// registers nothing at an address itself, and hands its families to the core's seam, which
-/// registers the ones `NV_TYPED` has on after every translation, and the `crt` family's versions
-/// for the translation's callers with an x87 register stack to the core.
+/// registers the ones `NV_TYPED` has on after every translation.
 pub mod units {
     pub fn funcs(_out: &mut Vec<(u32, engine_core::AbiFn)>) {
         for family in crate::FAMILIES {
             engine_core::typed::provide(family);
         }
-        engine_core::units::crt::fdiv::install(&crate::crt::fdiv::NATIVE);
         crate::render::stream::note_head_check();
     }
 }
@@ -203,7 +214,7 @@ mod tests {
     use engine_core::typed::{parse_switch, Family, Mode};
 
     /// This crate's families, in the order `units::funcs` provides them.
-    fn families() -> [&'static Family; 51] {
+    fn families() -> [&'static Family; 57] {
         crate::FAMILIES
     }
 
@@ -218,7 +229,8 @@ mod tests {
     /// (2026-11-28), havok on its tests (2026-11-30), speedtree on its tests (2026-12-01),
     /// magic on its tests (2026-12-05), distant_terrain on its tests (2026-12-06), door_lock on its
     /// tests (2026-12-09), nimain on its tests (2026-12-09), misc on its tests (2026-12-10), sky on its
-    /// tests (2026-12-10);
+    /// tests (2026-12-10), task_queue and misc_arrays on their tests (2026-12-06), audio on its tests
+    /// (2026-12-07), main on its tests (2026-12-07), env on its tests (2026-12-08);
     /// `NV_TYPED=off` or `<family>:off` turns one off.
     #[test]
     fn families_past_their_gate_are_on_by_default() {
@@ -274,7 +286,13 @@ mod tests {
                 "nimain",
                 "misc",
                 "door_lock",
-                "sky"
+                "sky",
+                "task_queue",
+                "misc_arrays",
+                "garbage",
+                "audio",
+                "main",
+                "env"
             ]
         );
         let defaults = parse_switch(None, &families).unwrap();
@@ -294,11 +312,11 @@ mod tests {
         assert!(off.iter().all(|m| *m == Mode::Off));
         let one_off = parse_switch(Some("shader:off"), &families).unwrap();
         assert_eq!(one_off[3], Mode::Off);
-        assert!(one_off.iter().filter(|m| **m == Mode::On).count() == 41);
+        assert!(one_off.iter().filter(|m| **m == Mode::On).count() == 47);
         // `NV_TYPED=geometry:off` still turns the geometry family (index 12) off, and only it.
         let geometry_off = parse_switch(Some("geometry:off"), &families).unwrap();
         assert_eq!(geometry_off[12], Mode::Off);
-        assert!(geometry_off.iter().filter(|m| **m == Mode::On).count() == 41);
+        assert!(geometry_off.iter().filter(|m| **m == Mode::On).count() == 47);
     }
 
     /// No two of this crate's families (with the core's) hold the same address, past their gate or not:

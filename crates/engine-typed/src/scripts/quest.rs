@@ -1,737 +1,766 @@
-//! `TESQuest`'s own record code and its stage classes' members: failed flag, InitItem, flags,
-//! save, load, stage queries, and the stage and stage-item constructors.
+//! The quest and small helper functions of `engine-fallout-script`'s `run_0060bef0.rs`
+//! (`0060bef0` to `0060cad0`): `TESQuest`'s constructor, the quest data's constructor, its
+//! enable/disable and stage setters, its editor ID getter and its destructors; the copy and fill
+//! templates and the `NiTArray` resizes and stores around them; and the seven small thunks of the
+//! class's secondary vtables. Typed as members of the scripts family.
+//!
+//! A body is `thiscall` or `cdecl` as the translation says. Every callee stays by address except
+//! the family's own typed ones, which go through `typed_call!`.
+//!
+//! **Threads and floats.** The quest code runs where the script runs, on the main thread or an AI
+//! thread (the family says `Threads::Both`). The only float maths is the quest data's delay time,
+//! stored as a float; the fill template copies float bits through the x87's quieting.
 
+use super::commands;
 use super::FAMILY;
+use crate::image;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
+use engine_core::types::NiTArray;
+use engine_core::x87::x87_quiet_bits;
 use engine_core::{args, typed_call, Engine};
 
-/// `TESQuest`'s quest data (+0x3c), stage list (+0x44), objective list (+0x4c), condition
-/// list (+0x54), script locals (+0x5c) and current stage (+0x60).
+image! {
+    /// `QUEST_DATA` (Xbox PDB), 8 bytes.
+    pub struct QuestData / QuestDataImage: 0x08 {
+        /// `ucFlags` (Xbox PDB): bit 0 is "enabled", bit 1 "running".
+        0x00 ucFlags: u8,
+        /// `ucPriority` (Xbox PDB).
+        0x01 ucPriority: u8,
+        0x02 unknown_02: [u8; 2],
+        /// `fQuestDelayTime` (Xbox PDB).
+        0x04 fQuestDelayTime: f32,
+    }
+
+    /// `TESQuest` (Xbox PDB), 0x6c bytes; the same offsets on PC.
+    pub struct TESQuest / TESQuestImage: 0x6c {
+        0x00 vtable: u32,
+        0x04 form: [u8; 0x14],
+        0x18 scriptable_form_vtable: u32,
+        0x1c scriptable_form: [u8; 8],
+        0x24 icon_vtable: u32,
+        0x28 icon: [u8; 8],
+        0x30 full_name_vtable: u32,
+        0x34 full_name: [u8; 8],
+        /// The `QUEST_DATA`.
+        0x3c data: [u8; 8],
+        0x44 stages: u32,
+        0x48 stages_tail: u32,
+        0x4c objectives: u32,
+        0x50 objectives_tail: u32,
+        0x54 conditions: u32,
+        0x58 conditions_tail: u32,
+        /// `pScriptLocals` (Xbox PDB): `ScriptLocals*`.
+        0x5c pScriptLocals: u32,
+        /// `cCurrentStage` (Xbox PDB).
+        0x60 cCurrentStage: u8,
+        0x61 unknown_61: [u8; 3],
+        /// The `BSStringT<char>` editor ID.
+        0x64 editor_id: [u8; 8],
+    }
+}
+
+/// Offsets in a `TESQuest` (Xbox PDB names): `data` (a [`QuestData`]),
+/// `m_listStages`, `m_listObjectives`, `objConditions` and `cFormEditorID`.
 const DATA: u32 = 0x3c;
-const SCRIPT_LOCALS: u32 = 0x5c;
-const CURRENT_STAGE: u32 = 0x60;
-/// `QuestData`: the flags byte (+0) and the delay time (+4).
-const QUEST_FLAGS: u32 = 0;
-const QUEST_DELAY: u32 = 4;
-/// The quest data flag bits: bit 1 (2), bit 3 (8), bit 4 (0x10) and failed (0x40).
-const FLAG_BIT_1: u8 = 0x02;
-const FLAG_BIT_3: u8 = 0x08;
-const FLAG_BIT_4: u8 = 0x10;
-const FLAG_FAILED: u8 = 0x40;
-/// `0059e400`: bit 1 of the quest data flags; `00455620`: bit 0 (enabled).
-const QUEST_FLAG_2: u32 = 0x0059_e400;
-const QUEST_FLAG_ENABLED: u32 = 0x0045_5620;
-/// `005a8080`: the address of the quest data (`this + 0x3c`).
-const QUEST_DATA_ADDRESS: u32 = 0x005a_8080;
-/// `TESQuest`'s vtable slot 0x48 (`AddChange` in the Xbox PDB).
-const ADD_CHANGE_SLOT: u32 = 0x48;
-/// The change flags: quest flags (2) and stage change (0x80000000); script locals
-/// (0x40000000).
-const CHANGE_QUEST_FLAGS: u32 = 2;
-const CHANGE_QUEST_STAGES: u32 = 0x8000_0000;
-const CHANGE_SCRIPT_LOCALS: u32 = 0x4000_0000;
-/// `0077a480`: `HUDMainMenu::ShowQuestName` (cdecl, one stack word).
-const SHOW_QUEST_NAME: u32 = 0x0077_a480;
-/// The form flag bit 3 test (`004013e0`), `TESForm::LoadForm` (`00485110`), the changed flag
-/// (`00484ab0`, one stack word), `ForceChange` (`00484b90`, one stack word), `__SaveData`
-/// (`00485e20`: the data, its size) and `LoadSimpleStruct` (`004861f0`: file, data, size).
-const FORM_FLAG_TEST_BIT_3: u32 = 0x0040_13e0;
-const LOAD_FORM: u32 = 0x0048_5110;
-const SET_FORM_FLAG_CHANGED: u32 = 0x0048_4ab0;
-const FORCE_CHANGE: u32 = 0x0048_4b90;
-const SAVE_DATA: u32 = 0x0048_5e20;
-const LOAD_DATA: u32 = 0x0048_61f0;
-/// The scriptable form (+0x18): save (`0048cca0`), InitItem (`0048cd90`), the script setter
-/// (`006ecd40`).
-const SCRIPTABLE_SAVE: u32 = 0x0048_cca0;
-const SCRIPTABLE_INIT_ITEM: u32 = 0x0048_cd90;
-const SCRIPTABLE_SET_SCRIPT: u32 = 0x006e_cd40;
-/// The full name (+0x30): save (`00487010`), chunk loader (`00487050`); the icon (+0x24):
-/// save (`0048e370`, the chunk tag), chunk loader (`0048e3d0`).
-const FULL_NAME_SAVE: u32 = 0x0048_7010;
-const FULL_NAME_LOAD_CHUNK: u32 = 0x0048_7050;
-const ICON_SAVE: u32 = 0x0048_e370;
-const ICON_LOAD_CHUNK: u32 = 0x0048_e3d0;
-/// `Script::Run` (`005ac1e0`, four stack words), the locals creation (`005abf60`) and its
-/// owner setter (`0087ce80`, one stack word).
-const SCRIPT_CREATE_LOCALS: u32 = 0x005a_bf60;
-const SCRIPT_SET_OWNER: u32 = 0x0087_ce80;
-/// The INI setting object (`011cb81c`) read through `00408d60` (its +4, a bool).
-const SETTING_OBJECT: u32 = 0x011c_b81c;
-const SETTING_BOOL: u32 = 0x0040_8d60;
-/// `0060c9c0`: set/clear the enabled flag.
-const SET_ENABLED: u32 = 0x0060_c9c0;
-/// `005d43c0`, `005d43e0`, `005f5760`: the stage list, objective list and condition list
-/// getters.
-const STAGE_LIST: u32 = 0x005d_43c0;
-const OBJECTIVE_LIST: u32 = 0x005d_43e0;
-const CONDITION_LIST: u32 = 0x005f_5760;
-/// `009373f0` reads the byte at `this`; `005dc960` the byte at +1.
-const READ_BYTE_0: u32 = 0x0093_73f0;
-const READ_BYTE_1: u32 = 0x005d_c960;
-/// `00483710`: an empty function, called for each stage while saving.
-const STAGE_SAVE: u32 = 0x0048_3710;
-/// The file reader: record type (`00472660`), chunk type (`004726b0`), chunk size
-/// (`00401660`), chunk data (`00472890`), a dword (`004727f0`), next chunk (`004726f0`) and
-/// the byte-swap flag (`00401680`).
-const FILE_RECORD_TYPE: u32 = 0x0047_2660;
-const FILE_CHUNK_TYPE: u32 = 0x0047_26b0;
-const FILE_CHUNK_SIZE: u32 = 0x0040_1660;
-const FILE_GET_CHUNK_DATA: u32 = 0x0047_2890;
-const FILE_GET_CHUNK_DWORD: u32 = 0x0047_27f0;
-const FILE_NEXT_CHUNK: u32 = 0x0047_26f0;
-const FILE_SWAP_FLAG: u32 = 0x0040_1680;
-/// The save writer's swap flag (`00401500`) and the in-place word swap (`00401080`).
-const SAVE_SWAP_FLAG: u32 = 0x0040_1500;
-const SWAP_WORD: u32 = 0x0040_1080;
-/// `operator new` (`00401000`) and `memset` (`00403d30`).
-const OPERATOR_NEW: u32 = 0x0040_1000;
-const MEMSET: u32 = 0x0040_3d30;
-/// The stage item list of a stage (`00717e50`), the item's script (`0048d150`) and the script's
-/// header (`00500940`, `this + 0x18`).
-const STAGE_ITEM_LIST: u32 = 0x0071_7e50;
-const ITEM_SCRIPT: u32 = 0x0048_d150;
-/// The two-byte stage data constructor (`0060f240`) and the list constructor (`0096a2d0`).
+const LIST_STAGES: u32 = 0x44;
+const LIST_OBJECTIVES: u32 = 0x4c;
+const CONDITIONS: u32 = 0x54;
+const EDITOR_ID: u32 = 0x64;
+
+/// The low 16 bits of a word, what a 16-bit store keeps.
+#[inline]
+fn low_u16(word: u32) -> u16 {
+    #[allow(clippy::cast_possible_truncation)]
+    {
+        word as u16
+    }
+}
+
+// ---- Callees (by exe address) -----------------------------------------------------------
+
+/// `TESForm::TESForm` (`00483370`).
+const TES_FORM_CONSTRUCT: u32 = 0x0048_3370;
+/// `TESScriptableForm` base constructor (`0048cc50`).
+const SCRIPTABLE_FORM_CONSTRUCT: u32 = 0x0048_cc50;
+/// `TESIcon` base constructor (`00402c20`).
+const ICON_CONSTRUCT: u32 = 0x0040_2c20;
+/// `TESFullName` base constructor (`00402d00`).
+const FULL_NAME_CONSTRUCT: u32 = 0x0040_2d00;
+/// The two-word list node constructor (`0096a2d0`: item and next, both 0).
 const LIST_CONSTRUCT: u32 = 0x0096_a2d0;
-/// The condition constructor (`00680890`), the script constructor (`005aa0f0`),
-/// `TESForm::SetTemporary` (`00484490`) and `memset` (`00403d30`).
-const CONDITION_CONSTRUCT: u32 = 0x0068_0890;
-const SCRIPT_CONSTRUCT: u32 = 0x005a_a0f0;
-const SET_TEMPORARY: u32 = 0x0048_4490;
-/// `TESQuestStageItem::InitItem` (`0060fa10`) and `Load` (`0060f6a0`).
-const STAGE_ITEM_INIT: u32 = 0x0060_fa10;
-const STAGE_ITEM_LOAD: u32 = 0x0060_f6a0;
-/// The objective constructor (`005ec090`), its InitItem (`005ec210`), save (`005ec280`),
-/// loader (`005ec370`) and owner setter (`00437730`); the target constructor (`0060ff70`), its
-/// loader (`00610120`) and an objective's target list (`007d6bb0`).
-const OBJECTIVE_CONSTRUCT: u32 = 0x005e_c090;
-const OBJECTIVE_INIT_ITEM: u32 = 0x005e_c210;
-const OBJECTIVE_SAVE: u32 = 0x005e_c280;
-const OBJECTIVE_LOAD: u32 = 0x005e_c370;
-const OBJECTIVE_SET_OWNER: u32 = 0x0043_7730;
-const TARGET_CONSTRUCT: u32 = 0x0060_ff70;
-const TARGET_LOAD: u32 = 0x0061_0120;
-const OBJECTIVE_TARGET_LIST: u32 = 0x007d_6bb0;
-/// The list insertion (`00905820`, this = the list, one stack word: the address of the item
-/// pointer).
-const LIST_INSERT: u32 = 0x0090_5820;
-/// `TESForm::iFormFlags` bit 3 test (`004013e0`) - the same as `FORM_FLAG_TEST_BIT_3`.
-/// The form type of a quest record (`QUST`).
+/// The condition list constructor (`00680890`, a call of `0096a2d0`).
+const CONDITION_LIST_CONSTRUCT: u32 = 0x0068_0890;
+/// The `BSStringT<char>` constructor (`004037b0`).
+const STRING_CONSTRUCT: u32 = 0x0040_37b0;
+/// Writes `TESForm::cFormType` (`004f15a0`, one stack word).
+const SET_FORM_TYPE: u32 = 0x004f_15a0;
+/// `this + 0x3c`, the address of the quest data (`005a8080`).
+const QUEST_DATA_ADDRESS: u32 = 0x005a_8080;
+
+/// `TESQuest`'s vtable and those of its three other bases.
+const TES_QUEST_VTABLE: u32 = 0x0104_ac44;
+const SCRIPTABLE_FORM_VTABLE: u32 = 0x0104_ac2c;
+const ICON_VTABLE: u32 = 0x0104_ac0c;
+const FULL_NAME_VTABLE: u32 = 0x0104_abf8;
+/// The form type of a quest (`QUST`).
 const FORM_TYPE_QUEST: u8 = 0x47;
-/// Chunk tags, as the little-endian words the file reader returns.
-const CHUNK_FULL: u32 = 0x4c4c_5546;
-const CHUNK_EDID: u32 = 0x4449_4445;
-const CHUNK_DATA: u32 = 0x4154_4144;
-const CHUNK_SCDA: u32 = 0x4144_4353;
-const CHUNK_CTDA: u32 = 0x4144_5443;
-const CHUNK_QSTA: u32 = 0x4154_5351;
-const CHUNK_SCRI: u32 = 0x4952_4353;
-const CHUNK_OBND: u32 = 0x444e_424f;
-const CHUNK_SLSD: u32 = 0x4453_4c53;
-const CHUNK_QOBJ: u32 = 0x4a42_4f51;
-const CHUNK_SCVR: u32 = 0x5256_4353;
-const CHUNK_SCRO: u32 = 0x4f52_4353;
-const CHUNK_CNAM: u32 = 0x4d41_4e43;
-const CHUNK_ICON: u32 = 0x4e4f_4349;
-const CHUNK_SCHR: u32 = 0x5248_4353;
-const CHUNK_QSDT: u32 = 0x5444_5351;
-const CHUNK_SCRV: u32 = 0x5652_4353;
-const CHUNK_INDX: u32 = 0x5844_4e49;
-/// The editor ID slot of a quest's vtable and the object-bound slot.
-const SLOT_SET_EDITOR_ID: u32 = 0x134;
-const SLOT_LOAD_OBJECT_BOUND: u32 = 0xe0;
+/// Byte offset of the vtable slot the enable setter calls to flag a change
+/// (`AddChange` in the Xbox PDB's `TESForm` vtable).
+const ADD_CHANGE_SLOT: u32 = 0x48;
+/// The change flag the enable setter passes.
+const CHANGE_QUEST_FLAGS: u32 = 2;
 
-/// The quest data of `this`.
-#[inline]
-fn quest_data(this: Ptr) -> u32 {
-    this.addr() + DATA
+/// The quest-objective list helpers: `005d43c0` and `005d43e0` (`thiscall` on
+/// the quest; the address of a list), `006815c0` (`thiscall`; the address of
+/// the head's item), `0063f7b0` (`thiscall`; removes the head).
+const QUEST_STAGES_LIST: u32 = 0x005d_43c0;
+const QUEST_OBJECTIVES_LIST: u32 = 0x005d_43e0;
+const LIST_REMOVE_HEAD: u32 = 0x0063_f7b0;
+/// `0060f260` (`thiscall`, no stack words): the stage's destructor body, and
+/// the free `00401030` (`cdecl`, one word).
+const STAGE_DESTRUCT: u32 = 0x0060_f260;
+const FREE_BLOCK: u32 = 0x0040_1030;
+
+/// `005f5760` (`thiscall` on the quest; the condition list's address),
+/// `00680fe0` (`thiscall` on that list; empties it) and `0041af70`
+/// (`thiscall`, `RET 4`: the script locals' scalar deleting destructor).
+const QUEST_CONDITIONS: u32 = 0x005f_5760;
+const CONDITIONS_CLEAR: u32 = 0x0068_0fe0;
+const SCRIPT_LOCALS_DELETE: u32 = 0x0041_af70;
+
+/// The destructors `TESQuest`'s takes down: the editor ID string
+/// (`004037d0`), the condition list (`006808b0`), the two lists (`0046ffb0`),
+/// `TESFullName` (`00591300`), `TESIcon` (`00402c40`) and `TESForm`
+/// (`00483630`), all `thiscall` with no stack words.
+const STRING_DESTRUCT: u32 = 0x0040_37d0;
+const CONDITION_LIST_DESTRUCT: u32 = 0x0068_08b0;
+const LIST_DESTRUCT: u32 = 0x0046_ffb0;
+const FULL_NAME_DESTRUCT: u32 = 0x0059_1300;
+const ICON_DESTRUCT: u32 = 0x0040_2c40;
+const TES_FORM_DESTRUCT: u32 = 0x0048_3630;
+
+/// `""` in `.rdata` (`01011584`).
+const EMPTY_TEXT: u32 = 0x0101_1584;
+
+/// `MiscStatManager::Increment` (`004d5c60`, `cdecl`: the statistic),
+/// `HUDMainMenu::ShowQuestName` (`0077a480`, `cdecl`: the quest).
+const MISC_STAT_INCREMENT: u32 = 0x004d_5c60;
+const SHOW_QUEST_NAME: u32 = 0x0077_a480;
+
+/// The function-static null `NiPointer` `0060c120` compares with
+/// (`011cb7dc`), its guard word (`011cb7e0`, bit 0) and its `atexit`
+/// destructor (`00fcb330`); CRT `_atexit` (`00ec658f`).
+const STATIC_NULL_POINTER: u32 = 0x011c_b7dc;
+const STATIC_GUARD: u32 = 0x011c_b7e0;
+const STATIC_NULL_DESTRUCT: u32 = 0x00fc_b330;
+const ATEXIT: u32 = 0x00ec_658f;
+/// `004b0460` (`thiscall` on an `NiPointer`, `RET 4`: another's address; a
+/// byte: whether they are equal).
+const NI_POINTER_EQUAL: u32 = 0x004b_0460;
+
+/// `00633c90`: an `NiPointer` constructed from a raw pointer (`thiscall`, `RET 4`;
+/// stores it and, when non-null, takes a reference through `0040f6e0`); answers
+/// `this`.
+const NI_POINTER_FROM_RAW: u32 = 0x0063_3c90;
+/// `00631820`: `NiPointer` "not equal" (`thiscall`, `RET 4`, the other
+/// `NiPointer`'s address); answers a `bool` in `AL`.
+const NI_POINTER_NOT_EQUAL: u32 = 0x0063_1820;
+/// `0045cec0`: the `NiPointer` destructor (releases through `00401970` when
+/// non-null).
+const NI_POINTER_DESTRUCT: u32 = 0x0045_cec0;
+/// `006e5cc0`: `NiPointer` assignment from another `NiPointer`'s address
+/// (`thiscall`, `RET 4`).
+const NI_POINTER_ASSIGN: u32 = 0x006e_5cc0;
+/// `005e0ba0`: allocates an array of `n` `NiPointer`s (`cdecl`, one word;
+/// the engine map names it `NiTNewInterface<NiPointer<NiAVObject>>::Allocate`).
+const NI_POINTER_ARRAY_ALLOCATE: u32 = 0x005e_0ba0;
+/// `004b0220`: frees such an array when non-null (`cdecl`, one word).
+const NI_POINTER_ARRAY_FREE: u32 = 0x004b_0220;
+
+/// The iterator helpers of the copy and fill templates: `0065e750` (`cdecl`,
+/// two iterator addresses; a byte tag), `0065fe40` (`cdecl`, one iterator
+/// address; the iterator's pointer) and `0065fd70` (`cdecl`, two words: a
+/// byte's address and an iterator's; answers the byte's address).
+const ITERATOR_CATEGORY: u32 = 0x0065_e750;
+const ITERATOR_BASE: u32 = 0x0065_fe40;
+const ITERATOR_TAG: u32 = 0x0065_fd70;
+/// CRT `memmove_s` (`00ec7ce3`, `cdecl`: destination, its size, source,
+/// count).
+const MEMMOVE_S: u32 = 0x00ec_7ce3;
+
+/// Runs `body` with a stack `NiPointer` temporary built from null
+/// (`00633c90` with 0), passing the address `00633c90` answered, then
+/// destroys the temporary (`0045cec0`), as the exe does for each of its three
+/// temporaries.
+fn with_null_ni_pointer<R>(e: &mut Engine, body: impl FnOnce(&mut Engine, u32) -> R) -> R {
+    e.with_stack(4, |e, temporary| {
+        let null = e.call(NI_POINTER_FROM_RAW, &args![temporary, 0u32]).u32();
+        let result = body(e, null);
+        e.call(NI_POINTER_DESTRUCT, &args![temporary]);
+        result
+    })
 }
 
-/// The item of a list node (`006815c0` returns the node, whose first word is the item).
-#[inline]
-fn node_item(e: &mut Engine, node: u32) -> u32 {
-    let node = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
-    e.mem.u32(node)
-}
-
-#[inline]
-fn node_is_empty(e: &mut Engine, node: u32) -> bool {
-    typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node))
-}
-
-#[inline]
-fn node_next(e: &mut Engine, node: u32) -> u32 {
-    typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node))
-}
-
-// Typed from 0060caf0
-/// `TESQuest::SetFailed` (Xbox PDB): with `failed` non-zero and the quest not in the state
-/// `0059e400` tests (bit 1 of the quest data flags) and not already failed, sets the failed bit
-/// (0x40) and bit 1, signals a quest-flags change through vtable slot 0x48 and shows the quest
-/// name. With `failed` zero and the failed bit set, clears it and signals the change.
-pub fn tes_quest_set_failed(e: &mut Engine, this: Ptr, failed: u8) {
-    let data = quest_data(this);
-    if failed != 0 && e.call(QUEST_FLAG_2, &args![this]).bool() {
-        return;
-    }
-    let flags = e.mem.u8(data + QUEST_FLAGS);
-    if failed != 0 && flags & FLAG_FAILED == 0 {
-        e.mem.set_u8(data + QUEST_FLAGS, flags | FLAG_FAILED);
-        let flags = e.mem.u8(data + QUEST_FLAGS) | FLAG_BIT_1;
-        e.mem.set_u8(data + QUEST_FLAGS, flags);
-        e.vcall(this.addr(), ADD_CHANGE_SLOT, &args![CHANGE_QUEST_FLAGS]);
-        e.call(SHOW_QUEST_NAME, &args![this]);
-        return;
-    }
-    if failed == 0 && e.mem.u8(data + QUEST_FLAGS) & FLAG_FAILED != 0 {
-        let flags = e.mem.u8(data + QUEST_FLAGS) & !FLAG_FAILED;
-        e.mem.set_u8(data + QUEST_FLAGS, flags);
-        e.vcall(this.addr(), ADD_CHANGE_SLOT, &args![CHANGE_QUEST_FLAGS]);
-    }
-}
-
-// Typed from 0060cba0
-/// The quest's `InitItem` (vtable slot 0x88). Unless the form is flagged (bit 3 of the form
-/// flags): runs the script component's `InitItem`; when the form has a script, creates the
-/// script locals, hands the script the quest, forces a script-locals change when the locals
-/// exist, and enables the quest when the INI setting (`011cb81c`) is on. Then initializes the
-/// conditions, every stage (`0060f320`) and every objective, sets the bit `0060cd00` toggles
-/// from the quest's enabled state and flags the form (`00484ab0` with 1).
-pub fn quest_init_item(e: &mut Engine, this: Ptr) {
+// Typed from 0060c4b0
+/// The constructor of `TESQuest`: constructs the `TESForm` base and the
+/// `TESScriptableForm` (+0x18), `TESIcon` (+0x24) and `TESFullName` (+0x30)
+/// bases, sets the four vtables, constructs the quest data (+0x3c), the stage
+/// and objective lists (+0x44, +0x4c), the condition list (+0x54) and the
+/// editor ID string (+0x64), sets the form type to 0x47, clears the script
+/// locals (+0x5c) and finishes with `0060c740` (quest enabled, current stage
+/// 0). Returns `this`.
+pub fn fn_0060c4b0(e: &mut Engine, this: Ptr<TESQuest>) -> Ptr<TESQuest> {
     let base = this.addr();
-    if e.call(FORM_FLAG_TEST_BIT_3, &args![this]).bool() {
-        return;
+    e.call(TES_FORM_CONSTRUCT, &args![this]);
+    e.call(SCRIPTABLE_FORM_CONSTRUCT, &args![base + 0x18]);
+    e.call(ICON_CONSTRUCT, &args![base + 0x24]);
+    e.call(FULL_NAME_CONSTRUCT, &args![base + 0x30]);
+    e.mem.set_u32(base, TES_QUEST_VTABLE);
+    e.mem.set_u32(base + 0x18, SCRIPTABLE_FORM_VTABLE);
+    e.mem.set_u32(base + 0x24, ICON_VTABLE);
+    e.mem.set_u32(base + 0x30, FULL_NAME_VTABLE);
+    typed_call!(FAMILY, 0x0060_c5c0, fn_0060c5c0(e, Ptr::new(base + DATA)));
+    e.call(LIST_CONSTRUCT, &args![base + LIST_STAGES]);
+    e.call(LIST_CONSTRUCT, &args![base + LIST_OBJECTIVES]);
+    e.call(CONDITION_LIST_CONSTRUCT, &args![base + CONDITIONS]);
+    e.call(STRING_CONSTRUCT, &args![base + EDITOR_ID]);
+    e.call(SET_FORM_TYPE, &args![this, u32::from(FORM_TYPE_QUEST)]);
+    e.set(this, TESQuest::pScriptLocals, 0u32);
+    typed_call!(FAMILY, 0x0060_c740, fn_0060c740(e, this));
+    this
+}
+
+// Typed from 0060c5c0
+/// The constructor of `QUEST_DATA`: flags 0, priority 0, delay time 0.0.
+pub fn fn_0060c5c0(e: &mut Engine, this: Ptr<QuestData>) -> Ptr<QuestData> {
+    e.set(this, QuestData::ucFlags, 0u8);
+    e.set(this, QuestData::ucPriority, 0u8);
+    e.set(this, QuestData::fQuestDelayTime, 0.0f32);
+    this
+}
+
+// Typed from 0060c740
+/// Marks the quest enabled (`0060c9c0` with 1, which also flags the change)
+/// and sets the current stage (`cCurrentStage`) to 0.
+pub fn fn_0060c740(e: &mut Engine, this: Ptr<TESQuest>) {
+    typed_call!(FAMILY, 0x0060_c9c0, fn_0060c9c0(e, this, 1));
+    e.set(this, TESQuest::cCurrentStage, 0u8);
+}
+
+// Typed from 0060c9c0
+/// Sets (`enable` non-zero) or clears bit 0 of the quest data's flags
+/// (found through `005a8080`), then calls the vtable slot at `0x48` with 2
+/// (the Xbox PDB's `TESForm::AddChange` with the quest-flags change). `RET 4`:
+/// one byte-sized argument.
+pub fn fn_0060c9c0(e: &mut Engine, this: Ptr<TESQuest>, enable: u8) {
+    let data: Ptr<QuestData> = e.call_as(QUEST_DATA_ADDRESS, &args![this]);
+    let flags = e.get(data, QuestData::ucFlags);
+    let flags = if enable != 0 { flags | 1 } else { flags & 0xfe };
+    e.set(data, QuestData::ucFlags, flags);
+    e.vcall(this.addr(), ADD_CHANGE_SLOT, &args![CHANGE_QUEST_FLAGS]);
+}
+
+// Typed from 0060c440
+/// Thunk: moves `this` back by 0xdc and jumps to `00601370`, which answers a word in `EAX`. The
+/// stack word is passed on unchanged.
+pub fn fn_0060c440(e: &mut Engine, this: Ptr, flags: u32) -> u32 {
+    e.call(0x0060_1370, &args![this.addr().wrapping_sub(0xdc), flags])
+        .u32()
+}
+
+// Typed from 0060c450
+/// Thunk: moves `this` back by 0x7c and jumps to `00608da0`, which answers a 16-bit value in
+/// `AX`. The stack word is passed on unchanged.
+pub fn fn_0060c450(e: &mut Engine, this: Ptr, argument: u32) -> u16 {
+    e.call(
+        0x0060_8da0,
+        &args![this.addr().wrapping_sub(0x7c), argument],
+    )
+    .u16()
+}
+
+// Typed from 0060c460
+/// Thunk: moves `this` back by 0x90 and jumps to `00608e80` (`RET 8`, two stack words, no
+/// deliberate result). The stack words are passed on unchanged.
+pub fn fn_0060c460(e: &mut Engine, this: Ptr, first: u32, second: u32) {
+    e.call(
+        0x0060_8e80,
+        &args![this.addr().wrapping_sub(0x90), first, second],
+    );
+}
+
+// Typed from 0060c470
+/// Thunk: moves `this` back by 0x90 and jumps to `00608e00` (`RET 4`, one stack word, no
+/// deliberate result). The stack word is passed on unchanged.
+pub fn fn_0060c470(e: &mut Engine, this: Ptr, argument: u32) {
+    e.call(
+        0x0060_8e00,
+        &args![this.addr().wrapping_sub(0x90), argument],
+    );
+}
+
+// Typed from 0060c480
+/// Thunk: moves `this` back by 0x7c and jumps to `00608e80` (`RET 8`, two stack words, no
+/// deliberate result). The stack words are passed on unchanged.
+pub fn fn_0060c480(e: &mut Engine, this: Ptr, first: u32, second: u32) {
+    e.call(
+        0x0060_8e80,
+        &args![this.addr().wrapping_sub(0x7c), first, second],
+    );
+}
+
+// Typed from 0060c490
+/// Thunk: moves `this` back by 0x90 and jumps to `00608da0`, which answers a 16-bit value in
+/// `AX`. The stack word is passed on unchanged.
+pub fn fn_0060c490(e: &mut Engine, this: Ptr, argument: u32) -> u16 {
+    e.call(
+        0x0060_8da0,
+        &args![this.addr().wrapping_sub(0x90), argument],
+    )
+    .u16()
+}
+
+// Typed from 0060c4a0
+/// Thunk: moves `this` back by 0x7c and jumps to `00608e00` (`RET 4`, one stack word, no
+/// deliberate result). The stack word is passed on unchanged.
+pub fn fn_0060c4a0(e: &mut Engine, this: Ptr, argument: u32) {
+    e.call(
+        0x0060_8e00,
+        &args![this.addr().wrapping_sub(0x7c), argument],
+    );
+}
+
+// Typed from 0060c3c0
+/// The word-copy step of a copy template (`cdecl`, six words: first, last, destination and three
+/// tag words, not read). Moves `(last - first) >> 2` words (arithmetic shift) with `memmove_s`
+/// when there are any, and answers the destination past them.
+#[allow(clippy::too_many_arguments)] // the caller's six stack words
+pub fn fn_0060c3c0(
+    e: &mut Engine,
+    first: u32,
+    last: u32,
+    destination: u32,
+    _unused_3: u32,
+    _unused_4: u32,
+    _unused_5: u32,
+) -> u32 {
+    let count = ((last.wrapping_sub(first) as i32) >> 2) as u32;
+    let end = destination.wrapping_add(count.wrapping_mul(4));
+    if count != 0 {
+        let bytes = count.wrapping_shl(2);
+        e.call(MEMMOVE_S, &args![destination, bytes, first, bytes]);
     }
-    e.call(SCRIPTABLE_INIT_ITEM, &args![base + 0x18, this]);
-    if typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, base + 0x18)) != 0 {
-        let script = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, base + 0x18));
-        let locals = e.call(SCRIPT_CREATE_LOCALS, &args![script]).u32();
-        e.mem.set_u32(base + SCRIPT_LOCALS, locals);
-        let script = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, base + 0x18));
-        e.call(SCRIPT_SET_OWNER, &args![script, this]);
-        if e.mem.u32(base + SCRIPT_LOCALS) != 0 {
-            e.call(FORCE_CHANGE, &args![this, CHANGE_SCRIPT_LOCALS]);
-        }
-        let setting = e.call(SETTING_BOOL, &args![SETTING_OBJECT]).u32();
-        if e.mem.u8(setting) != 0 {
-            e.call(SET_ENABLED, &args![this, 1u32]);
-        }
-    }
-    let conditions = e.call(CONDITION_LIST, &args![this]).u32();
-    if conditions != 0 {
-        let conditions = e.call(CONDITION_LIST, &args![this]).u32();
+    end
+}
+
+// Typed from 0060c320
+/// A copy template (`cdecl`, four words: first, last, destination, a fourth word). Asks the
+/// category of the first and destination iterators (`0065e750` with their addresses), unwraps last
+/// and first (`0065fe40` with their addresses, last first) and copies through
+/// `0060c3c0(first, last, destination, fourth, category, 0)`, answering its value.
+pub fn fn_0060c320(e: &mut Engine, first: u32, last: u32, destination: u32, fourth: u32) -> u32 {
+    e.with_stack(0x10, |e, frame| {
+        // The argument slots the exe passes by address: first (+0), last
+        // (+4), destination (+8).
+        let slots = frame.addr();
+        e.mem.set_u32(slots, first);
+        e.mem.set_u32(slots + 4, last);
+        e.mem.set_u32(slots + 8, destination);
+        let category = e.call(ITERATOR_CATEGORY, &args![slots, slots + 8]).u8();
+        let last_base = e.call(ITERATOR_BASE, &args![slots + 4]).u32();
+        let first_base = e.call(ITERATOR_BASE, &args![slots]).u32();
+        let destination = e.mem.u32(slots + 8);
         typed_call!(
             FAMILY,
-            0x0068_0a20,
-            super::condition::condition_init_item(e, Ptr::new(conditions), this.addr())
-        );
-    }
-    let mut node = e.call(STAGE_LIST, &args![this]).u32();
-    while node != 0 && !node_is_empty(e, node) {
-        let stage = node_item(e, node);
-        typed_call!(
-            FAMILY,
-            0x0060_f320,
-            stage_init_items(e, Ptr::new(stage), this)
-        );
-        node = node_next(e, node);
-    }
-    let mut node = e.call(OBJECTIVE_LIST, &args![this]).u32();
-    while node != 0 && !node_is_empty(e, node) {
-        let objective = node_item(e, node);
-        e.call(OBJECTIVE_INIT_ITEM, &args![objective, this]);
-        node = node_next(e, node);
-    }
-    let enabled = e.call(QUEST_FLAG_ENABLED, &args![this]).u8();
-    typed_call!(FAMILY, 0x0060_cd00, quest_set_data_bit_4(e, this, enabled));
-    e.call(SET_FORM_FLAG_CHANGED, &args![this, 1u32]);
+            0x0060_c3c0,
+            fn_0060c3c0(
+                e,
+                first_base,
+                last_base,
+                destination,
+                fourth,
+                u32::from(category),
+                0
+            )
+        )
+    })
 }
 
-// Typed from 0060cd00
-/// Sets (`flag` non-zero) or clears bit 4 (0x10) of the quest data flags.
-pub fn quest_set_data_bit_4(e: &mut Engine, this: Ptr, flag: u8) {
-    let data: u32 = e.call(QUEST_DATA_ADDRESS, &args![this]).u32();
-    let flags = e.mem.u8(data + QUEST_FLAGS);
-    let flags = if flag != 0 {
-        flags | FLAG_BIT_4
-    } else {
-        flags & !FLAG_BIT_4
-    };
-    e.mem.set_u8(data + QUEST_FLAGS, flags);
+// Typed from 0060c270
+/// Forwards its first four words to `0060c320` (`cdecl`; its callers push six words, the last two
+/// not read) and answers its value.
+#[allow(clippy::too_many_arguments)] // the callers' six stack words
+pub fn fn_0060c270(
+    e: &mut Engine,
+    first: u32,
+    last: u32,
+    destination: u32,
+    fourth: u32,
+    _unused_4: u32,
+    _unused_5: u32,
+) -> u32 {
+    typed_call!(
+        FAMILY,
+        0x0060_c320,
+        fn_0060c320(e, first, last, destination, fourth)
+    )
 }
 
-// Typed from 0060cd60
-/// `TESQuest::Save` (Xbox PDB): starts the form; saves the script component (+0x18), the name
-/// (+0x30) and the icon with the `ICON` tag (+0x24); writes the quest data (+0x3c, 8 bytes)
-/// with its delay time byte-swapped before and after when the writer swaps; saves the
-/// conditions when present, each stage (`00483710`, an empty function) and each objective;
-/// closes the form.
-pub fn tes_quest_save(e: &mut Engine, this: Ptr) {
-    let base = this.addr();
-    e.call(0x0048_55a0, &args![this]);
-    e.call(SCRIPTABLE_SAVE, &args![base + 0x18]);
-    e.call(FULL_NAME_SAVE, &args![base + 0x30]);
-    e.call(ICON_SAVE, &args![base + 0x24, CHUNK_ICON]);
-    if e.call(SAVE_SWAP_FLAG, &args![]).bool() {
-        typed_call!(
-            FAMILY,
-            0x0060_ce80,
-            quest_swap_delay(e, Ptr::new(quest_data(this)))
-        );
+// Typed from 0060c410
+/// A float fill (`cdecl`, four words: the destination, the count, the address of the float, a tag
+/// word not read): `count` floats copied through `FLD`/`FSTP` (a signalling NaN is quieted).
+pub fn fn_0060c410(e: &mut Engine, destination: u32, count: u32, value: u32, _unused_3: u32) {
+    let mut at = destination;
+    let mut left = count;
+    while left != 0 {
+        let bits = x87_quiet_bits(e.mem.u32(value));
+        e.mem.set_u32(at, bits);
+        left -= 1;
+        at = at.wrapping_add(4);
     }
-    e.call(SAVE_DATA, &args![this, base + DATA, 8u32]);
-    if e.call(SAVE_SWAP_FLAG, &args![]).bool() {
-        typed_call!(
-            FAMILY,
-            0x0060_ce80,
-            quest_swap_delay(e, Ptr::new(quest_data(this)))
-        );
-    }
-    let conditions = e.call(CONDITION_LIST, &args![this]).u32();
-    if conditions != 0 {
-        let conditions = e.call(CONDITION_LIST, &args![this]).u32();
-        typed_call!(
-            FAMILY,
-            0x0068_0910,
-            super::condition::condition_save(e, Ptr::new(conditions))
-        );
-    }
-    let mut node = e.call(STAGE_LIST, &args![this]).u32();
-    while node != 0 && !node_is_empty(e, node) {
-        let stage = node_item(e, node);
-        e.call(STAGE_SAVE, &args![stage]);
-        node = node_next(e, node);
-    }
-    let mut node = e.call(OBJECTIVE_LIST, &args![this]).u32();
-    while node != 0 && !node_is_empty(e, node) {
-        let objective = node_item(e, node);
-        e.call(OBJECTIVE_SAVE, &args![objective]);
-        node = node_next(e, node);
-    }
-    e.call(0x0048_5680, &args![this]);
 }
 
-// Typed from 0060ce80
-/// Byte-swaps the `float` at `data + 4` (the quest's delay time) in place (`00401080` with a
-/// zero flag byte).
-pub fn quest_swap_delay(e: &mut Engine, data: Ptr) {
-    e.call(SWAP_WORD, &args![data.addr() + QUEST_DELAY, 0u32]);
+// Typed from 0060c380
+/// A fill template (`cdecl`, five words: the destination, the count, the value's address and two
+/// tag words not read): unwraps the destination (`0065fe40` with its address) and fills through
+/// `0060c410(destination, count, value, 0)`.
+pub fn fn_0060c380(
+    e: &mut Engine,
+    destination: u32,
+    count: u32,
+    value: u32,
+    _unused_3: u32,
+    _unused_4: u32,
+) {
+    let base = e.with_stack(4, |e, slot| {
+        e.mem.set_u32(slot.addr(), destination);
+        e.call(ITERATOR_BASE, &args![slot]).u32()
+    });
+    typed_call!(FAMILY, 0x0060_c410, fn_0060c410(e, base, count, value, 0));
 }
 
-// Typed from 0060ceb0
-/// The quest's form loader (vtable slot 0x20). Returns false unless the file's record is a
-/// quest (type 0x47). Otherwise `TESForm::LoadForm`, then every chunk: `EDID` to vtable slot
-/// 0x134, `OBND` to slot 0xe0, `SCRI` to the script component (+0x18), `FULL` and `ICON` to
-/// their components, `DATA` into the quest data (+0x3c, 8 bytes), `QOBJ` (a new
-/// `BGSQuestObjective`, 0x24 bytes, added to the objective list), `QSTA` (a new
-/// `TESQuestTarget`, 0x48 bytes, added to the current objective's target list, creating an
-/// objective when there is none), `INDX` (a new `TESQuestStage`, 0xc bytes, added to the stage
-/// list), `QSDT` (a new `TESQuestStageItem`, 0x74 bytes, loaded, given a running index and
-/// added to the current stage's item list), the script chunks (`SCDA`, `SLSD`, `SCVR`,
-/// `SCRO`, `SCHR`, `SCRV`) to the current stage item's loader, `CNAM` (marks the item as
-/// having a log entry) and `CTDA` (a condition for the current item, else the current target,
-/// else the quest). After the last chunk the delay time is swapped back when the reader swaps.
-///
-/// The item loader and the script chunks leave the file on the next unhandled chunk, so those
-/// cases do not advance. A `QSDT` chunk with no current stage does not advance either, as in
-/// the exe, and so never ends.
-pub fn quest_load(e: &mut Engine, this: Ptr, file: Ptr) -> bool {
-    if e.call(FILE_RECORD_TYPE, &args![file]).u8() != FORM_TYPE_QUEST {
-        return false;
+// Typed from 0060c2e0
+/// A fill entry (`cdecl`, three words: the destination, the count and the value's address). Gets a
+/// tag byte (`0065fd70` with a stack byte and the destination's address) and fills through
+/// `0060c380(destination, count, value, tag, 0)`.
+pub fn fn_0060c2e0(e: &mut Engine, destination: u32, count: u32, value: u32) {
+    let (tag, destination) = e.with_stack(8, |e, frame| {
+        let slot = frame.addr();
+        e.mem.set_u32(slot, destination);
+        // Three words go to 0065fd70: the tag byte's address, the destination's, and the
+        // zero byte pushed first (0060c2ed; it stays on the stack for 0060c380 as its fifth).
+        let at = e.call(ITERATOR_TAG, &args![slot + 4, slot, 0u32]).u32();
+        (e.mem.u8(at), e.mem.u32(slot))
+    });
+    typed_call!(
+        FAMILY,
+        0x0060_c380,
+        fn_0060c380(e, destination, count, value, u32::from(tag), 0)
+    );
+}
+
+// Typed from 0060c840
+/// A scalar deleting destructor (`thiscall`, `RET 4`: the flags): the body `0060f260`, then the
+/// free `00401030` with bit 0. Answers `this`.
+pub fn fn_0060c840(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
+    e.call(STAGE_DESTRUCT, &args![this]);
+    if flags & 1 != 0 {
+        e.call(FREE_BLOCK, &args![this]);
     }
-    let base = this.addr();
-    // The four locals the exe keeps on its stack: current stage, item, target and objective.
-    let frame = e.mem.alloc(0x10);
-    let (stage_cell, item_cell, target_cell, objective_cell) =
-        (frame, frame + 4, frame + 8, frame + 12);
-    for cell in [stage_cell, item_cell, target_cell, objective_cell] {
-        e.mem.set_u32(cell, 0);
-    }
-    let mut buffers: Vec<u32> = Vec::new();
-    e.call(LOAD_FORM, &args![this, file]);
-    e.call(SET_FORM_FLAG_CHANGED, &args![this, 0u32]);
-    let mut stage_item_index: u8 = 0;
-    loop {
-        let chunk = e.call(FILE_CHUNK_TYPE, &args![file]).u32();
-        if chunk == 0 {
-            break;
-        }
-        match chunk {
-            CHUNK_EDID => {
-                let size = e.call(FILE_CHUNK_SIZE, &args![file]).u32();
-                let buffer = e.mem.alloc(size);
-                buffers.push(buffer);
-                e.call(FILE_GET_CHUNK_DATA, &args![file, buffer, 0x200u32]);
-                e.vcall(base, SLOT_SET_EDITOR_ID, &args![buffer]);
+    this
+}
+
+// Typed from 0060c7d0
+/// `thiscall` on a quest: empties the list from `005d43c0` when there is one: each head item
+/// (when not null) is deleted through `0060c840` with 1 and the head removed (`0063f7b0`), until
+/// the list is empty (`008256d0`).
+pub fn fn_0060c7d0(e: &mut Engine, this: Ptr) {
+    let list = e.call(QUEST_STAGES_LIST, &args![this]).u32();
+    if list != 0 {
+        while !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, list)) {
+            let at = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, list));
+            let item = e.mem.u32(at);
+            if item != 0 {
+                typed_call!(FAMILY, 0x0060_c840, fn_0060c840(e, Ptr::new(item), 1));
             }
-            CHUNK_OBND => {
-                e.vcall(base, SLOT_LOAD_OBJECT_BOUND, &args![file]);
-            }
-            CHUNK_SCRI => {
-                let value = e.mem.alloc(4);
-                buffers.push(value);
-                e.mem.set_u32(value, 0);
-                e.call(FILE_GET_CHUNK_DWORD, &args![file, value]);
-                let script = e.mem.u32(value);
-                e.call(SCRIPTABLE_SET_SCRIPT, &args![base + 0x18, script]);
-                e.call(SCRIPTABLE_INIT_ITEM, &args![base + 0x18, this]);
-            }
-            CHUNK_FULL => {
-                let component = if base == 0 { 0 } else { base + 0x30 };
-                e.call(FULL_NAME_LOAD_CHUNK, &args![component, file]);
-            }
-            CHUNK_ICON => {
-                let component = if base == 0 { 0 } else { base + 0x24 };
-                e.call(ICON_LOAD_CHUNK, &args![component, file]);
-            }
-            CHUNK_DATA => {
-                e.call(LOAD_DATA, &args![this, file, base + DATA, 8u32]);
-            }
-            CHUNK_QOBJ => {
-                let objective = new_objective(e);
-                e.mem.set_u32(objective_cell, objective);
-                e.call(OBJECTIVE_LOAD, &args![objective, file]);
-                let list = e.call(OBJECTIVE_LIST, &args![this]).u32();
-                e.call(LIST_INSERT, &args![list, objective_cell]);
-                e.call(OBJECTIVE_SET_OWNER, &args![objective, this]);
-            }
-            CHUNK_QSTA => {
-                e.mem.set_u32(stage_cell, 0);
-                e.mem.set_u32(item_cell, 0);
-                let memory = e.call(OPERATOR_NEW, &args![0x48u32]).u32();
-                let target = if memory != 0 {
-                    e.call(TARGET_CONSTRUCT, &args![memory]).u32()
-                } else {
-                    0
-                };
-                e.mem.set_u32(target_cell, target);
-                e.call(TARGET_LOAD, &args![target, file]);
-                if e.mem.u32(objective_cell) == 0 {
-                    let objective = new_objective(e);
-                    e.mem.set_u32(objective_cell, objective);
-                    let list = e.call(OBJECTIVE_LIST, &args![this]).u32();
-                    e.call(LIST_INSERT, &args![list, objective_cell]);
-                    e.call(OBJECTIVE_SET_OWNER, &args![objective, this]);
-                }
-                let objective = e.mem.u32(objective_cell);
-                let targets = e.call(OBJECTIVE_TARGET_LIST, &args![objective]).u32();
-                e.call(LIST_INSERT, &args![targets, target_cell]);
-            }
-            CHUNK_INDX => {
-                let memory = e.call(OPERATOR_NEW, &args![0x0cu32]).u32();
-                let stage = if memory != 0 {
-                    typed_call!(
-                        FAMILY,
-                        0x0060_f210,
-                        quest_stage_construct(e, Ptr::new(memory))
-                    )
-                    .addr()
-                } else {
-                    0
-                };
-                e.mem.set_u32(stage_cell, stage);
-                typed_call!(
-                    FAMILY,
-                    0x0060_f440,
-                    quest_stage_load_data(e, Ptr::new(stage), file)
-                );
-                let list = e.call(STAGE_LIST, &args![this]).u32();
-                e.call(LIST_INSERT, &args![list, stage_cell]);
-            }
-            CHUNK_QSDT => {
-                if e.mem.u32(stage_cell) != 0 {
-                    let memory = e.call(OPERATOR_NEW, &args![0x74u32]).u32();
-                    let item = if memory != 0 {
-                        typed_call!(
-                            FAMILY,
-                            0x0060_f520,
-                            quest_stage_item_construct(e, Ptr::new(memory))
-                        )
-                        .addr()
-                    } else {
-                        0
-                    };
-                    e.mem.set_u32(item_cell, item);
-                    e.call(STAGE_ITEM_LOAD, &args![item, file]);
-                    e.call(0x0060_d4b0, &args![item, u32::from(stage_item_index)]);
-                    stage_item_index = stage_item_index.wrapping_add(1);
-                    let stage = e.mem.u32(stage_cell);
-                    let items = e.call(STAGE_ITEM_LIST, &args![stage]).u32();
-                    e.call(LIST_INSERT, &args![items, item_cell]);
-                }
-                // The item loader reads on to the next chunk it does not handle itself.
-                continue;
-            }
-            CHUNK_SCDA | CHUNK_SLSD | CHUNK_SCVR | CHUNK_SCRO | CHUNK_SCHR | CHUNK_SCRV => {
-                let item = e.mem.u32(item_cell);
-                if item != 0 {
-                    e.call(STAGE_ITEM_LOAD, &args![item, file]);
-                    continue;
-                }
-            }
-            CHUNK_CNAM => {
-                let item = e.mem.u32(item_cell);
-                if item != 0 {
-                    e.call(0x0060_d490, &args![item, 1u32]);
-                }
-            }
-            CHUNK_CTDA => {
-                let item = e.mem.u32(item_cell);
-                let target = e.mem.u32(target_cell);
-                let conditions = if item != 0 {
-                    e.call(STAGE_ITEM_LIST, &args![item]).u32()
-                } else if target != 0 {
-                    e.call(STAGE_ITEM_LIST, &args![target]).u32()
-                } else {
-                    e.call(CONDITION_LIST, &args![this]).u32()
-                };
-                typed_call!(
-                    FAMILY,
-                    0x0068_0960,
-                    super::condition::condition_load(e, Ptr::new(conditions), file)
-                );
-            }
-            _ => {}
-        }
-        if !e.call(FILE_NEXT_CHUNK, &args![file]).bool() {
-            break;
+            e.call(LIST_REMOVE_HEAD, &args![list]);
         }
     }
-    if e.call(FILE_SWAP_FLAG, &args![file]).bool() {
-        typed_call!(
-            FAMILY,
-            0x0060_ce80,
-            quest_swap_delay(e, Ptr::new(quest_data(this)))
-        );
-    }
-    for buffer in buffers {
-        e.mem.free(buffer);
-    }
-    e.mem.free(frame);
-    true
 }
 
-/// A new `BGSQuestObjective`: 0x24 bytes from `operator new`, constructed by `005ec090` (0
-/// when the allocation fails).
-fn new_objective(e: &mut Engine) -> u32 {
-    let memory = e.call(OPERATOR_NEW, &args![0x24u32]).u32();
-    if memory != 0 {
-        e.call(OBJECTIVE_CONSTRUCT, &args![memory]).u32()
-    } else {
-        0
-    }
-}
-
-// Typed from 0060d490
-/// Stores the byte at +0x65 of a stage item (its has-log-entry byte).
-pub fn stage_item_set_log_entry(e: &mut Engine, this: Ptr, has_log_entry: u8) {
-    e.mem.set_u8(this.addr() + 0x65, has_log_entry);
-}
-
-// Typed from 0060d4b0
-/// Stores the byte at +0x64 of a stage item (its index).
-pub fn stage_item_set_index(e: &mut Engine, this: Ptr, index: u8) {
-    e.mem.set_u8(this.addr() + 0x64, index);
-}
-
-// Typed from 0060d510
-/// `TESQuest::SetStageDone` (Xbox PDB): finds the stage numbered `stage` and, when found,
-/// enables the quest (`0060c9c0` with 1) unless it is in the state `0059e400` tests and
-/// `0060d5e0` is false, raises the current stage to `stage` if that is larger, marks the stage
-/// done (`0060f4a0` with the quest and 0) and flags a stage change (0x80000000) through
-/// vtable slot 0x48. Returns true when the stage was found.
-pub fn tes_quest_set_stage_done(e: &mut Engine, this: Ptr, stage: u8) -> bool {
-    let mut node = e.call(STAGE_LIST, &args![this]).u32();
-    while node != 0 && !node_is_empty(e, node) {
-        let item = node_item(e, node);
-        if e.call(READ_BYTE_0, &args![item]).u8() == stage {
-            if !e.call(QUEST_FLAG_2, &args![this]).bool()
-                || typed_call!(FAMILY, 0x0060_d5e0, quest_data_bit_3(e, this))
-            {
-                e.call(SET_ENABLED, &args![this, 1u32]);
+// Typed from 0060c870
+/// `thiscall` on a quest: empties the list from `005d43e0` when there is one: each head item
+/// (when not null) is deleted through its vtable slot 0 with 1 and the head removed, until the
+/// list is empty.
+pub fn fn_0060c870(e: &mut Engine, this: Ptr) {
+    let list = e.call(QUEST_OBJECTIVES_LIST, &args![this]).u32();
+    if list != 0 {
+        while !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, list)) {
+            let at = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, list));
+            let item = e.mem.u32(at);
+            if item != 0 {
+                e.vcall(item, 0, &args![1u32]);
             }
-            if e.mem.u8(this.addr() + CURRENT_STAGE) < stage {
-                e.mem.set_u8(this.addr() + CURRENT_STAGE, stage);
-            }
-            e.call(0x0060_f4a0, &args![item, this, 0u32]);
-            e.vcall(this.addr(), ADD_CHANGE_SLOT, &args![CHANGE_QUEST_STAGES]);
-            return true;
+            e.call(LIST_REMOVE_HEAD, &args![list]);
         }
-        node = node_next(e, node);
     }
-    false
 }
 
-// Typed from 0060d5e0
-/// Bit 3 (8) of the quest data flags.
-pub fn quest_data_bit_3(e: &mut Engine, this: Ptr) -> bool {
-    let data: u32 = e.call(QUEST_DATA_ADDRESS, &args![this]).u32();
-    e.mem.u8(data + QUEST_FLAGS) & FLAG_BIT_3 != 0
-}
-
-// Typed from 0060d600
-/// The done byte (+1) of the stage numbered `stage`, 0 when there is no such stage.
-pub fn tes_quest_stage_done_byte(e: &mut Engine, this: Ptr, stage: u8) -> u8 {
-    let mut node = e.call(STAGE_LIST, &args![this]).u32();
-    while node != 0 && !node_is_empty(e, node) {
-        let item = node_item(e, node);
-        if e.call(READ_BYTE_0, &args![item]).u8() == stage {
-            let item = node_item(e, node);
-            return e.call(READ_BYTE_1, &args![item]).u8();
+// Typed from 0060c8e0
+/// `thiscall` on a quest, `RET 4`: a key. Walks the list from `005d43e0` (stopping at a null node
+/// or an empty list) and answers the first item whose `00726070` word equals the key; the next node
+/// is the node's `00726070` word. 0 when none.
+pub fn fn_0060c8e0(e: &mut Engine, this: Ptr, key: u32) -> u32 {
+    let mut node = e.call(QUEST_OBJECTIVES_LIST, &args![this]).u32();
+    while node != 0 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node)) {
+        let at = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
+        let item = e.mem.u32(at);
+        if item != 0 && typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, item)) == key {
+            return item;
         }
-        node = node_next(e, node);
+        node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
     }
     0
 }
 
-// Typed from 0060d670
-/// Raises the current stage (+0x60) to the highest stage number among the stages whose done
-/// byte (+1) is non-zero, when that is larger.
-pub fn tes_quest_raise_current_stage(e: &mut Engine, this: Ptr) {
-    let mut highest: u8 = 0;
-    let mut node = e.call(STAGE_LIST, &args![this]).u32();
-    while node != 0 && !node_is_empty(e, node) {
-        let stage = node_item(e, node);
-        if e.call(READ_BYTE_1, &args![stage]).bool() {
-            let number = e.call(READ_BYTE_0, &args![stage]).u8();
-            if number > highest {
-                highest = e.call(READ_BYTE_0, &args![stage]).u8();
-            }
-        }
-        node = node_next(e, node);
-    }
-    if e.mem.u8(this.addr() + CURRENT_STAGE) < highest {
-        e.mem.set_u8(this.addr() + CURRENT_STAGE, highest);
+// Typed from 0060c760
+/// `thiscall` on a quest: empties the quest's conditions (`005f5760`, `00680fe0`), its two lists
+/// (`0060c7d0`, `0060c870`) and deletes its script locals (`pScriptLocals` +0x5c, through
+/// `0041af70` with 1), clearing the pointer.
+pub fn fn_0060c760(e: &mut Engine, this: Ptr) {
+    let conditions = e.call(QUEST_CONDITIONS, &args![this]).u32();
+    e.call(CONDITIONS_CLEAR, &args![conditions]);
+    typed_call!(FAMILY, 0x0060_c7d0, fn_0060c7d0(e, this));
+    typed_call!(FAMILY, 0x0060_c870, fn_0060c870(e, this));
+    let locals = e.mem.u32(this.addr() + 0x5c);
+    if locals != 0 {
+        e.call(SCRIPT_LOCALS_DELETE, &args![locals, 1u32]);
+        e.mem.set_u32(this.addr() + 0x5c, 0);
     }
 }
 
-// Typed from 0060d700
-/// `TESQuest::GetCurrentStage` (Xbox PDB): the current stage byte (+0x60).
-pub fn tes_quest_current_stage(e: &mut Engine, this: Ptr) -> u8 {
-    e.mem.u8(this.addr() + CURRENT_STAGE)
+// Typed from 0060c660
+/// `TESQuest`'s destructor body (`thiscall`, no stack words): the four vtables, `0060c760`, then
+/// the members and bases from the last: the editor ID (+0x64), the conditions (+0x54), the
+/// objective and stage lists (+0x4c, +0x44), `TESFullName` (+0x30), `TESIcon` (+0x24) and
+/// `TESForm`.
+pub fn fn_0060c660(e: &mut Engine, this: Ptr) {
+    let t = this.addr();
+    e.mem.set_u32(t, TES_QUEST_VTABLE);
+    e.mem.set_u32(t + 0x18, SCRIPTABLE_FORM_VTABLE);
+    e.mem.set_u32(t + 0x24, ICON_VTABLE);
+    e.mem.set_u32(t + 0x30, FULL_NAME_VTABLE);
+    typed_call!(FAMILY, 0x0060_c760, fn_0060c760(e, this));
+    e.call(STRING_DESTRUCT, &args![t + EDITOR_ID]);
+    e.call(CONDITION_LIST_DESTRUCT, &args![t + CONDITIONS]);
+    e.call(LIST_DESTRUCT, &args![t + LIST_OBJECTIVES]);
+    e.call(LIST_DESTRUCT, &args![t + LIST_STAGES]);
+    e.call(FULL_NAME_DESTRUCT, &args![t + 0x30]);
+    e.call(ICON_DESTRUCT, &args![t + 0x24]);
+    e.call(TES_FORM_DESTRUCT, &args![this]);
 }
 
-// Typed from 0060f210
-/// Constructor of a `TESQuestStage` (0xc bytes): the stage data constructor `0060f240`
-/// (zeroes the two bytes) and the list constructor `0096a2d0` on `this + 4`. Returns `this`.
-pub fn quest_stage_construct(e: &mut Engine, this: Ptr) -> Ptr {
-    typed_call!(
-        FAMILY,
-        0x0060_f240,
-        super::quest_records::stage_data_construct(e, this)
-    );
-    e.call(LIST_CONSTRUCT, &args![this.addr() + 4]);
+// Typed from 0060c630
+/// `TESQuest`'s scalar deleting destructor (`thiscall`, `RET 4`: the flags): `0060c660`, then the
+/// free `00401030` with bit 0. Answers `this`.
+pub fn fn_0060c630(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
+    typed_call!(FAMILY, 0x0060_c660, fn_0060c660(e, this));
+    if flags & 1 != 0 {
+        e.call(FREE_BLOCK, &args![this]);
+    }
     this
 }
 
-// Typed from 0060f320
-/// For a stage of `quest`: initializes every item of its item list (`this + 4`) with
-/// `0060fa10` (quest, stage) and clears the byte at +0x10 of the item's script data. Null
-/// items are skipped. The exe also counts the items in a local it never reads.
-pub fn stage_init_items(e: &mut Engine, this: Ptr, quest: Ptr) {
-    let mut node = e.call(STAGE_ITEM_LIST, &args![this]).u32();
-    while node != 0 {
-        let item = node_item(e, node);
-        if item != 0 {
-            e.call(STAGE_ITEM_INIT, &args![item, quest, this]);
-            let script = e.call(ITEM_SCRIPT, &args![item]).u32();
-            let data = typed_call!(
-                FAMILY,
-                0x0050_0940,
-                super::run::plus_18(e, Ptr::new(script))
-            );
-            e.mem.set_u8(data + 0x10, 0);
+// Typed from 0060c5f0
+/// `thiscall` on a quest: the editor ID's text (+0x64, asked twice), or `""` when it has none.
+pub fn fn_0060c5f0(e: &mut Engine, this: Ptr) -> u32 {
+    let id = this.addr() + EDITOR_ID;
+    if typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, id)) != 0 {
+        typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, id))
+    } else {
+        EMPTY_TEXT
+    }
+}
+
+// Typed from 0060ca30
+/// `thiscall` on a quest, `RET 4`: a byte. A set byte on a quest without bit 1 of the flags (+0x3c)
+/// sets it, flags the change (vtable slot `+0x48` with 2), counts statistic 0 and shows the quest's
+/// name; a clear byte on a quest with it clears it, flags the change and runs `0060cad0(0)`.
+pub fn fn_0060ca30(e: &mut Engine, this: Ptr, on: u8) {
+    let at = this.addr() + DATA;
+    if on != 0 && e.mem.u8(at) & 2 == 0 {
+        let flags = e.mem.u8(at) | 2;
+        e.mem.set_u8(at, flags);
+        e.vcall(this.addr(), ADD_CHANGE_SLOT, &args![CHANGE_QUEST_FLAGS]);
+        e.call(MISC_STAT_INCREMENT, &args![0u32]);
+        e.call(SHOW_QUEST_NAME, &args![this]);
+    } else if on == 0 && e.mem.u8(at) & 2 != 0 {
+        let flags = e.mem.u8(at) & 0xfd;
+        e.mem.set_u8(at, flags);
+        e.vcall(this.addr(), ADD_CHANGE_SLOT, &args![CHANGE_QUEST_FLAGS]);
+        typed_call!(FAMILY, 0x0060_cad0, fn_0060cad0(e, 0));
+    }
+}
+
+// Typed from 0060cad0
+/// Lowers a miscellaneous stat by one (`cdecl`: the stat): `MiscStatManager::ModVal(stat, -1)`
+/// (`004d5e10`, `cdecl`).
+pub fn fn_0060cad0(e: &mut Engine, stat: u32) {
+    e.call(0x004d_5e10, &args![stat, 0xffff_ffffu32]);
+}
+
+// Typed from 0060c120
+/// An `NiTArray<NiPointer<..>>` store at an index (`thiscall`, `RET 8`: the index and the address
+/// of the `NiPointer` to store). On first use it makes the static null pointer (`011cb7dc`, guard
+/// bit 0 of `011cb7e0`, `00633c90` with 0, its destructor given to `_atexit`). Past the used size
+/// (+0xa) the size becomes `index + 1` and a non-null new pointer counts one more (+0xc); within it
+/// a non-null new pointer over a null old one counts one more, a null new one over a non-null old
+/// one one less. Then the slot (`+4` block) is assigned (`006e5cc0`).
+pub fn fn_0060c120(e: &mut Engine, this: Ptr, index: u32, pointer: u32) {
+    let t = this.addr();
+    let guard = e.global::<u32>(STATIC_GUARD);
+    if guard & 1 == 0 {
+        e.set_global::<u32>(STATIC_GUARD, guard | 1);
+        e.call(NI_POINTER_FROM_RAW, &args![STATIC_NULL_POINTER, 0u32]);
+        e.call(ATEXIT, &args![STATIC_NULL_DESTRUCT]);
+    }
+    let slot = |e: &Engine| e.mem.u32(t + 4).wrapping_add(index.wrapping_mul(4));
+    if index >= u32::from(e.mem.u16(t + 0xa)) {
+        e.mem.set_u16(t + 0xa, low_u16(index.wrapping_add(1)));
+        if e.call(NI_POINTER_NOT_EQUAL, &args![pointer, STATIC_NULL_POINTER])
+            .bool()
+        {
+            let count = e.mem.u16(t + 0xc).wrapping_add(1);
+            e.mem.set_u16(t + 0xc, count);
         }
-        node = node_next(e, node);
-    }
-}
-
-// Typed from 0060f440
-/// Reads the stage data from the file's current chunk when it is `INDX`: an 8-byte chunk is
-/// read into a buffer and only its first two bytes are kept; any other size reads two bytes
-/// straight into `this` (stage number and done byte).
-pub fn quest_stage_load_data(e: &mut Engine, this: Ptr, file: Ptr) {
-    if file.is_null() {
-        return;
-    }
-    if e.call(FILE_CHUNK_TYPE, &args![file]).u32() != CHUNK_INDX {
-        return;
-    }
-    if e.call(FILE_CHUNK_SIZE, &args![file]).u32() == 8 {
-        let buffer = e.mem.alloc(8);
-        e.call(FILE_GET_CHUNK_DATA, &args![file, buffer, 8u32]);
-        let done = e.mem.u8(buffer + 1);
-        let index = e.mem.u8(buffer);
-        e.mem.free(buffer);
-        e.mem.set_u8(this.addr() + 1, done);
-        e.mem.set_u8(this.addr(), index);
+    } else if e
+        .call(NI_POINTER_NOT_EQUAL, &args![pointer, STATIC_NULL_POINTER])
+        .bool()
+    {
+        let at = slot(e);
+        if e.call(NI_POINTER_EQUAL, &args![at, STATIC_NULL_POINTER])
+            .bool()
+        {
+            let count = e.mem.u16(t + 0xc).wrapping_add(1);
+            e.mem.set_u16(t + 0xc, count);
+        }
     } else {
-        e.call(FILE_GET_CHUNK_DATA, &args![file, this, 2u32]);
-    }
-}
-
-// Typed from 0060f520
-/// Constructor of a `TESQuestStageItem` (0x74 bytes): constructs the condition list (+4) and
-/// the embedded `Script` (+0xc), zeroes the first byte (`memset`), the file offset (+0x60),
-/// flags the script (`00484ab0` with 0), marks it temporary and sets the byte at +0x10 of its
-/// data to 1, and clears the owner, log date, next-quest pointers, index and has-log-entry
-/// byte. Returns `this`.
-pub fn quest_stage_item_construct(e: &mut Engine, this: Ptr) -> Ptr {
-    let base = this.addr();
-    e.call(CONDITION_CONSTRUCT, &args![base + 4]);
-    e.call(SCRIPT_CONSTRUCT, &args![base + 0xc]);
-    e.call(MEMSET, &args![this, 0u32, 1u32]);
-    e.mem.set_u32(base + 0x70, 0);
-    e.call(SET_FORM_FLAG_CHANGED, &args![base + 0xc, 0u32]);
-    e.call(SET_TEMPORARY, &args![base + 0xc]);
-    let data = typed_call!(
-        FAMILY,
-        0x0050_0940,
-        super::run::plus_18(e, Ptr::new(base + 0xc))
-    );
-    e.mem.set_u8(data + 0x10, 1);
-    e.mem.set_u32(base + 0x60, 0);
-    e.mem.set_u32(base + 0x68, 0);
-    e.mem.set_u32(base + 0x6c, 0);
-    e.mem.set_u8(base + 0x64, 0);
-    e.mem.set_u8(base + 0x65, 0);
-    this
-}
-
-// Typed from 0060f4a0
-/// Marks a stage done (`TESQuest::SetStageDone` calls it with the quest and 0): when the stage
-/// is not done yet, or `quest` is given and its bit 3 is set, sets the done byte (+1) and runs
-/// `0060fb60` with `force` on every non-null item of the stage's item list. The walk stops at
-/// a null node.
-pub fn quest_stage_mark_done(e: &mut Engine, this: Ptr, quest: Ptr, force: u8) {
-    // The seam at `0x0060F4A9` (JIP LN NVSE's SetQuestStage), in place of the done tests: an
-    // answer of 0 stops, any other answer goes on.
-    let answer = if e.hook_users(engine_core::extend::Hook::SetQuestStage) != 0 {
-        e.site(0x0060_f4a9, &[this.addr(), quest.addr()])
-    } else {
-        None
-    };
-    match answer {
-        Some(0) => return,
-        Some(_) => {}
-        None => {
-            if e.call(READ_BYTE_1, &args![this]).bool()
-                && (quest.is_null()
-                    || !typed_call!(FAMILY, 0x0060_d5e0, quest_data_bit_3(e, quest)))
-            {
-                return;
-            }
+        let at = slot(e);
+        if e.call(NI_POINTER_NOT_EQUAL, &args![at, STATIC_NULL_POINTER])
+            .bool()
+        {
+            let count = e.mem.u16(t + 0xc).wrapping_sub(1);
+            e.mem.set_u16(t + 0xc, count);
         }
     }
-    e.mem.set_u8(this.addr() + 1, 1);
-    let mut node = e.call(STAGE_ITEM_LIST, &args![this]).u32();
+    let at = slot(e);
+    e.call(NI_POINTER_ASSIGN, &args![at, pointer]);
+}
+
+// Typed from 0060c290
+/// Copies the pointers `[first, last)` so that they end at `destination` (`cdecl`): the count is
+/// `(last - first) >> 2` (signed), the start `destination - 4 * count`; when the count is above 0
+/// the words move with `memmove_s(start, 4 * count, first, 4 * count)`. Answers the start.
+pub fn fn_0060c290(e: &mut Engine, first: u32, last: u32, destination: u32) -> u32 {
+    let count = (last.wrapping_sub(first) as i32) >> 2;
+    let bytes = (count as u32).wrapping_shl(2);
+    let start = destination.wrapping_sub(bytes);
+    if count > 0 {
+        e.call(0x00ec_7ce3, &args![start, bytes, first, bytes]);
+    }
+    start
+}
+
+// Typed from 0060c950
+/// Hands each objective of the quest a state (`RET 4`: a word it never reads): for each item of the
+/// list `005d43e0` gives, up to an empty slot, `005ec5d0` on the item with 3 when `005a5e70`
+/// answers true for it and 2 otherwise.
+pub fn fn_0060c950(e: &mut Engine, this: Ptr<TESQuest>, _unused_1: u32) {
+    let mut node = typed_call!(FAMILY, 0x005d_43e0, commands::p6::fn_005d43e0(e, this.addr()));
     while node != 0 {
-        let first = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
-        let item = e.mem.u32(first);
+        let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
+        if e.mem.u32(slot) == 0 {
+            break;
+        }
+        let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
+        let objective = e.mem.u32(slot);
+        let state = if e.call(0x005a_5e70, &args![objective]).bool() {
+            3u32
+        } else {
+            2
+        };
+        let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
+        let objective = e.mem.u32(slot);
+        e.call(0x005e_c5d0, &args![objective, state]);
         node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
-        if item != 0 {
-            e.call(0x0060_fb60, &args![item, u32::from(force)]);
-        }
     }
 }
+
+// Typed from 0060bef0
+/// An `NiTArray` of `NiPointer`s resized to `max_size` (`thiscall`, `RET 4`): nothing when it is
+/// already `m_usMaxSize`. When the new capacity is below `m_usSize`, each slot from `max_size` up
+/// to `m_usSize` that is not null (compared with a null `NiPointer` temporary, `00631820`) is
+/// cleared (assigned a null temporary, `006e5cc0`) and `m_usESize` drops by 1; then `m_usSize =
+/// max_size`. `m_usMaxSize` takes the new capacity; for 0 the element pointer becomes null,
+/// otherwise a new array of that many is allocated (`005e0ba0`), the old slots `0..m_usSize` are
+/// assigned into it (`006e5cc0`) and the slots `m_usSize..m_usMaxSize` are assigned a null
+/// temporary. The old array is freed (`004b0220`).
+pub fn fn_0060bef0(e: &mut Engine, this: Ptr<NiTArray>, max_size: u32) {
+    if max_size == u32::from(e.get(this, NiTArray::m_usMaxSize)) {
+        return;
+    }
+    let slot = |e: &Engine, index: u16| {
+        e.get(this, NiTArray::m_pBase)
+            .wrapping_add(u32::from(index).wrapping_mul(4))
+    };
+    if max_size < u32::from(e.get(this, NiTArray::m_usSize)) {
+        let mut index = low_u16(max_size);
+        while index < e.get(this, NiTArray::m_usSize) {
+            let occupied = with_null_ni_pointer(e, |e, null| {
+                let at = slot(e, index);
+                e.call(NI_POINTER_NOT_EQUAL, &args![at, null]).bool()
+            });
+            if occupied {
+                with_null_ni_pointer(e, |e, null| {
+                    let at = slot(e, index);
+                    e.call(NI_POINTER_ASSIGN, &args![at, null]);
+                });
+                let filled = e.get(this, NiTArray::m_usESize);
+                e.set(this, NiTArray::m_usESize, filled.wrapping_sub(1));
+            }
+            index = index.wrapping_add(1);
+        }
+        e.set(this, NiTArray::m_usSize, low_u16(max_size));
+    }
+    let old = e.get(this, NiTArray::m_pBase);
+    e.set(this, NiTArray::m_usMaxSize, low_u16(max_size));
+    if max_size == 0 {
+        e.set(this, NiTArray::m_pBase, 0);
+    } else {
+        let count = u32::from(e.get(this, NiTArray::m_usMaxSize));
+        let new = e.call(NI_POINTER_ARRAY_ALLOCATE, &args![count]).u32();
+        e.set(this, NiTArray::m_pBase, new);
+        let mut index: u16 = 0;
+        while index < e.get(this, NiTArray::m_usSize) {
+            let from = old.wrapping_add(u32::from(index).wrapping_mul(4));
+            let at = slot(e, index);
+            e.call(NI_POINTER_ASSIGN, &args![at, from]);
+            index = index.wrapping_add(1);
+        }
+        let mut index = e.get(this, NiTArray::m_usSize);
+        while index < e.get(this, NiTArray::m_usMaxSize) {
+            with_null_ni_pointer(e, |e, null| {
+                let at = slot(e, index);
+                e.call(NI_POINTER_ASSIGN, &args![at, null]);
+            });
+            index = index.wrapping_add(1);
+        }
+    }
+    e.call(NI_POINTER_ARRAY_FREE, &args![old]);
+}
+
+/// The members slaterain/nv-rs#1517 typed in this unit, imported before #1501 added this file;
+/// the family registers them through this module's names.
+pub mod from_1517;
+pub use from_1517::*;

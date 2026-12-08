@@ -1,683 +1,458 @@
-//! `hkpCachingShapePhantom`: the shape phantom that keeps a list of overlapping collidables
-//! (8-byte entries `{agent, collidable}` at `+0x160`, count at `+0x164`, capacity word at
-//! `+0x168`, changed byte at `+0x16c`) and hands queries to each entry's agent - its type,
-//! closest points and penetrations, the list's membership, filter update, position/transform
-//! linear casts, the add and remove of an overlapping collidable, content statistics, the
-//! constructor and destructor, the internal arrays' release, the deterministic ordering, the
-//! clone, the uid sort and the deleting destructor.
+//! `bhkCachingShapePhantom`: its destructor, constructor, heap constructor, clone, init, the
+//! caching shape phantom's ray cast and its viewer strings.
 //!
-//! The vector maths is SSE (`f32` lane by lane); the x87 steps are computed in `f64` and
-//! rounded where the exe stores a `float`.
+//! **Threads.** Phantoms are built and streamed on the thread that owns the world and the ray
+//! cast runs on the Havok threads too: `Threads::Both` as the family. **Floats.** The ray
+//! transform maths is the exe's SSE single-precision code, lane by lane in its operand order;
+//! the hit fraction is moved through x87 loads and stores ([`x87_quiet_bits`]).
+
+use engine_core::ptr::Ptr;
+use engine_core::x87::x87_quiet_bits;
+use engine_core::{args, layout, typed_call, Engine};
 
 use super::FAMILY;
-use crate::native::to_float;
-use engine_core::ptr::Ptr;
-use engine_core::x87::{x87_quiet, x87_quiet_bits};
-use engine_core::{args, typed_call, Engine};
 
-/// `hkArrayUtil::_reserveMore` (Xbox PDB, cdecl `(allocator, array, elementSize)`).
-const ARRAY_RESERVE_MORE: u32 = 0x00c9_0940;
-/// A halving factor stored as a double in the exe image (`01011588`).
-const HALF: u32 = 0x0101_1588;
-/// A small float constant (`0104da4c`); the code stores it in a local that is overwritten
-/// before anything reads it.
-const SMALL_FLOAT: u32 = 0x0104_da4c;
+/// `bhkSerializable::Kill` (`00c876a0`).
+const SERIALIZABLE_KILL: u32 = 0x00c8_76a0;
+/// `~bhkShapePhantom` (`00c9eb30`) and its `GetViewerStrings` (`00c9ed30`).
+const SHAPE_PHANTOM_DESTRUCT: u32 = 0x00c9_eb30;
+const SHAPE_PHANTOM_GET_VIEWER_STRINGS: u32 = 0x00c9_ed30;
+/// `bhkWorldObject::CopyMembers` (`00c85900`).
+const WORLD_OBJECT_COPY_MEMBERS: u32 = 0x00c8_5900;
+/// The base constructor of the 0x10-byte serializable part (`00c87c30`).
+const OBJECT_CONSTRUCT: u32 = 0x00c8_7c30;
+/// `bhkSerializable::CloneCritLock` / `CloneCritUnlock`.
+const CLONE_LOCK: u32 = 0x00c8_76f0;
+const CLONE_UNLOCK: u32 = 0x00c8_7700;
+/// `operator new` (`00aa13e0`, cdecl size).
+const OPERATOR_NEW: u32 = 0x00aa_13e0;
+/// The memory router (`00c85750`): its field `+0x10` is the allocator (virtual slot 4
+/// allocates).
+const MEMORY_ROUTER: u32 = 0x00c8_5750;
+/// `bhkCollisionFilter::IsCollisionEnabled` (`00c84740`, cdecl: the two filter infos).
+const IS_COLLISION_ENABLED: u32 = 0x00c8_4740;
+/// Constructor of the Havok phantom (`00d4ce10`): `(new block, cinfo's +4, transform copy,
+/// cinfo's first word)`.
+const HAVOK_PHANTOM_CONSTRUCT: u32 = 0x00d4_ce10;
+/// Reference count decrement of a Havok object (`00c905b0`).
+const REMOVE_REFERENCE: u32 = 0x00c9_05b0;
+/// `hkVector4::setRotatedDir` (`00c7f700`).
+const SET_ROTATED_DIR: u32 = 0x00c7_f700;
+/// `NiGetViewerString` and the string array's resize and store.
+const GET_VIEWER_STRING: u32 = 0x00a7_d330;
+const STRING_ARRAY_SET_SIZE: u32 = 0x0096_ad30;
+const STRING_ARRAY_SET_AT: u32 = 0x0096_ae90;
+/// `kernel32` `TlsGetValue` import slot, and the global with the TLS index of the profiling
+/// record stream.
+const TLS_GET_VALUE: u32 = 0x00fd_f044;
+const PROFILE_SLOT: u32 = 0x0126_835c;
+/// The labels of the two profiling records of the ray cast.
+const RAY_BEGIN_LABEL: u32 = 0x010c_9544;
+const RAY_END_LABEL: u32 = 0x010c_41f8;
+/// Vtables of the chain of base classes the constructor steps through, ending in
+/// `bhkCachingShapePhantom`'s, and the object counters it raises.
+const WORLD_OBJECT_VTABLE_A: u32 = 0x0103_0394;
+const WORLD_OBJECT_VTABLE_B: u32 = 0x0103_078c;
+const WORLD_OBJECT_VTABLE_C: u32 = 0x0103_06b4;
+const CACHING_SHAPE_PHANTOM_VTABLE: u32 = 0x010c_4694;
+const COUNT_A: u32 = 0x0126_810c;
+const COUNT_B: u32 = 0x0126_8238;
+const COUNT_C: u32 = 0x0126_8208;
+const CACHING_SHAPE_PHANTOM_COUNT: u32 = 0x0126_85a0;
+/// `bhkCachingShapePhantom::ms_RTTI` (its first word is the class name).
+const CACHING_SHAPE_PHANTOM_RTTI: u32 = 0x0126_85a4;
+/// Per-thread word the Havok-allocating functions set to 0x10 (`TLS + 0x2b4`).
+const SCOPE_WORD: u32 = 0x2b4;
 
-/// The phantom's list of overlapping collidables and its changed byte.
-const LIST: u32 = 0x160;
-const LIST_CHANGED: u32 = 0x16c;
+layout! {
+    /// `bhkCachingShapePhantom` (Xbox PDB, 0x18 bytes).
+    pub struct BhkCachingShapePhantom: 0x18 {
+        /// `phkObject` (Xbox PDB): the `hkpCachingShapePhantom`.
+        0x08 phkObject: Ptr,
+        /// `pInfo` (Xbox PDB).
+        0x0C pInfo: Ptr,
+        /// `iFlags` (Xbox PDB, `bhkWorldObject`).
+        0x10 iFlags: u32,
+        /// `cFlags` (Xbox PDB, `bhkPhantom`).
+        0x14 cFlags: u8,
+    }
 
-/// The vtable `010d087c` of `hkpCachingShapePhantom`, the vtable `010ccebc` of the
-/// `hkpConstraintOwner` object the exe builds on its stack, and the three string labels the
-/// statistics function passes.
-const PHANTOM_VTABLE: u32 = 0x010d_087c;
-const CONSTRAINT_OWNER_VTABLE: u32 = 0x010c_cebc;
-const BASE_STATISTICS_LABEL: u32 = 0x0126_902c;
-const LABEL_AGENT_PTR: u32 = 0x010d_086c;
-const LABEL_AGENTS: u32 = 0x010d_0864;
-/// `hkpPhantom::calcContentStatistics` (`00d07cf0`), `hkpPhantom::~hkpPhantom`
-/// (`00d08130`), `hkpShapePhantom::deallocateInternalArrays` (`00c9e820`), the
-/// `hkpShapePhantom` constructor (`00c9ea40`), `hkStatisticsCollector::getAllocatedSize`
-/// (`00d06f80`) and `hkpWorldObject::copyProperties` (`00ca92a0`).
-const PHANTOM_CALC_CONTENT_STATISTICS: u32 = 0x00d0_7cf0;
-const PHANTOM_DESTRUCTOR: u32 = 0x00d0_8130;
-const SHAPE_PHANTOM_DEALLOCATE_INTERNAL_ARRAYS: u32 = 0x00c9_e820;
-const SHAPE_PHANTOM_CONSTRUCTOR: u32 = 0x00c9_ea40;
-const STATISTICS_ALLOCATED_SIZE: u32 = 0x00d0_6f80;
-const COPY_PROPERTIES: u32 = 0x00ca_92a0;
+    /// `hkpCachingShapePhantom` (Xbox PDB, 0x170 bytes) as far as the ray cast uses it.
+    pub struct HkpCachingShapePhantom: 0x170 {
+        /// `m_world` (Xbox PDB).
+        0x008 m_world: Ptr,
+        /// `m_collisionDetails.m_data` (Xbox PDB): `hkpCollisionDetail` entries of 8 bytes
+        /// (`m_agent`, `m_collidable`).
+        0x160 collisionDetailsData: Ptr,
+        /// `m_collisionDetails.m_size` (Xbox PDB).
+        0x164 collisionDetailsSize: i32,
+    }
 
-fn lane(e: &Engine, address: u32) -> [f32; 4] {
-    [0, 4, 8, 12].map(|offset| e.mem.f32(address + offset))
-}
+    /// `hkpWorld` (Xbox PDB) as far as the ray cast uses it.
+    pub struct HkpWorld: 0x350 {
+        /// `m_collisionFilter` (Xbox PDB).
+        0x07C m_collisionFilter: Ptr,
+    }
 
-fn put(e: &mut Engine, address: u32, value: [f32; 4]) {
-    for (offset, v) in (0u32..).zip(value) {
-        e.mem.set_u32(address + 4 * offset, v.to_bits());
+    /// `hkpCollidable` (Xbox PDB) as far as the ray cast uses it.
+    pub struct HkpCollidable: 0x50 {
+        /// `m_shape` (Xbox PDB).
+        0x00 m_shape: Ptr,
+        /// `m_motion` (Xbox PDB): here the transform (three rotation rows and the
+        /// translation, 16 bytes each).
+        0x08 m_motion: Ptr,
+        /// `m_collisionFilterInfo` (Xbox PDB, in the broad-phase handle).
+        0x1C m_collisionFilterInfo: u32,
+    }
+
+    /// `hkpWorldRayCastInput` (Xbox PDB, 0x30 bytes): the two vectors `m_from` (`+0`) and
+    /// `m_to` (`+0x10`) are read directly.
+    pub struct HkpWorldRayCastInput: 0x30 {
+        /// `m_enableShapeCollectionFilter` (Xbox PDB).
+        0x20 m_enableShapeCollectionFilter: u8,
+        /// `m_filterInfo` (Xbox PDB).
+        0x24 m_filterInfo: u32,
+    }
+
+    /// `hkpWorldRayCastOutput` (Xbox PDB, 0x60 bytes): the normal vector is at `+0`.
+    pub struct HkpWorldRayCastOutput: 0x60 {
+        /// `m_hitFraction` (Xbox PDB).
+        0x10 m_hitFraction: f32,
+        /// `m_rootCollidable` (Xbox PDB).
+        0x50 m_rootCollidable: Ptr,
     }
 }
 
-// Typed from 00d4c910
-/// `hkpCachingShapePhantom::getType` (Xbox PDB): returns 2 (`this` is not used).
-pub fn get_type(_e: &mut Engine, _unused_this: Ptr) -> u32 {
-    2
+/// Sets the per-thread word `TLS + 0x2b4` to 0x10, answering the thread block and the old
+/// value.
+fn enter_scope(e: &mut Engine) -> (u32, u32) {
+    let thread = e.tls();
+    let saved = e.mem.u32(thread + SCOPE_WORD);
+    e.mem.set_u32(thread + SCOPE_WORD, 0x10);
+    (thread, saved)
 }
 
-// Typed from 00d4c920
-/// `hkpCachingShapePhantom::getClosestPoints` (Xbox PDB). `this` is ECX; `collector` and
-/// `input` are the two stack words. When `input` is zero the record at `[[this + 8] + 0x78]`
-/// is used instead. For each entry of the overlapping list from the last to the first it
-/// calls the agent's vtable offset `0x10` with `(this + 0x10, collidable, input, collector)`.
-pub fn get_closest_points(e: &mut Engine, this: Ptr, collector: Ptr, input: Ptr) {
-    let this = this.addr();
-    let mut input = input.addr();
-    if input == 0 {
-        input = e.mem.u32(e.mem.u32(this + 8) + 0x78);
-    }
-    let mut index = e.mem.u32(this + LIST + 4).wrapping_sub(1);
-    while (index as i32) >= 0 {
-        let entry = e.mem.u32(this + LIST).wrapping_add(index.wrapping_mul(8));
-        let agent = e.mem.u32(entry);
-        let collidable = e.mem.u32(entry + 4);
-        e.vcall(
-            agent,
-            0x10,
-            &args![this + 0x10, collidable, input, collector],
-        );
-        index = index.wrapping_sub(1);
-    }
+fn leave_scope(e: &mut Engine, scope: (u32, u32)) {
+    e.mem.set_u32(scope.0 + SCOPE_WORD, scope.1);
 }
 
-// Typed from 00d4c980
-/// `hkpCachingShapePhantom::getPenetrations` (Xbox PDB). As `getClosestPoints` (`00d4c920`)
-/// with the agent's vtable offset `0xc`; after each call the loop ends when the byte at
-/// `collector + 4` is non-zero.
-pub fn get_penetrations(e: &mut Engine, this: Ptr, collector: Ptr, input: Ptr) {
-    let this = this.addr();
-    let mut input = input.addr();
-    if input == 0 {
-        input = e.mem.u32(e.mem.u32(this + 8) + 0x78);
-    }
-    let mut index = e.mem.u32(this + LIST + 4).wrapping_sub(1);
-    while (index as i32) >= 0 {
-        let entry = e.mem.u32(this + LIST).wrapping_add(index.wrapping_mul(8));
-        let agent = e.mem.u32(entry);
-        let collidable = e.mem.u32(entry + 4);
-        e.vcall(
-            agent,
-            0xc,
-            &args![this + 0x10, collidable, input, collector],
-        );
-        if e.mem.u8(collector.addr() + 4) != 0 {
-            return;
-        }
-        index = index.wrapping_sub(1);
+/// Low word of the time-stamp counter (`RDTSC`); the engine has no model of it and the host
+/// clock stands in (only the profiling records take it).
+fn time_stamp_low() -> u32 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos() as u32)
+        .unwrap_or(0)
+}
+
+/// Appends a profiling record (`label`, time stamp) to the thread's record stream
+/// (`TlsGetValue` of the index at `0126835c`) while its cursor (`+4`) is below its limit
+/// (`+0xC`); a record is 12 bytes.
+fn profile_record(e: &mut Engine, label: u32) {
+    let slot: u32 = e.global(PROFILE_SLOT);
+    let stream = e.call(TLS_GET_VALUE, &args![slot]).u32();
+    let cursor = e.mem.u32(stream + 4);
+    if cursor < e.mem.u32(stream + 0xc) {
+        e.mem.set_u32(cursor, label);
+        e.mem.set_u32(cursor + 4, time_stamp_low());
+        e.mem.set_u32(stream + 4, cursor + 12);
     }
 }
 
-// Typed from 00d4c9e0
-/// `hkpCachingShapePhantom::isOverlappingCollidableAdded` (Xbox PDB). `this` is ECX;
-/// `result` is the byte to write: 1 when a list entry holds `collidable` in its second word,
-/// 0 otherwise. Answers `result`: the exe leaves it in `EAX` at every `RET`.
-pub fn is_overlapping_collidable_added(
+/// Stores the string pointer `text` in the string array: grows the array by its grow-by
+/// (`0096ad30`) when the size (`+0xa`) has reached the capacity (`+8`), then stores through
+/// `0096ae90` (array, index = the old size, address of the pointer).
+fn store_text(e: &mut Engine, array: u32, text: u32) {
+    let size = u32::from(e.mem.u16(array + 0xa));
+    if size >= u32::from(e.mem.u16(array + 8)) {
+        let grow_by = u32::from(e.mem.u16(array + 0xe));
+        e.call(STRING_ARRAY_SET_SIZE, &args![array, grow_by + size]);
+    }
+    e.with_stack(4, |e, slot| {
+        e.mem.set_u32(slot.addr(), text);
+        e.call(STRING_ARRAY_SET_AT, &args![array, size, slot]);
+    });
+}
+
+fn load_f32(e: &Engine, address: u32) -> f32 {
+    f32::from_bits(e.mem.u32(address))
+}
+
+/// The ray point `point` (a 16-byte vector in memory) taken into the space of `transform` as
+/// the inlined SSE code does: `v = point - translation` (the vector at `transform + 0x30`),
+/// then per lane `(vy * column1 + vx * column0) + vz * column2` where the columns are read
+/// from the three rows of the transform (`a`, `b`, `c` at `+0`, `+0x10`, `+0x20`) as
+/// `(a1, b1, c1, c3)`, `(a0, b0, c0, c1)` and `(a2, b2, c2, c3)`.
+fn into_local_space(e: &Engine, point: u32, transform: u32) -> [f32; 4] {
+    let vx = load_f32(e, point) - load_f32(e, transform + 0x30);
+    let vy = load_f32(e, point + 4) - load_f32(e, transform + 0x34);
+    let vz = load_f32(e, point + 8) - load_f32(e, transform + 0x38);
+    let row =
+        |base: u32| -> [f32; 4] { std::array::from_fn(|lane| load_f32(e, base + 4 * lane as u32)) };
+    let (a, b, c) = (row(transform), row(transform + 0x10), row(transform + 0x20));
+    let y_columns = [a[1], b[1], c[1], c[3]];
+    let x_columns = [a[0], b[0], c[0], c[1]];
+    let z_columns = [a[2], b[2], c[2], c[3]];
+    std::array::from_fn(|lane| (vy * y_columns[lane] + vx * x_columns[lane]) + vz * z_columns[lane])
+}
+
+fn store_vector(e: &mut Engine, address: u32, lanes: [f32; 4]) {
+    for (lane, value) in lanes.into_iter().enumerate() {
+        e.mem.set_f32(address + 4 * lane as u32, value);
+    }
+}
+
+// Typed from 00cc2350
+/// `bhkCachingShapePhantom::~bhkCachingShapePhantom` (Xbox PDB): sets the vtable, runs
+/// `Kill` (`00c876a0`), lowers the object counter (`012685a0`) and runs `~bhkShapePhantom`
+/// (`00c9eb30`).
+pub fn bhk_caching_shape_phantom_destructor(e: &mut Engine, this: Ptr<BhkCachingShapePhantom>) {
+    e.mem.set_u32(this.addr(), CACHING_SHAPE_PHANTOM_VTABLE);
+    e.call(SERIALIZABLE_KILL, &args![this]);
+    let count = e.mem.u32(CACHING_SHAPE_PHANTOM_COUNT);
+    e.mem
+        .set_u32(CACHING_SHAPE_PHANTOM_COUNT, count.wrapping_sub(1));
+    e.call(SHAPE_PHANTOM_DESTRUCT, &args![this]);
+}
+
+// Typed from 00cc23c0
+/// Constructs a `bhkCachingShapePhantom` in place (unconfirmed name): the base constructor
+/// (`00c87c30`), then each base class's step: its vtable stored and its object counter
+/// raised (`0126810c`, `01268238`, `01268208`, `012685a0`), `+0xc` and `+0x10` cleared and
+/// the byte at `+0x14` cleared. Answers `this`.
+pub fn fn_00cc23c0(e: &mut Engine, this: Ptr<BhkCachingShapePhantom>) -> Ptr {
+    e.call(OBJECT_CONSTRUCT, &args![this]);
+    e.mem.set_u32(this.addr(), WORLD_OBJECT_VTABLE_A);
+    e.set(this, BhkCachingShapePhantom::pInfo, Ptr::new(0));
+    e.set(this, BhkCachingShapePhantom::iFlags, 0);
+    let count = e.mem.u32(COUNT_A);
+    e.mem.set_u32(COUNT_A, count.wrapping_add(1));
+    e.mem.set_u32(this.addr(), WORLD_OBJECT_VTABLE_B);
+    let count = e.mem.u32(COUNT_B);
+    e.mem.set_u32(COUNT_B, count.wrapping_add(1));
+    e.mem.set_u32(this.addr(), WORLD_OBJECT_VTABLE_C);
+    let count = e.mem.u32(COUNT_C);
+    e.mem.set_u32(COUNT_C, count.wrapping_add(1));
+    e.set(this, BhkCachingShapePhantom::cFlags, 0);
+    e.mem.set_u32(this.addr(), CACHING_SHAPE_PHANTOM_VTABLE);
+    let count = e.mem.u32(CACHING_SHAPE_PHANTOM_COUNT);
+    e.mem
+        .set_u32(CACHING_SHAPE_PHANTOM_COUNT, count.wrapping_add(1));
+    e.set(this, BhkCachingShapePhantom::cFlags, 0);
+    this.cast()
+}
+
+// Typed from 00cc2410
+/// Allocates (0x18 bytes, `operator new`) and constructs a `bhkCachingShapePhantom`
+/// (unconfirmed name). Answers the object, or 0 when the allocation failed.
+pub fn fn_00cc2410(e: &mut Engine) -> Ptr {
+    let block = e.call(OPERATOR_NEW, &args![0x18u32]).u32();
+    if block == 0 {
+        return Ptr::new(0);
+    }
+    typed_call!(FAMILY, 0x00cc_23c0, fn_00cc23c0(e, Ptr::new(block)))
+}
+
+// Typed from 00cc2480
+/// `bhkCachingShapePhantom::CreateClone` (Xbox PDB), `(process)`: inside the
+/// `TLS + 0x2b4 = 0x10` scope and the clone lock (`00c876f0`, `00c87700`), constructs a new
+/// phantom as `00cc2410` does (0 when the allocation fails) and runs
+/// `bhkWorldObject::CopyMembers` (`00c85900`, `(this, clone, process)`) on it. Answers the
+/// clone.
+pub fn bhk_caching_shape_phantom_create_clone(
     e: &mut Engine,
-    this: Ptr,
-    result: Ptr,
-    collidable: u32,
+    this: Ptr<BhkCachingShapePhantom>,
+    process: Ptr,
 ) -> Ptr {
-    let this = this.addr();
-    let count = e.mem.u32(this + LIST + 4) as i32;
-    let data = e.mem.u32(this + LIST);
-    let found =
-        (0..count).any(|index| e.mem.u32(data.wrapping_add(4 + 8 * index as u32)) == collidable);
-    e.mem.set_u8(result.addr(), u8::from(found));
-    result
+    let scope = enter_scope(e);
+    e.call(CLONE_LOCK, &args![]);
+    let block = e.call(OPERATOR_NEW, &args![0x18u32]).u32();
+    let clone = if block != 0 {
+        typed_call!(FAMILY, 0x00cc_23c0, fn_00cc23c0(e, Ptr::new(block)))
+    } else {
+        Ptr::new(0)
+    };
+    e.call(WORLD_OBJECT_COPY_MEMBERS, &args![this, clone, process]);
+    e.call(CLONE_UNLOCK, &args![]);
+    leave_scope(e, scope);
+    clone
 }
 
-// Typed from 00d4ca30
-/// `hkpCachingShapePhantom::updateShapeCollectionFilter` (Xbox PDB; `this` is ECX, no stack
-/// words). It copies the 0x50-byte record at `[[this + 8] + 0x78]` into a local and builds a
-/// stack `hkpConstraintOwner` (vtable `010ccebc`, the half-word at +6 set to 1). Then, for
-/// each list entry from the first to the last, it calls the agent's vtable offset `0x20`
-/// with `(this + 0x10, collidable, record, owner)`.
-pub fn update_shape_collection_filter(e: &mut Engine, this: Ptr) {
-    let this = this.addr();
-    e.with_stack(0x70, |e, frame| {
-        let owner = frame.addr();
-        let record = frame.addr() + 0x20;
-        let source = e.mem.u32(e.mem.u32(this + 8) + 0x78);
-        for word in 0..0x14 {
-            let value = e.mem.u32(source.wrapping_add(4 * word));
-            e.mem.set_u32(record + 4 * word, value);
-        }
-        e.mem.set_u16(owner + 6, 1);
-        e.mem.set_u32(owner, CONSTRAINT_OWNER_VTABLE);
-        let mut index = 0u32;
-        if (e.mem.u32(this + LIST + 4) as i32) > 0 {
-            loop {
-                let entry = e.mem.u32(this + LIST).wrapping_add(index.wrapping_mul(8));
-                let agent = e.mem.u32(entry);
-                let collidable = e.mem.u32(entry + 4);
-                e.vcall(agent, 0x20, &args![this + 0x10, collidable, record, owner]);
-                index = index.wrapping_add(1);
-                if (index as i32) >= (e.mem.u32(this + LIST + 4) as i32) {
-                    break;
-                }
-            }
-        }
-    });
-}
-
-// Typed from 00d4cab0
-/// `hkpCachingShapePhantom::setPositionAndLinearCast` (Xbox PDB). `this` is ECX; `from` and
-/// `to` point to 16-byte vectors; `arg3` and `arg4` are handed unchanged to every agent.
-/// Stores `from` at `this + 0xe0`; asks the object at `this + 0x10` (vtable offset `0x1c`,
-/// arguments `this + 0xb0`, the float `0.5 * owner->0x78 record float +8 + to[5]`, a local
-/// 32-byte bounding box) for the bounding box, grows it by the displacement `to - from` and
-/// passes it to `00d07ec0(this, box)`. It then builds a local cast-input record from the
-/// owner's `0x78` record and calls, for each entry of the overlapping list from the last to
-/// the first, the agent's vtable offset `0x14` with
-/// `(this + 0x10, collidable, record, arg3, arg4)`.
-pub fn set_position_and_linear_cast(
+// Typed from 00cc2530
+/// `bhkCachingShapePhantom::Init` (Xbox PDB), `(cinfo)`: inside the `TLS + 0x2b4 = 0x10`
+/// scope, allocates the 0x170-byte Havok phantom from the memory router's allocator
+/// (virtual slot 4) with its 16-bit size stored at `+4`, copies the 64 bytes at
+/// `cinfo + 0x20` (the transform; the exe moves them through SSE registers without
+/// arithmetic) to a local block and constructs the phantom with `00d4ce10` on
+/// `(cinfo + 4, block, cinfo's first word)`. Hands the result to `SethkObject` (virtual
+/// `+0x8c`), drops the construction's reference (`00c905b0`) and runs `PostInit` (virtual
+/// `+0xbc`) with the Cinfo.
+pub fn bhk_caching_shape_phantom_init(
     e: &mut Engine,
-    this: Ptr,
-    from: Ptr,
-    to: Ptr,
-    arg3: u32,
-    arg4: u32,
+    this: Ptr<BhkCachingShapePhantom>,
+    cinfo: Ptr,
 ) {
-    let this = this.addr();
-    let (from, to) = (from.addr(), to.addr());
-    e.with_stack(0xb0, |e, local| {
-        let b = local.addr();
-        let start = lane(e, from);
-        put(e, this + 0xe0, start);
-        let shape_owner = e.mem.u32(this + 8);
-        let record = e.mem.u32(shape_owner + 0x78);
-        let owner = e.mem.u32(this + 0x10);
-        let half = to_float(f64::from(e.mem.f32(record + 8)) * e.mem.f64(HALF));
-        let radius = x87_quiet(half + e.mem.f32(to + 0x14));
-        e.vcall(owner, 0x1c, &args![this + 0xb0, radius.to_bits(), b + 0x10]);
-        let end = lane(e, to);
-        let mut delta = [0.0f32; 4];
-        let mut low = [0.0f32; 4];
-        let mut high = [0.0f32; 4];
-        let bounds_min = lane(e, b + 0x10);
-        let bounds_max = lane(e, b + 0x20);
-        for i in 0..4 {
-            delta[i] = end[i] - start[i];
-            let zero = 0.0f32;
-            let lo = if zero < delta[i] { zero } else { delta[i] };
-            let hi = if zero > delta[i] { zero } else { delta[i] };
-            low[i] = lo + bounds_min[i];
-            high[i] = hi + bounds_max[i];
-        }
-        put(e, b + 0xa0, delta);
-        put(e, b + 0x10, low);
-        put(e, b + 0x20, high);
-        e.call(0x00d0_7ec0, &args![this, b + 0x10]);
-        let small = x87_quiet_bits(e.mem.u32(SMALL_FLOAT));
-        e.mem.set_u32(b + 0x90, small);
-        e.mem.set_u32(b + 0x34, 0);
-        let record = e.mem.u32(e.mem.u32(this + 8) + 0x78);
-        for k in 0..6u32 {
-            let word = e.mem.u32(record + 4 * k);
-            e.mem.set_u32(b + 0x30 + 4 * k, word);
-        }
-        for (to_offset, from_offset) in [(0x50, 0x20), (0x60, 0x30), (0x70, 0x40)] {
-            let block = e.mem.bytes(record + from_offset, 16);
-            e.mem.write(b + to_offset, &block);
-        }
-        let tail = e.mem.u32(record + 0x70);
-        put(e, b + 0x80, delta);
-        let squares = delta.map(|v| v * v);
-        let sum = squares[2] + (squares[1] + squares[0]);
-        e.mem.set_u32(b + 0x98, tail);
-        let length = sum.sqrt();
-        e.mem.set_u32(b + 0x94, x87_quiet_bits(length.to_bits()));
-        let z = e.mem.u32(to + 0x14);
-        e.mem.set_u32(b + 0x38, x87_quiet_bits(z));
-        let w = e.mem.u32(to + 0x10);
-        let mut index = e.mem.u32(this + LIST + 4).wrapping_sub(1) as i32;
-        e.mem.set_u32(b + 0x90, x87_quiet_bits(w));
-        while index >= 0 {
-            let entry = e.mem.u32(this + LIST) + (index as u32) * 8;
-            let agent = e.mem.u32(entry);
-            let collidable = e.mem.u32(entry + 4);
-            e.vcall(
-                agent,
-                0x14,
-                &args![this + 0x10, collidable, b + 0x30, arg3, arg4],
-            );
-            index -= 1;
-        }
-    });
-}
-
-// Typed from 00d4cc50
-/// `hkpCachingShapePhantom::setTransformAndLinearCast` (Xbox PDB). `this` is ECX;
-/// `transform` points to three 16-byte vectors followed by the position vector at `+0x30`.
-/// The three vectors are copied to `this + 0xb0`, `+0xc0` and `+0xd0`, then
-/// `setPositionAndLinearCast(this, transform + 0x30, to, arg3, arg4)` (`00d4cab0`) runs.
-pub fn set_transform_and_linear_cast(
-    e: &mut Engine,
-    this: Ptr,
-    transform: Ptr,
-    to: Ptr,
-    arg3: u32,
-    arg4: u32,
-) {
-    for word in 0..12 {
-        let value = e.mem.u32(transform.addr() + 4 * word);
-        e.mem.set_u32(this.addr() + 0xb0 + 4 * word, value);
-    }
-    typed_call!(
-        FAMILY,
-        0x00d4_cab0,
-        set_position_and_linear_cast(e, this, Ptr::new(transform.addr() + 0x30), to, arg3, arg4)
-    );
-}
-
-// Typed from 00d4cca0
-/// `hkpCachingShapePhantom::removeOverlappingCollidable` (Xbox PDB; overridable: callers
-/// call it with `e.call`). `this` is ECX. Does nothing when the collidable's first word is
-/// zero. Otherwise it searches the overlapping list from the last entry down for the
-/// collidable; either way it runs `00ca9520(this, collidable, flag)`, where `flag` is the
-/// collidable pointer with its low byte replaced by 1 (found) or 0 (not found). When found,
-/// it also calls the entry's agent (vtable offset `0x1c`) with a 24-byte local object whose
-/// vtable is `010ccebc` and whose 16-bit word at +6 is 1, removes the entry by moving the last
-/// entry into its place and sets the list-changed byte.
-pub fn remove_overlapping_collidable(e: &mut Engine, this: Ptr, collidable: Ptr) {
-    let this = this.addr();
-    let c = collidable.addr();
-    if e.mem.u32(c) == 0 {
-        return;
-    }
-    let mut index = e.mem.u32(this + LIST + 4).wrapping_sub(1) as i32;
-    let mut found = false;
-    while index >= 0 {
-        let entry = e.mem.u32(this + LIST) + (index as u32) * 8;
-        if e.mem.u32(entry + 4) == c {
-            found = true;
-            break;
-        }
-        index -= 1;
-    }
-    if !found {
-        e.call(0x00ca_9520, &args![this, c, c & 0xffff_ff00]);
-        return;
-    }
-    e.call(0x00ca_9520, &args![this, c, (c & 0xffff_ff00) | 1]);
-    let agent = e.mem.u32(e.mem.u32(this + LIST) + (index as u32) * 8);
-    if agent != 0 {
-        e.with_stack(0x18, |e, local| {
-            e.mem.set_u32(local.addr(), CONSTRAINT_OWNER_VTABLE);
-            e.mem.set_u16(local.addr() + 6, 1);
-            e.vcall(agent, 0x1c, &args![local]);
-        });
-    }
-    let count = e.mem.u32(this + LIST + 4).wrapping_sub(1);
-    e.mem.set_u32(this + LIST + 4, count);
-    if count != index as u32 {
-        let data = e.mem.u32(this + LIST);
-        let last = e.mem.u32(data + count * 8);
-        let last_collidable = e.mem.u32(data + count * 8 + 4);
-        e.mem.set_u32(data + (index as u32) * 8, last);
-        e.mem
-            .set_u32(data + (index as u32) * 8 + 4, last_collidable);
-    }
-    e.mem.set_u8(this + LIST_CHANGED, 1);
-}
-
-// Typed from 00d4cd60
-/// `hkpCachingShapePhantom::calcContentStatistics` (Xbox PDB; `this` is ECX, `RET 8`: the
-/// collector and a second stack word that is never read). The base statistics (`00d07cf0`,
-/// `(this, collector, label 0126902c)`) run first. When the list's capacity word is
-/// non-negative or the collector's byte at `+0x10` is set, the list is reported: collector
-/// vtable offset `0x14` with `(3, "AgentPtr", data, count * 8, allocated size)`, the size
-/// coming from `00d06f80(data, capacity * 8)`. Then, between the collector's offsets `0x18`
-/// (`"agents"`) and `0x1c`, offset `0xc` is called with `(0, agent, 0)` for every entry.
-pub fn calc_content_statistics(e: &mut Engine, this: Ptr, collector: Ptr, _unused_2: u32) {
-    let this = this.addr();
-    let collector = collector.addr();
-    e.call(
-        PHANTOM_CALC_CONTENT_STATISTICS,
-        &args![this, collector, BASE_STATISTICS_LABEL],
-    );
-    let capacity = e.mem.u32(this + LIST + 8);
-    if (capacity as i32) >= 0 || e.mem.u8(collector + 0x10) != 0 {
-        let data = e.mem.u32(this + LIST);
-        let allocated = e
-            .call(
-                STATISTICS_ALLOCATED_SIZE,
-                &args![data, (capacity & 0x3fff_ffff).wrapping_mul(8)],
-            )
-            .u32();
-        let data = e.mem.u32(this + LIST);
-        let used = e.mem.u32(this + LIST + 4).wrapping_mul(8);
-        e.vcall(
-            collector,
-            0x14,
-            &args![3u32, LABEL_AGENT_PTR, data, used, allocated],
-        );
-    }
-    e.vcall(collector, 0x18, &args![LABEL_AGENTS]);
-    let mut index = 0u32;
-    if (e.mem.u32(this + LIST + 4) as i32) > 0 {
-        loop {
-            let agent = e
-                .mem
-                .u32(e.mem.u32(this + LIST).wrapping_add(index.wrapping_mul(8)));
-            e.vcall(collector, 0xc, &args![0u32, agent, 0u32]);
-            index = index.wrapping_add(1);
-            if (index as i32) >= (e.mem.u32(this + LIST + 4) as i32) {
-                break;
-            }
-        }
-    }
-    e.vcall(collector, 0x1c, &args![]);
-}
-
-// Typed from 00d4ce10
-/// The constructor of `hkpCachingShapePhantom` (no engine-map name; `RET 0xC`). It runs the
-/// `hkpShapePhantom` constructor (`00c9ea40`, `this` then `shape` and `transform`), sets the
-/// vtable `010d087c`, empties the list (data 0, count 0, capacity word `0x80000000`), clears
-/// the list-changed byte, stores `user_word` at `+0x2c` and returns `this`.
-pub fn construct(e: &mut Engine, this: Ptr, shape: u32, transform: u32, user_word: u32) -> Ptr {
-    let address = this.addr();
-    e.call(SHAPE_PHANTOM_CONSTRUCTOR, &args![address, shape, transform]);
-    e.mem.set_u32(address, PHANTOM_VTABLE);
-    e.mem.set_u32(address + LIST, 0);
-    e.mem.set_u32(address + LIST + 4, 0);
-    e.mem.set_u32(address + LIST + 8, 0x8000_0000);
-    e.mem.set_u8(address + LIST_CHANGED, 0);
-    e.mem.set_u32(address + 0x2c, user_word);
-    this
-}
-
-/// Frees the list's heap storage: the count is cleared and, when the capacity word is
-/// non-negative, the data goes back to the memory router's allocator (offset `0x10`,
-/// `capacity * 8` bytes).
-fn free_list_storage(e: &mut Engine, this: u32) {
-    let router = typed_call!(FAMILY, 0x00c8_5750, super::agents::memory_router(e));
-    let allocator = e.mem.u32(router + 0x10);
-    let capacity = e.mem.u32(this + LIST + 8);
-    e.mem.set_u32(this + LIST + 4, 0);
-    if (capacity as i32) >= 0 {
-        let data = e.mem.u32(this + LIST);
-        e.vcall(
-            allocator,
-            0x10,
-            &args![data, (capacity & 0x3fff_ffff).wrapping_mul(8)],
-        );
-    }
-}
-
-// Typed from 00d4ce60
-/// `hkpCachingShapePhantom::~hkpCachingShapePhantom` (Xbox PDB; `this` is ECX). It sets the
-/// vtable `010d087c`, calls the vtable offset `0x1c` of every list entry's agent from the last
-/// to the first with a stack `hkpConstraintOwner` (vtable `010ccebc`, half-word at +6 = 1),
-/// empties the list, frees its heap storage through the memory router's allocator, resets it
-/// to the inline empty state (`0x80000000`) and finishes with `hkpPhantom::~hkpPhantom`
-/// (`00d08130`).
-pub fn destructor(e: &mut Engine, this: Ptr) {
-    let this = this.addr();
-    let mut index = e.mem.u32(this + LIST + 4).wrapping_sub(1);
-    e.mem.set_u32(this, PHANTOM_VTABLE);
-    e.with_stack(0x18, |e, owner| {
-        let owner = owner.addr();
-        e.mem.set_u16(owner + 6, 1);
-        e.mem.set_u32(owner, CONSTRAINT_OWNER_VTABLE);
-        while (index as i32) >= 0 {
-            let agent = e
-                .mem
-                .u32(e.mem.u32(this + LIST).wrapping_add(index.wrapping_mul(8)));
-            e.vcall(agent, 0x1c, &args![owner]);
-            index = index.wrapping_sub(1);
-        }
-    });
-    e.mem.set_u32(this + LIST + 4, 0);
-    free_list_storage(e, this);
-    e.mem.set_u32(this + LIST, 0);
-    e.mem.set_u32(this + LIST + 8, 0x8000_0000);
-    e.call(PHANTOM_DESTRUCTOR, &args![this]);
-}
-
-// Typed from 00d4cf10
-/// `hkpCachingShapePhantom::addOverlappingCollidable` (Xbox PDB; overridable: callers call
-/// it with `e.call`). `this` is ECX. Does nothing when the collidable's first word is zero or
-/// when `00ca94c0(this, collidable)` returns non-zero. Otherwise it appends a slot to the
-/// overlapping list (`_reserveMore` with 8-byte elements when the count equals the capacity),
-/// copies the owner's `0x78` record (80 bytes) into a local, lets `00cfa7d0(local, record)`
-/// set it up, picks the agent-creation function from the table and calls it as
-/// `(this + 0x10, collidable, local, 0)`, storing its result and the collidable in the new
-/// slot. Sets the list-changed byte and frees a 0x200-byte block (through the allocator's
-/// vtable offset 8) if the local's word at `+0x84` ends up non-zero.
-pub fn add_overlapping_collidable(e: &mut Engine, this: Ptr, collidable: Ptr) {
-    let this = this.addr();
-    let c = collidable.addr();
-    if e.mem.u32(c) == 0 {
-        return;
-    }
-    if e.call(0x00ca_94c0, &args![this, c]).u32() != 0 {
-        return;
-    }
-    let list = this + LIST;
-    let router = typed_call!(FAMILY, 0x00c8_5750, super::agents::memory_router(e));
-    let capacity = e.mem.u32(list + 8) & 0x3fff_ffff;
-    if e.mem.u32(list + 4) == capacity {
-        let heap = e.mem.u32(router + 0x10);
-        e.call(ARRAY_RESERVE_MORE, &args![heap, list, 8u32]);
-    }
-    let count = e.mem.u32(list + 4);
-    let slot = e.mem.u32(list) + count * 8;
-    e.mem.set_u32(list + 4, count + 1);
-    let record = e.mem.u32(e.mem.u32(this + 8) + 0x78);
-    e.with_stack(0xa0, |e, local| {
-        let b = local.addr();
-        let words = e.mem.bytes(record, 0x50);
-        e.mem.write(b + 0x20, &words);
-        e.call(0x00cf_a7d0, &args![b + 0x20, record]);
-        let table = e.mem.u32(b + 0x20);
-        e.mem.set_u32(b + 0x34, 0);
-        let first = e.mem.u32(c);
-        let other = e.mem.u32(this + 0x10);
-        e.mem.set_u32(b + 0x80, table.wrapping_add(0x1c60));
-        let row = e.mem.u32(other + 0xc) << 5;
-        let column = e.mem.u32(first + 0xc);
-        let index = u32::from(
-            e.mem.u8(table
-                .wrapping_add(0x1a0)
-                .wrapping_add(row)
-                .wrapping_add(column)),
-        );
-        let function = e
-            .mem
-            .u32(table.wrapping_add(index * 20).wrapping_add(0x9a0));
-        let agent = e
-            .call(function, &args![this + 0x10, c, b + 0x20, 0u32])
-            .u32();
-        e.mem.set_u32(slot, agent);
-        e.mem.set_u32(slot + 4, c);
-        e.mem.set_u8(this + LIST_CHANGED, 1);
-        let buffer = e.mem.u32(b + 0x84);
-        if buffer != 0 {
-            let router = typed_call!(FAMILY, 0x00c8_5750, super::agents::memory_router(e));
-            let allocator = e.mem.u32(router + 0x10);
-            e.vcall(allocator, 8, &args![buffer, 0x200u32]);
-        }
-    });
-}
-
-// Typed from 00d4d030
-/// `hkpCachingShapePhantom::deallocateInternalArrays` (Xbox PDB; `this` is ECX). When the
-/// list is empty its heap storage is freed and it is reset to the inline empty state; then
-/// `hkpShapePhantom::deallocateInternalArrays` (`00c9e820`) runs.
-pub fn deallocate_internal_arrays(e: &mut Engine, this: Ptr) {
-    let this = this.addr();
-    if e.mem.u32(this + LIST + 4) == 0 {
-        free_list_storage(e, this);
-        e.mem.set_u32(this + LIST, 0);
-        e.mem.set_u32(this + LIST + 8, 0x8000_0000);
-    }
-    e.call(SHAPE_PHANTOM_DEALLOCATE_INTERNAL_ARRAYS, &args![this]);
-}
-
-// Typed from 00d4d090
-/// `hkpCachingShapePhantom::ensureDeterministicOrder` (Xbox PDB; `this` is ECX). When the
-/// list-changed byte is set, a list of more than one entry is sorted by the uid at `+0x14` of
-/// each entry's collidable (`00d4d250`; the fourth word is the empty comparison object,
-/// which the exe fills with `this` and its low byte cleared), and the byte is cleared.
-pub fn ensure_deterministic_order(e: &mut Engine, this: Ptr) {
-    let this = this.addr();
-    if e.mem.u8(this + LIST_CHANGED) != 0 {
-        let count = e.mem.u32(this + LIST + 4) as i32;
-        if count > 1 {
-            let data = e.mem.u32(this + LIST);
-            typed_call!(
-                FAMILY,
-                0x00d4_d250,
-                quick_sort_recursive_order_by_uid(
-                    e,
-                    data,
-                    0,
-                    count.wrapping_sub(1),
-                    this & 0xffff_ff00,
-                )
-            );
-        }
-        e.mem.set_u8(this + LIST_CHANGED, 0);
-    }
-}
-
-/// Makes the clone's word array at `offset` (data, count, capacity word) as large as the
-/// original's and copies it.
-fn copy_word_array(e: &mut Engine, clone: u32, original: u32, offset: u32) {
-    let router = typed_call!(FAMILY, 0x00c8_5750, super::agents::memory_router(e));
-    let allocator = e.mem.u32(router + 0x10);
-    let capacity_word = e.mem.u32(clone + offset + 8);
-    let capacity = capacity_word & 0x3fff_ffff;
-    if (capacity as i32) < (e.mem.u32(original + offset + 4) as i32) {
-        if (capacity_word as i32) >= 0 {
-            let data = e.mem.u32(clone + offset);
-            e.vcall(allocator, 0x10, &args![data, capacity.wrapping_mul(4)]);
-        }
-        let bytes = e.mem.u32(original + offset + 4).wrapping_mul(4);
-        e.with_stack(4, |e, slot| {
-            e.mem.set_u32(slot.addr(), bytes);
-            let block = e.vcall(allocator, 0xc, &args![slot]).u32();
-            e.mem.set_u32(clone + offset, block);
-            let granted = e.mem.u32(slot.addr()) as i32;
-            let rounded = granted.wrapping_add((granted >> 31) & 3);
-            e.mem.set_u32(clone + offset + 8, (rounded >> 2) as u32);
-        });
-    }
-    let count = e.mem.u32(original + offset + 4);
-    e.mem.set_u32(clone + offset + 4, count);
-    let destination = e.mem.u32(clone + offset);
-    let source = e.mem.u32(original + offset);
-    for word in 0..count as i32 {
-        let value = e.mem.u32(source.wrapping_add(4 * word as u32));
-        e.mem
-            .set_u32(destination.wrapping_add(4 * word as u32), value);
-    }
-}
-
-// Typed from 00d4d0d0
-/// `hkpCachingShapePhantom::clone` (Xbox PDB; `this` is ECX). It takes 0x170 bytes from the
-/// memory router's allocator (offset 4), stores the size 0x170 in the half-word at +4, builds
-/// the copy with the constructor `00d4ce10` from the word at `+0x10`, `this + 0xb0` and the
-/// word at `+0x2c`, copies the two word arrays at `+0x8c` and `+0x98` (`copy_word_array`),
-/// lets `hkpWorldObject::copyProperties` (`00ca92a0`, `(copy, this)`) run and returns the copy.
-pub fn clone_phantom(e: &mut Engine, this: Ptr) -> Ptr {
-    let this = this.addr();
-    let router = typed_call!(FAMILY, 0x00c8_5750, super::agents::memory_router(e));
+    let scope = enter_scope(e);
+    let router = e.call(MEMORY_ROUTER, &args![]).u32();
     let allocator = e.mem.u32(router + 0x10);
     let block = e.vcall(allocator, 4, &args![0x170u32]).u32();
     e.mem.set_u16(block + 4, 0x170);
-    let shape = e.mem.u32(this + 0x10);
-    let user_word = e.mem.u32(this + 0x2c);
-    let copy = typed_call!(
-        FAMILY,
-        0x00d4_ce10,
-        construct(e, Ptr::new(block), shape, this + 0xb0, user_word)
-    )
-    .addr();
-    copy_word_array(e, copy, this, 0x8c);
-    copy_word_array(e, copy, this, 0x98);
-    e.call(COPY_PROPERTIES, &args![copy, this]);
-    Ptr::new(copy)
+    let created = e.with_stack(0x40, |e, matrix| {
+        for offset in (0..0x40).step_by(4) {
+            let word = e.mem.u32(cinfo.addr() + 0x20 + offset);
+            e.mem.set_u32(matrix.addr() + offset, word);
+        }
+        let first = e.mem.u32(cinfo.addr());
+        let second = e.mem.u32(cinfo.addr() + 4);
+        e.call(
+            HAVOK_PHANTOM_CONSTRUCT,
+            &args![block, second, matrix, first],
+        )
+        .u32()
+    });
+    e.vcall(this.addr(), 0x8c, &args![created]);
+    e.call(REMOVE_REFERENCE, &args![created]);
+    e.vcall(this.addr(), 0xbc, &args![cinfo]);
+    leave_scope(e, scope);
 }
 
-// Typed from 00d4d250
-/// `hkAlgorithm::quickSortRecursive<hkpCachingShapePhantom::hkpCollisionDetail,
-/// hkpCachingShapePhantom::OrderByUid>` (Xbox PDB; cdecl, four words). It sorts the 8-byte
-/// entries (agent, collidable) at `array` from `low` to `high` (inclusive, signed indices) by
-/// the unsigned uid at `+0x14` of the entry's collidable (the second word), by Hoare
-/// partitioning around the middle entry (its collidable word kept and its uid re-read on
-/// each pass), recursing on the lower part and looping on the upper one. The fourth word is
-/// the comparison object and is only handed on to the recursion.
-#[allow(clippy::only_used_in_recursion)] // the comparison object is part of the exe's ABI
-pub fn quick_sort_recursive_order_by_uid(
+// Typed from 00cc26c0
+/// `hkpCachingShapePhantomRay::castRay` (Xbox PDB), `(input, output)` on the Havok phantom:
+/// writes a profiling record, then walks the collision details from the last to the first.
+/// For each whose collidable has a shape and for which `IsCollisionEnabled(input filter
+/// info, collidable filter info)` answers true, the ray's two points are taken into the
+/// collidable's transform space (the SSE code of [`into_local_space`]) and cast at the shape
+/// (virtual `+0x20`, with a result byte, the shape ray cast input and its output; the
+/// input's filter info and shape-collection filter, `world->m_collisionFilter + 0x10` when
+/// the input enables it and the filter exists, stay the same for every shape, while the
+/// output's hit fraction, extra info, first shape key and shape key index are reset to 1,
+/// -1, -1 and 0 before each cast). A hit replaces the output's normal, hit fraction and root
+/// collidable when it is the first hit or its fraction is below the output's (the exe's
+/// `FCOMP` skips ties and NaN). The root collidable's transform finally rotates the output
+/// normal (`00c7f700`), and a second profiling record is written.
+pub fn hkp_caching_shape_phantom_ray_cast_ray(
     e: &mut Engine,
-    array: u32,
-    low: i32,
-    high: i32,
-    comparator: u32,
+    this: Ptr<HkpCachingShapePhantom>,
+    input: Ptr<HkpWorldRayCastInput>,
+    output: Ptr<HkpWorldRayCastOutput>,
 ) {
-    let entry = |index: i32| array.wrapping_add((index as u32).wrapping_mul(8));
-    let mut low = low;
-    loop {
-        let middle = low.wrapping_add(high) >> 1;
-        let pivot = e.mem.u32(entry(middle) + 4);
-        let mut i = low;
-        let mut j = high;
-        loop {
-            let pivot_uid = e.mem.u32(pivot.wrapping_add(0x14));
-            while e.mem.u32(e.mem.u32(entry(i) + 4).wrapping_add(0x14)) < pivot_uid {
-                i = i.wrapping_add(1);
-            }
-            while pivot_uid < e.mem.u32(e.mem.u32(entry(j) + 4).wrapping_add(0x14)) {
-                j = j.wrapping_sub(1);
-            }
-            if j < i {
-                break;
-            }
-            if j != i {
-                for word in [0, 4] {
-                    let from_i = e.mem.u32(entry(i) + word);
-                    let from_j = e.mem.u32(entry(j) + word);
-                    e.mem.set_u32(entry(j) + word, from_i);
-                    e.mem.set_u32(entry(i) + word, from_j);
+    profile_record(e, RAY_BEGIN_LABEL);
+    // The stack frame of the exe from the result byte (`+7`) to the end of the shape ray cast
+    // output: the shape ray cast input at `+0x10` and its output at `+0x40` (normal, hit
+    // fraction at `+0x50`, extra info at `+0x54`, first shape key at `+0x60`, shape key index
+    // at `+0x80`).
+    const RESULT: u32 = 7;
+    const SHAPE_INPUT: u32 = 0x10;
+    const SHAPE_OUTPUT: u32 = 0x40;
+    const HIT_FRACTION: u32 = 0x50;
+    // The exe's frame is 0xb0 bytes from a 16-byte boundary; `frame` here is its +0x10.
+    e.with_stack(0xb0 + 0x10, |e, raw| {
+        let frame = ((raw.addr() + 0xf) & !0xf) + 0x10;
+        e.mem.set_u32(frame + HIT_FRACTION, 1.0f32.to_bits());
+        e.mem.set_u32(frame + 0x54, 0xffff_ffff);
+        e.mem.set_u32(frame + 0x60, 0xffff_ffff);
+        e.mem.set_u32(frame + 0x80, 0);
+        e.mem.set_u32(frame + 0x34, 0);
+        let filter_info = e.get(input, HkpWorldRayCastInput::m_filterInfo);
+        e.mem.set_u32(frame + 0x30, filter_info);
+        if e.get(input, HkpWorldRayCastInput::m_enableShapeCollectionFilter) != 0 {
+            let world = e.get(this, HkpCachingShapePhantom::m_world);
+            let filter = e
+                .get(world.cast::<HkpWorld>(), HkpWorld::m_collisionFilter)
+                .addr();
+            let collection_filter = if filter != 0 { filter + 0x10 } else { 0 };
+            e.mem.set_u32(frame + 0x34, collection_filter);
+        } else {
+            e.mem.set_u32(frame + 0x34, 0);
+        }
+        let mut index = e
+            .get(this, HkpCachingShapePhantom::collisionDetailsSize)
+            .wrapping_sub(1);
+        let mut have_hit = false;
+        while index >= 0 {
+            let details = e
+                .get(this, HkpCachingShapePhantom::collisionDetailsData)
+                .addr();
+            let collidable = e.mem.u32(
+                details
+                    .wrapping_add((index as u32).wrapping_mul(8))
+                    .wrapping_add(4),
+            );
+            let shape = e.mem.u32(collidable);
+            let collidable = Ptr::<HkpCollidable>::new(collidable);
+            let ray_filter = e.mem.u32(input.addr() + 0x24);
+            let collidable_filter = e.get(collidable, HkpCollidable::m_collisionFilterInfo);
+            if shape != 0
+                && e.call(IS_COLLISION_ENABLED, &args![ray_filter, collidable_filter])
+                    .bool()
+            {
+                let transform = e.get(collidable, HkpCollidable::m_motion).addr();
+                let from = into_local_space(e, input.addr(), transform);
+                store_vector(e, frame + SHAPE_INPUT, from);
+                let to = into_local_space(e, input.addr() + 0x10, transform);
+                store_vector(e, frame + SHAPE_INPUT + 0x10, to);
+                e.mem.set_u32(frame + HIT_FRACTION, 1.0f32.to_bits());
+                // After the two pushes ESP is 8 bytes lower: the extra info, shape key index
+                // and first shape key read there are the ones the reset writes.
+                e.mem.set_u32(frame + 0x54, 0xffff_ffff);
+                e.mem.set_u32(frame + 0x80, 0);
+                e.mem.set_u32(frame + 0x60, 0xffff_ffff);
+                e.vcall(
+                    shape,
+                    0x20,
+                    &args![frame + RESULT, frame + SHAPE_INPUT, frame + SHAPE_OUTPUT],
+                );
+                if e.mem.u8(frame + RESULT) != 0 {
+                    let new_fraction = load_f32(e, frame + HIT_FRACTION);
+                    let best = load_f32(e, output.addr() + 0x10);
+                    let better = best > new_fraction;
+                    if !have_hit || better {
+                        let normal: Vec<u32> = (0..4)
+                            .map(|lane| e.mem.u32(frame + SHAPE_OUTPUT + 4 * lane))
+                            .collect();
+                        e.mem
+                            .set_u32(output.addr() + 0x10, x87_quiet_bits(new_fraction.to_bits()));
+                        have_hit = true;
+                        for (lane, word) in normal.into_iter().enumerate() {
+                            e.mem.set_u32(output.addr() + 4 * lane as u32, word);
+                        }
+                        e.set(
+                            output,
+                            HkpWorldRayCastOutput::m_rootCollidable,
+                            collidable.cast(),
+                        );
+                    }
                 }
             }
-            j = j.wrapping_sub(1);
-            i = i.wrapping_add(1);
-            if i > j {
-                break;
-            }
+            index = index.wrapping_sub(1);
         }
-        if low < j {
-            quick_sort_recursive_order_by_uid(e, array, low, j, comparator);
-        }
-        if i < high {
-            low = i;
-        } else {
-            return;
-        }
+    });
+    let root = e.get(output, HkpWorldRayCastOutput::m_rootCollidable);
+    if root.addr() != 0 {
+        let transform = e.get(root.cast::<HkpCollidable>(), HkpCollidable::m_motion);
+        e.call(SET_ROTATED_DIR, &args![output, transform, output]);
     }
+    profile_record(e, RAY_END_LABEL);
 }
 
-// Typed from 00d4d310
-/// Deleting destructor: runs the base destructor (`0x00d4_ce60`) on `this` and, when bit 0 of
-/// `flags` is set, returns the block to the memory router's allocator (slot `8`) with the
-/// 16-bit size kept at `this + 4`. Returns `this`. The class is unconfirmed.
-pub fn deleting_destructor(e: &mut Engine, this: Ptr, flags: u8) -> Ptr {
-    e.call(0x00d4_ce60, &args![this]);
-    if flags & 1 != 0 {
-        let router = typed_call!(FAMILY, 0x00c8_5750, super::agents::memory_router(e));
-        let allocator = e.mem.u32(router + 0x10);
-        let size = u32::from(e.mem.u16(this.addr() + 4));
-        e.vcall(allocator, 8, &args![this, size]);
-    }
-    this
+// Typed from 00cc2950
+/// `bhkCachingShapePhantom::GetViewerStrings` (Xbox PDB): inside the `TLS + 0x2b4 = 0x10`
+/// scope, the base strings (`00c9ed30`) and the class name (`NiGetViewerString` of the first
+/// word of the RTTI at `012685a4`) stored in the string array.
+pub fn bhk_caching_shape_phantom_get_viewer_strings(
+    e: &mut Engine,
+    this: Ptr<BhkCachingShapePhantom>,
+    strings: Ptr,
+) {
+    let scope = enter_scope(e);
+    e.call(SHAPE_PHANTOM_GET_VIEWER_STRINGS, &args![this, strings]);
+    let name = e.mem.u32(CACHING_SHAPE_PHANTOM_RTTI);
+    let text = e.call(GET_VIEWER_STRING, &args![name]).u32();
+    store_text(e, strings.addr(), text);
+    leave_scope(e, scope);
 }
+
+/// The members slaterain/nv-rs#1517 typed in this unit, imported before #1501 added this file;
+/// the family registers them through this module's names.
+pub mod from_1517;
+pub use from_1517::*;
