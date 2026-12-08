@@ -64,11 +64,15 @@ By hand, from a clean clone: `scripts/fork/replay-upstream.sh`, read the log it 
 
 ### The titles
 
-The title is a type and a subject: `fix(engine-fallout-ai): correct the pathing flag`. With the repository
+The title is `upstream`, a scope and a subject: `upstream(engine-fallout-ai): correct the pathing flag`. Every
+replayed commit has the type `upstream`, so release-please lists upstream's changes under "Upstream Changes",
+apart from the fork's own Features and Bug Fixes (`release-please-config.json`), and the sync check accepts the
+type (`--extra-types upstream`). The scope and subject come from the model or the rule below; the type they
+propose is replaced. With the repository
 secret `ANTHROPIC_API_KEY` a small model (Haiku, set as `FORK_TITLE_MODEL` in the workflow; a few cents a month) proposes it from the
 commit's message and file list. Commit text is untrusted input, so the model has no tools, and its answer
-is used only if it is one line that matches the same pattern as the `commit-msg` hook; otherwise a fixed
-rule is used (`fix`, `add`, `refactor`, ... on the first word, `chore` otherwise). A title is written once,
+is used only if it is one line that is a Conventional Commit of a standard type; otherwise a fixed
+rule is used (it reads `fix`, `add`, `refactor`, ... on the first word; the subject is the same either way). A title is written once,
 when the commit is replayed, and never regenerated, so it cannot drift between runs. The reusable `PR
 title` check then validates every commit in the pull request.
 
