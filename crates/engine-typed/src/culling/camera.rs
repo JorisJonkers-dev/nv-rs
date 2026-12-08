@@ -10,7 +10,7 @@
 //! x87 stack is moved quiet (`FLD`/`FSTP`).
 
 use super::{update, FAMILY};
-use crate::native::{float_precision, Real};
+use crate::native::{float_precision, Double, Real, Single};
 use engine_core::ptr::Ptr;
 use engine_core::x87::x87_quiet_bits;
 use engine_core::{args, typed_call, Engine};
@@ -148,9 +148,9 @@ fn world_to_camera_body<R: Real>(e: &mut Engine, me: u32) {
 /// orthographic). The rotation and translation are moved through locals first (loaded quiet).
 pub fn world_to_camera(e: &mut Engine, this: Ptr) {
     if float_precision() {
-        world_to_camera_body::<f32>(e, this.addr());
+        world_to_camera_body::<Single>(e, this.addr());
     } else {
-        world_to_camera_body::<f64>(e, this.addr());
+        world_to_camera_body::<Double>(e, this.addr());
     }
 }
 
@@ -244,9 +244,9 @@ fn fit_aspect_body<R: Real>(e: &mut Engine, me: u32, ratio: u32, vertical: bool)
 /// `01011588`, exact at either precision).
 pub fn fit_aspect(e: &mut Engine, this: Ptr, ratio: f32, vertical: bool) {
     if float_precision() {
-        fit_aspect_body::<f32>(e, this.addr(), ratio.to_bits(), vertical);
+        fit_aspect_body::<Single>(e, this.addr(), ratio.to_bits(), vertical);
     } else {
-        fit_aspect_body::<f64>(e, this.addr(), ratio.to_bits(), vertical);
+        fit_aspect_body::<Double>(e, this.addr(), ratio.to_bits(), vertical);
     }
 }
 
@@ -306,9 +306,9 @@ pub fn project(
     let out = [out_x.addr(), out_y.addr(), out_depth.addr()];
     let (me, p, w) = (this.addr(), point.addr(), min_w.to_bits());
     if float_precision() {
-        project_body::<f32>(e, me, p, out, w)
+        project_body::<Single>(e, me, p, out, w)
     } else {
-        project_body::<f64>(e, me, p, out, w)
+        project_body::<Double>(e, me, p, out, w)
     }
 }
 
@@ -397,9 +397,9 @@ pub fn plane_through_points(e: &mut Engine, this: Ptr, p0: Ptr, p1: Ptr, p2: Ptr
     let n = [0, 4, 8].map(|k| e.mem.u32(base + k));
     let p = [0, 4, 8].map(|k| e.mem.u32(p0 + k));
     let constant = if float_precision() {
-        plane_constant::<f32>(n, p)
+        plane_constant::<Single>(n, p)
     } else {
-        plane_constant::<f64>(n, p)
+        plane_constant::<Double>(n, p)
     };
     e.mem.set_u32(base + 0xc, constant);
     this
