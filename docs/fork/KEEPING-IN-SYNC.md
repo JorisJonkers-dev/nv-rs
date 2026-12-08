@@ -41,8 +41,8 @@ sync).
 A squash merge's message is the pull request's description, so a squashed replay keeps its replay point only when
 the description ends with it. A sync was squash-merged without it (#376; #377 recorded the point
 afterwards), and verify-sync, the next replay and the release build then read an older replay point. So every pull
-request whose commits carry `Upstream-Commit:` trailers (the automatic sync and a hand-made one) must end its
-description with the line `Upstream-Commit: <newest replayed sha>`: the Verify sync job checks it
+request whose commits carry `Upstream-Commit:` trailers (the automatic sync and a hand-made one) must carry, in its description's final
+trailer block, the line `Upstream-Commit: <newest replayed sha>`: the Verify sync job checks it
 (`scripts/fork/sync_trailer.py`, also on description edits), and the sync workflow writes it.
 
 A pull request's checks run on GitHub's merge commit of the pull request into `fork`, made when the event came. If
