@@ -374,6 +374,13 @@ fn bench(args: &[String]) -> Result<bool, String> {
                 "--state" => req.state = Some(PathBuf::from(value(a)?)),
                 "--save-baseline" => req.save_baseline = Some(value(a)?),
                 "--baseline" => req.baseline = Some(value(a)?),
+                "--window" => {
+                    let word = value(a)?;
+                    req.window = fork_scene::tool::BenchWindow::parse(&word).ok_or(format!(
+                        "--window {word}: headless, minimized or fullscreen"
+                    ))?;
+                }
+                "--live" => req.live = Some(PathBuf::from(value(a)?)),
                 _ => rest.push(a.clone()),
             }
         }

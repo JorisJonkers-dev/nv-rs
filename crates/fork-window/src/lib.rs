@@ -35,8 +35,8 @@ pub use display::{
 };
 pub use identity::{app_id, label_from, run_label, titled, DEFAULT_APP_ID};
 pub use registry::{
-    client_size, close_requested, held_keys, metal_layer, raw_handles, scale_motion, set_game_area,
-    take_input, to_game_position, Input,
+    client_size, close_requested, held_keys, input_ignored, metal_layer, raw_handles, scale_motion,
+    set_game_area, starts_minimised, take_input, to_game_position, Input,
 };
 pub use surface::surface_for;
 

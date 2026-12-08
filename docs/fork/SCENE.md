@@ -68,6 +68,17 @@ Two runs of the same build on this machine differed by 2 to 5% in average fps (o
 that is not a finding. A place at a usual cap value (60, 120, 144 fps) is marked CAPPED and is not a headline number. The
 baselines are under `~/.cache/nv-rs/scene-bench` (`--state DIR` moves them).
 
+A bench goes straight to its first place: it sets `NV_SCENE_MENU=0` and `NV_SCENE_INTRO=0` (no main menu, no intro movie;
+both run at a locked 60 fps and measure nothing), as the stability test does. `--window headless|minimized|fullscreen`
+(default `minimized`) says how the game's window is: `headless` draws offscreen; `minimized` makes the real window and
+minimises it at once (`NV_WINDOW_START=minimized`), without pacing the frames to the display (`NV_WINDOW_UNPACED=1`);
+`fullscreen` is the borderless window over the screen with the frame rate counter on (`NV_SHOW_FPS=1`). The windowed
+modes ignore keys, buttons, the wheel and the cursor (`NV_WINDOW_INPUT=off`; closing the window still ends the run), the
+sound is always the null device, and sound is off whenever the game's window is minimised. A place whose rate sits at a
+cap value, or any place of a run with a frame limiter set (the start's environment or the tool's), carries a `capped`
+reason in its `phases` row of `summary.json`, and a capped place is left out of the run's headline numbers unless every
+place is capped. `--live FILE` (`NV_SCENE_LIVE`) has the run overwrite FILE about once a second with `place<TAB>fps`.
+
 **(d) The stability sweep, before every engine release:** every place of a list loads, holds 300 frames and leaves cleanly;
 a place that stops, hangs or is put back is recorded with the end of the log and the sweep goes on from the next place
 (the engine is started again). One command a list (`scenes/sweep-*.toml`; the Capital lists need the TTW arguments of the
