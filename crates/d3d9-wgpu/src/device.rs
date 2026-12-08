@@ -15377,6 +15377,7 @@ impl Drop for Device {
         for t in self.sun_threads.drain(..) {
             let _ = t.join();
         }
+        drop(self.lighting_worker.take());
         if self.surface.is_some() {
             frame_rate::window_device(false);
         }
