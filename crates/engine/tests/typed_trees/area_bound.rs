@@ -1101,6 +1101,7 @@ fn area_bound_update() {
     .trees()
     .family(&crate::FORK_CELL_REFS)
     .goes_by_address(crate::STOOD_IN_ADDRS)
+    .goes_by_address(&[MAP_REMOVE])
     .inputs(UPDATE_INPUTS)
     .float_sweep(FLOAT_SWEEP)
     .ignore_calls(IN_PLACE)
