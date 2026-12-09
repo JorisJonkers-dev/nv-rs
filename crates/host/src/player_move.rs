@@ -1607,17 +1607,26 @@ fn key_script() -> &'static [KeyStep] {
     })
 }
 
-/// Whether the real game window's keyboard and mouse reach the game: always in a run without a
-/// script; in a scripted run (`NV_MOVE_KEYS` or `NV_MOVE_MOUSE`) only with `NV_MOVE_REAL_INPUT=1`.
-/// A key or click on a test window had mixed into scripted runs (whole clips fired, the Pip-Boy
-/// opened) and read as port bugs.
+/// Whether the real game window's keyboard and mouse reach the game ([`real_input_allowed`] of the process's
+/// environment, read once).
 fn real_input_reaches_game() -> bool {
     static REACHES: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *REACHES.get_or_init(|| {
-        let set = |name| std::env::var(name).is_ok_and(|v| !v.trim().is_empty());
-        !(set("NV_MOVE_KEYS") || set("NV_MOVE_MOUSE"))
-            || std::env::var("NV_MOVE_REAL_INPUT").as_deref() == Ok("1")
-    })
+    *REACHES.get_or_init(|| real_input_allowed(|name| std::env::var(name).ok()))
+}
+
+/// Whether the real game window's keyboard and mouse reach the game, from the variables `var` gives: never with
+/// `NV_WINDOW_INPUT=off` (a benchmark, in every window mode and on every system: keys, buttons, the wheel, the cursor
+/// and the window's reactivation all stay out of the game; closing the window still ends the run); otherwise always in
+/// a run without a script, and in a scripted run (`NV_MOVE_KEYS` or `NV_MOVE_MOUSE`) only with `NV_MOVE_REAL_INPUT=1`.
+/// A key or click on a test window had mixed into scripted runs (whole clips fired, the Pip-Boy opened) and read as
+/// port bugs.
+fn real_input_allowed(var: impl Fn(&str) -> Option<String>) -> bool {
+    if var("NV_WINDOW_INPUT").is_some_and(|v| v.trim().eq_ignore_ascii_case("off")) {
+        return false;
+    }
+    let set = |name| var(name).is_some_and(|v| !v.trim().is_empty());
+    !(set("NV_MOVE_KEYS") || set("NV_MOVE_MOUSE"))
+        || var("NV_MOVE_REAL_INPUT").as_deref() == Some("1")
 }
 
 /// One `NV_MOVE_MOUSE` item: the first frame, the motion per frame, how many frames, the buttons.
@@ -1974,6 +1983,32 @@ fn set_heading(e: &mut Engine, reference: u32, heading: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_benchmark_window_gives_the_game_no_input_in_any_run() {
+        let with = |vars: &[(&str, &str)]| {
+            let vars: Vec<(String, String)> = vars
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
+            real_input_allowed(move |n| vars.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone()))
+        };
+        assert!(with(&[]), "a plain run takes the window's input");
+        assert!(!with(&[("NV_WINDOW_INPUT", "off")]));
+        assert!(!with(&[("NV_WINDOW_INPUT", " OFF ")]));
+        assert!(with(&[("NV_WINDOW_INPUT", "on")]));
+        // Not even a scripted run that asks for the real input back.
+        assert!(!with(&[
+            ("NV_WINDOW_INPUT", "off"),
+            ("NV_MOVE_KEYS", "1:17:5"),
+            ("NV_MOVE_REAL_INPUT", "1")
+        ]));
+        assert!(!with(&[("NV_MOVE_KEYS", "1:17:5")]));
+        assert!(with(&[
+            ("NV_MOVE_KEYS", "1:17:5"),
+            ("NV_MOVE_REAL_INPUT", "1")
+        ]));
+    }
 
     /// `NV_MOVE_WATCH`: `@N` sets the frame-stamped line's cadence and is no word to show; the
     /// words are read at the addresses, through `>` offsets, a null stopping the walk.

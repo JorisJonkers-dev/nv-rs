@@ -58,6 +58,11 @@
 //! ```
 //! A place for a bench can walk: `path = [[x, y, z], ...]` and `path_speed = 10` (units a frame) move the player along the
 //! points (and back to the first) during the soak's frames.
+//! A place in an add-on's world names the add-on's plugin; a load order without it skips the place (logged) instead of
+//! failing the run:
+//! ```toml
+//! plugin = "OldWorldBlues.esm"
+//! ```
 //! Supported: `#` comments, `key = value` with a quoted string, a number, true or false, or an array of
 //! numbers or of arrays of numbers on one line; `[[place]]` tables; the top-level `version`.
 
@@ -129,6 +134,9 @@ pub struct Place {
     /// The weather the frozen world holds at this place: an editor id or a form id in hex (`weather = "000FFC88"`);
     /// `None`: the run's (`NV_SCENE_WEATHER`, the clear weather).
     pub weather: Option<String>,
+    /// The plugin the place's world or cell comes from (`plugin = "OldWorldBlues.esm"`): a run whose load order does
+    /// not have it skips the place, with a log line. `None`: the base game's, always there.
+    pub plugin: Option<String>,
 }
 
 /// Where the free camera is.
@@ -184,6 +192,46 @@ pub fn look_pose(
         [pos[0] + dist * r.sin(), pos[1] + dist * r.cos(), pos[2]],
         "walking",
     )
+}
+
+/// A bench's look at `frame` (0 based, counted from the place's first soak frame): the warm-up's `warmup` frames stand at
+/// `pos` facing `heading`; then every timed pass of `pass` frames makes the same moves, so the passes (and two runs) time
+/// the same path: the first [`LOOK_TURN_SHARE`] of the pass turns once around as [`look_pose`] does, the next half of the
+/// rest walks along `heading` ([`LOOK_STEP_UNITS`] a frame) and the last half walks back facing the other way, ending
+/// where it began. Returns `(heading in degrees, position, what it is doing)`.
+pub fn look_pass_pose(
+    frame: u32,
+    warmup: u32,
+    pass: u32,
+    heading: f64,
+    pos: [f64; 3],
+) -> (f64, [f64; 3], &'static str) {
+    if frame < warmup {
+        return (heading.rem_euclid(360.0), pos, "standing");
+    }
+    let pass = pass.max(1);
+    let f = (frame - warmup) % pass;
+    let turn = ((f64::from(pass) * LOOK_TURN_SHARE).floor() as u32).max(1);
+    if f < turn {
+        return look_pose(f, pass, heading, pos);
+    }
+    let walk = pass - turn;
+    let out = walk.div_ceil(2);
+    let k = f - turn;
+    let r = heading.to_radians();
+    let at = |steps: u32| {
+        let d = f64::from(steps) * LOOK_STEP_UNITS;
+        [pos[0] + d * r.sin(), pos[1] + d * r.cos(), pos[2]]
+    };
+    if k < out {
+        (heading.rem_euclid(360.0), at(k + 1), "walking")
+    } else {
+        (
+            (heading + 180.0).rem_euclid(360.0),
+            at(walk - k - 1),
+            "walking back",
+        )
+    }
 }
 
 /// The point `dist` units along the polyline `path` (a loop: past its end it starts again from the first point, which
@@ -360,6 +408,7 @@ fn place_of(n: usize, t: &[(String, Value)]) -> Result<Place, String> {
             "fog",
             "hour",
             "weather",
+            "plugin",
         ]
         .contains(&k.as_str())
         {
@@ -562,6 +611,15 @@ fn place_of(n: usize, t: &[(String, Value)]) -> Result<Place, String> {
             ))
         }
     };
+    let plugin = optional_string("plugin")?;
+    if let Some(p) = &plugin {
+        let lower = p.to_ascii_lowercase();
+        if !(lower.ends_with(".esm") || lower.ends_with(".esp")) || p.contains(['/', '\\']) {
+            return Err(format!(
+                "line {n}: `plugin` is a plugin file name such as \"OldWorldBlues.esm\", not `{p}`"
+            ));
+        }
+    }
     let heading = num("heading", Some(0.0))?;
     let pitch = num("pitch", Some(0.0))?;
     if !(-360.0..=360.0).contains(&heading) || !(-89.0..=89.0).contains(&pitch) {
@@ -594,6 +652,7 @@ fn place_of(n: usize, t: &[(String, Value)]) -> Result<Place, String> {
         fog,
         hour,
         weather,
+        plugin,
     })
 }
 
@@ -973,6 +1032,77 @@ path = [[0, 0, 0], [10.5, 0, 0]]
         // One frame still turns, and no frames do not divide by zero.
         assert_eq!(look_pose(0, 1, 0.0, at).2, "turning");
         assert_eq!(look_pose(0, 0, 0.0, at).2, "turning");
+    }
+
+    #[test]
+    fn a_place_names_the_plugin_its_world_comes_from() {
+        let f = PlaceFile::parse(
+            "version = 1\n[[place]]\nname = \"big-mt\"\nworld = \"NVDLC03BigMT\"\nx = 1\ny = 2\nz = 3\nplugin = \"OldWorldBlues.esm\"\n[[place]]\nname = \"base\"\nworld = \"WastelandNV\"\nx = 1\ny = 2\nz = 3\n",
+        )
+        .unwrap();
+        assert_eq!(f.places[0].plugin.as_deref(), Some("OldWorldBlues.esm"));
+        assert_eq!(f.places[1].plugin, None, "a base game place needs none");
+        for bad in [
+            "\"\"",
+            "\"Data/OldWorldBlues.esm\"",
+            "\"OldWorldBlues\"",
+            "3",
+        ] {
+            let text = format!(
+                "version = 1\n[[place]]\nname = \"a\"\nworld = \"W\"\nx = 1\ny = 2\nz = 3\nplugin = {bad}\n"
+            );
+            assert!(PlaceFile::parse(&text).is_err(), "{bad} is not a plugin");
+        }
+    }
+
+    #[test]
+    fn a_bench_look_stands_through_the_warm_up_then_makes_the_same_moves_each_pass() {
+        let at = [100.0, 200.0, 5.0];
+        // Warm-up: standing still, facing the place's heading.
+        for f in 0..4 {
+            assert_eq!(look_pass_pose(f, 4, 10, 90.0, at), (90.0, at, "standing"));
+        }
+        // A pass of 10: 6 frames turning, 2 out, 2 back.
+        let pass: Vec<_> = (4..14)
+            .map(|f| look_pass_pose(f, 4, 10, 90.0, at))
+            .collect();
+        let what: Vec<&str> = pass.iter().map(|p| p.2).collect();
+        assert_eq!(
+            what,
+            [
+                "turning",
+                "turning",
+                "turning",
+                "turning",
+                "turning",
+                "turning",
+                "walking",
+                "walking",
+                "walking back",
+                "walking back"
+            ]
+        );
+        assert!((pass[5].0 - 90.0).abs() < 1e-9, "the turn is a full one");
+        // Facing 90 is +x: out 5 and 10 units, back facing 270, to the start.
+        assert!((pass[6].1[0] - 105.0).abs() < 1e-9 && (pass[7].1[0] - 110.0).abs() < 1e-9);
+        assert!((pass[8].0 - 270.0).abs() < 1e-9);
+        assert!((pass[8].1[0] - 105.0).abs() < 1e-9, "{:?}", pass[8].1);
+        assert!(
+            (pass[9].1[0] - 100.0).abs() < 1e-9,
+            "the pass ends where it began"
+        );
+        assert!(pass.iter().all(|p| p.1[2] == 5.0));
+        // The next pass is the same, frame for frame.
+        for f in 0..10 {
+            assert_eq!(
+                look_pass_pose(14 + f, 4, 10, 90.0, at),
+                pass[f as usize],
+                "frame {f} of pass 2"
+            );
+        }
+        // An odd number of walking frames still ends at the start; a pass of 0 frames does not divide by zero.
+        assert!((look_pass_pose(10, 0, 11, 0.0, at).1[1] - 200.0).abs() < 1e-9);
+        assert_eq!(look_pass_pose(3, 0, 0, 0.0, at).2, "turning");
     }
 
     #[test]

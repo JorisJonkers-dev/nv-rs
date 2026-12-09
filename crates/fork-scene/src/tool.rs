@@ -1197,6 +1197,8 @@ pub struct LogScan {
     pub stops: u32,
     /// The place the player was last sent to.
     pub last_place: String,
+    /// The places left out because their plugin is not in the load order (`scene: place NAME skipped: ...`).
+    pub skipped: Vec<String>,
 }
 
 /// Reads an engine log (`log.jsonl`) into a [`LogScan`]; a missing file is an empty scan.
@@ -1221,6 +1223,12 @@ pub fn scan_log(path: &Path) -> LogScan {
         }
         if let Some(r) = msg.strip_prefix("scene: soak ") {
             s.rows.push(r.to_string());
+        }
+        if let Some((name, _)) = msg
+            .strip_prefix("scene: place ")
+            .and_then(|r| r.split_once(" skipped: "))
+        {
+            s.skipped.push(name.to_string());
         }
     }
     s
@@ -1401,7 +1409,11 @@ fn soak_observed(
     } else {
         req.start.only.len()
     };
-    let ok = code == 0 && scan.stops == 0 && scan.errors == 0 && scan.rows.len() == places_expected;
+    // A place skipped for a plugin the load order does not have is not missing from the run.
+    let ok = code == 0
+        && scan.stops == 0
+        && scan.errors == 0
+        && scan.rows.len() + scan.skipped.len() == places_expected;
     let timings = scan
         .rows
         .iter()
@@ -1720,7 +1732,11 @@ pub fn sweep_observed(
 // bench
 
 /// The built-in suites: a name and the place file it stands for (the files are in `docs/fork/scenes`).
-pub const SUITES: [(&str, &str); 4] = [
+pub const SUITES: [(&str, &str); 5] = [
+    (
+        "route",
+        include_str!("../../../docs/fork/scenes/bench-route.toml"),
+    ),
     (
         "quick",
         include_str!("../../../docs/fork/scenes/bench-quick.toml"),
@@ -1799,28 +1815,35 @@ impl BenchWindow {
     }
 
     /// The environment of the game start for this mode. Every mode goes straight to the first place (no main menu, no
-    /// intro movie: the intro and the menu run at a locked 60 fps and measure nothing) and plays no sound (the sound
-    /// device is the null one); the windowed ones also ignore input, so a key or a click cannot disturb the run.
-    fn env(self) -> Vec<(&'static str, &'static str)> {
-        let mut env = vec![("NV_SCENE_MENU", "0"), ("NV_SCENE_INTRO", "0")];
-        match self {
-            BenchWindow::Headless => {}
-            BenchWindow::Minimized => env.extend([
-                // An empty `NV_D3D9_OFFSCREEN` is none: the game makes its window.
-                ("NV_D3D9_OFFSCREEN", ""),
-                ("NV_WINDOW_START", "minimized"),
-                ("NV_WINDOW_INPUT", "off"),
-                ("NV_WINDOW_UNPACED", "1"),
-                ("NV_BORDERLESS", "0"),
-                ("NV_SHOW_FPS", "0"),
-            ]),
-            BenchWindow::FullScreen => env.extend([
-                ("NV_D3D9_OFFSCREEN", ""),
-                ("NV_WINDOW_INPUT", "off"),
-                ("NV_BORDERLESS", "1"),
-                ("NV_SHOW_FPS", "1"),
-            ]),
-        }
+    /// movie: the intro and the menu run at a locked 60 fps and measure nothing), keeps the people and creatures (a
+    /// large part of a busy place's cost), walks the same short look at every place in every pass (turn once around,
+    /// a few steps out and back: streaming and draw distance show in the numbers), ignores keys and the mouse (so a key
+    /// or a click cannot disturb the run, in every mode) and plays no sound (the sound device is the null one).
+    /// Headless makes no window at all (`NV_D3D9_OFFSCREEN=1`).
+    pub fn env(self) -> Vec<(&'static str, &'static str)> {
+        let mut env = vec![
+            ("NV_SCENE_MENU", "0"),
+            ("NV_SCENE_INTRO", "0"),
+            ("NV_SCENE_ACTORS", "1"),
+            ("NV_SCENE_AI", "1"),
+            ("NV_SCENE_LOOK", "pass"),
+            ("NV_WINDOW_INPUT", "off"),
+        ];
+        // Every window setting in every mode: a caller's own variables win over these one by one (`bench`), so a mode
+        // that left one out got it from wherever else it came (Raul's Toolbox issue 984: a headless run started minimised).
+        let (offscreen, start, unpaced, borderless, fps) = match self {
+            BenchWindow::Headless => ("1", "normal", "0", "0", "0"),
+            // An empty `NV_D3D9_OFFSCREEN` is none: the game makes its window.
+            BenchWindow::Minimized => ("", "minimized", "1", "0", "0"),
+            BenchWindow::FullScreen => ("", "normal", "0", "1", "1"),
+        };
+        env.extend([
+            ("NV_D3D9_OFFSCREEN", offscreen),
+            ("NV_WINDOW_START", start),
+            ("NV_WINDOW_UNPACED", unpaced),
+            ("NV_BORDERLESS", borderless),
+            ("NV_SHOW_FPS", fps),
+        ]);
         env
     }
 }
@@ -1833,7 +1856,7 @@ pub struct BenchRequest {
     pub soak: SoakRequest,
     /// The shared game lock file; the bench takes it exclusively.
     pub lock: PathBuf,
-    /// A built-in suite (`quick`, `mojave`, `soak`, `capital`) instead of `soak.start.places`: its place file is written
+    /// A built-in suite (`route`, `quick`, `mojave`, `soak`, `capital`) instead of `soak.start.places`: its place file is written
     /// to `<out>/suite-<name>.toml`.
     pub suite: Option<String>,
     /// Where the suites and baselines are kept (default `~/.cache/nv-rs/scene-bench`).
@@ -2192,17 +2215,104 @@ mod tests {
                 has(m, "NV_SCENE_MENU", "0") && has(m, "NV_SCENE_INTRO", "0"),
                 "{m:?}"
             );
+            assert!(has(m, "NV_SCENE_ACTORS", "1"), "{m:?} keeps the actors");
+            assert!(has(m, "NV_SCENE_AI", "1"), "{m:?} keeps their AI running");
+            assert!(has(m, "NV_SCENE_LOOK", "pass"), "{m:?} walks the look");
+            assert!(has(m, "NV_WINDOW_INPUT", "off"), "{m:?} ignores input");
+            let keys: Vec<&str> = m.env().iter().map(|(k, _)| *k).collect();
+            let mut unique = keys.clone();
+            unique.sort_unstable();
+            unique.dedup();
+            assert_eq!(unique.len(), keys.len(), "{m:?} says each variable once");
         }
-        assert!(!BenchWindow::Headless
-            .env()
-            .iter()
-            .any(|(k, _)| *k == "NV_D3D9_OFFSCREEN"));
+        assert!(
+            has(BenchWindow::Headless, "NV_D3D9_OFFSCREEN", "1"),
+            "headless makes no window"
+        );
+        assert!(has(BenchWindow::Headless, "NV_WINDOW_START", "normal"));
+        let keys = |m: BenchWindow| {
+            let mut k: Vec<&str> = m.env().iter().map(|(k, _)| *k).collect();
+            k.sort_unstable();
+            k
+        };
+        assert_eq!(keys(BenchWindow::Headless), keys(BenchWindow::Minimized));
+        assert_eq!(keys(BenchWindow::Headless), keys(BenchWindow::FullScreen));
         let min = BenchWindow::Minimized;
         assert!(has(min, "NV_D3D9_OFFSCREEN", "") && has(min, "NV_WINDOW_START", "minimized"));
         assert!(has(min, "NV_WINDOW_INPUT", "off") && has(min, "NV_SHOW_FPS", "0"));
         let full = BenchWindow::FullScreen;
         assert!(has(full, "NV_BORDERLESS", "1") && has(full, "NV_SHOW_FPS", "1"));
-        assert!(has(full, "NV_WINDOW_INPUT", "off") && !has(full, "NV_WINDOW_START", "minimized"));
+        assert!(has(full, "NV_D3D9_OFFSCREEN", "") && has(full, "NV_WINDOW_START", "normal"));
+    }
+
+    #[test]
+    fn a_place_skipped_for_its_plugin_is_counted_and_not_a_row() {
+        let dir = std::env::temp_dir().join(format!("nv-scan-skip-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("log.jsonl");
+        std::fs::write(
+            &log,
+            concat!(
+                "{\"level\":\"info\",\"message\":\"scene: place big-mt skipped: its plugin OldWorldBlues.esm is not in the load order\"}\n",
+                "{\"level\":\"info\",\"message\":\"scene: soak strip frames 10 avg_ms 5.00 p99_ms 6.00 max_ms 7.00 low1_fps 150.0\"}\n",
+            ),
+        )
+        .unwrap();
+        let s = scan_log(&log);
+        assert_eq!(s.skipped, ["big-mt"]);
+        assert_eq!(s.rows.len(), 1);
+        assert_eq!((s.errors, s.warnings), (0, 0), "a skip is not a warning");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_route_suite_is_the_heavy_places_and_names_the_add_on_it_needs() {
+        let (_, text) = SUITES.iter().find(|(n, _)| *n == "route").unwrap();
+        let f = crate::PlaceFile::parse(text).unwrap();
+        let names: Vec<&str> = f.places.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["goodsprings", "hoover-dam", "freeside", "strip", "big-mt"]
+        );
+        assert!(!text.contains("GSDocMitchellHouse"));
+        // Each place stands where a player stands: on a placed reference, or where a door leads; never on bare
+        // coordinates, an offset off the reference (the sky) or a free camera.
+        for p in &f.places {
+            let anchored = p.reference.is_some() || p.door.is_some();
+            assert!(anchored, "{}: a reference or a door", p.name);
+            assert!(
+                p.world.is_empty() && p.cell.is_empty(),
+                "{}: the world is the reference's own",
+                p.name
+            );
+            assert_eq!(
+                p.offset, [0.0; 3],
+                "{}: no offset off the reference",
+                p.name
+            );
+            assert_eq!(p.pos, [0.0; 3], "{}: no coordinates", p.name);
+            assert!(
+                p.camera.is_none() && p.look_at.is_none(),
+                "{}: the player's own eyes",
+                p.name
+            );
+            assert_eq!(p.pitch, 0.0, "{}: level", p.name);
+        }
+        let plugin = |n: &str| {
+            f.places
+                .iter()
+                .find(|p| p.name == n)
+                .unwrap()
+                .plugin
+                .clone()
+        };
+        assert_eq!(plugin("big-mt").as_deref(), Some("OldWorldBlues.esm"));
+        assert_eq!(plugin("strip"), None, "the Strip is the base game's");
+        // Each place walks the bench's look (no path or camera of its own).
+        assert!(f
+            .places
+            .iter()
+            .all(|p| p.path.is_empty() && p.camera.is_none()));
     }
 
     /// A launcher that starts a shell script in place of the engine: what a caller's own start looks like.

@@ -68,14 +68,23 @@ Two runs of the same build on this machine differed by 2 to 5% in average fps (o
 that is not a finding. A place at a usual cap value (60, 120, 144 fps) is marked CAPPED and is not a headline number. The
 baselines are under `~/.cache/nv-rs/scene-bench` (`--state DIR` moves them).
 
-A bench goes straight to its first place: it sets `NV_SCENE_MENU=0` and `NV_SCENE_INTRO=0` (no main menu, no intro movie;
-both run at a locked 60 fps and measure nothing), as the stability test does. `--window headless|minimized|fullscreen`
-(default `minimized`) says how the game's window is: `headless` draws offscreen; `minimized` makes the real window and
-minimises it at once (`NV_WINDOW_START=minimized`), without pacing the frames to the display (`NV_WINDOW_UNPACED=1`);
-`fullscreen` is the borderless window over the screen with the frame rate counter on (`NV_SHOW_FPS=1`). The windowed
-modes ignore keys, buttons, the wheel and the cursor (`NV_WINDOW_INPUT=off`; closing the window still ends the run), the
-sound is always the null device, and sound is off whenever the game's window is minimised. A place whose rate sits at a
-cap value, or any place of a run with a frame limiter set (the start's environment or the tool's), carries a `capped`
+A bench goes straight to its first place: it sets `NV_SCENE_MENU=0` and `NV_SCENE_INTRO=0` (no main menu, no movie;
+both run at a locked 60 fps and measure nothing), as the stability test does. `NV_SCENE_INTRO=0` skips both the intro
+sequence (`MoviePlayer::StartSequence`; `sIntroSequence` is empty in the game's own INI anyway) and every single movie
+(`MoviePlayer::Play`, `00ec2320`): the movie a start without the menu still showed was the opening quest's, `VCG00` stage 0
+`PlayBink "FNVIntro.bik" 1 1 0 1` (docs/MOVIES.md), and the new game's movie `PositionPlayer` plays while the flag
+`011d8907` is set. A bench keeps the people and creatures (`NV_SCENE_ACTORS=1`) with their AI running
+(`NV_SCENE_AI=1`: processed as well as drawn; the hour, the weather and the interface stay frozen) and walks a look at each place
+(`NV_SCENE_LOOK=pass`: the warm-up stands, then each timed pass turns the player once around and walks a few steps out
+and back, the same in every pass, so passes and runs time the same path). `--window headless|minimized|fullscreen`
+(default `minimized`) says how the game's window is, and every mode sets every window setting (a caller's own variable
+wins over each): `headless` makes no window (`NV_D3D9_OFFSCREEN=1`); `minimized` makes the real window, framed and not
+taking the focus, and minimises it at once (`NV_WINDOW_START=minimized`; a full screen window is never minimised by
+macOS, so a minimised start is never full screen), without pacing the frames to the display (`NV_WINDOW_UNPACED=1`);
+`fullscreen` is the borderless window over the screen with the frame rate counter on (`NV_SHOW_FPS=1`). Every mode
+ignores keys, buttons, the wheel and the cursor (`NV_WINDOW_INPUT=off`, also on Windows: the host's gate of the real
+window's input; closing the window still ends the run), the sound is always the null device, and sound is off whenever
+the game's window is minimised. A place whose rate sits at a cap value, or any place of a run with a frame limiter set (the start's environment or the tool's), carries a `capped`
 reason in its `phases` row of `summary.json`, and a capped place is left out of the run's headline numbers unless every
 place is capped. `--live FILE` (`NV_SCENE_LIVE`) has the run overwrite FILE about once a second with `place<TAB>fps`.
 
@@ -330,7 +339,7 @@ session; this path did not (one run). Timing rows not valid: machine shared.
 Unless `NV_SCENE_FREEZE=0`, the runner holds the world every frame (idempotent writes, so a load that changes
 something is corrected the next frame): the calendar's hour global at `NV_SCENE_HOUR` (default 12) and its time-scale
 global at 0; the weather forced as an override with `Sky::ForceWeather` (`0063d0e0`) to `NV_SCENE_WEATHER` (default
-form `000FFC88`, the clear weather the calibrated views used); all AI processing off (the byte `ToggleAI` flips, `011f1220`);
+form `000FFC88`, the clear weather the calibrated views used); all AI processing off (the byte `ToggleAI` flips, `011f1220`), unless `NV_SCENE_AI=1` (a bench), which holds it on;
 the interface hidden (the byte `ToggleMenus` flips, `0118c6f0`, and its change call `00703810`). First person comes from
 the game's own placement. Not done yet: the idle ("vanity") camera setting (the capture settles well inside its 9 s),
 creatures already standing in the cell keep their idle animation, and the water and cloud animation are not pinned.
@@ -787,7 +796,12 @@ machine: a `performance` governor and no other load would narrow it further.
 
 ### Suites, summary and baselines
 
-`bench --suite NAME` takes a built-in place file instead of `--places`: `quick` (Goodsprings, Novac and the Strip, then Doc Mitchell's house and the Tops casino floor,
+`bench --suite NAME` takes a built-in place file instead of `--places`: `route` (`scenes/bench-route.toml`, Raul's
+Toolbox's benchmark: Goodsprings's street, the top of Hoover Dam, Freeside's main street, the Strip's street and Big MT's
+plaza, each on a persistent marker people are put on or where a door or gate leads, never bare coordinates; checked
+against the game's data with `NV_DATA=<Data> cargo test -p esm --test bench_route_real -- --ignored`; a place with `plugin = "X.esm"` is
+skipped with the line `scene: place NAME skipped: its plugin X.esm is not in the load order` when the load order does not
+have it, and the run counts it as done, not missing), `quick` (Goodsprings, Novac and the Strip, then Doc Mitchell's house and the Tops casino floor,
 the old quick suite; `scenes/bench-quick.toml`), `mojave` (`mojave-far.toml`), `soak` (the far
 moves of `soak-far-moves.toml`, the old `soak` scenario's places) and `capital` (`ttw-capital.toml`, needs the TTW arguments
 of the Tale of Two Wastelands section). Besides `bench.json` the run writes, in the old harness's shape:

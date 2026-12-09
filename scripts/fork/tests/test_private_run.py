@@ -62,6 +62,7 @@ COVERED_DATA_FILES = frozenset({
     "crates/engine/tests/typed_script_lines.rs",
     "crates/engine/tests/typed_scripts.rs",
     "crates/esm/tests/cell_offsets_real.rs",
+    "crates/esm/tests/bench_route_real.rs",
     "crates/host/tests/live_player_move.rs",
     "crates/host/tests/static_initializers.rs",
     "crates/nvse/src/decompile_tests.rs",

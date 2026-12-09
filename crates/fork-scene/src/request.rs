@@ -14,12 +14,13 @@
 //! | `NV_SCENE_SOAK_FRAMES` | frames to keep running at each place after it is ready, timing each (a soak or a bench) |
 //! | `NV_SCENE_SOAK_WARMUP` | frames run at each place before the timed ones, not timed (default 120: the first frames upload textures and compile pipelines) |
 //! | `NV_SCENE_SOAK_PASSES` | timed passes of `NV_SCENE_SOAK_FRAMES` each at a place (default 1); the reported average is the median of the passes' averages |
-//! | `NV_SCENE_LOOK` | `1`: the soak at each place is a short look instead of standing still: the player turns once around, then takes a few steps along the way it faces (a place with a `path` or a free camera keeps its own) |
+//! | `NV_SCENE_LOOK` | `1`: the soak at each place is a short look instead of standing still: the player turns once around, then takes a few steps along the way it faces (a place with a `path` or a free camera keeps its own); `pass` (a bench): the warm-up stands, then every timed pass makes the same look, out and back (see [`crate::places::look_pass_pose`]) |
 //! | `NV_SCENE_CAPTURE_FRAMES` | take the picture exactly this many main frames after the place was sent (when it is ready sooner it waits; later it fails): the picture then does not depend on the frame the place became ready at |
 //! | `NV_SCENE_MENU` | `0` builds no main menu: the player is sent to the first place from the first frame the game runs (not the default for now: its pictures differ slightly from the menu route's and between runs, nv-rs#479); any other value is the menu route: the main menu is built and the first place is sent from it |
-//! | `NV_SCENE_INTRO` | `0` skips the movie player's start of the intro sequence (`MoviePlayer::StartSequence`, `00ec16d0`) in a start without the menu; any other value leaves it (the default) |
+//! | `NV_SCENE_INTRO` | `0` plays no movie in a start without the menu: neither the intro sequence (`MoviePlayer::StartSequence`, `00ec16d0`) nor a single movie (`MoviePlayer::Play`, `00ec2320`: the opening quest's `PlayBink "FNVIntro.bik"`, the new game's movie of `PositionPlayer`); any other value leaves them (the default) |
 //! | `NV_SCENE_LIVE` | a file the run keeps overwriting, about once a second, with the place it is at and the frame rate of its last frames (`place<TAB>fps`, see [`live_line`]); a window that shows a benchmark's progress reads it |
 //! | `NV_SCENE_FREEZE` | `0` leaves the world alone (time, weather, AI, interface) |
+//! | `NV_SCENE_AI` | `1` (a bench): the frozen world keeps its AI running, so the people and creatures are processed as well as drawn; the hour, the weather and the interface stay held |
 
 use crate::places::{Place, PlaceFile};
 use std::path::PathBuf;
@@ -32,6 +33,7 @@ pub const TIMEOUT: &str = "NV_SCENE_TIMEOUT_S";
 pub const HOUR: &str = "NV_SCENE_HOUR";
 pub const WEATHER: &str = "NV_SCENE_WEATHER";
 pub const FREEZE: &str = "NV_SCENE_FREEZE";
+pub const AI: &str = "NV_SCENE_AI";
 pub const MENU: &str = "NV_SCENE_MENU";
 pub const INTRO: &str = "NV_SCENE_INTRO";
 pub const LIVE: &str = "NV_SCENE_LIVE";
@@ -51,6 +53,8 @@ pub struct Request {
     pub timeout_s: u32,
     /// The frozen world: `Some((hour, weather form id))`, `None` for the world left alone.
     pub freeze: Option<(f32, u32)>,
+    /// The frozen world keeps AI processing on (`NV_SCENE_AI=1`, a bench); otherwise freezing switches it off.
+    pub ai: bool,
     /// Hide the 3D of every actor (not the player) in the cells around the place.
     pub hide_actors: bool,
     /// Frames to run at each place after it is ready; the frame times are logged.
@@ -61,11 +65,13 @@ pub struct Request {
     pub soak_passes: u32,
     /// The soak turns the player once around and takes a few steps (see [`crate::places::look_pose`]).
     pub look: bool,
+    /// The look is made again in each timed pass, the warm-up standing (`NV_SCENE_LOOK=pass`, a bench).
+    pub look_each_pass: bool,
     /// Take the picture this many frames after the place was sent.
     pub capture_frames: Option<u32>,
     /// Build the main menu and send the first place from it (the default); false builds no menu (`NV_SCENE_MENU=0`).
     pub menu: bool,
-    /// Skip the intro movie call of `main` (only without the menu).
+    /// Play no movie: the intro sequence of `main` and every single movie (only without the menu).
     pub skip_intro: bool,
     /// The file the place and the current frame rate are written to (`NV_SCENE_LIVE`).
     pub live: Option<PathBuf>,
@@ -198,7 +204,8 @@ impl Request {
                     .map_err(|_| format!("{SOAK_WARMUP}={v}: a whole number"))?,
             },
             soak_passes: number(SOAK_PASSES, 1)?.max(1),
-            look: var(LOOK).as_deref().map(str::trim) == Some("1"),
+            look: matches!(var(LOOK).as_deref().map(str::trim), Some("1" | "pass")),
+            look_each_pass: var(LOOK).as_deref().map(str::trim) == Some("pass"),
             menu: var(MENU).as_deref().map(str::trim) != Some("0"),
             skip_intro: var(INTRO).as_deref().map(str::trim) == Some("0"),
             live: var(LIVE)
@@ -206,6 +213,7 @@ impl Request {
                 .filter(|v| !v.is_empty())
                 .map(PathBuf::from),
             hide_actors: var(ACTORS).as_deref().map(str::trim) != Some("1"),
+            ai: var(AI).as_deref().map(str::trim) == Some("1"),
         }))
     }
 
@@ -352,14 +360,32 @@ mod tests {
     }
 
     #[test]
+    fn the_ai_runs_in_a_frozen_world_only_when_asked() {
+        let d = tmp("ai");
+        let on = with(&[(FILE, file(&d)), (AI, "1".into())])
+            .unwrap()
+            .unwrap();
+        assert!(
+            on.ai && on.freeze.is_some(),
+            "the world stays frozen, its AI runs"
+        );
+        let off = with(&[(FILE, file(&d))]).unwrap().unwrap();
+        assert!(!off.ai);
+    }
+
+    #[test]
     fn a_look_is_asked_for_with_one() {
         let d = tmp("look");
         let on = with(&[(FILE, file(&d)), (LOOK, "1".into())])
             .unwrap()
             .unwrap();
-        assert!(on.look);
+        assert!(on.look && !on.look_each_pass);
         let off = with(&[(FILE, file(&d))]).unwrap().unwrap();
-        assert!(!off.look);
+        assert!(!off.look && !off.look_each_pass);
+        let bench = with(&[(FILE, file(&d)), (LOOK, " pass ".into())])
+            .unwrap()
+            .unwrap();
+        assert!(bench.look && bench.look_each_pass);
     }
 
     #[test]

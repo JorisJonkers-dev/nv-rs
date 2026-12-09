@@ -468,6 +468,33 @@ fn cell_start(e: &mut Engine, cell: u32) -> ([f64; 3], [f64; 3]) {
     })
 }
 
+/// `TESDataHandler` (the pointer, [`DATA_HANDLER`]): its loaded file count (`modList.loadedModCount`, +0x218), the loaded files
+/// (`modList.loadedMods[255]`, +0x21C) and a file's name (`ModInfo::name`, +0x20), as JIP's `LookupModByName` reads them
+/// (`crates/jip`, `jip_fn_utility.rs`).
+const LOADED_COUNT: u32 = 0x218;
+const LOADED_MODS: u32 = 0x21c;
+const MOD_NAME: u32 = 0x20;
+
+/// Whether the game's loaded files hold `name` (a plugin file name, any case); `None` while there is no data handler or
+/// it has no file yet (the data is not loaded).
+pub(crate) fn plugin_loaded(e: &Engine, name: &str) -> Option<bool> {
+    let handler = e.mem.u32(DATA_HANDLER);
+    if handler == 0 {
+        return None;
+    }
+    let count = e.mem.u32(handler + LOADED_COUNT).min(0xff);
+    if count == 0 {
+        return None;
+    }
+    Some((0..count).any(|i| {
+        let info = e.mem.u32(handler + LOADED_MODS + 4 * i);
+        info != 0
+            && e.mem
+                .cstr(info + MOD_NAME)
+                .eq_ignore_ascii_case(name.as_bytes())
+    }))
+}
+
 /// A running engine as the runner's world.
 pub struct EngineWorld<'a> {
     pub engine: &'a mut Engine,
@@ -478,6 +505,10 @@ pub struct EngineWorld<'a> {
 static TARGET_CELL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 impl World for EngineWorld<'_> {
+    fn plugin_loaded(&mut self, name: &str) -> Option<bool> {
+        plugin_loaded(self.engine, name)
+    }
+
     fn loaded_cells(&mut self) -> Option<String> {
         let e = &mut *self.engine;
         let tes = e.mem.u32(TES_SINGLETON);
@@ -782,7 +813,7 @@ impl World for EngineWorld<'_> {
         Ok(e.mem.u32(form + 0x0c))
     }
 
-    fn freeze(&mut self, hour: f32, weather: u32) {
+    fn freeze(&mut self, hour: f32, weather: u32, ai: bool) {
         let e = &mut *self.engine;
         // The clock: the hour held, the time scale 0 (the calendar's globals, value at +0x24).
         for (slot, want) in [(CALENDAR_HOUR, hour), (CALENDAR_TIME_SCALE, 0.0)] {
@@ -807,9 +838,10 @@ impl World for EngineWorld<'_> {
         if player != 0 && e.mem.u32(player + PARENT_CELL) != 0 {
             accept_position_as_good(e, player);
         }
-        // No AI processing (what `tai` toggles) and no interface (what `tm` toggles).
-        if e.mem.u8(ALL_AI_FLAG) != 0 {
-            e.mem.set_u8(ALL_AI_FLAG, 0);
+        // No AI processing (what `tai` toggles), unless the run keeps it (a bench), and no interface (what `tm` toggles).
+        let want_ai = u8::from(ai);
+        if e.mem.u8(ALL_AI_FLAG) != want_ai {
+            e.mem.set_u8(ALL_AI_FLAG, want_ai);
         }
         if e.mem.u8(MENUS_FLAG) != 0 {
             e.mem.set_u8(MENUS_FLAG, 0);
@@ -960,5 +992,41 @@ mod tests {
         assert_eq!(hex_form_id("WastelandNV"), None);
         // Editor ids that happen to be hex letters only are still names unless six digits long.
         assert_eq!(hex_form_id("Face"), None);
+    }
+
+    #[test]
+    fn a_plugin_is_loaded_when_the_data_handler_lists_it_in_any_case() {
+        let mut e = Engine::new();
+        e.map(DATA_HANDLER & !0xfff, 0x1000);
+        assert_eq!(
+            plugin_loaded(&e, "FalloutNV.esm"),
+            None,
+            "no data handler yet"
+        );
+        let handler = e.mem.alloc(0x600);
+        e.mem.set_u32(DATA_HANDLER, handler);
+        assert_eq!(
+            plugin_loaded(&e, "FalloutNV.esm"),
+            None,
+            "no file loaded yet"
+        );
+        for (i, name) in [&b"FalloutNV.esm"[..], b"OldWorldBlues.esm"]
+            .iter()
+            .enumerate()
+        {
+            let info = e.mem.alloc(0x420);
+            e.mem.write(info + MOD_NAME, name);
+            e.mem.set_u8(info + MOD_NAME + name.len() as u32, 0);
+            e.mem.set_u32(handler + LOADED_MODS + 4 * i as u32, info);
+        }
+        e.mem.set_u32(handler + LOADED_COUNT, 2);
+        assert_eq!(plugin_loaded(&e, "oldworldblues.ESM"), Some(true));
+        assert_eq!(plugin_loaded(&e, "FalloutNV.esm"), Some(true));
+        assert_eq!(plugin_loaded(&e, "HonestHearts.esm"), Some(false));
+        assert_eq!(
+            plugin_loaded(&e, "OldWorldBlues"),
+            Some(false),
+            "the whole name"
+        );
     }
 }
