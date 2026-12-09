@@ -1,0 +1,110 @@
+# Rapid stability test: the 10 load zones most likely to crash or stall a modded game (raul-trusty-toolbox#1027). The Extended test
+# is sweep-mojave.toml (80 places) and, with Tale of Two Wastelands, sweep-capital.toml (42 more); a setup counts as tested only after
+# an Extended pass. Rapid is a quick look at the worst of them, about two minutes, and does not stand in for it. Run:
+#   nv-rs-dev scene sweep --places docs/fork/scenes/sweep-rapid.toml --out /tmp/sweep --game-lock "$GAME" --label sweep-rapid
+# Every place below is an entry of sweep-mojave.toml, unchanged; the comment above it says why it is one of the ten.
+#
+# The choice is from evidence, not taste. Evidence: the owner's sweeps of 1, 7, 8 and 9 December 2026 (sweep.md, run.log, log.hitches.csv
+# and run-summary of each start; hitches placed by the time the engine sent the player to each place) and the known trouble spots of
+# the game (the Strip and Freeside, Hoover Dam, the heavily scripted add-on worlds). Places that came close and were left out: repcon
+# (a 506 ms frame, 3 hitches), blackmountain (20 hitches, but only in one pass), thefort (a 8.6 s load hitch), cottonwoodcove and
+# rockcrushingplant (12 s load hitches), searchlight (277 ms frame), gunrunner (5 hitches).
+# Revisit the list when a sweep stops in a place that is not here: that place belongs here, and the weakest one goes.
+version = 1
+
+# Why: The only place that ever failed a sweep (8 Dec: the game was lost after a frame of 2.8 s, exit status -1) and the worst in the
+#       latest full run (9 Dec): 765 hitches and 187 s of slow frames, one of them 41.9 s. The first heavy exterior after the menu.
+[[place]]
+name = "primm"
+world = "WastelandNV"
+x = -56752
+y = -52992
+z = 6424
+heading = 0
+
+# Why: Not reached within 120 s once, and 64 hitches in the latest run with a frame of 456 ms: the most hitches of any place but primm.
+[[place]]
+name = "clarkfield"
+world = "WastelandNV"
+x = 32560
+y = -48448
+z = 7432
+heading = 0
+
+# Why: Not reached within 120 s twice, with a 10 s load hitch and a frame of 369 ms: the furthest corner of the map, loaded cold.
+[[place]]
+name = "jacobstown"
+world = "WastelandNV"
+x = -108427
+y = 96470
+z = 16328
+heading = 0
+
+# Why: Not reached within 120 s three times in the sweeps so far, so the slowest of the towns to settle; a town of many scripted NPCs.
+[[place]]
+name = "novac"
+world = "WastelandNV"
+x = 22205
+y = -32624
+z = 7657
+heading = 0
+
+# Why: A load stall of 18 s in the latest run, the longest after primm's. The gate of the Strip worlds, dense with scripted NPCs, and a
+#       cell transition known to be fragile with many mods.
+[[place]]
+name = "freeside"
+world = "WastelandNV"
+x = -9670
+y = 111810
+z = 4956
+heading = 0
+
+# Why: The Strip's gate: an 8 s load hitch and a frame of 214 ms in the latest run. A crowded exterior with the heaviest NPC load of the
+#       base game.
+[[place]]
+name = "northvegassquare"
+world = "WastelandNV"
+x = -14891
+y = 114578
+z = 4984
+heading = 0
+
+# Why: The Strip itself, a world space of its own entered by a world space transition and not by walking; scripted casinos and crowds, and
+#       a known trouble spot of the game with mods. No sweep has run it yet, so it is here on what is known of the game.
+[[place]]
+name = "thestripworldnew"
+world = "TheStripWorldNew"
+x = -43
+y = 6804
+z = 1316
+heading = 0
+
+# Why: Hoover Dam: a 9.5 s load hitch, 3 hitches and a frame of 137 ms in the latest run. A large scripted exterior with the dam's
+#       interiors streaming in, and a known trouble spot of the game.
+[[place]]
+name = "vhdhooverdamstartref"
+world = "WastelandNV"
+x = 65408
+y = 20392
+z = 5041
+heading = 0
+
+# Why: Dead Money's Villa, a DLC world space with its own scripted gas, ghost people and holograms. No sweep has run it yet; here because
+#       the add-on worlds are the heaviest scripted places and stop first when a plugin of the setup clashes with them.
+[[place]]
+name = "nvdlc01villa"
+world = "NVDLC01Villa"
+x = -10432
+y = 8592
+z = 1324
+heading = 0
+
+# Why: Lonesome Road's Divide, the heaviest of the DLC world spaces (storms, marked men and the nuke silos). No sweep has run it yet; here
+#       for the same reason as the Villa.
+[[place]]
+name = "nvdlc04divideworld"
+world = "NVDLC04DivideWorld"
+x = 8674
+y = 1361
+z = 1920
+heading = 0

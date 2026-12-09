@@ -13,6 +13,9 @@ use d3d9_wgpu::scene_light::{self, Params};
 use d3d9_wgpu::sun_shadow::{self, Frame};
 use d3d9_wgpu::{Output, WgpuBackend};
 
+mod packets;
+use packets::{Gpu, Inner as _};
+
 const END: u32 = 0x0000_FFFF;
 const DEVICE: u32 = 0x1000;
 const BACK: u32 = 0x1100;
@@ -23,6 +26,8 @@ const PS: u32 = 0x1310;
 const DECL: u32 = 0x1400;
 const GROUND: u32 = 0x1500;
 const BOX: u32 = 0x1510;
+/// A buffer holding a far box's corners, then [`BOX`]'s: the box drawn from it at a stream offset.
+const OFFSET_BOX: u32 = 0x1518;
 const ARMS: u32 = 0x1520;
 /// The box of [`BOX`]'s size around its own origin (placed by its `ModelViewProj`: it moves).
 const MOVING_BOX: u32 = 0x1530;
@@ -101,7 +106,7 @@ fn floats(f: &[f32]) -> Vec<u8> {
     f.iter().flat_map(|f| f.to_le_bytes()).collect()
 }
 
-fn run(b: &mut WgpuBackend, cmd: Cmd<Data<'_>>) {
+fn run(b: &mut Gpu, cmd: Cmd<Data<'_>>) {
     b.execute(cmd);
 }
 
@@ -223,7 +228,7 @@ fn constant_table_for(version: u32) -> Vec<u32> {
     out
 }
 
-fn buffer(b: &mut WgpuBackend, handle: u32, corners: &[[f32; 3]]) {
+fn buffer(b: &mut Gpu, handle: u32, corners: &[[f32; 3]]) {
     let v: Vec<f32> = corners
         .iter()
         .flat_map(|c| [c[0], c[1], c[2], 1.0])
@@ -268,12 +273,12 @@ fn box_corners(x: f32, y: f32, half: f32, height: f32) -> Vec<[f32; 3]> {
 /// A backend with the scene's target and depth (`samples` per pixel), the casting vertex shader
 /// and a pixel shader writing `c0`, the ground and the box in vertex buffers; none without an
 /// adapter.
-fn backend(samples: u32) -> Option<WgpuBackend> {
+fn backend(samples: u32) -> Option<Gpu> {
     backend_in(samples, None)
 }
 
 /// [`backend`] keeping its pipelines and lists in `cache` (a folder), when given.
-fn backend_in(samples: u32, cache: Option<std::path::PathBuf>) -> Option<WgpuBackend> {
+fn backend_in(samples: u32, cache: Option<std::path::PathBuf>) -> Option<Gpu> {
     let mut b = WgpuBackend::new(Output::Offscreen);
     if let Some(dir) = cache {
         b = b.with_cache_dir(dir);
@@ -293,6 +298,7 @@ fn backend_in(samples: u32, cache: Option<std::path::PathBuf>) -> Option<WgpuBac
         eprintln!("no GPU adapter: the sun shadows' tests are skipped");
         return None;
     }
+    let mut b = packets::wrap(b, DEVICE);
     for (surface, is_depth, format) in [(RT, false, A8R8G8B8), (DS, true, D24S8)] {
         run(
             &mut b,
@@ -434,7 +440,7 @@ fn backend_in(samples: u32, cache: Option<std::path::PathBuf>) -> Option<WgpuBac
     Some(b)
 }
 
-fn constants(b: &mut WgpuBackend, kind: u8, start: u32, regs: &[f32]) {
+fn constants(b: &mut Gpu, kind: u8, start: u32, regs: &[f32]) {
     let bytes = floats(regs);
     run(
         b,
@@ -448,7 +454,7 @@ fn constants(b: &mut WgpuBackend, kind: u8, start: u32, regs: &[f32]) {
     );
 }
 
-fn clear(b: &mut WgpuBackend, flags: u32) {
+fn clear(b: &mut Gpu, flags: u32) {
     run(
         b,
         Cmd::Clear {
@@ -464,7 +470,7 @@ fn clear(b: &mut WgpuBackend, flags: u32) {
     );
 }
 
-fn draw(b: &mut WgpuBackend, buffer: u32, triangles: u32) {
+fn draw(b: &mut Gpu, buffer: u32, triangles: u32) {
     run(
         b,
         Cmd::SetStreamSource {
@@ -472,6 +478,29 @@ fn draw(b: &mut WgpuBackend, buffer: u32, triangles: u32) {
             stream: 0,
             buffer,
             offset: 0,
+            stride: 16,
+        },
+    );
+    run(
+        b,
+        Cmd::DrawPrimitive {
+            device: DEVICE,
+            kind: 4,
+            start: 0,
+            count: triangles,
+        },
+    );
+}
+
+/// `triangles` of `buffer` from `offset` bytes in.
+fn draw_at(b: &mut Gpu, buffer: u32, offset: u32, triangles: u32) {
+    run(
+        b,
+        Cmd::SetStreamSource {
+            device: DEVICE,
+            stream: 0,
+            buffer,
+            offset,
             stride: 16,
         },
     );
@@ -529,12 +558,12 @@ fn hook_words_at(sun: [f64; 3], shift: [f64; 3]) -> ([u32; 16], [u32; 16]) {
 
 /// The frame: the ground and the box, the hook's words when `words`, the depth-only clear, the
 /// arms; the target's pixels (B, G, R, A).
-fn frame(b: &mut WgpuBackend, words: bool) -> Vec<[u8; 4]> {
+fn frame(b: &mut Gpu, words: bool) -> Vec<[u8; 4]> {
     frame_with(b, words, None)
 }
 
 /// [`frame`] with the box drawn through `box_shaders` (vertex, pixel), the rest as [`frame`] draws it.
-fn frame_with(b: &mut WgpuBackend, words: bool, box_shaders: Option<(u32, u32)>) -> Vec<[u8; 4]> {
+fn frame_with(b: &mut Gpu, words: bool, box_shaders: Option<(u32, u32)>) -> Vec<[u8; 4]> {
     if words {
         let (view, sun) = hook_words();
         for (state, m) in [
@@ -801,7 +830,7 @@ fn lit_pixel_shader() -> Vec<u32> {
     t
 }
 
-fn present(b: &mut WgpuBackend, frame: u32) {
+fn present(b: &mut Gpu, frame: u32) {
     run(
         b,
         Cmd::Present {
@@ -819,7 +848,7 @@ fn present(b: &mut WgpuBackend, frame: u32) {
 /// Two frames of the lit scene (ambient c1 0.2, the sun's colour `sun`), each with the words the
 /// platform records (at the scene's clear: the camera and frame; at the depth-only clear: the
 /// same for the maps) when `words`; the second frame's pixels.
-fn lit_frames(b: &mut WgpuBackend, sun: f32, words: bool) -> Vec<[u8; 4]> {
+fn lit_frames(b: &mut Gpu, sun: f32, words: bool) -> Vec<[u8; 4]> {
     run(
         b,
         Cmd::SetShader {
@@ -899,6 +928,9 @@ fn lit_picture(samples: u32, on: bool, sun: f32) -> Option<Vec<[u8; 4]>> {
 struct Extra {
     /// The box standing still at (0, 150) ([`BOX`]).
     still_box: bool,
+    /// The same box drawn from [`OFFSET_BOX`] at the stream offset of its corners (a far box's
+    /// before them).
+    offset_box: bool,
     /// The moving box ([`MOVING_BOX`]) standing at (x, y).
     moving_box: Option<(f32, f32)>,
     /// A second copy of the moving box (the same buffer) standing at (x, y).
@@ -1006,7 +1038,7 @@ impl MixedIndexed {
 }
 
 /// A buffer `handle` of `bytes` (an index buffer of 16-bit indices when `index`).
-fn bytes_buffer(b: &mut WgpuBackend, handle: u32, index: bool, bytes: &[u8]) {
+fn bytes_buffer(b: &mut Gpu, handle: u32, index: bool, bytes: &[u8]) {
     run(
         b,
         Cmd::CreateBuffer {
@@ -1031,7 +1063,7 @@ fn bytes_buffer(b: &mut WgpuBackend, handle: u32, index: bool, bytes: &[u8]) {
 }
 
 /// A texture 8 texels across, 1 high, with alpha `alpha(i)` at texel i.
-fn alpha_texture(b: &mut WgpuBackend, texture: u32, alpha: impl Fn(u8) -> u8) {
+fn alpha_texture(b: &mut Gpu, texture: u32, alpha: impl Fn(u8) -> u8) {
     let levels = words(&[texture + 1]);
     run(
         b,
@@ -1060,24 +1092,17 @@ fn alpha_texture(b: &mut WgpuBackend, texture: u32, alpha: impl Fn(u8) -> u8) {
 
 /// Draws `count` triangles of `buffer` (position and texture coordinate, 24 bytes a vertex) with
 /// the cut-out shaders, `texture` and the alpha test.
-fn draw_cut(b: &mut WgpuBackend, buffer: u32, texture: u32, count: u32) {
+fn draw_cut(b: &mut Gpu, buffer: u32, texture: u32, count: u32) {
     draw_textured(b, buffer, texture, count, true);
 }
 
 /// [`draw_cut`] with the alpha test on (`test`) or off.
-fn draw_textured(b: &mut WgpuBackend, buffer: u32, texture: u32, count: u32, test: bool) {
+fn draw_textured(b: &mut Gpu, buffer: u32, texture: u32, count: u32, test: bool) {
     draw_textured_through(b, CUT_PS, buffer, texture, count, test);
 }
 
 /// [`draw_textured`] through the pixel shader `ps`.
-fn draw_textured_through(
-    b: &mut WgpuBackend,
-    ps: u32,
-    buffer: u32,
-    texture: u32,
-    count: u32,
-    test: bool,
-) {
+fn draw_textured_through(b: &mut Gpu, ps: u32, buffer: u32, texture: u32, count: u32, test: bool) {
     set_shaders(b, CUT_VS_NOW.get(), ps, CUT_DECL);
     run(
         b,
@@ -1296,12 +1321,12 @@ fn model_view_proj_scaled(s: f32) -> [[f32; 4]; 4] {
     m
 }
 
-fn set_mvp(b: &mut WgpuBackend, m: [[f32; 4]; 4]) {
+fn set_mvp(b: &mut Gpu, m: [[f32; 4]; 4]) {
     let regs: Vec<f32> = m.iter().flatten().copied().collect();
     constants(b, 0, 0, &regs);
 }
 
-fn set_shaders(b: &mut WgpuBackend, vs: u32, ps: u32, decl: u32) {
+fn set_shaders(b: &mut Gpu, vs: u32, ps: u32, decl: u32) {
     for (pixel, shader) in [(false, vs), (true, ps)] {
         run(
             b,
@@ -1321,7 +1346,7 @@ fn set_shaders(b: &mut WgpuBackend, vs: u32, ps: u32, decl: u32) {
     );
 }
 
-fn state(b: &mut WgpuBackend, state: u32, value: u32) {
+fn state(b: &mut Gpu, state: u32, value: u32) {
     run(
         b,
         Cmd::SetRenderState {
@@ -1334,7 +1359,7 @@ fn state(b: &mut WgpuBackend, state: u32, value: u32) {
 
 /// The moving box, the square after the clear and the cut-out with its shaders and checker
 /// texture, made once on a backend.
-fn extras(b: &mut WgpuBackend) {
+fn extras(b: &mut Gpu) {
     let (g0, g1, h0, h1) = (-40_000.0, 40_000.0, 0.0, 100_000.0);
     buffer(
         b,
@@ -1354,6 +1379,9 @@ fn extras(b: &mut WgpuBackend) {
         &cuboid(1500.0, 2500.0, 19_500.0, 20_500.0, 4000.0),
     );
     buffer(b, WALL, &cuboid(1400.0, 1600.0, 5000.0, 14_000.0, 1000.0));
+    let mut corners = box_corners(4000.0, 4000.0, 30.0, 60.0);
+    corners.extend(box_corners(0.0, 150.0, 30.0, 60.0));
+    buffer(b, OFFSET_BOX, &corners);
     let mut seg = cuboid(-140.0, -100.0, 80.0, 120.0, 80.0);
     seg.extend(cuboid(250.0, 290.0, 80.0, 120.0, 80.0));
     buffer(b, SEG_VB, &seg);
@@ -1705,7 +1733,7 @@ fn strip_indices() -> u32 {
 
 /// Draws `count` primitives of kind `kind` from index buffer `ib` over vertex buffer `vb` (positions,
 /// 16 bytes a vertex) from base vertex `base`.
-fn draw_indexed(b: &mut WgpuBackend, vb: u32, ib: u32, kind: u32, base: i32, count: u32) {
+fn draw_indexed(b: &mut Gpu, vb: u32, ib: u32, kind: u32, base: i32, count: u32) {
     run(
         b,
         Cmd::SetStreamSource {
@@ -1739,7 +1767,7 @@ fn draw_indexed(b: &mut WgpuBackend, vb: u32, ib: u32, kind: u32, base: i32, cou
 
 /// Draws `count` triangles of index buffer `ib` from index `start` over vertex buffer `vb`
 /// (positions, 16 bytes a vertex; [`SEG_VB`]'s 60 vertices).
-fn draw_range(b: &mut WgpuBackend, vb: u32, ib: u32, start: u32, count: u32) {
+fn draw_range(b: &mut Gpu, vb: u32, ib: u32, start: u32, count: u32) {
     run(
         b,
         Cmd::SetStreamSource {
@@ -1777,16 +1805,16 @@ const ALPHAFUNC: u32 = 25;
 
 /// Lit frames, one for each of `frames` (each with the words the platform records when `words`),
 /// the ground and what the frame's [`Extra`] says; each frame's pixels.
-fn lit_sequence(b: &mut WgpuBackend, frames: &[Extra], words: bool) -> Vec<Vec<[u8; 4]>> {
+fn lit_sequence(b: &mut Gpu, frames: &[Extra], words: bool) -> Vec<Vec<[u8; 4]>> {
     lit_sequence_with(b, frames, words, &mut |_, _| {})
 }
 
 /// [`lit_sequence`], with `after(f, b)` after frame `f` is presented.
 fn lit_sequence_with(
-    b: &mut WgpuBackend,
+    b: &mut Gpu,
     frames: &[Extra],
     words: bool,
-    after: &mut dyn FnMut(usize, &mut WgpuBackend),
+    after: &mut dyn FnMut(usize, &mut Gpu),
 ) -> Vec<Vec<[u8; 4]>> {
     extras(b);
     let words_here = hook_words();
@@ -1835,6 +1863,9 @@ fn lit_sequence_with(
         draw(b, GROUND, 2);
         if e.still_box {
             draw(b, BOX, 10);
+        }
+        if e.offset_box {
+            draw_at(b, OFFSET_BOX, 30 * 16, 10);
         }
         if e.far_ground {
             draw(b, FAR_GROUND, 2);
@@ -2748,7 +2779,7 @@ fn a_variant_whose_draw_never_comes_back_does_not_hold_the_others() {
 /// Frames of the lit scene with the world word (`sun_shadow::WORLD_STATE`) before the scene's
 /// words: `worlds[i]` the world of frame i + 1, the box drawn while `boxes[i]`; the last frame's
 /// pixels.
-fn world_frames(b: &mut WgpuBackend, worlds: &[u32], boxes: &[bool]) -> Vec<[u8; 4]> {
+fn world_frames(b: &mut Gpu, worlds: &[u32], boxes: &[bool]) -> Vec<[u8; 4]> {
     const ZWRITEENABLE: u32 = 14;
     run(
         b,
@@ -3763,7 +3794,7 @@ fn a_map_that_takes_a_new_sun_counts_its_steps_from_where_it_stood() {
     let mut before: [Option<sun_shadow::Cascade>; sun_shadow::CASCADES] =
         [None; sun_shadow::CASCADES];
     let (mut turns, mut kept, mut stepped) = (0, 0, 0);
-    let mut check = |f: usize, b: &mut WgpuBackend| {
+    let mut check = |f: usize, b: &mut Gpu| {
         let now = b.device().expect("the device").sun_cascades_drawn();
         for (k, (was, is)) in before.iter().zip(&now).enumerate() {
             let (Some(was), Some(is)) = (was, is) else {
@@ -3822,7 +3853,7 @@ fn the_far_map_takes_a_new_sun_counting_from_where_it_stood() {
     };
     let mut before: Option<sun_shadow::Cascade> = None;
     let (mut turns, mut stepped) = (0, 0);
-    let mut check = |f: usize, b: &mut WgpuBackend| {
+    let mut check = |f: usize, b: &mut Gpu| {
         let now = b.device().expect("the device").sun_far_drawn();
         if let (Some(was), Some(is)) = (before, now) {
             if was.basis != is.basis {
@@ -4250,12 +4281,12 @@ fn vs_kind(extra: u32) -> Vec<u32> {
 
 /// A backend with still casters' pipelines made ahead (the debug step on) and the kinds
 /// `VS_KIND + 1..=kinds` made; none without an adapter.
-fn ahead_backend(kinds: u32) -> Option<WgpuBackend> {
+fn ahead_backend(kinds: u32) -> Option<Gpu> {
     kinds_backend(kinds, true)
 }
 
 /// [`ahead_backend`] with still casters' pipelines made ahead or not (`ahead`).
-fn kinds_backend(kinds: u32, ahead: bool) -> Option<WgpuBackend> {
+fn kinds_backend(kinds: u32, ahead: bool) -> Option<Gpu> {
     sun_shadow::enable_debug();
     sun_shadow::casters_ahead_for_tests(Some(ahead));
     let b = backend(1);
@@ -4278,7 +4309,7 @@ fn kinds_backend(kinds: u32, ahead: bool) -> Option<WgpuBackend> {
 }
 
 /// The box's frame drawn through `VS_KIND + kind`.
-fn kind_frame(b: &mut WgpuBackend, kind: u32) -> Vec<[u8; 4]> {
+fn kind_frame(b: &mut Gpu, kind: u32) -> Vec<[u8; 4]> {
     run(
         b,
         Cmd::SetShader {
@@ -4320,7 +4351,7 @@ fn a_seventh_still_kind_casts_after_six_seen_once() {
 }
 
 /// The box's vertex and pixel shaders set to `vs` and `ps`.
-fn box_through(b: &mut WgpuBackend, vs: u32, ps: u32) {
+fn box_through(b: &mut Gpu, vs: u32, ps: u32) {
     for (pixel, shader) in [(false, vs), (true, ps)] {
         run(
             b,
@@ -4335,13 +4366,13 @@ fn box_through(b: &mut WgpuBackend, vs: u32, ps: u32) {
 
 /// The box drawn as a character's part (through `VS_KIND + kind` and a face's pixel shader, with
 /// the ribbons' texture bound to its sampler); the ground and the rest as [`frame`] draws them.
-fn character_frame(b: &mut WgpuBackend, kind: u32) -> Vec<[u8; 4]> {
+fn character_frame(b: &mut Gpu, kind: u32) -> Vec<[u8; 4]> {
     frame_with(b, true, Some((VS_KIND + kind, FACE_CUT_PS)))
 }
 
 /// A backend for [`character_frame`] (the switch off: characters' pipelines are on threads of their
 /// own whatever it says): [`kinds_backend`] with the face's shaders and the ribbons' texture made.
-fn characters_backend(kinds: u32) -> Option<WgpuBackend> {
+fn characters_backend(kinds: u32) -> Option<Gpu> {
     let mut b = kinds_backend(kinds, false)?;
     extras(&mut b);
     run(
@@ -4643,9 +4674,9 @@ fn switched_off_a_characters_ribbon_and_list_pipelines_are_made_at_once() {
 /// words the platform records for a frame with `parts` on: at the scene's clear the sun shadows'
 /// camera and frame while they are on; at the depth-only clear the new lighting's camera while
 /// either part is on, then the sun shadows' frame while they are on.
-fn parts_frame(b: &mut WgpuBackend, parts: scene_light::Parts) {
+fn parts_frame(b: &mut Gpu, parts: scene_light::Parts) {
     let (view, frame) = hook_words();
-    let set = |b: &mut WgpuBackend, state: u32, m: [u32; 16]| {
+    let set = |b: &mut Gpu, state: u32, m: [u32; 16]| {
         run(
             b,
             Cmd::SetTransform {
@@ -4679,7 +4710,7 @@ fn parts_frame(b: &mut WgpuBackend, parts: scene_light::Parts) {
 /// `n` frames of [`parts_frame`], each ended by its `Present`, with the sun shadows' variants and
 /// casters on their way waited for after each (so every start reaches the same picture); the last
 /// frame's pixels, read before its `Present`.
-fn parts_frames(b: &mut WgpuBackend, parts: scene_light::Parts, n: u32) -> Vec<[u8; 4]> {
+fn parts_frames(b: &mut Gpu, parts: scene_light::Parts, n: u32) -> Vec<[u8; 4]> {
     let mut px = Vec::new();
     for f in 0..n {
         parts_frame(b, parts);
@@ -4739,11 +4770,7 @@ impl Drop for SwitchBack {
 
 /// [`parts_frames`], with the pipelines, shader modules and textures the frames made on this
 /// thread (`d3d9_wgpu::made_here`), the test's own reads of the target left out.
-fn parts_frames_made(
-    b: &mut WgpuBackend,
-    parts: scene_light::Parts,
-    n: u32,
-) -> (Vec<[u8; 4]>, [u64; 3]) {
+fn parts_frames_made(b: &mut Gpu, parts: scene_light::Parts, n: u32) -> (Vec<[u8; 4]>, [u64; 3]) {
     use d3d9_wgpu::made_here::on_this_thread;
     let mut px = Vec::new();
     let mut made = [0u64; 3];
@@ -4772,7 +4799,7 @@ fn parts_frames_made(
 
 /// The player's switch's word for `parts`, as the platform records it right after the game's
 /// `Present` (`scene_light::SWITCH_STATE`).
-fn switch_to(b: &mut WgpuBackend, parts: scene_light::Parts) {
+fn switch_to(b: &mut Gpu, parts: scene_light::Parts) {
     run(
         b,
         Cmd::SetTransform {
@@ -4913,7 +4940,7 @@ fn switched_while_playing_each_state_is_a_fresh_starts() {
 
 /// One frame's time on the render thread (the game's commands carried out and its `Present`), and
 /// with the GPU's work for it waited for, in ms.
-fn timed_frame(b: &mut WgpuBackend, parts: scene_light::Parts, n: u32) -> (f64, f64) {
+fn timed_frame(b: &mut Gpu, parts: scene_light::Parts, n: u32) -> (f64, f64) {
     let started = std::time::Instant::now();
     parts_frame(b, parts);
     present(b, n);
@@ -4966,7 +4993,7 @@ fn a_switch_frame_costs_what_its_neighbours_cost() {
         },
     );
     let mut n = 0;
-    let mut frame = |b: &mut WgpuBackend, parts: Parts| {
+    let mut frame = |b: &mut Gpu, parts: Parts| {
         n += 1;
         timed_frame(b, parts, n)
     };
@@ -4992,7 +5019,7 @@ fn a_switch_frame_costs_what_its_neighbours_cost() {
         let switched = frame(&mut b, to);
         // Frames until the part draws (what the lighting thread and the casters' threads make
         // comes when it comes; at most 3 s), then 10 more.
-        let drawn = |b: &mut WgpuBackend| {
+        let drawn = |b: &mut Gpu| {
             let d = b.device().expect("the device");
             (!to.sun_shadows || d.sun_cascades_drawn().iter().all(Option::is_some))
                 && (!to.ambient_occlusion || d.occlusion_ran_last_frame())
@@ -5102,5 +5129,109 @@ fn a_switchable_device_reads_what_the_sun_shadows_need() {
         if !switchable {
             assert!(!clip, "not switchable, off: not asked for");
         }
+    }
+}
+
+/// The new lighting fed from packets (`measure\dx9-removal` DESIGN F, PR 1.4): the same frames
+/// sent as a native section's packets (`Cmd::Packets`, drawn from the executor's native block; the
+/// caster record's own inputs from the packet's `SunSources`; the words, clears and uploads after
+/// the packets before them, as the game side's boundary sends them) give, frame by frame and bit for
+/// bit, the pictures the commands give: the same casters (boxes standing and moving, a cut-out's
+/// alpha from sampler 0's texture, cables, ribbons and tubes read from their vertex and index
+/// buffers, two index ranges of one mesh), and shadows there are (frames that are not the ones with
+/// the sun shadows off; the maps are drawn from casters of the frames before).
+#[test]
+fn packets_cast_the_shadows_the_commands_cast() {
+    let lit = Extra {
+        still_box: true,
+        cutout: true,
+        cable: Some(0),
+        ribbon: true,
+        fence: true,
+        tubes: Some(MixedIndexed::TwoWiresAPipe),
+        strip: true,
+        ..Extra::default()
+    };
+    let frames = [
+        lit,
+        Extra {
+            moving_box: Some((-120.0, 100.0)),
+            mixed_cut: true,
+            ribbon_round: true,
+            segments: Some(true),
+            ..lit
+        },
+        Extra {
+            moving_box: Some((-90.0, 100.0)),
+            mixed_cut: true,
+            ribbon_round: true,
+            segments: Some(false),
+            tubes: Some(MixedIndexed::AWireTwoPipes),
+            after_clear: true,
+            ..lit
+        },
+        lit,
+        Extra {
+            still_box: true,
+            ..Extra::default()
+        },
+    ];
+    // Whole chunks, many draws each, as in the game (REVIEW-1276 nit 5): the two blocks drift apart
+    // by more than one draw.
+    packets::each_draw_here(false);
+    let both = packets::both_ways(|| lit_sequence_picture(1, true, &frames));
+    packets::each_draw_here(true);
+    let Some((commands, packets)) = both else {
+        return;
+    };
+    let off = lit_sequence_picture(1, false, &frames).expect("the adapter");
+    assert_eq!(commands.len(), frames.len());
+    for (f, (c, p)) in commands.iter().zip(&packets).enumerate() {
+        let differ = c.iter().zip(p).filter(|(a, b)| a != b).count();
+        assert_eq!(
+            differ, 0,
+            "frame {f}: {differ} pixels differ, commands against packets"
+        );
+    }
+    let shadowed: Vec<usize> = (0..frames.len())
+        .filter(|&f| commands[f] != off[f])
+        .collect();
+    assert!(
+        shadowed.len() >= 2,
+        "shadows only in frames {shadowed:?} (the others are the ones with the sun shadows off)"
+    );
+}
+
+/// A caster bound at a stream offset (a far box's corners before its own in the buffer) is
+/// recorded from the vertices it draws (REVIEW-1276 low 1): it casts exactly the shadow the same
+/// box drawn from offset 0 casts, through commands and through packets.
+#[test]
+fn a_caster_at_a_stream_offset_casts_what_it_draws() {
+    let frames = |offset_box: bool| {
+        [Extra {
+            still_box: !offset_box,
+            offset_box,
+            ..Extra::default()
+        }; 3]
+    };
+    for here in [false, true] {
+        packets::packets_here(Some(here));
+        let zero = lit_sequence_picture(1, true, &frames(false));
+        let moved = lit_sequence_picture(1, true, &frames(true));
+        packets::packets_here(None);
+        let (Some(zero), Some(moved)) = (zero, moved) else {
+            return;
+        };
+        let differ: usize = zero
+            .iter()
+            .zip(&moved)
+            .map(|(a, b)| a.iter().zip(b).filter(|(x, y)| x != y).count())
+            .sum();
+        assert_eq!(
+            differ, 0,
+            "pixels differ, offset against 0 (packets {here})"
+        );
+        let off = lit_sequence_picture(1, false, &frames(false)).expect("the adapter");
+        assert_ne!(zero[2], off[2], "the box casts (packets {here})");
     }
 }

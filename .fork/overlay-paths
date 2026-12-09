@@ -51,6 +51,7 @@ crates/fork-api/
 crates/fork-play/
 crates/fork-scene/
 crates/fork-scene-run/
+crates/esm/tests/bench_route_real.rs
 crates/fork-gfx/
 crates/fork-overlay/
 # The built-in JohnnyGuitar NVSE and ShowOff xNVSE (fork-only crates).
@@ -193,6 +194,5 @@ crates/engine/tests/typed_004a4020.rs
 crates/engine-typed/src/s680707dea67c970e/globals.rs
 crates/engine-typed/src/s680707dea67c970e/mod.rs
 crates/engine/tests/typed_s680707dea67c970e.rs
-crates/engine-typed/src/f009373f0/byte.rs
-crates/engine-typed/src/f009373f0/mod.rs
-crates/engine/tests/typed_009373f0.rs
+# The Havok family's plain-float precisions until the Havok translations take the x87's NaN (nv-rs#1009).
+crates/engine-typed/src/havok/plain.rs

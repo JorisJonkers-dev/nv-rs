@@ -1756,7 +1756,9 @@
      "name": "johnnyguitar"
     },
     {
-     "features": [],
+     "features": [
+      "test-support"
+     ],
      "kind": "dev",
      "name": "nvse"
     },
@@ -2063,6 +2065,14 @@
     {
      "kind": null,
      "name": "x11rb"
+    },
+    {
+     "kind": null,
+     "name": "block2"
+    },
+    {
+     "kind": null,
+     "name": "objc2"
     },
     {
      "kind": null,
