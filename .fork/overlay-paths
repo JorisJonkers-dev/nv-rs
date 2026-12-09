@@ -51,6 +51,7 @@ crates/fork-api/
 crates/fork-play/
 crates/fork-scene/
 crates/fork-scene-run/
+crates/esm/tests/bench_route_real.rs
 crates/fork-gfx/
 crates/fork-overlay/
 # The built-in JohnnyGuitar NVSE and ShowOff xNVSE (fork-only crates).
