@@ -1,7 +1,7 @@
 //! The draw family's run-wide capture mode (export E5 of the drawing thread's seam), in a test binary of its own:
 //! `capture::set_mode` is process-wide, so the typed tests that rely on the mode being off never run beside it.
 
-use engine::engine_typed::draw::capture::{self, Mode};
+use engine_typed::draw::capture::{self, Mode};
 
 /// The run-wide mode overrides `NV_DRAW_THREAD` (unset here: off), each value as set; a thread's own mode wins over
 /// it; `None` gives the variable's back.
