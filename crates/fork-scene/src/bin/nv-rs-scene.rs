@@ -406,6 +406,39 @@ fn bench(args: &[String]) -> Result<bool, String> {
     Ok(result.ok)
 }
 
+const ROUTE_BAKE_USAGE: &str = "usage: nv-rs-scene route-bake --viewer BIN --game DIR (--places FILE | --suite NAME) --out DIR [--draw] [--timeout S] [--userdata TPL] [--game-lock FILE]";
+
+/// `nv-rs-scene route-bake`: plans every place's route with the game's own pathing and writes the place file again with
+/// the points (`<out>/<name>-baked.toml`).
+fn route_bake(args: &[String]) -> Result<bool, String> {
+    let mut launcher = CappedLauncher::default();
+    let mut req = tool::RouteBakeRequest {
+        start: empty_start(),
+        suite: None,
+        draw: false,
+    };
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--suite" => req.suite = Some(it.next().cloned().ok_or("--suite needs a value")?),
+            "--draw" => req.draw = true,
+            other => {
+                if !take_common(other, &mut it, &mut req.start, &mut launcher)? {
+                    return Err(format!("unknown flag {other}\n{ROUTE_BAKE_USAGE}"));
+                }
+            }
+        }
+    }
+    if req.suite.is_some() && req.start.places.as_os_str().is_empty() {
+        // The suite's file is written to the out folder; `complete` only needs a path.
+        req.start.places = PathBuf::from("suite");
+    }
+    complete(&req.start, ROUTE_BAKE_USAGE)?;
+    let result = tool::route_bake(&req, &launcher, &say)?;
+    print!("{}", result.summary());
+    Ok(result.ok)
+}
+
 /// `nv-rs-scene guard status | clear-halt`: the halt file the memory guard writes when it stops a run.
 fn guard_command(args: &[String]) -> Result<bool, String> {
     let file = fork_scene::guard::halt_path();
@@ -671,7 +704,7 @@ fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     if matches!(
         args.first().map(String::as_str),
-        Some("run" | "soak" | "bench" | "sweep" | "matrix")
+        Some("run" | "soak" | "bench" | "sweep" | "matrix" | "route-bake")
     ) {
         let cwd = std::env::current_dir().unwrap_or_default();
         match expand_args(&args[1..], &cwd) {
@@ -690,6 +723,7 @@ fn main() -> ExitCode {
         Some("bench") => bench(&args[1..]),
         Some("sweep") => sweep(&args[1..]),
         Some("bench-compare") => bench_compare(&args[1..]),
+        Some("route-bake") => route_bake(&args[1..]),
         Some("guard") => guard_command(&args[1..]),
         Some("matrix") => matrix_command(&args[1..]),
         Some("smoke-report") => smoke_report(&args[1..]),
@@ -1113,6 +1147,13 @@ mod tests {
             .contains("--lock"));
         assert!(soak(&s(&["--bogus"])).is_err());
         assert!(soak(&s(&["--frames", "5"])).is_err());
+        // route-bake: the same start flags, a suite or a place file, and the out folder.
+        assert!(route_bake(&s(&["--suite", "route"]))
+            .unwrap_err()
+            .contains("usage: nv-rs-scene route-bake"));
+        assert!(route_bake(&s(&["--bogus"]))
+            .unwrap_err()
+            .contains("unknown flag --bogus"));
         std::fs::remove_dir_all(&t).unwrap();
     }
 

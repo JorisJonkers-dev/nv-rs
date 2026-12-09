@@ -3,9 +3,10 @@
 //! (`0093cce0`), the function fast travel and `moveto` end in, which cancels pending exterior
 //! loads, loads or creates the cell, and places the player on its land. No console text.
 
-use crate::{Screen, Standing, Target, World};
+use crate::{PathAnswer, Screen, Standing, Target, World};
 use engine_core::prelude::*;
 use fork_scene::Place;
+use fork_scene::RouteEnd;
 
 /// `PlayerCharacter` (the pointer).
 const PLAYER: u32 = 0x011d_ea3c;
@@ -495,6 +496,208 @@ pub(crate) fn plugin_loaded(e: &Engine, name: &str) -> Option<bool> {
     }))
 }
 
+/// The names of the game's loaded files in load order; `None` while there is no data handler or no file yet.
+pub(crate) fn load_order(e: &Engine) -> Option<Vec<String>> {
+    let handler = e.mem.u32(DATA_HANDLER);
+    if handler == 0 {
+        return None;
+    }
+    let count = e.mem.u32(handler + LOADED_COUNT).min(0xff);
+    if count == 0 {
+        return None;
+    }
+    Some(
+        (0..count)
+            .filter_map(|i| {
+                let info = e.mem.u32(handler + LOADED_MODS + 4 * i);
+                (info != 0)
+                    .then(|| String::from_utf8_lossy(&e.mem.cstr(info + MOD_NAME)).into_owned())
+            })
+            .collect(),
+    )
+}
+
+// The game's own pathing, as an NPC's travel asks it (`HighProcess::ProcessTravel` builds its request with
+// `Actor::BuildRequest`, `008b3880`, which is `009dbc90` for the actor; the path manager's synchronous branch,
+// `PathManager::BuildPath` `006eb9d0` without its asynchronous gates, solves it with `006d0900`).
+/// `PathingRequest::PathingRequest` (Xbox PDB, `006e2420`, thiscall): a base request (0xb0 bytes).
+const PATHING_REQUEST_CONSTRUCT: u32 = 0x006e_2420;
+const PATHING_REQUEST_SIZE: u32 = 0xb0;
+/// The request's destructor body (`006e2620`).
+const PATHING_REQUEST_DESTRUCT: u32 = 0x006e_2620;
+/// `009dbc90` (cdecl: actor, request, position, cell, world space, target radius, avoid nodes): the request filled for
+/// an actor: its origin the actor's location, the destination from the position, cell and world space, the target
+/// radius (the default one for 0), the actor's door, swim and fly abilities.
+const ACTOR_FILL_REQUEST: u32 = 0x009d_bc90;
+/// The request's `Origin` location (`PathingRequest` +0x0c, Xbox PDB).
+const REQUEST_ORIGIN: u32 = 0x0c;
+/// `PathingLocation::PathingLocation(const NiPoint3&, TESObjectCELL*, TESWorldSpace*)` (Xbox PDB, `006dcee0`), its
+/// assignment (`006dcce0`) and destructor (`004ff7e0`).
+const PATHING_LOCATION_AT: u32 = 0x006d_cee0;
+const PATHING_LOCATION_ASSIGN: u32 = 0x006d_cce0;
+const PATHING_LOCATION_DESTRUCT: u32 = 0x004f_f7e0;
+const PATHING_LOCATION_SIZE: u32 = 0x28;
+/// `PathingSolution` (Xbox PDB; 0x44 bytes on PC): its constructor (`006e7650`) and destructor body (`006e7720`).
+const PATHING_SOLUTION_CONSTRUCT: u32 = 0x006e_7650;
+const PATHING_SOLUTION_DESTRUCT: u32 = 0x006e_7720;
+const PATHING_SOLUTION_SIZE: u32 = 0x44;
+/// The solution's `VirtualPathingNodes` (+0x08) and `CurrentPathingNodes` (+0x20) arrays (`BSSimpleArray`: the buffer at
+/// +4, the count at +8), `iLastLoadedVirtualNodeIndex` (+0x1c) and `bIncompletePath` (+0x40).
+const SOLUTION_VIRTUAL_NODES: u32 = 0x08;
+const SOLUTION_CURRENT_NODES: u32 = 0x20;
+const SOLUTION_LAST_LOADED: u32 = 0x1c;
+const SOLUTION_INCOMPLETE: u32 = 0x40;
+const ARRAY_BUFFER: u32 = 4;
+const ARRAY_COUNT: u32 = 8;
+/// A `PathingNode` (Xbox PDB, 0x3c bytes): its `Location` (a `PathingLocation`) at +4, whose point is at +4 of it.
+const PATHING_NODE_SIZE: u32 = 0x3c;
+const PATHING_NODE_POINT: u32 = 0x08;
+/// The pathing solver (`006d0900`, cdecl: request, solution): whether a path was found.
+const PATHFIND_SOLVE: u32 = 0x006d_0900;
+
+/// Debug lines: the line object (`004b3890`, cdecl: second point, colour, first point, colour, 1), the colour
+/// `CalcLowPathToPoint` draws with (`011a9c30`, four floats) and `TES::AddTempDebugObject` (Xbox PDB, `00458e20`,
+/// thiscall on the `TES`: object, seconds).
+const DEBUG_LINE_OBJECT: u32 = 0x004b_3890;
+const DEBUG_LINE_COLOR: u32 = 0x011a_9c30;
+const ADD_TEMP_DEBUG_OBJECT: u32 = 0x0045_8e20;
+/// Seconds a route's lines stay (a soak at a place is shorter), and the units they are drawn above the path.
+const ROUTE_DRAW_SECONDS: f32 = 600.0;
+const ROUTE_DRAW_RAISE: f32 = 16.0;
+/// `ToggleNavMesh 2`: the navmesh drawn as the transparent overlay.
+const NAV_MESH_TRANSPARENT: u32 = 2;
+
+/// A route's end as a position in the world space `world`: a reference's position, or where a door leads.
+fn route_end(e: &mut Engine, end: &RouteEnd, world: u32) -> Result<[f64; 3], String> {
+    match end {
+        RouteEnd::Point(p) => Ok(*p),
+        RouteEnd::Ref(name) => {
+            let found = find_ref(e, name)?;
+            if found.world != 0 && found.world != world {
+                return Err(format!("`{name}` is in another world space"));
+            }
+            Ok(found.pos)
+        }
+        RouteEnd::Door(name) => {
+            let door = find_ref(e, name)?;
+            let data = e.call(REFERENCE_GET_TELEPORT_DATA, &args![door.form]).u32();
+            if data == 0 {
+                return Err(format!("`{name}` is not a door that leads anywhere"));
+            }
+            if e.call(TELEPORT_GET_WORLD_SPACE, &args![data]).u32() != world {
+                return Err(format!("`{name}` leads out of the route's world space"));
+            }
+            let at = |o: u32| f64::from(e.mem.f32(data + o));
+            Ok([at(4), at(8), at(12)])
+        }
+    }
+}
+
+/// Writes `p` as an `NiPoint3` at a new block of the game's memory.
+fn new_point(e: &mut Engine, p: [f64; 3]) -> u32 {
+    let at = e.mem.alloc(12);
+    for (i, v) in p.iter().enumerate() {
+        e.mem.set_f32(at + 4 * i as u32, *v as f32);
+    }
+    at
+}
+
+/// Asks the game's pathing for the player's path from `from` (`None`: where the player stands) to `to`, in the world
+/// space `world` (the player's), as an NPC's travel does, and reads the solution's nodes.
+fn find_path(
+    e: &mut Engine,
+    route_world: &str,
+    from: Option<&RouteEnd>,
+    to: &RouteEnd,
+) -> PathAnswer {
+    let player = e.global::<u32>(PLAYER);
+    let cell = if player == 0 {
+        0
+    } else {
+        e.mem.u32(player + PARENT_CELL)
+    };
+    if cell == 0 {
+        return PathAnswer::NotYet("the player is in no cell yet".into());
+    }
+    let world = e.mem.u32(cell + CELL_WORLD_SPACE);
+    if world == 0 {
+        return PathAnswer::NoPath(
+            "the player is in an interior: a route is walked in a world space".into(),
+        );
+    }
+    let name = e.vcall(world, GET_EDITOR_ID, &[]).u32();
+    let name = String::from_utf8_lossy(&e.mem.cstr(name)).into_owned();
+    if !name.eq_ignore_ascii_case(route_world) {
+        return PathAnswer::NoPath(format!(
+            "the player is in {name}, the route is in {route_world}"
+        ));
+    }
+    let to_at = match route_end(e, to, world) {
+        Ok(p) => p,
+        Err(why) => return PathAnswer::NoPath(why),
+    };
+    let from_at = match from.map(|f| route_end(e, f, world)).transpose() {
+        Ok(p) => p,
+        Err(why) => return PathAnswer::NoPath(why),
+    };
+    let request = e.mem.alloc(PATHING_REQUEST_SIZE);
+    e.call(PATHING_REQUEST_CONSTRUCT, &args![request]);
+    let target = new_point(e, to_at);
+    e.call(
+        ACTOR_FILL_REQUEST,
+        &args![player, request, target, 0u32, world, 0.0f32, 0u32],
+    );
+    if let Some(p) = from_at {
+        // A leg from a waypoint: the origin is that point instead of the player.
+        let start = new_point(e, p);
+        let location = e.mem.alloc(PATHING_LOCATION_SIZE);
+        e.call(PATHING_LOCATION_AT, &args![location, start, 0u32, world]);
+        e.call(
+            PATHING_LOCATION_ASSIGN,
+            &args![request + REQUEST_ORIGIN, location],
+        );
+        e.call(PATHING_LOCATION_DESTRUCT, &args![location]);
+        e.mem.free(location);
+        e.mem.free(start);
+    }
+    let solution = e.mem.alloc(PATHING_SOLUTION_SIZE);
+    e.call(PATHING_SOLUTION_CONSTRUCT, &args![solution]);
+    let found = e.call(PATHFIND_SOLVE, &args![request, solution]).bool();
+    let nodes = e.mem.u32(solution + SOLUTION_CURRENT_NODES + ARRAY_BUFFER);
+    let count = e
+        .mem
+        .u32(solution + SOLUTION_CURRENT_NODES + ARRAY_COUNT)
+        .min(0x1_0000);
+    let points: Vec<[f64; 3]> = (0..count)
+        .map(|i| {
+            let at = nodes + PATHING_NODE_SIZE * i + PATHING_NODE_POINT;
+            [0, 4, 8].map(|o| f64::from(e.mem.f32(at + o)))
+        })
+        .collect();
+    let virtual_count = e.mem.u32(solution + SOLUTION_VIRTUAL_NODES + ARRAY_COUNT);
+    let last_loaded = e.mem.u32(solution + SOLUTION_LAST_LOADED) as i32;
+    let incomplete = e.mem.u8(solution + SOLUTION_INCOMPLETE) != 0;
+    e.call(PATHING_SOLUTION_DESTRUCT, &args![solution]);
+    e.mem.free(solution);
+    e.call(PATHING_REQUEST_DESTRUCT, &args![request]);
+    e.mem.free(request);
+    e.mem.free(target);
+    let leg = format!(
+        "{} to {}",
+        from.map_or("where the player stands".to_string(), RouteEnd::describe),
+        to.describe()
+    );
+    if !found {
+        return PathAnswer::NoPath(format!("the game's pathing found no path from {leg}"));
+    }
+    if incomplete || (virtual_count > 0 && last_loaded + 1 < virtual_count as i32) {
+        return PathAnswer::NotYet(format!(
+            "the path from {leg} runs past the loaded navmesh ({count} nodes, virtual nodes loaded to {last_loaded} of {virtual_count})"
+        ));
+    }
+    PathAnswer::Found(points)
+}
+
 /// A running engine as the runner's world.
 pub struct EngineWorld<'a> {
     pub engine: &'a mut Engine,
@@ -923,6 +1126,42 @@ impl World for EngineWorld<'_> {
         d3d9_wgpu::shot::ask(path.to_path_buf());
     }
 
+    fn load_order(&mut self) -> Option<Vec<String>> {
+        load_order(self.engine)
+    }
+
+    fn find_path(&mut self, world: &str, from: Option<&RouteEnd>, to: &RouteEnd) -> PathAnswer {
+        find_path(self.engine, world, from, to)
+    }
+
+    fn draw_route(&mut self, points: &[[f64; 3]]) {
+        let e = &mut *self.engine;
+        engine::units::fallout_shared::tesscriptfunctions_p2::toggle_nav_mesh(
+            e,
+            NAV_MESH_TRANSPARENT,
+        );
+        let tes = e.global::<u32>(TES_SINGLETON);
+        if tes == 0 {
+            return;
+        }
+        for pair in points.windows(2) {
+            let raised = |p: [f64; 3]| [p[0], p[1], p[2] + f64::from(ROUTE_DRAW_RAISE)];
+            let a = new_point(e, raised(pair[0]));
+            let b = new_point(e, raised(pair[1]));
+            let line = e
+                .call(
+                    DEBUG_LINE_OBJECT,
+                    &args![b, DEBUG_LINE_COLOR, a, DEBUG_LINE_COLOR, 1u32],
+                )
+                .u32();
+            if line != 0 {
+                e.call(ADD_TEMP_DEBUG_OBJECT, &args![tes, line, ROUTE_DRAW_SECONDS]);
+            }
+            e.mem.free(a);
+            e.mem.free(b);
+        }
+    }
+
     fn player(&self) -> Option<Standing> {
         let e = &*self.engine;
         let player = e.mem.u32(PLAYER);
@@ -1027,6 +1266,210 @@ mod tests {
             plugin_loaded(&e, "OldWorldBlues"),
             Some(false),
             "the whole name"
+        );
+    }
+
+    /// A bare engine with the player in a cell of the world space `WorldA`, and doubles for the game's pathing: the
+    /// solver answers `solve` (found, nodes, incomplete) and every call is recorded.
+    struct Pathing {
+        e: Engine,
+        calls: Calls,
+    }
+
+    /// The calls a double saw: the address and the arguments.
+    type Calls = std::rc::Rc<std::cell::RefCell<Vec<(u32, Vec<u32>)>>>;
+
+    fn pathing(found: bool, nodes: Vec<[f32; 3]>, incomplete: bool) -> Pathing {
+        let mut e = Engine::new();
+        e.map(PLAYER & !0xfff, 0x1000);
+        let player = e.mem.alloc(0x100);
+        e.mem.set_u32(PLAYER, player);
+        let cell = e.mem.alloc(0x100);
+        e.mem.set_u32(player + PARENT_CELL, cell);
+        let world = e.mem.alloc(0x40);
+        e.mem.set_u32(cell + CELL_WORLD_SPACE, world);
+        let vtable = e.mem.alloc(0x200);
+        e.mem.set_u32(world, vtable);
+        const EDITOR_ID_FN: u32 = 0x00ff_0010;
+        e.mem.set_u32(vtable + GET_EDITOR_ID, EDITOR_ID_FN);
+        let name = e.mem.alloc(16);
+        e.mem.write(name, b"WorldA\0");
+        e.register_double(EDITOR_ID_FN, move |_, _| Ret {
+            eax: name,
+            ..Ret::default()
+        });
+        let calls = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        for addr in [
+            PATHING_REQUEST_CONSTRUCT,
+            PATHING_REQUEST_DESTRUCT,
+            ACTOR_FILL_REQUEST,
+            PATHING_LOCATION_AT,
+            PATHING_LOCATION_ASSIGN,
+            PATHING_LOCATION_DESTRUCT,
+            PATHING_SOLUTION_CONSTRUCT,
+            PATHING_SOLUTION_DESTRUCT,
+        ] {
+            let calls = calls.clone();
+            e.register_double(addr, move |e, a| {
+                // The points the request is filled from are read now, while they exist.
+                let mut words = a.to_vec();
+                if addr == ACTOR_FILL_REQUEST || addr == PATHING_LOCATION_AT {
+                    let p = a[if addr == ACTOR_FILL_REQUEST { 2 } else { 1 }];
+                    words.extend([0, 4, 8].map(|o| e.mem.u32(p + o)));
+                }
+                calls.borrow_mut().push((addr, words));
+                Ret::default()
+            });
+        }
+        let solved = calls.clone();
+        e.register_double(PATHFIND_SOLVE, move |e, a| {
+            solved.borrow_mut().push((PATHFIND_SOLVE, a.to_vec()));
+            let solution = a[1];
+            let buffer = e.mem.alloc(PATHING_NODE_SIZE * nodes.len() as u32 + 4);
+            for (i, p) in nodes.iter().enumerate() {
+                for (k, v) in p.iter().enumerate() {
+                    e.mem.set_f32(
+                        buffer + PATHING_NODE_SIZE * i as u32 + PATHING_NODE_POINT + 4 * k as u32,
+                        *v,
+                    );
+                }
+            }
+            e.mem
+                .set_u32(solution + SOLUTION_CURRENT_NODES + ARRAY_BUFFER, buffer);
+            e.mem.set_u32(
+                solution + SOLUTION_CURRENT_NODES + ARRAY_COUNT,
+                nodes.len() as u32,
+            );
+            e.mem
+                .set_u32(solution + SOLUTION_VIRTUAL_NODES + ARRAY_COUNT, 2);
+            e.mem.set_u32(solution + SOLUTION_LAST_LOADED, 1);
+            e.mem
+                .set_u8(solution + SOLUTION_INCOMPLETE, u8::from(incomplete));
+            Ret {
+                eax: u32::from(found),
+                ..Ret::default()
+            }
+        });
+        Pathing { e, calls }
+    }
+
+    fn bits(p: [f32; 3]) -> [u32; 3] {
+        p.map(f32::to_bits)
+    }
+
+    #[test]
+    fn a_leg_is_planned_the_way_an_npc_asks_and_its_nodes_are_read_from_the_solution() {
+        let mut p = pathing(
+            true,
+            vec![[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.5]],
+            false,
+        );
+        let answer = find_path(
+            &mut p.e,
+            "worlda",
+            None,
+            &RouteEnd::Point([10.0, 20.0, 30.0]),
+        );
+        assert_eq!(
+            answer,
+            PathAnswer::Found(vec![[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.5]])
+        );
+        let calls = p.calls.borrow();
+        let order: Vec<u32> = calls.iter().map(|c| c.0).collect();
+        assert_eq!(
+            order,
+            [
+                PATHING_REQUEST_CONSTRUCT,
+                ACTOR_FILL_REQUEST,
+                PATHING_SOLUTION_CONSTRUCT,
+                PATHFIND_SOLVE,
+                PATHING_SOLUTION_DESTRUCT,
+                PATHING_REQUEST_DESTRUCT
+            ],
+            "no origin of its own: the player's"
+        );
+        let player = p.e.mem.u32(PLAYER);
+        let fill = &calls[1].1;
+        assert_eq!(fill[0], player, "the request is the player's");
+        assert_eq!(fill[3], 0, "no cell: an exterior position");
+        assert_eq!(
+            &fill[7..10],
+            &bits([10.0, 20.0, 30.0]),
+            "to the route's end"
+        );
+        assert_eq!(fill[5], 0.0f32.to_bits(), "the default target radius");
+        assert_eq!(calls[3].1[0], calls[0].1[0], "the request is solved");
+    }
+
+    #[test]
+    fn a_leg_from_a_waypoint_takes_it_as_the_origin() {
+        let mut p = pathing(true, vec![[0.0; 3], [1.0, 0.0, 0.0]], false);
+        let from = RouteEnd::Point([5.0, 6.0, 7.0]);
+        assert!(matches!(
+            find_path(&mut p.e, "WorldA", Some(&from), &RouteEnd::Point([0.0; 3])),
+            PathAnswer::Found(_)
+        ));
+        let calls = p.calls.borrow();
+        let at = calls.iter().find(|c| c.0 == PATHING_LOCATION_AT).unwrap();
+        assert_eq!(&at.1[4..7], &bits([5.0, 6.0, 7.0]));
+        let assign = calls
+            .iter()
+            .find(|c| c.0 == PATHING_LOCATION_ASSIGN)
+            .unwrap();
+        assert_eq!(
+            assign.1[0],
+            calls[0].1[0] + REQUEST_ORIGIN,
+            "into the request's origin"
+        );
+        assert_eq!(assign.1[1], at.1[0]);
+    }
+
+    #[test]
+    fn no_path_an_incomplete_path_and_another_world_are_told_apart() {
+        let mut p = pathing(false, vec![], false);
+        assert!(matches!(
+            find_path(&mut p.e, "WorldA", None, &RouteEnd::Point([0.0; 3])),
+            PathAnswer::NoPath(why) if why.contains("found no path")
+        ));
+        let mut p = pathing(true, vec![[0.0; 3], [1.0; 3]], true);
+        assert!(matches!(
+            find_path(&mut p.e, "WorldA", None, &RouteEnd::Point([0.0; 3])),
+            PathAnswer::NotYet(why) if why.contains("loaded navmesh")
+        ));
+        let mut p = pathing(true, vec![[0.0; 3], [1.0; 3]], false);
+        assert!(matches!(
+            find_path(&mut p.e, "WorldB", None, &RouteEnd::Point([0.0; 3])),
+            PathAnswer::NoPath(why) if why.contains("in WorldA, the route is in WorldB")
+        ));
+        assert!(p.calls.borrow().is_empty(), "nothing asked of the pathing");
+        let player = p.e.mem.u32(PLAYER);
+        p.e.mem.set_u32(player + PARENT_CELL, 0);
+        assert!(matches!(
+            find_path(&mut p.e, "WorldA", None, &RouteEnd::Point([0.0; 3])),
+            PathAnswer::NotYet(_)
+        ));
+    }
+
+    #[test]
+    fn the_load_order_is_the_loaded_files_names_in_order() {
+        let mut e = Engine::new();
+        e.map(DATA_HANDLER & !0xfff, 0x1000);
+        assert_eq!(load_order(&e), None);
+        let handler = e.mem.alloc(0x600);
+        e.mem.set_u32(DATA_HANDLER, handler);
+        for (i, name) in [&b"FalloutNV.esm"[..], b"DeadMoney.esm"].iter().enumerate() {
+            let info = e.mem.alloc(0x420);
+            e.mem.write(info + MOD_NAME, name);
+            e.mem.set_u8(info + MOD_NAME + name.len() as u32, 0);
+            e.mem.set_u32(handler + LOADED_MODS + 4 * i as u32, info);
+        }
+        e.mem.set_u32(handler + LOADED_COUNT, 2);
+        assert_eq!(
+            load_order(&e),
+            Some(vec![
+                "FalloutNV.esm".to_string(),
+                "DeadMoney.esm".to_string()
+            ])
         );
     }
 }

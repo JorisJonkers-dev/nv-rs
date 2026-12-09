@@ -21,6 +21,9 @@
 //! | `NV_SCENE_LIVE` | a file the run keeps overwriting, about once a second, with the place it is at and the frame rate of its last frames (`place<TAB>fps`, see [`live_line`]); a window that shows a benchmark's progress reads it |
 //! | `NV_SCENE_FREEZE` | `0` leaves the world alone (time, weather, AI, interface) |
 //! | `NV_SCENE_AI` | `1` (a bench): the frozen world keeps its AI running, so the people and creatures are processed as well as drawn; the hour, the weather and the interface stay held |
+//! | `NV_SCENE_ROUTES` | a file the run writes the route of each place to as it walks it (or finds no path), for a map of the walk (see [`crate::routes::routes_json`]) |
+//! | `NV_SCENE_ROUTE_BAKE` | `1`: plan every place's route again with the game's pathing, whatever the place file holds, and move on without a soak (the `route-bake` tool) |
+//! | `NV_SCENE_ROUTE_DRAW` | `1` (a debug aid): show the navmesh (`ToggleNavMesh`) and draw the route as temporary debug lines; ignored on the real clock (`NV_SCENE_REALTIME=1`, a bench's timed run) |
 
 use crate::places::{Place, PlaceFile};
 use std::path::PathBuf;
@@ -43,6 +46,10 @@ pub const SOAK_WARMUP: &str = "NV_SCENE_SOAK_WARMUP";
 pub const SOAK_PASSES: &str = "NV_SCENE_SOAK_PASSES";
 pub const LOOK: &str = "NV_SCENE_LOOK";
 pub const CAPTURE_FRAMES: &str = "NV_SCENE_CAPTURE_FRAMES";
+pub const ROUTES: &str = "NV_SCENE_ROUTES";
+pub const ROUTE_BAKE: &str = "NV_SCENE_ROUTE_BAKE";
+pub const ROUTE_DRAW: &str = "NV_SCENE_ROUTE_DRAW";
+pub const REALTIME: &str = "NV_SCENE_REALTIME";
 
 /// A scene run: which places, where the pictures go, and the ready condition's numbers.
 #[derive(Clone, Debug, PartialEq)]
@@ -75,6 +82,14 @@ pub struct Request {
     pub skip_intro: bool,
     /// The file the place and the current frame rate are written to (`NV_SCENE_LIVE`).
     pub live: Option<PathBuf>,
+    /// The file the walked routes are written to (`NV_SCENE_ROUTES`).
+    pub routes: Option<PathBuf>,
+    /// Plan every route again and do not soak (`NV_SCENE_ROUTE_BAKE=1`).
+    pub route_bake: bool,
+    /// Show the navmesh and draw each route (`NV_SCENE_ROUTE_DRAW=1`), when the run is not on the real clock.
+    pub draw_route: bool,
+    /// The run keeps the real clock (`NV_SCENE_REALTIME=1`, a bench's timed run).
+    pub realtime: bool,
 }
 
 /// The live line for `place`: its name, a tab and the frame rate of the frames in `recent_ms` (frame times in
@@ -214,6 +229,13 @@ impl Request {
                 .map(PathBuf::from),
             hide_actors: var(ACTORS).as_deref().map(str::trim) != Some("1"),
             ai: var(AI).as_deref().map(str::trim) == Some("1"),
+            routes: var(ROUTES)
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from),
+            route_bake: var(ROUTE_BAKE).as_deref().map(str::trim) == Some("1"),
+            draw_route: var(ROUTE_DRAW).as_deref().map(str::trim) == Some("1"),
+            realtime: var(REALTIME).as_deref().map(str::trim) == Some("1"),
         }))
     }
 
@@ -386,6 +408,28 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(bench.look && bench.look_each_pass);
+    }
+
+    #[test]
+    fn the_routes_file_the_bake_and_the_drawing_are_read() {
+        let d = tmp("routes");
+        let f = file(&d);
+        let r = with(&[(FILE, f.clone())]).unwrap().unwrap();
+        assert_eq!(
+            (r.routes.clone(), r.route_bake, r.draw_route, r.realtime),
+            (None, false, false, false)
+        );
+        let r = with(&[
+            (FILE, f),
+            (ROUTES, "/x/routes.json".into()),
+            (ROUTE_BAKE, "1".into()),
+            (ROUTE_DRAW, "1".into()),
+            (REALTIME, "1".into()),
+        ])
+        .unwrap()
+        .unwrap();
+        assert_eq!(r.routes, Some(PathBuf::from("/x/routes.json")));
+        assert!(r.route_bake && r.draw_route && r.realtime);
     }
 
     #[test]

@@ -762,9 +762,15 @@ pub fn script_help_function(e: &mut Engine, a: ScriptArgs) -> bool {
 /// grid around it (exterior, `uGridsToLoad` cells wide) are added before
 /// drawing is switched on.
 pub fn script_toggle_nav_mesh_function(e: &mut Engine, a: ScriptArgs) -> bool {
-    let Some([mut mode]) = parse_into(e, a, [4]) else {
+    let Some([mode]) = parse_into(e, a, [4]) else {
         return false;
     };
+    toggle_nav_mesh(e, mode)
+}
+
+/// The body of [`script_toggle_nav_mesh_function`] after its argument is parsed: `ToggleNavMesh <mode>` without a
+/// script (the fork's scene runner shows the navmesh under a route this way, `NV_SCENE_ROUTE_DRAW`).
+pub fn toggle_nav_mesh(e: &mut Engine, mut mode: u32) -> bool {
     if mode > 6 {
         mode = 4;
     }
