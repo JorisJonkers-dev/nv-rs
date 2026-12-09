@@ -63,6 +63,10 @@ pub trait World {
     fn move_player(&mut self, _pos: [f64; 3]) -> Result<(), String> {
         Err("this world cannot move the player".into())
     }
+    /// Turns the player to face `heading` degrees (the console's `setangle Z`), where it stands.
+    fn turn_player(&mut self, _heading: f64) -> Result<(), String> {
+        Err("this world cannot turn the player".into())
+    }
     /// Sets the whole-number game setting `name`; `Ok(false)` while the settings do not exist yet, an error for a name or
     /// type it does not know.
     fn set_int_setting(&mut self, _name: &str, _value: i32) -> Result<bool, String> {
@@ -203,6 +207,25 @@ fn frame_stats(ms: &mut [f64]) -> (f64, f64, f64) {
     (avg, p99, ms[ms.len() - 1])
 }
 
+/// One frame of a look: the heading, and the position while walking.
+fn look_frame(w: &mut dyn World, heading: f64, at: [f64; 3], what: &str) -> Result<(), String> {
+    w.turn_player(heading)?;
+    if what == "walking" {
+        w.move_player(at)?;
+    }
+    Ok(())
+}
+
+/// Frames of `sorted` (frame times in ms, sorted) that are hitches: at least 8 ms and at least twice the median frame,
+/// the rule of the engine's hitch log.
+fn hitch_frames(sorted: &[f64]) -> usize {
+    let Some(median) = sorted.get(sorted.len() / 2) else {
+        return 0;
+    };
+    let floor = (median * 2.0).max(8.0);
+    sorted.iter().filter(|m| **m >= floor).count()
+}
+
 /// Visits the request's places in order.
 pub struct Runner {
     request: Request,
@@ -231,6 +254,8 @@ pub struct Runner {
     place_frames: u64,
     /// Frames in a row the soak has not been on the play screen.
     away: u32,
+    /// What a look is doing now (`turning`, `walking`), to log it when it changes.
+    look_did: &'static str,
     /// When the live file (`NV_SCENE_LIVE`) was last written.
     live_at: Option<std::time::Instant>,
     tick: u64,
@@ -258,6 +283,7 @@ impl Runner {
             target: [0.0; 3],
             ms: Vec::new(),
             away: 0,
+            look_did: "",
             live_at: None,
             place_frames: 0,
             vanity_off: false,
@@ -659,7 +685,21 @@ impl Runner {
                     return Step::Continue;
                 }
                 self.away = 0;
-                if !place.path.is_empty() {
+                if self.request.look && place.path.is_empty() && place.camera.is_none() {
+                    // A look: the player turns once around, then takes a few steps (the engine's stability test).
+                    let total = self.request.soak_warmup
+                        + self.request.soak_frames.unwrap_or(1) * self.request.soak_passes;
+                    let (heading, at, what) =
+                        fork_scene::look_pose(total - left, total, place.heading, pos);
+                    if what != self.look_did {
+                        self.look_did = what;
+                        fork_log::info!(target: "scene", "scene: place {}: {what}", place.name);
+                    }
+                    let moved = look_frame(w, heading, at, what);
+                    if let Err(e) = moved {
+                        return Step::Failed(format!("scene: place {}: {e}", place.name));
+                    }
+                } else if !place.path.is_empty() {
                     // A walking bench: this frame's step along the path.
                     let total = self.request.soak_warmup
                         + self.request.soak_frames.unwrap_or(1) * self.request.soak_passes;
@@ -715,7 +755,8 @@ impl Runner {
                 let low01 = 1000.0
                     / (self.ms[n - worst01..].iter().sum::<f64>() / worst01 as f64).max(1e-9);
                 let p50 = self.ms[n / 2];
-                fork_log::info!(target: "scene", "scene: soak {} frames {} avg_ms {:.3} p99_ms {:.2} max_ms {:.2} low1_fps {:.1} passes {} spread_pct {:.2} p50_ms {:.3} low01_fps {:.1}", place.name, n, median, st.1, st.2, low1, passes.len(), spread, p50, low01);
+                let hitches = hitch_frames(&self.ms);
+                fork_log::info!(target: "scene", "scene: soak {} frames {} avg_ms {:.3} p99_ms {:.2} max_ms {:.2} low1_fps {:.1} passes {} spread_pct {:.2} p50_ms {:.3} low01_fps {:.1} hitches {}", place.name, n, median, st.1, st.2, low1, passes.len(), spread, p50, low01, hitches);
                 self.after_ready(w, place.name.clone(), since, pos)
             }
             Phase::Holding { since, until, pos } => {
@@ -768,6 +809,8 @@ impl Runner {
         pos: [f64; 3],
         now: f64,
     ) -> Step {
+        fork_log::info!(target: "scene", "scene: place {name} loaded in {:.1} s", now - since);
+        self.look_did = "";
         if let Some(frames) = self.request.soak_frames {
             let total = self.request.soak_warmup + frames * self.request.soak_passes;
             self.ms = Vec::with_capacity(total as usize);
@@ -855,6 +898,8 @@ mod tests {
         cameras: Vec<[f64; 3]>,
         /// The positions the player was moved to along a path.
         moves: Vec<[f64; 3]>,
+        /// The headings the player was turned to.
+        turns: Vec<f64>,
         /// The interior the last place was sent into and the cell the player is in (0: none, an exterior).
         interior: u32,
         in_cell: u32,
@@ -864,6 +909,10 @@ mod tests {
     impl World for Fake {
         fn hold_world(&mut self, on: bool) {
             self.held.push(on);
+        }
+        fn turn_player(&mut self, heading: f64) -> Result<(), String> {
+            self.turns.push(heading);
+            Ok(())
         }
         fn screen(&self) -> Screen {
             self.screen
@@ -936,6 +985,7 @@ mod tests {
             soak_frames: None,
             soak_warmup: 0,
             soak_passes: 1,
+            look: false,
         }
     }
 
@@ -958,6 +1008,7 @@ mod tests {
             draw: None,
             cameras: Vec::new(),
             moves: Vec::new(),
+            turns: Vec::new(),
             interior: 0,
             in_cell: 0,
             held: Vec::new(),
@@ -1343,6 +1394,43 @@ mod tests {
         }
         let xs: Vec<f64> = w.moves.iter().map(|p| p[0]).collect();
         assert_eq!(xs, [0.0, 2.0, 4.0, 6.0]);
+    }
+
+    #[test]
+    fn a_hitch_is_a_frame_of_eight_ms_and_twice_the_median() {
+        assert_eq!(hitch_frames(&[]), 0);
+        assert_eq!(hitch_frames(&[3.0, 3.0, 3.0, 3.0, 7.9, 8.0, 30.0]), 2);
+        // Twice the median is more than eight here.
+        assert_eq!(hitch_frames(&[10.0, 10.0, 10.0, 15.0, 21.0]), 1);
+    }
+
+    #[test]
+    fn a_look_turns_the_player_once_around_and_then_takes_steps() {
+        let mut req = request(60);
+        req.places.truncate(1);
+        req.soak_frames = Some(10);
+        req.look = true;
+        let mut r = Runner::new(req);
+        let mut w = fake(Screen::Menu);
+        send(&mut r, &mut w, 0.0);
+        w.screen = Screen::Play;
+        w.standing = Some(Standing {
+            pos: [100.0, 100.0, 5.0],
+        });
+        let mut t = 1.0;
+        while !matches!(r.step(&mut w, t), Step::Reached { .. }) {
+            t += 0.01;
+            assert!(t < 5.0);
+        }
+        // Ten frames: six turn through a whole circle, four walk (and keep the heading).
+        assert_eq!(w.turns.len(), 10);
+        assert!(
+            (w.turns[5] - 0.0).abs() < 1e-6 || (w.turns[5] - 360.0).abs() < 1e-6,
+            "{:?}",
+            w.turns
+        );
+        assert_eq!(w.moves.len(), 4);
+        assert!((w.moves[3][1] - 120.0).abs() < 1e-6, "{:?}", w.moves);
     }
 
     #[test]
