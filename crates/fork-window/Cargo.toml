@@ -31,6 +31,10 @@ wayland-protocols = { version = "=0.32.13", default-features = false, features =
 [target.'cfg(target_os = "macos")'.dependencies]
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06"] }
 raw-window-metal = "=1.1.0"
+# The device's own mouse motion, without the system's acceleration (platform/raw_mouse.rs): GameController's GCMouse
+# through the Objective-C runtime. The versions the workspace already locks.
+objc2 = "=0.6.5"
+block2 = "=0.6.2"
 
 [[example]]
 name = "clear"
