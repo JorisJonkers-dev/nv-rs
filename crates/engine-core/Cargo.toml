@@ -30,11 +30,5 @@ soft-x87 = []
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = ["Win32_Foundation", "Win32_System_Memory", "Win32_System_Threading"] }
 
-[dev-dependencies]
-# The differential harness (`tests/diff_reference_peer.rs`) is `typed::diff`, which is
-# `#[cfg(any(test, feature = "test-support"))]`: an integration test builds this library
-# without `cfg(test)`, so it reaches the harness through the feature.
-engine-core = { path = "../engine-core", features = ["test-support"] }
-
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(nv_chained_unwind_asm)"] }
