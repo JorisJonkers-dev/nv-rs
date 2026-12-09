@@ -605,7 +605,7 @@ pub const CANCELLED: i32 = -97;
 #[derive(Clone, Debug, PartialEq)]
 pub enum StartEnd {
     Exit(i32),
-    /// The engine's log stayed silent for the stall limit and the start was killed.
+    /// The engine's log stayed silent, or its main frame stood still, for the stall limit and the start was killed.
     Hung,
     /// The memory guard stopped the start (the card's use neared its cap, the session was in trouble, or the engine
     /// refused an allocation past its budget): the reason. The bench runs are halted until `guard clear-halt`.
@@ -639,6 +639,74 @@ fn env_value(env: &[(String, String)], key: &str, default: u32) -> u32 {
         .find(|(k, _)| k == key)
         .and_then(|(_, v)| v.parse().ok())
         .unwrap_or(default)
+}
+
+/// The engine's main frame as its log tells it (each line's `"frame":N`), for the stall watch: a start whose log keeps
+/// growing while main's frame stands still (another thread still writing while main is stuck in one frame) is hung too,
+/// not only one whose log went silent.
+#[derive(Debug, Default)]
+struct FrameWatch {
+    /// How far the log has been read.
+    at: u64,
+    /// The highest frame seen, and when it was first seen.
+    frame: Option<(u64, std::time::Instant)>,
+    /// Main's frame has moved at least once: before that (the engine's start-up, one long frame 0) nothing is judged.
+    armed: bool,
+}
+
+impl FrameWatch {
+    /// Reads the lines the log gained since the last poll.
+    fn poll(&mut self, log: &Path, now: std::time::Instant) {
+        use std::io::{Read, Seek, SeekFrom};
+        let Ok(mut f) = std::fs::File::open(log) else {
+            return;
+        };
+        let mut buf = Vec::new();
+        if f.seek(SeekFrom::Start(self.at)).is_err() || f.read_to_end(&mut buf).is_err() {
+            return;
+        }
+        let Some(end) = buf.iter().rposition(|b| *b == b'\n') else {
+            return;
+        };
+        self.at += end as u64 + 1;
+        let text = String::from_utf8_lossy(&buf[..end]);
+        // The lowest and the highest: lines read in one go that already show main's frame moving arm the watch.
+        let seen: Vec<u64> = text.lines().filter_map(line_frame).collect();
+        if let (Some(&low), Some(&high)) = (seen.iter().min(), seen.iter().max()) {
+            self.saw(low, now);
+            self.saw(high, now);
+        }
+    }
+
+    fn saw(&mut self, frame: u64, now: std::time::Instant) {
+        match self.frame {
+            Some((at, _)) if frame <= at => {}
+            Some(_) => {
+                self.armed = true;
+                self.frame = Some((frame, now));
+            }
+            None => self.frame = Some((frame, now)),
+        }
+    }
+
+    /// Main's frame, when it has stood still for `limit` after it had moved.
+    fn stuck(&self, now: std::time::Instant, limit: std::time::Duration) -> Option<u64> {
+        let (frame, since) = self.frame?;
+        (self.armed && now.duration_since(since) >= limit).then_some(frame)
+    }
+}
+
+/// The main frame a line of the engine's JSON log names (its top-level `"frame":N`; a hitch's `"frame":{...}` is not one).
+fn line_frame(line: &str) -> Option<u64> {
+    line.match_indices("\"frame\":")
+        .filter_map(|(i, key)| {
+            let digits: String = line[i + key.len()..]
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect();
+            digits.parse().ok()
+        })
+        .max()
 }
 
 /// Appends a table row to the sweep report for each place the engine has soaked since `offset` (the log's bytes already
@@ -878,6 +946,7 @@ fn start_one(
     let mut progress_clock = std::time::Instant::now();
     let mut last_moved = std::time::Instant::now();
     let mut last_len = 0u64;
+    let mut frames = FrameWatch::default();
     let status = loop {
         if let Some(st) = child.try_wait().map_err(|e| e.to_string())? {
             break st;
@@ -914,18 +983,30 @@ fn start_one(
             }
         }
         if o.stall_s > 0 {
-            // A hung engine writes nothing: kill the start (its scope, so the game process goes too) when the log has not
-            // grown for the stall limit.
+            // A hung engine writes nothing, or only from its other threads: kill the start (its scope, so the game process
+            // goes too) when the log has not grown, or main's frame has not moved, for the stall limit. The sweep then
+            // counts the place it was at as failed and goes on at the next one in a new start.
+            let now = std::time::Instant::now();
+            let limit = std::time::Duration::from_secs(o.stall_s);
             let len = std::fs::metadata(&log_path).map_or(0, |m| m.len());
             if len != last_len {
                 last_len = len;
-                last_moved = std::time::Instant::now();
-            } else if last_moved.elapsed().as_secs() >= o.stall_s {
+                last_moved = now;
+                frames.poll(&log_path, now);
+            }
+            let why = if now.duration_since(last_moved) >= limit {
+                Some(format!("the log was silent for {} s", o.stall_s))
+            } else {
+                frames.stuck(now, limit).map(|frame| {
+                    format!(
+                        "main stayed in frame {frame} for {} s while the log still grew",
+                        o.stall_s
+                    )
+                })
+            };
+            if let Some(why) = why {
                 kill_start(&mem, &mut child);
-                say(&format!(
-                    "{name}: hung: the log was silent for {} s, the start was killed",
-                    o.stall_s
-                ));
+                say(&format!("{name}: hung: {why}, the start was killed"));
                 return Ok(StartEnd::Hung);
             }
         }
@@ -1827,7 +1908,7 @@ pub fn sweep_observed(
             tail = said(&log, &|l| !l.starts_with("hitch:"), 4);
         }
         let why = if r.hung {
-            "hung (the engine's log went silent past the stall limit)".to_string()
+            "hung (the engine's log went silent, or its main frame stood still, past the stall limit)".to_string()
         } else if let Some(g) = &r.stopped {
             format!("stopped by the memory guard: {g}")
         } else {
@@ -2763,6 +2844,74 @@ done"#;
             .unwrap()
             .contains("| bad | FAILED"));
         std::fs::remove_dir_all(&t).unwrap();
+    }
+
+    /// Issue #1034 of the Toolbox: an engine stuck in one frame of a place (its other threads still writing to the log)
+    /// is killed after the stall limit; the place counts as hung and the sweep goes on at the next place in a new start,
+    /// well before the place's own time limit.
+    #[test]
+    fn a_sweep_goes_on_after_a_place_where_main_stopped_in_one_frame() {
+        let (t, mut start) = setup("sweep-stuck", &["a", "stuck", "c"]);
+        start.only = Vec::new();
+        let mut req = SweepRequest::new(start);
+        req.soak.frames = 10;
+        req.soak.stall_s = 1;
+        let engine = r#"f=1
+for p in $(echo "$NV_SCENE_PLACES" | tr ',' ' '); do
+  f=$((f+1)); echo '{"level":"info","message":"scene: sending the player to '$p' from the Menu screen","frame":'$f'}' >> "$NV_LOG_JSON"
+  f=$((f+1)); echo '{"level":"info","message":"scene: place '$p': turning","frame":'$f'}' >> "$NV_LOG_JSON"
+  if [ "$p" = stuck ]; then
+    while true; do echo '{"level":"info","message":"status","frame":'$f',"thread":"nv-game"}' >> "$NV_LOG_JSON"; sleep 0.1; done
+  fi
+  f=$((f+1)); echo '{"level":"info","message":"scene: soak '$p' frames 10 avg_ms 5.00 p99_ms 6.00 max_ms 7.00 low1_fps 150.0","frame":'$f'}' >> "$NV_LOG_JSON"
+done"#;
+        let t0 = std::time::Instant::now();
+        let r = sweep(&req, &Script(engine), &|_| {}).unwrap();
+        assert!(t0.elapsed().as_secs() < 30, "the stuck start was not ended");
+        assert!(!r.ok);
+        assert_eq!((r.places, r.starts), (3, 2));
+        assert_eq!(
+            r.passed.iter().map(|p| p.0.as_str()).collect::<Vec<_>>(),
+            ["a", "c"]
+        );
+        assert_eq!(r.failed.len(), 1);
+        assert_eq!(r.failed[0].0, "stuck");
+        assert!(r.failed[0].1.starts_with("hung"), "{}", r.failed[0].1);
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+
+    /// The frame watch judges main's frame only once it has moved (a long start-up in frame 0 is not a hang), reads a
+    /// line's top-level frame and not a hitch's `"frame":{...}`, and reads only whole lines.
+    #[test]
+    fn the_frame_watch_finds_main_stuck_only_after_its_frame_moved() {
+        assert_eq!(
+            line_frame(r#"{"message":"x","frame":18620,"thread":"nv-game"}"#),
+            Some(18620)
+        );
+        assert_eq!(
+            line_frame(r#"{"hitch":{"frame_idx":3,"frame":{"idx":3}},"frame":5}"#),
+            Some(5)
+        );
+        assert_eq!(line_frame(r#"{"message":"no frame"}"#), None);
+        let t = std::env::temp_dir().join(format!("fork-scene-frames-{}", std::process::id()));
+        let log = t.with_extension("jsonl");
+        std::fs::write(&log, "{\"frame\":0}\n{\"frame\":0}\n{\"frame\":9").unwrap();
+        let limit = std::time::Duration::from_secs(5);
+        let t0 = std::time::Instant::now();
+        let mut w = FrameWatch::default();
+        w.poll(&log, t0);
+        // Frame 0 a long time: not judged.
+        assert_eq!(w.stuck(t0 + limit * 10, limit), None);
+        // The half line is read once it is whole: the frame moved.
+        std::fs::write(&log, "{\"frame\":0}\n{\"frame\":0}\n{\"frame\":9}\n").unwrap();
+        w.poll(&log, t0 + limit);
+        assert_eq!(w.stuck(t0 + limit, limit), None);
+        assert_eq!(w.stuck(t0 + limit * 2, limit), Some(9));
+        // Lines read in one go that already show the frame moving arm a new watch.
+        let mut once = FrameWatch::default();
+        once.poll(&log, t0);
+        assert_eq!(once.stuck(t0 + limit, limit), Some(9));
+        std::fs::remove_file(&log).unwrap();
     }
 
     #[test]
