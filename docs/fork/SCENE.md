@@ -497,6 +497,7 @@ and the engine left cleanly. The lists:
 | list | places | what |
 | --- | --- | --- |
 | `sweep-mojave.toml` | 80 | 36 map markers of the Mojave Wasteland, then the other worlds of the base game and the add-ons by a placed reference (Freeside, the Strip, Lucky 38, the Fort, Boulder City, Gomorrah, the Villa and its towns, Zion, Big MT, the Lonesome Road worlds) |
+| `sweep-rapid.toml` | 10 | the Rapid stability test: 10 entries of `sweep-mojave.toml` chosen from the sweeps' own slow loads, hitches and failures and from the known trouble spots (primm, Clark Field, Jacobstown, Novac, Freeside, the Strip's gate and world, Hoover Dam, the Villa, the Divide), each with its reason in the file; about two minutes |
 | `sweep-mojave-interiors.toml` | 33 | 18 base-game interiors, 12 add-on interiors, then two doors |
 | `sweep-capital.toml` | 42 | 21 map markers of the Capital Wasteland, 21 world spaces (districts and the add-ons), on the TTW folder |
 | `sweep-capital-interiors.toml` | 31 | 17 Capital interiors, 10 add-on interiors, four more places for two doors, on the TTW folder |

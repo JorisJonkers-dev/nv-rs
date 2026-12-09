@@ -1112,6 +1112,35 @@ path = [[0, 0, 0], [10.5, 0, 0]]
     }
 
     #[test]
+    fn the_rapid_sweep_is_ten_entries_of_the_mojave_sweep_each_with_its_reason() {
+        let rapid = include_str!("../../../docs/fork/scenes/sweep-rapid.toml");
+        let mojave = include_str!("../../../docs/fork/scenes/sweep-mojave.toml");
+        let f = PlaceFile::parse(rapid).unwrap();
+        assert_eq!(f.places.len(), 10);
+        let all = PlaceFile::parse(mojave).unwrap();
+        let mut seen = std::collections::HashSet::new();
+        for p in &f.places {
+            assert!(seen.insert(p.name.clone()), "{} twice", p.name);
+            assert!(
+                all.places.iter().any(|q| q == p),
+                "{} is not an entry of sweep-mojave",
+                p.name
+            );
+        }
+        // Each entry is led by a `# Why:` comment that goes on over the lines that start with `#`.
+        let chunks: Vec<&str> = rapid.split("# Why:").skip(1).collect();
+        assert_eq!(chunks.len(), 10);
+        for chunk in chunks {
+            let reason: String = chunk
+                .lines()
+                .take_while(|l| !l.starts_with("[[place]]"))
+                .collect();
+            assert!(reason.trim().len() > 40, "a reason is a sentence: {reason}");
+            assert!(chunk.contains("[[place]]"), "a reason leads an entry");
+        }
+    }
+
+    #[test]
     fn a_door_is_a_way_in_that_takes_no_position() {
         let head = "version = 1\n[[place]]\nname = \"a\"\ndoor = \"SomeDoor\"\n";
         let p = &PlaceFile::parse(head).unwrap().places[0];
