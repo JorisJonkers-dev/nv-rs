@@ -361,14 +361,15 @@ class Realistic(unittest.TestCase):
         m.comps["integration"]["archive"] = True
         full = m.plan(True, [])
         builds = {b["os"]: b for b in full["builds"]}
-        self.assertEqual(sorted(builds), ["ubuntu-latest", "windows-latest"])
+        # Ubuntu only: the component's Windows side is the aggregator alone, which is never archived.
+        self.assertEqual(sorted(builds), ["ubuntu-latest"])
         for os_name, b in builds.items():
             members = [e for e in full["include"] if e["archive"] == b["id"]]
             self.assertEqual({e["os"] for e in members}, {os_name})
             self.assertEqual(len(members), b["jobs"])
             self.assertTrue(all(e["component"] == "integration" and " / typed" in e["name"] for e in members))
             self.assertIn("-p engine --test typed_shader", b["args"])
-            self.assertEqual(b["args"].count("--test typed_interface"), 1)  # three shards, one binary
+            self.assertEqual(b["args"].count("--test typed_interface"), 1)  # two shards, one binary
             self.assertIn("--config profile.dev.package.engine.opt-level=1", b["args"])
         # the aggregator (`--lib`, `--doc`, several crates) is never archived
         self.assertTrue(all(e["archive"] == "" for e in full["include"] if "aggregator" in e["name"]))
@@ -389,10 +390,10 @@ class Realistic(unittest.TestCase):
         m = real_model()
         got = lambda files: {e["name"] for e in m.plan(False, files)["include"] if e["component"] == "integration"}
         one = got(["crates/engine/tests/typed_pathing.rs"])
-        self.assertEqual(one, {"Component: integration / typed pathing (Linux)"})
+        self.assertEqual(one, {"Component: integration / typed geometry, pathing and animation (Linux)"})
         self.assertFalse(m.platform_relevant(["crates/engine/tests/typed_pathing.rs"]))
         every = got(["crates/engine-typed/src/lib.rs"])
-        self.assertTrue(one < every and len(every) >= 15, every)
+        self.assertTrue(one < every and len(every) == 9, every)  # 8 Linux jobs plus the Windows aggregator
 
 
 class Affected(unittest.TestCase):
@@ -423,7 +424,7 @@ class Affected(unittest.TestCase):
     def test_a_core_change_reaches_the_slow_jobs(self):
         plan, got = self.reached(["crates/engine-core/src/mem.rs"])
         self.assertIn("integration", got)
-        self.assertEqual(sum(1 for e in plan["include"] if e["component"] == "integration"), 22)
+        self.assertEqual(sum(1 for e in plan["include"] if e["component"] == "integration"), 9)
 
     def test_a_fallout_change_reaches_every_component_whose_tests_link_it(self):
         _, got = self.reached(["crates/engine-fallout-cell/src/lib.rs"])
@@ -494,8 +495,8 @@ class RealMap(unittest.TestCase):
 
     def test_the_typed_jobs_build_the_harness_crates_at_opt_level_1_and_the_aggregator_does_not(self):
         got = {e["name"]: e["script"] for e in real_model().entries("integration", windows_full=False)}
-        typed = [v for k, v in got.items() if "typed" in k and "Havok" not in k]
-        self.assertEqual(len(typed), 20)
+        typed = [v for k, v in got.items() if "typed" in k and "Havok" not in k and "aggregator" not in k]
+        self.assertEqual(len(typed), 7)  # five config jobs, the interface binary in two shards
         # typed_havok runs at opt-level 0 throughout, as upstream runs it (the Havok family's plain floats)
         havok = [v for k, v in got.items() if "typed Havok" in k]
         self.assertEqual(len(havok), 1)
@@ -506,23 +507,33 @@ class RealMap(unittest.TestCase):
             self.assertNotIn("debug-assertions", script)  # the direct run of each case needs them: the dev default stays
         self.assertFalse([v for k, v in got.items() if "aggregator" in k and "--config" in v])
 
-    def test_the_typed_jobs_gate_on_linux_and_their_windows_twins_run_in_the_full_run_only(self):
+    def test_a_schedule_plan_has_no_windows_job_for_a_typed_diff_suite(self):
+        # nv-rs#1242: the Diff suites compare two Rust implementations, so they run on Linux in every event. The one
+        # Windows job of the component is the aggregator (the host and Play build, the doctests, the engine tests that
+        # drive engine-platform, and the tagged engine tests the coverage catalogue needs on Windows).
         m = real_model()
-        names = lambda **kw: {e["name"] for e in m.plan(**kw)["include"] if e["component"] == "integration"}
-        pr = names(run_all=False, files=["crates/engine-typed/src/lib.rs"])
-        self.assertTrue(pr and all(n.endswith("(Linux)") for n in pr if "typed" in n), pr)
-        full = names()
-        typed = [n for n in full if "typed" in n]
-        self.assertEqual(sum(n.endswith("(Linux)") for n in typed), sum(n.endswith("(Windows)") for n in typed))
-        self.assertGreaterEqual(len(typed), 40)
-        push = names(run_all=False, files=["crates/engine-typed/src/lib.rs"], windows_full=True)
-        self.assertTrue(any(n.endswith("(Windows)") and "typed" in n for n in push))
+        for kw in ({}, {"run_all": False, "files": ["crates/engine-typed/src/lib.rs"], "windows_full": True}):
+            by_os = {}
+            for e in m.plan(**kw)["include"]:
+                if e["component"] == "integration":
+                    by_os.setdefault(e["os"], []).append(e["name"])
+            self.assertEqual(len(by_os.get("windows-latest", [])), 1, by_os)
+            self.assertIn("aggregator", by_os["windows-latest"][0])
+            self.assertFalse(set(by_os["windows-latest"]) & set(by_os["ubuntu-latest"]))
+
+    def test_the_linux_integration_jobs_are_eight_matrix_entries_in_six_jobs(self):
+        # nv-rs#1242: the 21 Linux entries of a full run (17 families, two of them sharded three ways) are 8 entries
+        # in 6 jobs; only the interface binary keeps shards (its whole binary took 17 to 50 minutes per third).
+        m = real_model()
+        linux = [e for e in m.plan(True, [])["include"] if e["component"] == "integration" and e["os"] == "ubuntu-latest"]
+        self.assertEqual(len(linux), 8)
+        self.assertEqual(sorted(e["shard"] for e in linux if e["shard"]), ["1/2", "2/2"])
 
     def test_the_aggregator_stays_on_windows(self):
         m = real_model()
         agg = [e for e in m.entries("integration", windows_full=False) if "aggregator" in e["name"]]
         self.assertEqual([e["os"] for e in agg], ["windows-latest"])
-        self.assertEqual([e["os"] for e in m.entries("integration", windows=False)], ["ubuntu-latest"] * 21)
+        self.assertEqual([e["os"] for e in m.entries("integration", windows=False)], ["ubuntu-latest"] * 8)
 
     def test_a_job_that_names_os_windows_stays_on_windows_and_a_bad_windows_value_fails(self):
         meta = workspace({"a": []})
