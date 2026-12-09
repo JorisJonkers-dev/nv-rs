@@ -810,10 +810,34 @@ pub fn mute_device() {
     MUTED.store(true, Ordering::Relaxed);
 }
 
-/// Whether [`mute_device`] was called.
+/// Whether the game's window is minimised: the device is fed silence for as long as it is ([`mute_while_minimised`]).
+static WINDOW_MINIMISED: AtomicBool = AtomicBool::new(false);
+
+/// Tells the sound that the game's window is minimised (`true`) or shown again (`false`): sound is off whenever the
+/// window is minimised, and comes back with it. The mix is still made, so the game's own clock does not change.
+pub fn mute_while_minimised(minimised: bool) {
+    WINDOW_MINIMISED.store(minimised, Ordering::Relaxed);
+}
+
+/// Whether the device is fed silence now: [`mute_device`] was called, or the window is minimised.
 #[cfg(not(windows))]
 pub(crate) fn is_muted() -> bool {
-    MUTED.load(Ordering::Relaxed)
+    MUTED.load(Ordering::Relaxed) || WINDOW_MINIMISED.load(Ordering::Relaxed)
+}
+
+/// Whether the window's minimised state silences the device (the sound's own test of the rule).
+#[cfg(test)]
+mod minimised_tests {
+    use super::*;
+
+    #[test]
+    #[cfg(not(windows))]
+    fn the_device_is_silent_while_the_window_is_minimised_and_only_then() {
+        mute_while_minimised(true);
+        assert!(is_muted());
+        mute_while_minimised(false);
+        assert_eq!(is_muted(), MUTED.load(Ordering::Relaxed));
+    }
 }
 
 /// Starts playing `source` on the default output device, in its mix format as it is (`want`
