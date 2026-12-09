@@ -20,7 +20,10 @@
 //! quotient rounded to 53 bits and then to 24 rounds as once, since 53 >= 2 * 24 + 2); what only the
 //! main thread runs (the fade-node culler) in plain `f32`, the exe's 24-bit arithmetic there.
 //! Comparisons read the floats plainly, NaN-aware as the exe; a float the exe copies through the x87
-//! stack is copied as it is (a signalling NaN keeps its payload).
+//! stack is copied as it is (a signalling NaN keeps its payload). The billboard node's turn to the camera and
+//! the camera's matrix, frustum and projection ([`billboard`], [`camera`]) are written over
+//! [`crate::native::Real`] (the exe's arithmetic at either thread's precision) and move a float the exe
+//! moves through the x87 stack quiet, as the exe does.
 
 use engine_core::ptr::{Field, Ptr};
 use engine_core::typed::{Family, FamilyId, Threads};
@@ -31,9 +34,13 @@ use layout::{
     NiTransform,
 };
 
+pub mod billboard;
 pub mod bound;
+pub mod camera;
 pub mod compact;
 pub mod compound;
+pub mod compound_arrays;
+pub mod compound_build;
 pub mod fade;
 pub mod layout;
 mod par;
@@ -45,6 +52,7 @@ pub use visible::set_read_ahead_for_tests as read_ahead_set_for_tests;
 pub mod planes;
 mod probe;
 pub mod process;
+pub mod scene_graph;
 pub mod shared;
 pub mod update;
 pub mod visible;
@@ -117,6 +125,10 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(
             0x00a5_dbe0,
             visible::node_on_visible(Ptr<NiNode>, Ptr<NiCullingProcess>)
+        ),
+        entry!(
+            0x0066_bf50,
+            visible::tree_on_visible(Ptr<NiNode>, Ptr<NiCullingProcess>)
         ),
         entry!(
             0x00c4_ee90,
@@ -218,6 +230,149 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(
             0x00a9_2660,
             update::bound_equal(Ptr<NiBound>, Ptr<NiBound>) -> bool
+        ),
+        // The billboard node turned to the camera, its camera frame and world bound.
+        entry!(0x00a7_de40, billboard::rotate_to_camera(Ptr, Ptr)),
+        entry!(0x00a7_dc40, billboard::camera_frame(Ptr, Ptr, Ptr, Ptr, Ptr) -> bool),
+        entry!(0x00a7_e630, billboard::update_world_bound(Ptr)),
+        // The camera's matrix, bound, world data, frustum, aspect and projection; the frustum's and
+        // the plane's constructors.
+        entry!(0x00a7_0ba0, camera::world_to_camera(Ptr)),
+        entry!(0x00a7_0b40, camera::update_world_bound(Ptr)),
+        entry!(0x00a7_11b0, camera::update_world_data(Ptr, u32)),
+        entry!(0x00a6_faf0, camera::set_view_frustum(Ptr, Ptr)),
+        entry!(0x00a6_fb90, camera::fit_aspect(Ptr, f32, bool)),
+        entry!(0x00a6_fdb0, camera::project(Ptr, Ptr, Ptr, Ptr, Ptr, f32) -> bool),
+        entry!(0x00a7_1b70, camera::frustum_new(Ptr, u32) -> Ptr),
+        entry!(0x00a7_1b80, camera::frustum_from_planes(Ptr, f32, f32, f32, f32, f32, f32, u32) -> Ptr),
+        entry!(0x00a6_9940, camera::plane_new(Ptr) -> Ptr),
+        entry!(0x00a6_9970, camera::plane_from_normal(Ptr, Ptr, f32) -> Ptr),
+        entry!(0x00a6_99d0, camera::plane_through_points(Ptr, Ptr, Ptr, Ptr) -> Ptr),
+        // The camera's constructor and deleting destructor.
+        entry!(0x00a7_12f0, camera::camera_new(Ptr) -> Ptr),
+        entry!(0x00a7_0050, camera::camera_delete(Ptr, u32) -> Ptr),
+        // NiCullingProcess: its class, constructor, deleting destructor and both `Process` forms.
+        entry!(0x00a6_93f0, process::rtti() -> Ptr),
+        entry!(
+            0x00a6_9400,
+            process::process_new(Ptr<NiCullingProcess>, u32) -> Ptr
+        ),
+        entry!(0x00a6_9470, process::process_delete(Ptr, u32) -> Ptr),
+        entry!(
+            0x00a6_9570,
+            process::process_scene(Ptr<NiCullingProcess>, Ptr, Ptr<NiAVObject>, u32)
+        ),
+        entry!(
+            0x00a6_9640,
+            process::process_object(Ptr<NiCullingProcess>, Ptr<NiAVObject>)
+        ),
+        // The scene graph's camera: its field of view, far distances (the base class's and the game's),
+        // the port reset, the far plane moved by the frame rate, the camera under the first child.
+        entry!(
+            0x00c5_2020,
+            scene_graph::set_camera_fov(Ptr, f32, bool, Ptr, bool)
+        ),
+        entry!(0x00c5_2450, scene_graph::far_distance(Ptr) -> f32),
+        entry!(0x0087_86b0, scene_graph::game_far_distance(Ptr) -> f32),
+        entry!(0x00c5_2520, scene_graph::reset_port(Ptr)),
+        entry!(
+            0x00c5_2590,
+            scene_graph::view_distance_by_frame_rate(Ptr, f32)
+        ),
+        entry!(0x00c5_1f20, scene_graph::camera_under_first_child(Ptr)),
+        // The compound frustum's life and its two arrays.
+        entry!(0x00c4_7660, compound_arrays::new(Ptr) -> Ptr),
+        entry!(0x00c4_7770, compound_arrays::destroy(Ptr)),
+        entry!(0x00c4_77f0, compound_arrays::copy_members(Ptr, Ptr)),
+        entry!(0x00c4_9fe0, compound_arrays::planes_array_new(Ptr) -> Ptr),
+        entry!(0x00c4_a1b0, compound_arrays::ops_array_new(Ptr) -> Ptr),
+        entry!(0x00c4_a5a0, compound_arrays::ops_init(Ptr, u32, u32)),
+        entry!(
+            0x00c4_a070,
+            compound_arrays::planes_set_size(Ptr, u32, bool)
+        ),
+        entry!(0x00c4_a1e0, compound_arrays::ops_set_size(Ptr, u32, bool)),
+        entry!(
+            0x00c4_a360,
+            compound_arrays::planes_construct_items(Ptr, u32, u32)
+        ),
+        entry!(
+            0x00c4_a420,
+            compound_arrays::planes_reallocate_buffer(Ptr, u32, u32)
+        ),
+        entry!(
+            0x00c4_a4e0,
+            compound_arrays::ops_reallocate_buffer(Ptr, u32, u32)
+        ),
+        entry!(
+            0x00c4_a640,
+            compound_arrays::planes_move_items(Ptr, u32, u32, u32)
+        ),
+        entry!(0x00c4_a860, compound_arrays::planes_allocate(Ptr, u32) -> u32),
+        entry!(0x00c4_a900, compound_arrays::ops_allocate(Ptr, u32) -> u32),
+        entry!(0x00c4_a890, compound_arrays::array_free(Ptr, u32)),
+        entry!(0x00c4_a8b0, compound_arrays::planes_reallocate(Ptr, u32, u32) -> u32),
+        entry!(0x00c4_a930, compound_arrays::ops_reallocate(Ptr, u32, u32) -> u32),
+        entry!(0x00c4_a840, compound_arrays::planes_array_destroy(Ptr)),
+        entry!(0x00c4_a8e0, compound_arrays::ops_array_destroy(Ptr)),
+        entry!(0x00c4_a9c0, compound_arrays::clear(Ptr, bool)),
+        // The compound frustum's program built (the shadow scene node's portal frustums) and the
+        // plane set tests it runs.
+        entry!(
+            0x00c4_7a00,
+            compound_build::start_group_intersection(Ptr<BSCompoundFrustum>)
+        ),
+        entry!(
+            0x00c4_7a70,
+            compound_build::start_group_union(Ptr<BSCompoundFrustum>)
+        ),
+        entry!(
+            0x00c4_7ae0,
+            compound_build::end_group(Ptr<BSCompoundFrustum>)
+        ),
+        entry!(
+            0x00c4_8800,
+            compound_build::add_compound_frustum(Ptr<BSCompoundFrustum>, Ptr<BSCompoundFrustum>)
+        ),
+        entry!(
+            0x00c4_8a10,
+            compound_build::shift_ops(Ptr<BSCompoundFrustum>, i32, bool)
+        ),
+        entry!(
+            0x00c4_8b90,
+            compound_build::wrap_in_union(Ptr<BSCompoundFrustum>)
+        ),
+        entry!(
+            0x00c4_8ca0,
+            compound_build::wrap_in_intersection(Ptr<BSCompoundFrustum>)
+        ),
+        entry!(
+            0x00c4_8fe0,
+            compound_build::count_tests(Ptr<BSCompoundFrustum>) -> i32
+        ),
+        entry!(
+            0x00c4_9700,
+            compound_build::remove_empty_groups(Ptr<BSCompoundFrustum>)
+        ),
+        entry!(
+            0x00c4_a6e0,
+            compound_build::bound_in_planes(
+                Ptr<BSCompoundFrustum>,
+                Ptr<NiBound>,
+                Ptr<NiFrustumPlanes>,
+            ) -> bool
+        ),
+        entry!(
+            0x00c4_9f10,
+            compound_build::check_groups(Ptr<BSCompoundFrustum>)
+        ),
+        entry!(
+            0x00c4_a790,
+            compound_build::bound_past_occluder(
+                Ptr<BSCompoundFrustum>,
+                Ptr<NiBound>,
+                Ptr<NiFrustumPlanes>,
+            ) -> bool
         ),
     ]
 }

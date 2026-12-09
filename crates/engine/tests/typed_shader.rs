@@ -25,6 +25,9 @@ use engine_typed::shader::{
 };
 use engine_typed::{crt, culling, pathing, render};
 
+#[path = "typed_shader/tasks.rs"]
+mod tasks;
+
 /// The stand-in virtual functions, one per slot, and the table of what each answers.
 const VT_FN: u32 = 0x00ff_2000;
 const RETS: u32 = 0x0300_0000;
@@ -2509,6 +2512,8 @@ fn register_object() {
         e.mem.set_u8(w.skin + 0x3c, (c.word(1) & 1) as u8);
         set(e, w.acc + 0x19c, c.word(1));
         set(e, 0x011f_9f84, 0x00b6_4020);
+        // Mode 2: the item list's generic register function, answered in place.
+        set(e, 0x011f_9f88, 0x00b6_5a90);
         vec![w.acc, geometry]
     })
     .run()
@@ -5834,11 +5839,23 @@ fn scene_draw() {
             acc_slots(e, d.w.acc, c.word(2) != 0);
             set(e, d.w.acc + 0x19c, c.word(4));
             held(e, d.w.acc, c.word(3));
+            // The stand-in finish (slot 0xac) marks the frame's pass it runs in.
+            e.register(VT_FN + 0xac, scene_finish);
             let camera = if c.word(1) != 0 { d.w.camera } else { 0 };
             vec![camera, d.w.acc]
         })
         .run()
         .assert_same();
+}
+
+/// The accumulator's stand-in slot 0xac for [`scene_draw`]: the frame's pass it runs in (port-added:
+/// the extra scenes' pass, `engine_core::native_draw::pass_now`; 1 + its number, 0 for none) folded
+/// into a mark (`RETS + 0x7e8`), then [`slot_answer`].
+fn scene_finish(e: &mut Engine, a: &[u32]) -> Ret {
+    let pass = engine_core::native_draw::pass_now().map_or(0, |p| p.index() as u32 + 1);
+    let h = e.mem.u32(RETS + 0x7e8).wrapping_mul(31).wrapping_add(pass);
+    set(e, RETS + 0x7e8, h);
+    slot_answer::<0xac>(e, a)
 }
 
 #[test]
@@ -15973,18 +15990,22 @@ fn acceptance_frame(name: &str, setups: &'static [AcceptanceSetup]) -> FrameResu
         (off, on)
     })
     .join();
-    // The POISON run until it has run with both scribbles (they take turns cut by cut, process-wide, so a test
-    // running beside this one can take a turn): at most four runs; a stop ends them.
+    // The POISON run once with each scribble, each set on the run's own thread (the process's turns are one count
+    // that the tests beside this one take too: REVIEW-1336 nit 1); a stop ends them.
     let mut poisons = Vec::new();
     let mut scribbles = std::collections::BTreeSet::new();
-    for _ in 0..4 {
-        let p = std::thread::spawn(move || acceptance_poison(setups)).join();
+    for scribble in [capture::SCRIBBLE, capture::SCRIBBLE_OTHER] {
+        let p = std::thread::spawn(move || {
+            cut::set_thread_scribble(Some(scribble));
+            acceptance_poison(setups)
+        })
+        .join();
         if let Ok(Some(s)) = p.as_ref().map(|run| run.scribble) {
             scribbles.insert(s);
         }
         let stopped = !matches!(&p, Ok(run) if run.stop.is_none());
         poisons.push(p);
-        if scribbles.len() == 2 || stopped {
+        if stopped {
             break;
         }
     }

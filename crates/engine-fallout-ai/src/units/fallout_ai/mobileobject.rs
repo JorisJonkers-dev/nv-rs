@@ -581,7 +581,7 @@ pub fn mobile_object_move(
     e.with_stack(0x390, |e, stack| {
         let at = |offset: u32| stack.addr() + 0x390 - offset;
         let actor = e.vcall(this.addr(), 0x100, &args![]).bool();
-        let controller = mobile_object_get_char_controller(e, this);
+        let controller = e.call(0x0093_06d0, &args![this]).ptr::<()>();
         let _initial_state = e.vcall(this.addr(), 0x224, &args![]).u8();
         if actor {
             let process = this.addr() + 0xa4;
@@ -631,7 +631,7 @@ pub fn mobile_object_move(
         let physics_count_ptr = e.call(0x0043_d4d0, &args![0x011e_05b4u32]).u32();
         let physics_count = e.mem.u32(physics_count_ptr);
         if physics_count != 0 {
-            let period_index = fn_009304a0(e).addr();
+            let period_index = e.call(0x0093_04a0, &[]).u32();
             if e.global::<u32>(0x011e_054c) != period_index {
                 let divisor_ptr = e.call(0x0043_d4d0, &args![0x011e_05b4u32]).u32();
                 let divisor = e.mem.u32(divisor_ptr).wrapping_add(1);
@@ -750,9 +750,9 @@ pub fn mobile_object_move(
                 e.mem.set_f32(at(0x128) + 8, height);
                 if !controller.is_null()
                     && e.call(0x0062_1ad0, &args![controller]).u32() != 0
-                    && !fn_00930570(e, controller)
-                    && (fn_009305a0(e, controller)
-                        || fn_009305a0(e, controller)
+                    && !e.call(0x0093_0570, &args![controller]).bool()
+                    && (e.call(0x0093_05a0, &args![controller]).bool()
+                        || e.call(0x0093_05a0, &args![controller]).bool()
                         || e.call(0x008a_5170, &args![controller.addr() + 0x410])
                             .bool())
                 {
@@ -762,7 +762,7 @@ pub fn mobile_object_move(
                     typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, at(0x1c0)));
                     e.call(0x004a_3e00, &args![at(0x1c0), at(0x180)]);
                     e.call(0x0092_8d00, &args![controller, at(0x1c0)]);
-                    fn_00930620(e, controller);
+                    e.call(0x0093_0620, &args![controller]);
                     e.call(0x00c6_e820, &args![controller]);
                     e.call(0x00c7_0060, &args![controller]);
                     let angle = e.call(0x0043_0830, &args![this]).u32();
@@ -794,7 +794,7 @@ pub fn mobile_object_move(
                 );
             }
             if !controller.is_null() && !e.vcall(this.addr(), 0x22c, &args![1u32]).bool() {
-                fn_009304d0(e, Ptr::new(at(0x208)));
+                e.call(0x0093_04d0, &args![at(0x208)]);
                 e.mem.set_f32(at(0x208), quiet_f32(delta));
                 let angle = e.call(0x0043_0830, &args![this]).u32();
                 move_copy_vec(e, at(0x204), angle);
@@ -831,13 +831,15 @@ pub fn mobile_object_move(
                     let rotated = e.call(0x004b_4500, &args![inverse, at(0x26c), input]).u32();
                     move_copy_vec(e, at(0x1f8), rotated);
                 }
-                if fn_009305a0(e, controller) || fn_009305d0(e, controller) {
+                if e.call(0x0093_05a0, &args![controller]).bool()
+                    || e.call(0x0093_05d0, &args![controller]).bool()
+                {
                     e.call(0x0062_9650, &args![controller.addr() + 0x410, 0u32]);
                     let setting = e.call(0x0040_3e20, &args![0x011e_0574u32]).u32();
                     let factor = e.call(0x0084_d030, &args![0x011f_6394u32]).f64();
                     // `FMUL dword` (`0092ff48`).
                     let value = x87_mul(factor, x87_m32(e.mem.u32(setting))) as f32;
-                    fn_00930600(e, controller, value);
+                    e.call(0x0093_0600, &args![controller, value]);
                 }
                 let speed = if actor && e.call(0x0088_46e0, &args![this]).u32() & 0x3f != 0 {
                     e.call(0x008a_0b10, &args![this]).f32()
@@ -854,7 +856,9 @@ pub fn mobile_object_move(
                     let is_player = u8::from(this.addr() == e.global::<u32>(0x011d_ea3c));
                     e.call(0x00c7_0b60, &args![controller, at(0x208), is_player]);
                 }
-                if fn_009304b0(e, Ptr::new(controller.addr() + 0x410)) {
+                if e.call(0x0093_04b0, &args![controller.addr() + 0x410])
+                    .bool()
+                {
                     typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, at(0x2a0)));
                     e.call(0x0081_2b00, &args![controller, at(0x2a0)]);
                     let radius = e.call(0x00c6_e280, &args![controller]).f32();
@@ -928,7 +932,7 @@ pub fn mobile_object_move(
         }
 
         if movement_mode != 0 || can_move {
-            fn_009304d0(e, Ptr::new(at(0x348)));
+            e.call(0x0093_04d0, &args![at(0x348)]);
             e.mem.set_f32(at(0x348), quiet_f32(delta));
             let angle = e.call(0x0043_0830, &args![this]).u32();
             move_copy_vec(e, at(0x344), angle);
@@ -939,7 +943,7 @@ pub fn mobile_object_move(
                 e.call(0x00c7_0b60, &args![controller, at(0x348), 0u32]);
             }
             if can_move {
-                fn_00930540(e, controller, 1);
+                e.call(0x0093_0540, &args![controller, 1u32]);
                 e.call(0x008e_2680, &args![controller, 0u32]);
             }
             move_angle_matrix(e, this, at(0x36c));
@@ -1025,12 +1029,12 @@ pub fn fn_00930620(e: &mut Engine, this: Ptr) {
 /// Scales a character-controller property by the reference scale and a
 /// setting. Controller state five adds a second setting multiplier.
 pub fn fn_00930640(e: &mut Engine, this: Ptr<MobileObject>) -> Ptr {
-    let controller = mobile_object_get_char_controller(e, this);
+    let controller = e.call(0x0093_06d0, &args![this]).ptr::<()>();
     if !controller.is_null() {
         let setting = e.call(0x0040_3e20, &args![0x011d_0274u32]).u32();
         let scale = e.call(0x0056_7400, &args![this]).f32();
         let mut value = (scale as f64 * e.mem.f32(setting) as f64) as f32;
-        if fn_009306b0(e, controller) {
+        if e.call(0x0093_06b0, &args![controller]).bool() {
             let setting = e.call(0x0040_3e20, &args![0x011d_13a4u32]).u32();
             value = (value as f64 * e.mem.f32(setting) as f64) as f32;
         }
@@ -1069,7 +1073,7 @@ pub fn fn_00930700(e: &mut Engine, this: Ptr<MobileObject>, cell: Ptr) {
     if cell.is_null() || e.call(0x0057_4900, &args![this]).bool() {
         return;
     }
-    let controller = mobile_object_get_char_controller(e, this);
+    let controller = e.call(0x0093_06d0, &args![this]).ptr::<()>();
     if controller.is_null() {
         return;
     }
@@ -1111,7 +1115,7 @@ pub fn fn_00930810(e: &mut Engine, this: Ptr<MobileObject>) -> u8 {
 /// Removes the controller's display geometry and clears its world, returning
 /// whether this object had a controller.
 pub fn fn_009307d0(e: &mut Engine, this: Ptr<MobileObject>) -> bool {
-    let controller = mobile_object_get_char_controller(e, this);
+    let controller = e.call(0x0093_06d0, &args![this]).ptr::<()>();
     if controller.is_null() {
         return false;
     }
@@ -1144,7 +1148,7 @@ pub fn fn_00930870(e: &mut Engine, this: Ptr<MobileObject>) -> u8 {
 /// Synchronizes the character controller's world, attached geometry and
 /// actor-specific ragdoll state after the reference changes cell or world.
 pub fn fn_009308f0(e: &mut Engine, this: Ptr<MobileObject>, _unused_1: u32) {
-    let controller = mobile_object_get_char_controller(e, this);
+    let controller = e.call(0x0093_06d0, &args![this]).ptr::<()>();
     if controller.is_null() {
         return;
     }
@@ -1198,7 +1202,7 @@ pub fn fn_009308f0(e: &mut Engine, this: Ptr<MobileObject>, _unused_1: u32) {
         if world_changed {
             e.call(0x0070_c440, &args![controller, at(0x34)]);
             let state = e.call(0x004a_3a20, &args![at(0x34)]).u32();
-            let active = fn_00930c50(e, Ptr::new(world));
+            let active = e.call(0x0093_0c50, &args![world]).bool();
             if !active {
                 e.call(0x00c6_6300, &args![world]);
             }
@@ -1345,7 +1349,7 @@ pub fn mobile_object_init_havok(e: &mut Engine, this: Ptr<MobileObject>) {
             });
         }
     }
-    let mut controller = mobile_object_get_char_controller(e, this);
+    let mut controller = e.call(0x0093_06d0, &args![this]).ptr::<()>();
     if controller.is_null() {
         e.with_stack(0x140, |e, temporary| {
             e.call(0x00c6_da50, &args![temporary, 1u32]);
@@ -1364,14 +1368,14 @@ pub fn mobile_object_init_havok(e: &mut Engine, this: Ptr<MobileObject>) {
             if saved != 0 && e.vcall(this.addr(), 0x21c, &args![]).bool() {
                 let saved = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, this));
                 let flag = e.call(0x005f_90c0, &args![saved]).u8();
-                fn_009314f0(e, temporary, flag);
+                e.call(0x0093_14f0, &args![temporary, flag]);
                 let saved = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, this));
                 let flag = e.call(0x005f_90e0, &args![saved]).u8();
                 e.call(0x006e_2b50, &args![temporary, flag]);
                 let scale = e.call(0x0056_7400, &args![this]).f32();
-                fn_009314d0(e, temporary, scale);
+                e.call(0x0093_14d0, &args![temporary, scale]);
             } else {
-                fn_00931510(e, temporary, 1);
+                e.call(0x0093_1510, &args![temporary, 1u32]);
             }
             let allocation = e.call(0x0055_3300, &args![0x650u32]).u32();
             controller = if allocation != 0 {
@@ -1395,7 +1399,7 @@ pub fn mobile_object_init_havok(e: &mut Engine, this: Ptr<MobileObject>) {
             });
             e.call(0x0081_0640, &args![controller, this]);
             let scale = e.call(0x0056_7400, &args![this]).f32();
-            fn_00931560(e, controller, scale);
+            e.call(0x0093_1560, &args![controller, scale]);
             let flag = e.call(0x0052_5420, &args![]).u8();
             e.call(0x0081_0610, &args![controller, flag]);
             e.call(
@@ -1403,7 +1407,7 @@ pub fn mobile_object_init_havok(e: &mut Engine, this: Ptr<MobileObject>) {
                 &args![controller.addr() + 0x410, 0x200000u32, 1u32],
             );
             if ordinary_process != 0 {
-                let shape = fn_00931580(e, Ptr::new(ordinary_process)).addr();
+                let shape = e.call(0x0093_1580, &args![ordinary_process]).u32();
                 if shape != 0 {
                     e.with_stack(8, |e, words| {
                         e.call(0x0043_b4f0, &args![shape, words]);
@@ -1420,8 +1424,8 @@ pub fn mobile_object_init_havok(e: &mut Engine, this: Ptr<MobileObject>) {
             e.call(0x00c6_de10, &args![temporary]);
         });
     }
-    if world != 0 && fn_00930c50(e, Ptr::new(world)) {
-        fn_00931530(e, controller, 1);
+    if world != 0 && e.call(0x0093_0c50, &args![world]).bool() {
+        e.call(0x0093_1530, &args![controller, 1u32]);
     }
     if actor && special {
         e.with_stack(4, |e, output| {
@@ -1474,7 +1478,7 @@ pub fn mobile_object_init_havok(e: &mut Engine, this: Ptr<MobileObject>) {
                     let ragdoll = e.mem.u32(this.addr() + 0xac);
                     e.call(0x0087_ea60, &args![ragdoll, 0u32]);
                     let ragdoll = e.mem.u32(this.addr() + 0xac);
-                    fn_009315a0(e, Ptr::new(ragdoll), 1);
+                    e.call(0x0093_15a0, &args![ragdoll, 1u32]);
                 }
             }
         });
@@ -1570,7 +1574,7 @@ pub fn fn_009315a0(e: &mut Engine, this: Ptr, value: u8) {
 /// Shows the controller geometry and recursively sets wireframe when enabled;
 /// otherwise destroys its display geometry.
 pub fn fn_009315c0(e: &mut Engine, this: Ptr<MobileObject>, show: u8) {
-    let controller = mobile_object_get_char_controller(e, this);
+    let controller = e.call(0x0093_06d0, &args![this]).ptr::<()>();
     if controller.is_null() {
         return;
     }
@@ -1588,7 +1592,7 @@ pub fn fn_009315c0(e: &mut Engine, this: Ptr<MobileObject>, show: u8) {
 /// when those parts exist.
 pub fn fn_00931620(e: &mut Engine, this: Ptr<MobileObject>, location: Ptr) {
     e.call(0x0057_5830, &args![this, location]);
-    let controller = mobile_object_get_char_controller(e, this);
+    let controller = e.call(0x0093_06d0, &args![this]).ptr::<()>();
     if !controller.is_null() {
         e.call(0x0056_20e0, &args![controller, location]);
         let status = e.call(0x0045_8b20, &args![]).u32();
@@ -1756,7 +1760,7 @@ pub fn fn_009319c0(e: &mut Engine, this: Ptr<MobileObject>, level: i32) -> bool 
         };
         e.set(this, MobileObject::pCurrentProcess, process);
     }
-    if mobile_object_get_current_process_type(e, this) == level {
+    if e.call(0x0093_1850, &args![this]).i32() == level {
         return false;
     }
     let slot = match level {
@@ -1857,8 +1861,8 @@ pub fn mobile_object_set_looking(e: &mut Engine, this: Ptr<MobileObject>, angle:
 // Translated from 00931e50 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Adds to the current looking angle, then applies the usual clamp.
 pub fn fn_00931e50(e: &mut Engine, this: Ptr<MobileObject>, increment: f32) {
-    let angle = mobile_object_get_looking(e, this);
-    mobile_object_set_looking(e, this, (angle + increment as f64) as f32);
+    let angle = e.call(0x0093_1d70, &args![this]).f64();
+    e.call(0x0093_1d90, &args![this, (angle + increment as f64) as f32]);
 }
 
 // Translated from 00931e80 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1875,7 +1879,7 @@ pub fn fn_00931e80(e: &mut Engine, this: Ptr<MobileObject>) {
 /// Returns the first word of a controller-derived value, or a default value
 /// constructed into a stack temporary when no controller exists.
 pub fn fn_00931ed0(e: &mut Engine, this: Ptr<MobileObject>, output: Ptr) -> Ptr {
-    let controller = mobile_object_get_char_controller(e, this);
+    let controller = e.call(0x0093_06d0, &args![this]).ptr::<()>();
     e.with_stack(16, |e, temporary| {
         let source = if controller.is_null() {
             e.call(0x008c_71b0, &args![temporary, 0u32]).ptr::<u8>()
@@ -1892,7 +1896,7 @@ pub fn fn_00931ed0(e: &mut Engine, this: Ptr<MobileObject>, output: Ptr) -> Ptr 
 // Translated from 00931f30 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Reads controller linear velocity, or copies the three global defaults.
 pub fn fn_00931f30(e: &mut Engine, this: Ptr<MobileObject>, output: Ptr) {
-    let controller = mobile_object_get_char_controller(e, this);
+    let controller = e.call(0x0093_06d0, &args![this]).ptr::<()>();
     if controller.is_null() {
         for index in 0..3 {
             let value = e.global::<u32>(0x011f_426c + index * 4);
@@ -1906,7 +1910,7 @@ pub fn fn_00931f30(e: &mut Engine, this: Ptr<MobileObject>, output: Ptr) {
 // Translated from 00931f80 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Forwards a size value to the character controller when present.
 pub fn fn_00931f80(e: &mut Engine, this: Ptr<MobileObject>, size: f32) {
-    let controller = mobile_object_get_char_controller(e, this);
+    let controller = e.call(0x0093_06d0, &args![this]).ptr::<()>();
     if !controller.is_null() {
         e.call(0x00c7_08a0, &args![controller, quiet_f32(size)]);
     }
@@ -1915,7 +1919,7 @@ pub fn fn_00931f80(e: &mut Engine, this: Ptr<MobileObject>, size: f32) {
 // Translated from 00931fb0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `MobileObject::SetChaseBip` (Xbox PDB): sets controller bit 0x800.
 pub fn mobile_object_set_chase_bip(e: &mut Engine, this: Ptr<MobileObject>, enabled: u8) {
-    let controller = mobile_object_get_char_controller(e, this);
+    let controller = e.call(0x0093_06d0, &args![this]).ptr::<()>();
     if !controller.is_null() {
         e.call(
             0x0062_9670,
@@ -2063,7 +2067,7 @@ pub fn mobile_object_finish_init_load_game(
     if actor_state {
         e.vcall(this.addr(), 0x2a0, &args![]);
     } else if flags & 6 != 0 {
-        let controller = mobile_object_get_char_controller(e, this);
+        let controller = e.call(0x0093_06d0, &args![this]).ptr::<()>();
         if !controller.is_null() && e.call(0x008d_6f30, &args![this]).u32() != 0 {
             let cell = e.call(0x008d_6f30, &args![this]).ptr::<u8>();
             let world = e.call(0x0045_43c0, &args![cell]).u32();
@@ -2150,7 +2154,7 @@ pub fn fn_00932750(e: &mut Engine, this: Ptr<MobileObject>, flags: u32) {
         return;
     }
     e.call(0x0040_fbf0, &args![0x011f_11a0u32, 0u32]);
-    let process_type = mobile_object_get_current_process_type(e, this);
+    let process_type = e.call(0x0093_1850, &args![this]).i32();
     e.call(0x0096_d470, &args![0x011e_0e80u32, this, process_type]);
     let process = e.get(this, MobileObject::pCurrentProcess);
     if !process.is_null() {
@@ -2270,7 +2274,7 @@ pub fn fn_00932b70(e: &mut Engine, this: Ptr<MobileObject>, buffer: Ptr) {
     }
     if e.vcall(this.addr(), 0x1d0, &args![]).u32() != 0
         && !e.vcall(this.addr(), 0x224, &args![]).bool()
-        && mobile_object_get_char_controller(e, this).is_null()
+        && e.call(0x0093_06d0, &args![this]).ptr::<()>().is_null()
     {
         e.vcall(this.addr(), 0x1c4, &args![]);
     }
@@ -2528,7 +2532,7 @@ pub fn mobile_object_get_desired_process_level(e: &mut Engine, this: Ptr<MobileO
     if !e.call(0x0047_c850, &args![manager]).bool() {
         let player = e.global::<u32>(0x011d_ea3c);
         if e.call(0x0094_df60, &args![player]).bool() {
-            return mobile_object_get_current_process_type(e, this);
+            return e.call(0x0093_1850, &args![this]).i32();
         }
     }
     let cell = e.call(0x008d_6f30, &args![this]).u32();
@@ -2663,7 +2667,7 @@ pub fn fn_00933790(_e: &mut Engine, _this: Ptr<MobileObject>, _unused_1: u32) ->
 // Translated from 009337b0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Tests whether the controller's current state object reports state two.
 pub fn fn_009337b0(e: &mut Engine, this: Ptr<MobileObject>) -> bool {
-    let controller = mobile_object_get_char_controller(e, this);
+    let controller = e.call(0x0093_06d0, &args![this]).ptr::<()>();
     if controller.is_null() || fn_00933810(e, controller).is_null() {
         return false;
     }
@@ -3507,8 +3511,8 @@ pub fn fn_00934fd0(
     _unused_8: u32,
     _unused_9: u32,
 ) -> bool {
-    if mobile_object_get_current_process_type(e, this) != 0
-        || mobile_object_get_current_process_type(e, target) != 0
+    if e.call(0x0093_1850, &args![this]).i32() != 0
+        || e.call(0x0093_1850, &args![target]).i32() != 0
     {
         return false;
     }
@@ -6265,19 +6269,19 @@ mod tests {
         let log = e.call_log.take().unwrap();
         assert_eq!(
             log.iter().map(|call| call.0).collect::<Vec<_>>(),
-            vec![0x6000, 0x6100, 0x0081_0660, 0x00b6_b910]
+            vec![0x0093_06d0, 0x6000, 0x6100, 0x0081_0660, 0x00b6_b910]
         );
-        assert_eq!(log[1].1, vec![0x4100, 0]);
-        assert_eq!(log[2].1, vec![0x4100]);
-        assert_eq!(log[3].1, vec![0x7000, 1]);
+        assert_eq!(log[2].1, vec![0x4100, 0]);
+        assert_eq!(log[3].1, vec![0x4100]);
+        assert_eq!(log[4].1, vec![0x7000, 1]);
         e.call_log = Some(vec![]);
         fn_009315c0(&mut e, this, 0);
         let log = e.call_log.unwrap();
         assert_eq!(
             log.iter().map(|call| call.0).collect::<Vec<_>>(),
-            vec![0x6000, 0x00c6_ffc0]
+            vec![0x0093_06d0, 0x6000, 0x00c6_ffc0]
         );
-        assert_eq!(log[1].1, vec![0x4100]);
+        assert_eq!(log[2].1, vec![0x4100]);
     }
 
     #[test]

@@ -26,7 +26,7 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::{MAIN_THREAD, OTHER_THREADS};
 use engine_typed::animation::{self, bhk_blend, bip, blend, blend_float, controllers, sequence};
-use engine_typed::{dispatch, pathing};
+use engine_typed::{anim_keys, dispatch, pathing};
 use std::cell::Cell;
 
 const VT_FN: u32 = 0x00ff_2000;
@@ -54,24 +54,28 @@ const OTHER_RTTI: u32 = 0x0120_0000;
 const BLEND_UPDATE: u32 = 0x00a4_1110;
 
 /// What the translations call with a plain Rust call: the flag 2 test, the rotation and scale
-/// tests, the bone's rotation and `ToRotation` (`bsbipnode.rs`) and the single-value store
-/// (`niblendtransforminterpolator.rs`).
-const PLAIN: [u32; 6] = [
+/// tests, the bone's rotation and `ToRotation` (`bsbipnode.rs`).
+const PLAIN: [u32; 5] = [
     0x004f_0140,
     0x004f_02e0,
     0x004f_0320,
     0x004f_0160,
     0x004f_0180,
-    0x00a4_0b30,
 ];
 
 /// `_CIsqrt` (typed in the C runtime family, which these tests leave out: it goes by address to the
 /// stand-in on both sides) and `NiQuaternion::operator-`, which the blend does in place.
 const SQRT: u32 = 0x00ec_6040;
 const QUATERNION_NEGATE: u32 = 0x00a6_dbd0;
+/// The C runtime's `fabs` (`00408860`), which the scale setter reaches: `00408840`'s translation calls
+/// it as a function, the pathing family's by address.
+const FABS: u32 = 0x0040_8860;
 
-/// The answer a test sets: the translation's test.
-const TAG_TRANSLATE_VALID: u32 = 0x01;
+// Whether the transforms the stand-in interpolators give have their translation set (a test may
+// unset it: `-FLT_MAX` in its `x`). Every set-up starts it set ([`stand_ins`]).
+thread_local! {
+    static TRANSLATE_SET: Cell<bool> = const { Cell::new(true) };
+}
 
 fn ret(eax: u32) -> Ret {
     Ret {
@@ -254,37 +258,25 @@ fn stand_ins(e: &mut Engine) {
         words(e, a[0], &a[1..4]);
         ret(a[0])
     });
-    // The transform's constructor: a marker in its eight words.
-    e.register(0x0049_4260, |e, a| {
-        log(e, 0x4260, a[0]);
-        for k in 0..8 {
-            e.mem.set_u32(a[0] + 4 * k, 0x1111_1111 * (k + 1));
-        }
-        ret(a[0])
+    // The transform's constructor, its translation's test and its rotation and scale getters, the
+    // bone's translation and scale setters and the matrix's column set are the family's own and run
+    // for real on both sides; the constant the translation's test reads (`FLT_MAX`, `0101d890`).
+    e.map(0x0101_d000, 0x1000);
+    e.mem.set_u32(0x0101_d890, 0x7f7f_ffff);
+    TRANSLATE_SET.with(|t| t.set(true));
+    // The C runtime's NaN and exception paths of `fabs` (`_handle_qnan1`, `_except1`), which the
+    // bone's scale setter reaches on a NaN or an infinity: they set `errno` through the thread's
+    // data, which no Diff engine has. Each puts back the saved control word (its last word) and
+    // answers its value, as they do.
+    e.register(0x00ed_5837, |e, a| {
+        log(e, 0x5837, a[0]);
+        leaf::ctrlfp(e, a[3], 0xffff);
+        ret_f(f64::from_bits(u64::from(a[1]) | u64::from(a[2]) << 32))
     });
-    // The translation's test answers what the test set; the rotation getter answers the rotation
-    // (+0xc), the scale getter the scale (+0x1c) in ST0.
-    e.register(0x0049_42c0, logged::<TAG_TRANSLATE_VALID>);
-    e.register(0x0048_d150, |e, a| {
-        log(e, 0xd150, a[0]);
-        ret(a[0] + 0xc)
-    });
-    e.register(0x0049_5460, |e, a| {
-        log(e, 0x5460, a[0]);
-        ret_f(f64::from(f32::from_bits(e.mem.u32(a[0] + 0x1c))))
-    });
-    // The bone's translation and scale setters.
-    e.register(0x0044_0460, logged::<0x02>);
-    e.register(0x0044_0490, logged::<0x03>);
-    // A matrix column (`thiscall(matrix, column, x, y, z)`), rows of three floats.
-    e.register(0x004b_4660, |e, a| {
-        log(e, 0x4660, a[1]);
-        if a[1] < 3 {
-            for k in 0..3u32 {
-                e.mem.set_u32(a[0] + 0xc * k + 4 * a[1], a[2 + k as usize]);
-            }
-        }
-        ret(0)
+    e.register(0x00ed_588c, |e, a| {
+        log(e, 0x588c, a[1]);
+        leaf::ctrlfp(e, a[6], 0xffff);
+        ret_f(f64::from_bits(u64::from(a[4]) | u64::from(a[5]) << 32))
     });
     // The square root (its double argument in two words, the result in ST0), by address on both
     // sides ([`Common::common`]).
@@ -304,7 +296,12 @@ fn stand_ins(e: &mut Engine) {
 /// rotation's test reads) and the scale (`f + 1`).
 fn transform_words(case: &Case, f: usize) -> [u32; 8] {
     let b = |i| bits(case, f + i);
-    [b(5), ONE, TWO, b(2), b(0), b(3), b(4), b(1)]
+    let x = if TRANSLATE_SET.with(Cell::get) {
+        b(5)
+    } else {
+        LOWEST
+    };
+    [x, ONE, TWO, b(2), b(0), b(3), b(4), b(1)]
 }
 
 /// The case's transform floats: the rotation's x and the scale from the operand classes (the invalid
@@ -440,6 +437,7 @@ impl Common for Diff {
             .family(&pathing::PATHING)
             .family(&leaf::LEAVES)
             .translation_calls_plainly(&plain)
+            .translation_calls_plainly(&[FABS])
             .goes_by_address(&[SQRT])
             .ignore_calls(&[QUATERNION_NEGATE])
             .allow_nan_payloads()
@@ -474,7 +472,7 @@ fn animation_update_all_but_bip() {
             .max_cases(256)
             .setup(|e, case| {
                 stand_ins(e);
-                set_logged_answer(e, TAG_TRANSLATE_VALID, 1);
+                TRANSLATE_SET.with(|t| t.set(true));
                 let node = block(e, 0x40, &[0; 16]);
                 let mut next = 0;
                 for (n, class) in CHAINS[case.word(0) as usize].iter().enumerate().rev() {
@@ -522,7 +520,7 @@ fn animation_update_all_but_target() {
         .max_cases(512)
         .setup(|e, case| {
             stand_ins(e);
-            set_logged_answer(e, TAG_TRANSLATE_VALID, case.word(5));
+            TRANSLATE_SET.with(|t| t.set(case.word(5) != 0));
             let w = [case.word(0), case.word(1), case.word(3), case.word(4)];
             let c = controller(e, case, w, 7);
             vec![c, bits(case, 6), case.word(2)]
@@ -779,16 +777,47 @@ fn animation_store_single_value() {
 
 // ---- The interpolators, the blend of several, the weights and the normalisation ----
 
-/// What the translation of `NiTransformInterpolator::Update` calls by address and the typed version
-/// does in place: the data's three key getters and the three `GenInterp`s (and so, below them, the
-/// key types' functions, `Slerp`, the quadrangle interpolation and `FastNormalize`).
-const TRANSFORM_IN_PLACE: [u32; 6] = [
+/// What the animation keys family's `GenInterp`s do in place where the translations call by address
+/// (as in `typed_anim_keys.rs`): the float keys' functions (with the empty one, the blend and the
+/// Hermite value), the position keys', the rotation keys' (with the constructor, `Slerp`, its
+/// correction, `FastNormalize` and the quadrangle interpolation). The `GenInterp`s themselves are
+/// called (by address, or noted when they run in place) on both sides.
+const FLOAT_IN_PLACE: [u32; 7] = [
+    0x00a2_9680,
+    0x00a2_a560,
+    0x00a4_2050,
+    0x00a2_6fe0,
+    0x00a4_2070,
+    0x00a2_c610,
+    0x00a2_d200,
+];
+/// What `NiTransformInterpolator::Update` does in place: the data's three key getters, and what the
+/// three `GenInterp`s do in place.
+const TRANSFORM_IN_PLACE: [u32; 24] = [
     0x00a3_f990,
     0x0058_cb00,
     0x00a3_f9e0,
-    0x00a2_7490,
-    0x00a2_8740,
-    0x00a2_6b40,
+    0x00a2_9680,
+    0x00a2_a560,
+    0x00a4_2050,
+    0x00a2_6fe0,
+    0x00a4_2070,
+    0x00a2_c610,
+    0x00a2_d200,
+    0x00a2_7470,
+    0x00a2_a7f0,
+    0x00a2_7c80,
+    0x00a2_af70,
+    0x00a2_86e0,
+    0x00a6_db50,
+    0x00a2_ab90,
+    0x00a6_e330,
+    0x00a6_dc30,
+    0x00a4_ff00,
+    0x00a2_8d90,
+    0x00a2_bc60,
+    0x00a6_e430,
+    0x00a2_cf20,
 ];
 /// The key sizes per key type, for position, rotation and float keys (what each type's function
 /// reads, as in `typed_anim_keys.rs`).
@@ -935,6 +964,7 @@ fn animation_transform_update() {
             animation::interp::transform_update(Ptr<_>, f32, u32, Ptr<_>) -> bool
         ))
         .fresh()
+        .family(&anim_keys::ANIM_KEYS)
         .ignore_calls(&TRANSFORM_IN_PLACE)
         .inputs(&inputs(&[
             &[
@@ -1059,7 +1089,8 @@ fn animation_float_update() {
             animation::interp::float_update(Ptr<_>, f32, u32, Ptr<_>) -> bool
         ))
         .fresh()
-        .ignore_calls(&[0x00a2_6b40])
+        .family(&anim_keys::ANIM_KEYS)
+        .ignore_calls(&FLOAT_IN_PLACE)
         .inputs(&inputs(&[
             &[
                 Input::Of(TIMES),
@@ -1099,10 +1130,10 @@ fn animation_float_update() {
 
 /// A blend transform interpolator (0x30 bytes) of four items for the blend of several: item `i`'s
 /// four bits of `pattern` (from bit `4i`): 1 no interpolator, 2 a weight of 0 (or -0.5 for odd
-/// items), 4 its interpolator gives nothing, 8 its update time the invalid one. Its interpolator gives
-/// the case's transform (its rotation negated for odd items, so a dot product turns negative) with
-/// the three bits of `parts` from bit `3i` setting the translation, the rotation's `X` and the scale
-/// to the unset marker; its weight one of 0.5, 1/3, 0.25 and 1.
+/// items; a NaN weight with 4 as well), 4 its interpolator gives nothing, 8 its update time the
+/// invalid one. Its interpolator gives the case's transform (its rotation negated for odd items, so a
+/// dot product turns negative) with the three bits of `parts` from bit `3i` setting the translation,
+/// the rotation's `X` and the scale to the unset marker; its weight one of 0.5, 1/3, 0.25 and 1.
 fn blend_of_several(e: &mut Engine, case: &Case, [pattern, parts, flags, size]: [u32; 4]) -> u32 {
     let b = block(e, 0x30, &[0x5555_5555; 12]);
     e.mem.set_u8(b + 0xc, flags as u8);
@@ -1132,7 +1163,9 @@ fn blend_of_several(e: &mut Engine, case: &Case, [pattern, parts, flags, size]: 
         } else {
             object(e, 0x10, if bits4 & 4 != 0 { 0x100 } else { 1 }, &t)
         };
-        let weight = if bits4 & 2 != 0 {
+        let weight = if bits4 & 6 == 6 {
+            NAN
+        } else if bits4 & 2 != 0 {
             [0, 0xbf00_0000][i as usize % 2]
         } else {
             [HALF, THIRD, 0x3e80_0000, ONE][i as usize]
@@ -1157,9 +1190,9 @@ fn animation_blend_values() {
         .inputs(&inputs(&[
             &[
                 Input::Of(&[
-                    0x0000, 0x0001, 0x0024, 0x8421, 0x0f00, 0x2222, 0x4444, 0x1248, 0xffff,
+                    0x0000, 0x0001, 0x0024, 0x8421, 0x0f00, 0x2222, 0x4444, 0x1248, 0xffff, 0x0060,
                 ]),
-                Input::Of(&[0, 0o111, 0o222, 0o444, 0o7777, 0o1234]),
+                Input::Of(&[0, 0o111, 0o222, 0o444, 0o7777, 0o1234, 0o5000]),
                 Input::Of(&[0, 1]),
                 Input::Of(&[4, 0, 2]),
                 Input::Of(&[HALF, LOWEST, NAN]),
@@ -1376,9 +1409,9 @@ fn animation_normalize() {
 /// `_CIfmod` (the C runtime family's, its own tests): a stand-in on both sides, `fmod` of the two
 /// doubles in ST0.
 const FMOD: u32 = 0x00ec_913a;
-/// `NiControllerSequence::Update` (kNVSE's): a stand-in that logs its words and makes the sequence
-/// inactive when the sequence's word at +0x48 says so.
-const SEQUENCE_UPDATE: u32 = 0x00a3_4ba0;
+/// A sequence's `Deactivate` (slot +0x8c, the manager test's sequences): a stand-in that logs its
+/// words and makes the sequence inactive.
+const DEACTIVATE: u32 = 0x00ff_2400;
 /// The physics blend controller's gains for a time (a stand-in on both sides) and the class the cast
 /// looks for.
 const GAINS_AT: u32 = 0x00c9_a8c0;
@@ -1428,12 +1461,11 @@ fn controller_world(e: &mut Engine) {
         let double = |i: usize| f64::from_bits(u64::from(a[i]) | (u64::from(a[i + 1]) << 32));
         ret_f(double(0) % double(2))
     });
-    e.register(SEQUENCE_UPDATE, |e, a| {
-        log(e, 0x4ba0, a[0]);
-        log(e, 0x1_4ba0, a[1]);
-        log(e, 0x2_4ba0, a[2]);
-        let state = e.mem.u32(a[0] + 0x48);
-        e.mem.set_u32(a[0] + 0x44, state);
+    e.register(DEACTIVATE, |e, a| {
+        log(e, 0x8c8c, a[0]);
+        log(e, 0x1_8c8c, a[1]);
+        log(e, 0x2_8c8c, a[2]);
+        e.mem.set_u32(a[0] + 0x44, 0);
         ret(0)
     });
     e.register(GAINS_AT, |e, a| {
@@ -1462,7 +1494,6 @@ impl Ctl for Diff {
             .family(&dispatch::DISPATCH)
             .family(&pathing::PATHING)
             .family(&leaf::LEAVES)
-            .translation_calls_plainly(&[0x00a4_0b30])
             .goes_by_address(&[SQRT, FMOD])
             .ignore_calls(&[QUATERNION_NEGATE])
             .allow_nan_payloads()
@@ -1696,6 +1727,21 @@ fn animation_multi_target_update() {
     });
 }
 
+/// A controller sequence for the manager's update (0x80 bytes, its own vtable, `Deactivate` the stand-in
+/// [`DEACTIVATE`]): easing out (state 3) from 0 to `end` (below the time: it goes inactive), its
+/// offset 0, its destination frame and last time unset, no partner, items or notes, its weight and
+/// frequency 1 and its key range 0 .. 1 (looped).
+fn manager_sequence(e: &mut Engine, end: u32) -> u32 {
+    let s = object(e, 0x80, 0, &[]);
+    let vt = e.mem.u32(s);
+    e.mem.set_u32(vt + 0x8c, DEACTIVATE);
+    words(e, s + 4, &[0; 0x1f]);
+    words(e, s + 0x1c, &[ONE]);
+    words(e, s + 0x28, &[ONE, 0, ONE, LOWEST]);
+    words(e, s + 0x44, &[3, 0, 0, end, LOWEST]);
+    s
+}
+
 #[test]
 fn animation_manager_update() {
     // The flags; the active sequences' count; which go inactive (bit i: sequence i); the time.
@@ -1718,10 +1764,12 @@ fn animation_manager_update() {
             e.mem.set_u32(m + 8, case.word(0));
             let base = e.mem.alloc(0x10);
             for i in 0..4u32 {
-                let s = block(e, 0x50, &[0x2222_2222; 20]);
-                e.mem.set_u32(s + 0x44, 2);
-                let state = u32::from(case.word(2) >> i & 1 == 0);
-                e.mem.set_u32(s + 0x48, state);
+                let end = if case.word(2) >> i & 1 != 0 {
+                    0xff7f_fffe
+                } else {
+                    0x7f7f_fffe
+                };
+                let s = manager_sequence(e, end);
                 e.mem.set_u32(base + 4 * i, s);
             }
             words(e, m + 0x44, &[base, 4, case.word(1)]);

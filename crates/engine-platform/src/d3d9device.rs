@@ -1049,9 +1049,59 @@ fn payload_words<const N: usize>(data: &d3d9_stream::Data<'_>) -> [u32; N] {
     })
 }
 
+/// `SetRenderTarget` forwarded ([`forwarded`]), or taken by a native section on this thread
+/// ([`native`]).
+fn fwd_set_render_target(e: &mut Engine, this: Ptr, index: u32, surface: u32) -> u32 {
+    if engine_core::native_draw::in_section() {
+        if let Some(model) = native::render_target(e, this, index, surface) {
+            return model;
+        }
+    }
+    model_set_render_target(e, this, index, surface)
+}
+
+/// `SetDepthStencilSurface` forwarded ([`forwarded`]), or taken by a native section on this thread
+/// ([`native`]).
+fn fwd_set_depth_stencil_surface(e: &mut Engine, this: Ptr, surface: u32) -> u32 {
+    if engine_core::native_draw::in_section() {
+        if let Some(model) = native::depth_stencil(e, this, surface) {
+            return model;
+        }
+    }
+    model_set_depth_stencil_surface(e, this, surface)
+}
+
+/// `StretchRect` forwarded ([`forwarded`]), or taken by a native section on this thread
+/// ([`native`]).
+fn fwd_stretch_rect(
+    e: &mut Engine,
+    this: Ptr,
+    source: u32,
+    source_rect: u32,
+    destination: u32,
+    destination_rect: u32,
+    filter: u32,
+) -> u32 {
+    if engine_core::native_draw::in_section() {
+        let rects = (source_rect, destination_rect);
+        if let Some(model) = native::stretch_rect(e, this, source, rects, destination, filter) {
+            return model;
+        }
+    }
+    model_stretch_rect(
+        e,
+        this,
+        source,
+        source_rect,
+        destination,
+        destination_rect,
+        filter,
+    )
+}
+
 forwarded! {
-    fn fwd_set_render_target = set_render_target(index: u32, surface: u32) => set_render_target;
-    fn fwd_set_depth_stencil_surface = set_depth_stencil_surface(surface: u32)
+    fn model_set_render_target = set_render_target(index: u32, surface: u32) => set_render_target;
+    fn model_set_depth_stencil_surface = set_depth_stencil_surface(surface: u32)
         => set_depth_stencil_surface;
     fn model_set_viewport = set_viewport(viewport: Ptr) => set_viewport;
     fn model_set_transform = set_transform(state: u32, matrix: Ptr) => set_transform;
@@ -1065,7 +1115,7 @@ forwarded! {
     fn fwd_set_software_vertex_processing = set_software_vertex_processing(software: u32)
         => set_software_vertex_processing;
     fn fwd_update_texture = update_texture(source: u32, destination: u32) => update_texture;
-    fn fwd_stretch_rect = stretch_rect(
+    fn model_stretch_rect = stretch_rect(
         source: u32, source_rect: u32, destination: u32, destination_rect: u32, filter: u32
     ) => stretch_rect;
 }
@@ -1393,6 +1443,36 @@ static OWN: Own = {
     }
 };
 
+/// The device's create slots of the resources the layer can make natively (stage 4: `CreateVertexBuffer`
+/// 26, `CreateIndexBuffer` 27, `CreateVertexDeclaration` 86, `CreateVertexShader` 91,
+/// `CreatePixelShader` 106) and the layer's function registered at each: a native creation is made only
+/// while the slot still reaches it (REVIEW-1303 low 3, `super::d3d9resource`'s `native_slot_own`).
+pub(super) static CREATE: [(u32, crate::AbiFn); 5] = {
+    use super::d3d9resource as r;
+    [
+        (
+            26,
+            crate::entry!(0, r::create_vertex_buffer(Ptr, u32, u32, u32, u32, Ptr, u32) -> u32).1,
+        ),
+        (
+            27,
+            crate::entry!(0, r::create_index_buffer(Ptr, u32, u32, u32, u32, Ptr, u32) -> u32).1,
+        ),
+        (
+            86,
+            crate::entry!(0, r::create_vertex_declaration(Ptr, Ptr, Ptr) -> u32).1,
+        ),
+        (
+            91,
+            crate::entry!(0, r::create_vertex_shader(Ptr, Ptr, Ptr) -> u32).1,
+        ),
+        (
+            106,
+            crate::entry!(0, r::create_pixel_shader(Ptr, Ptr, Ptr) -> u32).1,
+        ),
+    ]
+};
+
 /// The slots a native section takes, for the device entry (`engine_core::native_draw::Hooks::own`):
 /// the function registered at each and the words after the device it takes.
 fn native_own(slot: u32) -> Option<(crate::AbiFn, usize)> {
@@ -1596,25 +1676,13 @@ fn register_code(e: &mut Engine) {
     }
     use super::d3d9resource as r;
     let resource: [(u32, crate::AbiFn); 32] = [
-        (
-            26,
-            crate::entry!(0, r::create_vertex_buffer(Ptr, u32, u32, u32, u32, Ptr, u32) -> u32).1,
-        ),
-        (
-            27,
-            crate::entry!(0, r::create_index_buffer(Ptr, u32, u32, u32, u32, Ptr, u32) -> u32).1,
-        ),
-        (
-            86,
-            crate::entry!(0, r::create_vertex_declaration(Ptr, Ptr, Ptr) -> u32).1,
-        ),
+        (26, CREATE[0].1),
+        (27, CREATE[1].1),
+        (86, CREATE[2].1),
         (87, OWN.declaration),
         (89, OWN.fvf),
         (90, crate::entry!(0, r::get_fvf(Ptr, Ptr) -> u32).1),
-        (
-            91,
-            crate::entry!(0, r::create_vertex_shader(Ptr, Ptr, Ptr) -> u32).1,
-        ),
+        (91, CREATE[3].1),
         (92, OWN.vertex_shader),
         (
             93,
@@ -1649,10 +1717,7 @@ fn register_code(e: &mut Engine) {
         ),
         (104, OWN.indices),
         (105, crate::entry!(0, r::get_indices(Ptr, Ptr) -> u32).1),
-        (
-            106,
-            crate::entry!(0, r::create_pixel_shader(Ptr, Ptr, Ptr) -> u32).1,
-        ),
+        (106, CREATE[4].1),
         (107, OWN.pixel_shader),
         (
             108,
@@ -2539,7 +2604,19 @@ fn clear(
     z: u32,
     stencil: u32,
 ) -> u32 {
+    // Taken by a native section on this thread: the clear (and the new lighting's words before it)
+    // as its packets' entries ([`native`]).
+    if engine_core::native_draw::in_section() {
+        let light = super::d3d9real::frame_reader();
+        let clear = (count, rects, flags, colour, z, stencil);
+        if let Some(model) = native::clear(e, this, clear, light) {
+            return model;
+        }
+    } else {
+        native::outside_clear(e);
+    }
     let model = clear_answer(e, this, count, rects, flags);
+    native::clear_in_half(e, flags);
     super::d3d9real::clear(
         e,
         this.addr(),
@@ -9978,6 +10055,14 @@ pub(crate) mod tests {
         /// Where a per-call set's structure is put (the same address on every engine).
         scratch: u32,
         log: BulkLog,
+        /// The native sections' worlds' render targets (the back buffer, two surfaces, a
+        /// render-target texture's level), depth surfaces and queries ([`native_world`]).
+        targets: Vec<u32>,
+        depths: Vec<u32>,
+        queries: Vec<u32>,
+        /// Surfaces that are no render target, for the copies to name too (REVIEW-1278 nit 3): a
+        /// system-memory offscreen surface and a level of a default-pool texture.
+        copies: Vec<u32>,
     }
 
     impl BulkWorld {
@@ -10080,6 +10165,10 @@ pub(crate) mod tests {
             declarations,
             scratch,
             log,
+            targets: Vec::new(),
+            depths: Vec::new(),
+            queries: Vec::new(),
+            copies: Vec::new(),
         };
         for o in world.objects() {
             super::super::d3d9real::test_forwarded(&mut world.e, o);
@@ -10775,6 +10864,8 @@ pub(crate) mod tests {
         GetTexture(u32),
         /// The program lets go of an object.
         Release(u32),
+        /// A query's `Issue(flags)`.
+        Issue(u32, u32),
     }
 
     /// A world of [`bulk_world`] for the native sections' tests: wgpu drawing alone (the one
@@ -10782,6 +10873,11 @@ pub(crate) mod tests {
     /// declaration and the indices bound.
     fn native_world() -> BulkWorld {
         super::super::d3d9real::TEST_WGPU_DRAWS.with(|t| t.set(Some(true)));
+        // `NV_NATIVE_DRAW=0` on this thread: the tests turn the sections (`Section::open`,
+        // `pass_for_tests`) and the resources (`resources_for_tests`) on where they test them, so
+        // the default (on since PR 1.3, `the_default_draws_natively_where_wgpu_alone_draws`) changes
+        // none of them.
+        engine_core::native_draw::wanted_for_tests(Some(false));
         let mut w = bulk_world(true);
         let (dev, vb, decl, ib) = (w.dev, w.vertex[0], w.declarations[0], w.index[0]);
         for (slot, args) in [
@@ -10793,6 +10889,85 @@ pub(crate) mod tests {
             assert_eq!(w.e.vcall(dev, 4 * slot, &args).u32(), D3D_OK);
         }
         w
+    }
+
+    /// A [`native_world`] with [`native_targets`] (whose default-pool surfaces refuse a `Reset`).
+    fn native_world_with_targets() -> BulkWorld {
+        let mut w = native_world();
+        native_targets(&mut w);
+        w
+    }
+
+    /// The render targets (the back buffer; A8R8G8B8 surfaces of 640x480 and 256x128; a level of a
+    /// 128x128 render-target texture), two D24S8 depth surfaces and an occlusion and an event query
+    /// of a native sections' world, made and forwarded (stage 2, PR 2.0); the program holds each.
+    fn native_targets(w: &mut BulkWorld) {
+        let dev = w.dev;
+        // TEST DATA, not a capture: A8R8G8B8 render-target surfaces and textures and D24S8 depth
+        // surfaces accepted; both query kinds made.
+        let caps = |planes: u32| {
+            let mut caps = vec![0u8; 304];
+            caps[..4].copy_from_slice(&1u32.to_le_bytes());
+            caps[CAPS_SIMULTANEOUS_RTS..CAPS_SIMULTANEOUS_RTS + 4]
+                .copy_from_slice(&4u32.to_le_bytes());
+            caps[0xa4..0xa8].copy_from_slice(&planes.to_le_bytes());
+            caps.iter().map(|x| format!("{x:02x}")).collect::<String>()
+        };
+        let table = test_table().replace(&caps(0), &caps(6))
+            + "\nDomain\td1\t15,31545844"
+            + "\nCheckDeviceFormat\t0 1 16 0 3\t0\t\td1"
+            + "\nCheckDeviceFormat\t0 1 16 200 3\t0\t\td1"
+            + "\nCheckDeviceFormat\t0 1 16 0 5\t0\t\td1"
+            + "\nCheckDeviceFormat\t0 1 16 0 1\t0\t\td1"
+            + "\nDomain\td7\t15\nCheckDeviceFormat\t0 1 16 1 1\t0\t\td7"
+            + "\nCheckDeviceFormat\t0 1 16 1 3\t0\t\td7"
+            + "\nDomain\td8\t4b\nCheckDeviceFormat\t0 1 16 2 1\t0\t\td8"
+            + "\nCreateQuery\t8\t0\nCreateQuery\t9\t0";
+        d3d9::load_adapter_table(&mut w.e, &table);
+        let out = w.e.mem.alloc(4);
+        let make = |e: &mut Engine, slot: u32, args: &[u32]| {
+            let args: Vec<u32> = args.iter().copied().chain([out, 0]).collect();
+            assert_eq!(e.vcall(dev, 4 * slot, &args).u32(), D3D_OK, "slot {slot}");
+            e.mem.u32(out)
+        };
+        let back = {
+            assert_eq!(w.e.vcall(dev, 4 * 18, &[0, 0, 0, out]).u32(), D3D_OK);
+            w.e.mem.u32(out)
+        };
+        let big = make(&mut w.e, 28, &[640, 480, A8R8G8B8, 0, 0, 0]);
+        let small = make(&mut w.e, 28, &[256, 128, A8R8G8B8, 0, 0, 0]);
+        let texture = make(&mut w.e, 23, &[128, 128, 1, 1, A8R8G8B8, 0]);
+        assert_eq!(w.e.vcall(texture, 4 * 18, &[0, out]).u32(), D3D_OK);
+        let level = w.e.mem.u32(out);
+        // Copies' other surfaces: system memory (a refused source), a default-pool texture's level
+        // (a source taken, a destination refused).
+        let memory = make(&mut w.e, 36, &[64, 64, A8R8G8B8, D3DPOOL_SYSTEMMEM]);
+        let plain = make(&mut w.e, 23, &[64, 64, 1, 0, A8R8G8B8, 0]);
+        assert_eq!(w.e.vcall(plain, 4 * 18, &[0, out]).u32(), D3D_OK);
+        let plain_level = w.e.mem.u32(out);
+        let depths: Vec<u32> = (0..2)
+            .map(|_| make(&mut w.e, 29, &[640, 480, 0x4b, 0, 0, 0]))
+            .collect();
+        let queries: Vec<u32> = [9, 8]
+            .into_iter()
+            .map(|kind| {
+                assert_eq!(w.e.vcall(dev, 4 * 118, &[kind, out]).u32(), D3D_OK);
+                w.e.mem.u32(out)
+            })
+            .collect();
+        w.e.mem.free(out);
+        w.copies = vec![memory, plain_level];
+        w.targets = vec![back, big, small, level];
+        for s in w
+            .targets
+            .iter()
+            .chain(&depths)
+            .chain([&texture, &plain, &memory, &plain_level])
+        {
+            super::super::d3d9real::test_forwarded(&mut w.e, *s);
+        }
+        w.depths = depths;
+        w.queries = queries;
     }
 
     /// `op` on `w`: the answer and the 16 words a `Get` may have written.
@@ -10824,6 +10999,7 @@ pub(crate) mod tests {
                 answer
             }
             NativeOp::Release(o) => w.e.vcall(*o, 8, &[]).u32(),
+            NativeOp::Issue(q, flags) => w.e.vcall(*q, 4 * 6, &[*flags]).u32(),
         };
         (answer, (0..16).map(|i| w.e.mem.u32(out + 4 * i)).collect())
     }
@@ -10864,13 +11040,14 @@ pub(crate) mod tests {
                 .flat_map(|_| [0u32, 1, 2, 0x3f80_0000][next(4) as usize].to_le_bytes())
                 .collect()
         };
-        match next(24) {
+        match next(30) {
             8..=9 => {
                 let value = next(3);
                 let cmd = match next(3) {
                     0 => Cmd::SetRenderState {
                         device: dev,
-                        state: [7, 14, 27][next(3) as usize],
+                        // 174: the scissor test, which a clear reads.
+                        state: [7, 14, 27, 174][next(4) as usize],
                         value,
                     },
                     1 => Cmd::SetTextureStageState {
@@ -10966,6 +11143,68 @@ pub(crate) mod tests {
                     _ => NativeOp::Call(94, vec![250, NATIVE_IN, 8], words(32, &mut *next)),
                 }
             }
+            // Stage 2's calls (PR 2.0; none in [`bulk_world`]'s worlds): targets, depth surfaces
+            // (some refused: past the caps' four, a null target 0, a surface of the other kind),
+            // clears (some refused, some with rectangles), copies (some refused), queries' `Issue`.
+            24 | 25 if !w.targets.is_empty() => {
+                let index = [0, 0, 0, 1, 2, 3, 4][next(7) as usize];
+                let mut pick: Vec<u32> = w.targets.clone();
+                pick.extend([0, w.depths[0]]);
+                let surface = pick[next(pick.len() as u32) as usize];
+                NativeOp::Call(37, vec![index, surface], vec![])
+            }
+            26 if !w.depths.is_empty() => {
+                let pick = [w.depths[0], w.depths[1], 0, w.targets[1]];
+                NativeOp::Call(39, vec![pick[next(4) as usize]], vec![])
+            }
+            27 | 28 if !w.targets.is_empty() => {
+                let flags = [1, 2, 3, 6, 7, 3, 0, 8][next(8) as usize];
+                let colour = next(1 << 24);
+                let z = [0, 0x3f80_0000, 0x3f00_0000][next(3) as usize];
+                let rect = |next: &mut dyn FnMut(u32) -> u32| {
+                    let (l, t) = (next(64), next(64));
+                    [l, t, l + 1 + next(500), t + 1 + next(400)]
+                };
+                let (count, rects, bytes) = match next(5) {
+                    0 | 1 => (0, 0, vec![]),
+                    2 => (1, NATIVE_IN, rect(&mut *next).to_vec()),
+                    3 => {
+                        let mut r = rect(&mut *next).to_vec();
+                        r.extend(rect(&mut *next));
+                        (2, NATIVE_IN, r)
+                    }
+                    // Refused: rectangles without a count.
+                    _ => (0, NATIVE_IN, rect(&mut *next).to_vec()),
+                };
+                let bytes = bytes.iter().flat_map(|x| x.to_le_bytes()).collect();
+                let words = vec![count, rects, flags, colour, z, next(256)];
+                NativeOp::Call(43, words, bytes)
+            }
+            29 if !w.targets.is_empty() => match next(3) {
+                0 => {
+                    let q = w.queries[next(2) as usize];
+                    NativeOp::Issue(q, [1, 2][next(2) as usize])
+                }
+                _ => {
+                    // Mostly targets; now and then a surface that is no target (REVIEW-1278 nit 3).
+                    let t: Vec<u32> = w.targets.iter().chain(&w.copies).copied().collect();
+                    let n = t.len() as u32;
+                    let (a, b) = (t[next(n) as usize], t[next(n) as usize]);
+                    let with = |next: &mut dyn FnMut(u32) -> u32| {
+                        if next(2) == 0 {
+                            0
+                        } else {
+                            NATIVE_IN
+                        }
+                    };
+                    let rects = (with(&mut *next), with(&mut *next));
+                    let bytes = [0u32, 0, 64, 64]
+                        .iter()
+                        .flat_map(|x| x.to_le_bytes())
+                        .collect();
+                    NativeOp::Call(34, vec![a, rects.0, b, rects.1, next(3)], bytes)
+                }
+            },
             _ => NativeOp::Set(bulk_list(w, held, &mut *next, 1).remove(0)),
         }
     }
@@ -11030,6 +11269,24 @@ pub(crate) mod tests {
                 Entry::Draw { .. } | Entry::DrawIndexed { .. } | Entry::DrawUp { .. } => {
                     out.push("draw".into());
                 }
+                Entry::Target { index, surface } => {
+                    out.push(format!("target {index}={surface:#x}"))
+                }
+                Entry::DepthStencil(s) => out.push(format!("depth {s:#x}")),
+                Entry::Clear { flags, rects, .. } => out.push(format!(
+                    "clear {flags} rects {}",
+                    rects.map_or(0, |r| r.len() / 4)
+                )),
+                Entry::StretchRect {
+                    source,
+                    destination,
+                    ..
+                } => out.push(format!("copy {source:#x} {destination:#x}")),
+                Entry::QueryIssue { query, flags } => out.push(format!("issue {query:#x} {flags}")),
+                Entry::Words { state, .. } => out.push(format!(
+                    "words {}",
+                    String::from_utf8_lossy(&state.to_le_bytes())
+                )),
             }
         }
         out
@@ -11074,6 +11331,14 @@ pub(crate) mod tests {
         }
         let b = super::super::d3d9resource::bindings_in(&mut o.resources.bindings, dev);
         out.push(u32::from(b.fvf_last));
+        // The targets, the depth surface, each surface's count, each query's state.
+        let d = &o.devices[&dev];
+        out.extend(d.render_targets);
+        out.push(d.depth_stencil);
+        let mut surfaces: Vec<_> = o.surfaces.iter().map(|(s, x)| (*s, x.references)).collect();
+        surfaces.sort_unstable();
+        out.extend(surfaces.into_iter().flat_map(|(s, r)| [s, r]));
+        out.extend(super::super::d3d9query::states_for_tests(e));
         out
     }
 
@@ -11196,6 +11461,22 @@ pub(crate) mod tests {
             regs: u64,
         },
         Other(Vec<u8>),
+        /// Stage 2's kinds (PR 2.0), a command or a packet's entry alike: a target, the depth
+        /// surface, a copy's words, a query's `Issue`, the port's words.
+        Target(u32, u32),
+        Depth(u32),
+        Copy(Vec<u32>),
+        Issue(u32, u32),
+        Words(u32, Vec<u32>),
+        /// A clear's words (the model's answer, flags, colour, z, stencil, the rectangles' words
+        /// after a word saying whether it has them) with what it reads of its block: the viewport,
+        /// the scissor rectangle and its switch.
+        Clear {
+            what: Vec<u32>,
+            viewport: Option<[u32; 6]>,
+            scissor: Option<[i32; 4]>,
+            scissor_on: Option<u32>,
+        },
     }
 
     /// The render side as the native sections' tests see it (`d3d9_wgpu`'s device): the Direct3D
@@ -11211,9 +11492,45 @@ pub(crate) mod tests {
         regs: BTreeMap<(u8, u32), [u32; 4]>,
         seen: Vec<SimSeen>,
         packet_draws: usize,
+        /// The surfaces' sizes (`SetRenderTarget(0)` sets both blocks' rectangles to its target's).
+        sizes: BTreeMap<u32, (u32, u32)>,
+        /// Stage 2's kinds seen from packets (the tests' engagement).
+        packet_kinds: usize,
     }
 
     impl NativeSim {
+        /// `SetRenderTarget(index, surface)` as the render side takes it (a command or an entry).
+        fn target(&mut self, index: u32, surface: u32) {
+            if let (0, Some(&(w, h))) = (index, self.sizes.get(&surface)) {
+                for b in [&mut self.st, &mut self.native] {
+                    b.viewport = Some([0, 0, w, h, 0f32.to_bits(), 1f32.to_bits()]);
+                    b.scissor = Some([0, 0, w as i32, h as i32]);
+                }
+            }
+            self.seen.push(SimSeen::Target(index, surface));
+        }
+
+        /// A clear (`what`: [`SimSeen::Clear`]'s) reading the native block or the Direct3D 9
+        /// side's.
+        fn clear(&mut self, native: bool, what: Vec<u32>) {
+            let b = if native { &self.native } else { &self.st };
+            self.seen.push(SimSeen::Clear {
+                what,
+                viewport: b.viewport,
+                scissor: b.scissor,
+                scissor_on: b.rs.get(&174).copied(),
+            });
+        }
+
+        /// A clear's or a copy's words, each rectangle after a word saying whether it is there.
+        fn with_rects(mut what: Vec<u32>, rects: &[Option<&[u32]>]) -> Vec<u32> {
+            for r in rects {
+                what.push(u32::from(r.is_some()));
+                what.extend(r.unwrap_or(&[]));
+            }
+            what
+        }
+
         fn draw(&mut self, native: bool, what: Vec<u32>, up: bool) {
             use std::hash::{Hash, Hasher};
             let mut block = if native {
@@ -11356,6 +11673,46 @@ pub(crate) mod tests {
                     self.draw(false, what, true);
                 }
                 Cmd::Packets { packets, .. } => self.packets(&packets.bytes()),
+                Cmd::SetRenderTarget { index, surface, .. } => self.target(index, surface),
+                Cmd::SetDepthStencilSurface { surface, .. } => {
+                    self.seen.push(SimSeen::Depth(surface));
+                }
+                Cmd::Clear {
+                    rects,
+                    flags,
+                    colour,
+                    z,
+                    stencil,
+                    model,
+                    ..
+                } => {
+                    let r = rects.as_ref().map(d3d9_stream::Data::to_words);
+                    let what = vec![model, flags, colour, z, stencil];
+                    self.clear(false, Self::with_rects(what, &[r.as_deref()]));
+                }
+                Cmd::StretchRect {
+                    source,
+                    source_rect,
+                    destination,
+                    destination_rect,
+                    filter,
+                    ..
+                } => {
+                    let (a, b) = (
+                        source_rect.as_ref().map(d3d9_stream::Data::to_words),
+                        destination_rect.as_ref().map(d3d9_stream::Data::to_words),
+                    );
+                    let what = vec![source, destination, filter];
+                    let what = Self::with_rects(what, &[a.as_deref(), b.as_deref()]);
+                    self.seen.push(SimSeen::Copy(what));
+                }
+                Cmd::QueryIssue { query, flags } => self.seen.push(SimSeen::Issue(query, flags)),
+                Cmd::SetTransform { state, matrix, .. }
+                    if d3d9_stream::native::is_port_words(state) =>
+                {
+                    self.seen
+                        .push(SimSeen::Words(state, matrix.to_words().into_owned()));
+                }
                 Cmd::SetTransform { .. }
                 | Cmd::SetMaterial { .. }
                 | Cmd::SetLight { .. }
@@ -11473,6 +11830,46 @@ pub(crate) mod tests {
                         let what = Self::up_words(kind, count, stride, vertices);
                         self.draw(true, what, true);
                     }
+                    other => {
+                        self.packet_kinds += 1;
+                        match other {
+                            Entry::Target { index, surface } => self.target(index, surface),
+                            Entry::DepthStencil(s) => self.seen.push(SimSeen::Depth(s)),
+                            Entry::Clear {
+                                flags,
+                                colour,
+                                z,
+                                stencil,
+                                rects,
+                            } => {
+                                let r: Option<Vec<u32>> =
+                                    rects.map(|w| (0..w.len()).map(|i| w.get(i)).collect());
+                                // A clear the model answers `D3D_OK` (0) only.
+                                let what = vec![0, flags, colour, z, stencil];
+                                self.clear(true, Self::with_rects(what, &[r.as_deref()]));
+                            }
+                            Entry::StretchRect {
+                                source,
+                                source_rect,
+                                destination,
+                                destination_rect,
+                                filter,
+                            } => {
+                                let what = vec![source, destination, filter];
+                                let (a, b) = (source_rect.as_ref(), destination_rect.as_ref());
+                                let rects = [a.map(|r| &r[..]), b.map(|r| &r[..])];
+                                self.seen
+                                    .push(SimSeen::Copy(Self::with_rects(what, &rects)));
+                            }
+                            Entry::QueryIssue { query, flags } => {
+                                self.seen.push(SimSeen::Issue(query, flags));
+                            }
+                            Entry::Words { state, matrix } => {
+                                self.seen.push(SimSeen::Words(state, matrix.to_vec()));
+                            }
+                            _ => unreachable!("the state and draw entries above"),
+                        }
+                    }
                 }
             }
             for k in carried {
@@ -11491,6 +11888,11 @@ pub(crate) mod tests {
             b.viewport = Some(viewport);
             b.scissor = Some(scissor);
         }
+        let surfaces = &device_ref!(w.e).device_objects.surfaces;
+        sim.sizes = surfaces
+            .iter()
+            .map(|(s, x)| (*s, (x.desc[6], x.desc[7])))
+            .collect();
         sim
     }
 
@@ -11523,8 +11925,8 @@ pub(crate) mod tests {
     #[test]
     fn a_native_section_draws_and_leaves_the_model_as_the_old_path_does() {
         for seed in [1u64, 0x9e37_79b9_7f4a_7c15, 0x00c0_ffee] {
-            let mut old = native_world();
-            let mut nat = native_world();
+            let mut old = native_world_with_targets();
+            let mut nat = native_world_with_targets();
             assert_eq!(old.objects(), nat.objects(), "the same objects");
             assert_eq!(old.scratch, nat.scratch, "the same scratch");
             let mut sims = [native_sim(&mut old), native_sim(&mut nat)];
@@ -11580,6 +11982,12 @@ pub(crate) mod tests {
             assert!(draws > 100, "{draws} draws from packets (seed {seed:#x})");
             assert!(boundaries[0] > 20, "{boundaries:?} (seed {seed:#x})");
             assert!(chunks > 40, "{chunks} chunks (seed {seed:#x})");
+            // Stage 2's calls among them (PR 2.0): taken as entries.
+            let kinds = sims[1].packet_kinds;
+            assert!(
+                kinds > 30,
+                "{kinds} targets, clears, copies, queries from packets"
+            );
         }
     }
 
@@ -11754,6 +12162,2392 @@ pub(crate) mod tests {
         assert_eq!(seen[1], format!("Destroy {t1:#x}"));
     }
 
+    /// A clear inside a half is an entry of the section's packets (stage 2, PR 2.0; a boundary
+    /// before): with the new lighting on, its words (the scene's colour and depth clear: the world,
+    /// the camera and the sun shadows' frame; the depth-only clear: the camera and the sun shadows'
+    /// frame) go in right before it, after the draws before them, and nothing reaches the stream
+    /// until the section hands its packets over, in that order (as when the world draw came as
+    /// commands). A clear the model refuses (a depth clear with no depth surface) goes the old way
+    /// after the boundary. Clears of the depth inside a half are counted for the log either way (a
+    /// colour clear is not, nor one outside a half).
+    #[test]
+    fn a_clear_in_a_section_is_an_entry_after_the_new_lightings_words() {
+        let mut w = native_world_with_targets();
+        let depth = w.depths[0];
+        let call =
+            |w: &mut BulkWorld, slot: u32, args: &[u32]| w.e.vcall(w.dev, 4 * slot, args).u32();
+        native_drain(&w.log);
+        let s = Section::open(&mut w.e);
+        assert_eq!(call(&mut w, 39, &[depth]), D3D_OK);
+        for (flags, z) in [(3, 2), (2, 1)] {
+            assert_eq!(call(&mut w, 57, &[7, z]), D3D_OK);
+            assert_eq!(call(&mut w, 81, &[4, 0, 1]), D3D_OK);
+            let taken = super::native::sunny_clear_taken_for_tests(&mut w.e, w.dev, flags);
+            assert_eq!(taken, Some(D3D_OK));
+            assert!(native_drain(&w.log).is_empty(), "taken: nothing sent yet");
+            assert!(in_section(), "the half goes on");
+        }
+        assert_eq!(call(&mut w, 81, &[4, 0, 1]), D3D_OK);
+        s.end(&mut w.e);
+        let seen = native_seen(&w.log);
+        assert_eq!(seen.len(), 1, "{seen:?}");
+        let order: Vec<&str> = seen[0]
+            .trim_start_matches("Packets ")
+            .split("; ")
+            .filter(|e| {
+                ["depth", "rs 7=", "draw", "words", "clear"]
+                    .iter()
+                    .any(|k| e.starts_with(k))
+            })
+            .collect();
+        let depth_entry = format!("depth {depth:#x}");
+        assert_eq!(
+            order,
+            [
+                &depth_entry,
+                "rs 7=2",
+                "draw",
+                "words NVSW",
+                "words NVSV",
+                "words NVSB",
+                "clear 3 rects 0",
+                "rs 7=1",
+                "draw",
+                "words NVAO",
+                "words NVSS",
+                "clear 2 rects 0",
+                "draw"
+            ],
+            "{seen:?}"
+        );
+        let clears = |w: &mut BulkWorld| {
+            super::native::clears_for_tests(device_ref!(w.e)).expect("a section made")
+        };
+        assert_eq!(clears(&mut w), [1, 1], "the two taken above");
+        assert_eq!(
+            device_ref!(w.e).device_objects.devices[&w.dev].depth_stencil,
+            depth,
+            "the model took the depth surface at the hand-over"
+        );
+        // No depth surface: the depth clears refused, the old way; the colour clear taken.
+        let s = Section::open(&mut w.e);
+        assert_eq!(call(&mut w, 39, &[0]), D3D_OK);
+        for flags in [3, 2, 6, 1] {
+            call(&mut w, 43, &[0, 0, flags, 0, 0, 0]);
+        }
+        assert_eq!(
+            clears(&mut w),
+            [3, 2],
+            "depth only (2, 6), colour and depth (3)"
+        );
+        s.end(&mut w.e);
+        // Each refused clear after the boundary its packets (the load before the refusal sends
+        // the handles and rectangles again), then the clear as a command.
+        let seen = native_seen(&w.log);
+        let commands: Vec<&String> = seen.iter().filter(|c| !c.starts_with("Packets")).collect();
+        assert_eq!(commands, ["Clear", "Clear", "Clear"], "{seen:?}");
+        assert!(seen[0].contains("depth 0x0"), "{seen:?}");
+        assert_eq!(seen[1], "Clear", "{seen:?}");
+        assert!(
+            seen.last().is_some_and(|c| c.ends_with("clear 1 rects 0")),
+            "{seen:?}"
+        );
+        call(&mut w, 43, &[0, 0, 2, 0, 0, 0]);
+        assert_eq!(clears(&mut w), [3, 2], "outside a half: not counted");
+    }
+
+    /// Targets set in a section are entries of its packets (stage 2, PR 2.0): the surfaces counted
+    /// at the call, the model's tables given them at the hand-over (a viewport set after target 0
+    /// kept, the scissor rectangle target 0's whole), a viewport checked against the section's
+    /// target 0, a `GetRenderTarget` a boundary answering the section's. A surface the program let
+    /// go of while it is a target ends when a set lets go of it: that set goes the old way, after
+    /// the boundary, and the surface's end comes before it, as without a section.
+    #[test]
+    fn targets_set_in_a_section_are_entries_the_model_takes_at_the_hand_over() {
+        let mut w = native_world_with_targets();
+        let (dev, back, big, small) = (w.dev, w.targets[0], w.targets[1], w.targets[2]);
+        let call =
+            |w: &mut BulkWorld, slot: u32, args: &[u32]| w.e.vcall(w.dev, 4 * slot, args).u32();
+        let refs = |w: &BulkWorld, s: u32| device_ref!(w.e).device_objects.surfaces[&s].references;
+        let viewport = |w: &mut BulkWorld, width: u32| {
+            for (i, word) in [0, 0, width, 100, 0, 0x3f80_0000].iter().enumerate() {
+                w.e.mem.set_u32(w.scratch + 4 * i as u32, *word);
+            }
+            let at = w.scratch;
+            w.e.vcall(w.dev, 4 * 47, &[at]).u32()
+        };
+        native_drain(&w.log);
+        let (b0, s0) = (refs(&w, back), refs(&w, small));
+        let s = Section::open(&mut w.e);
+        assert_eq!(call(&mut w, 37, &[0, small]), D3D_OK);
+        assert_eq!(
+            viewport(&mut w, 300),
+            D3DERR_INVALIDCALL,
+            "past the 256 of target 0"
+        );
+        assert_eq!(viewport(&mut w, 200), D3D_OK);
+        assert_eq!(call(&mut w, 81, &[4, 0, 1]), D3D_OK);
+        assert!(native_drain(&w.log).is_empty(), "taken calls send nothing");
+        assert_eq!((refs(&w, back), refs(&w, small)), (b0 - 1, s0 + 1));
+        let model = |w: &BulkWorld| {
+            let d = &device_ref!(w.e).device_objects.devices[&dev];
+            (d.render_targets[0], d.viewport, d.scissor)
+        };
+        assert_eq!(model(&w).0, back, "the model's table not yet");
+        s.end(&mut w.e);
+        let seen = native_seen(&w.log);
+        assert_eq!(seen.len(), 1, "{seen:?}");
+        let order: Vec<&str> = seen[0]
+            .trim_start_matches("Packets ")
+            .split("; ")
+            .filter(|e| {
+                ["target", "viewport", "draw"]
+                    .iter()
+                    .any(|k| e.starts_with(k))
+            })
+            .collect();
+        let target = format!("target 0={small:#x}");
+        let one = 1f32.to_bits();
+        let set = format!("viewport [0, 0, 200, 100, 0, {one}]");
+        assert_eq!(order, [&target, &set, "draw"], "{seen:?}");
+        let whole = [0, 0, 256, 128];
+        assert_eq!(model(&w), (small, [0, 0, 200, 100, 0, one], whole));
+        // A `Get` inside a section: a boundary, the section's target.
+        let s = Section::open(&mut w.e);
+        assert_eq!(call(&mut w, 37, &[0, back]), D3D_OK);
+        let out = w.scratch + 0x100;
+        assert_eq!(call(&mut w, 38, &[0, out]), D3D_OK);
+        assert_eq!(w.e.mem.u32(out), back);
+        w.e.vcall(back, 8, &[]);
+        assert_eq!(model(&w).2, [0, 0, 640, 480], "target 0's rectangles");
+        // Target 1, let go of by the program, ends at the set that lets go of it: the old way.
+        assert_eq!(call(&mut w, 37, &[1, big]), D3D_OK);
+        assert_eq!(
+            w.e.vcall(big, 8, &[]).u32(),
+            1,
+            "the program's reference given back"
+        );
+        // (The `Release` reached the device state: a boundary, the target's entry sent.)
+        let seen = native_seen(&w.log);
+        let target = format!("target 1={big:#x}");
+        assert!(seen.last().is_some_and(|c| c.contains(&target)), "{seen:?}");
+        assert_eq!(call(&mut w, 37, &[1, 0]), D3D_OK);
+        let seen = native_seen(&w.log);
+        s.end(&mut w.e);
+        assert_eq!(seen.len(), 3, "{seen:?}");
+        assert!(seen[0].starts_with("Packets"), "{seen:?}");
+        assert_eq!(
+            seen[1..],
+            [format!("Destroy {big:#x}"), "SetRenderTarget".into()]
+        );
+        let (_, _, fallbacks, _, _) =
+            super::native::counts_for_tests(device_ref!(w.e)).expect("a section made");
+        assert_eq!(fallbacks, 1);
+        assert!(!device_ref!(w.e).device_objects.surfaces.contains_key(&big));
+    }
+
+    /// The frame's other passes are sections of their own kinds (stage 2, PR 2.1): the shadow maps
+    /// (a light's map as `MTRenderFrustumDepthMap` draws it through the renderer: the map's target
+    /// and depth surface set, the viewport, a white clear of all three, draws into it, then the
+    /// back buffer, the scene's depth surface and the screen's viewport set back) and the water (a
+    /// copy of the scene, a reflection target cleared and drawn into, the back buffer set back),
+    /// with a world-draw half between them that samples the shadow map's texture. Every call is the
+    /// section's (nothing reaches the stream before its end, no boundary, nothing the old way),
+    /// each answers as on an engine without sections, both models hold the same after each
+    /// section, and the render side gets the same ([`NativeSim`]). The log counts each kind of
+    /// section and each kind of entry taken inside it.
+    #[test]
+    fn the_shadow_maps_and_the_water_are_sections_of_their_own_kinds() {
+        use engine_core::native_draw::Pass;
+        let mut old = native_world_with_targets();
+        let mut nat = native_world_with_targets();
+        let mut sims = [native_sim(&mut old), native_sim(&mut nat)];
+        let (back, big, small, map) = (
+            nat.targets[0],
+            nat.targets[1],
+            nat.targets[2],
+            nat.targets[3],
+        );
+        let (scene_depth, map_depth) = (nat.depths[0], nat.depths[1]);
+        let map_texture = device_ref!(nat.e).device_objects.surfaces[&map].container;
+        assert_ne!(map_texture, 0, "the map is a texture's level");
+        // TEST DATA, not a capture: the map's viewport (128 square) and the screen's (640x480).
+        let viewport = |w: u32, h: u32| {
+            let words = [0u32, 0, w, h, 0, 1f32.to_bits()];
+            let bytes = words.iter().flat_map(|x| x.to_le_bytes()).collect();
+            NativeOp::Call(47, vec![NATIVE_IN], bytes)
+        };
+        let call = |slot: u32, words: &[u32]| NativeOp::Call(slot, words.to_vec(), vec![]);
+        let one = 1f32.to_bits();
+        let shadow_maps = [
+            call(37, &[0, map]),
+            call(39, &[map_depth]),
+            viewport(128, 128),
+            call(43, &[0, 0, 7, 0xffff_ffff, one, 0]),
+            call(57, &[7, 1]),
+            call(81, &[4, 0, 1]),
+            call(57, &[14, 0]),
+            call(81, &[4, 0, 1]),
+            call(37, &[0, back]),
+            call(39, &[scene_depth]),
+            viewport(640, 480),
+        ];
+        let half = [
+            call(65, &[0, map_texture]),
+            call(57, &[14, 1]),
+            call(81, &[4, 0, 1]),
+            call(65, &[0, 0]),
+        ];
+        let water = [
+            call(34, &[back, 0, big, 0, 2]),
+            call(37, &[0, small]),
+            call(43, &[0, 0, 1, 0x0020_4060, 0, 0]),
+            call(81, &[4, 0, 1]),
+            call(37, &[0, back]),
+            viewport(640, 480),
+        ];
+        // What the worlds sent before (their bindings) into the sims' blocks, not compared.
+        for (sim, w) in sims.iter_mut().zip([&old, &nat]) {
+            native_cmds(&native_drain(&w.log), |cmd| sim.take(cmd));
+            sim.seen.clear();
+        }
+        let map_target = format!("target 0={map:#x}");
+        let back_target = format!("target 0={back:#x}");
+        let small_target = format!("target 0={small:#x}");
+        let (map_depth_entry, scene_depth_entry) = (
+            format!("depth {map_depth:#x}"),
+            format!("depth {scene_depth:#x}"),
+        );
+        let copy = format!("copy {back:#x} {big:#x}");
+        let expected: [(Pass, &[NativeOp], Vec<&str>); 3] = [
+            (
+                Pass::ShadowMaps,
+                &shadow_maps,
+                vec![
+                    map_target.as_str(),
+                    map_depth_entry.as_str(),
+                    "clear 7 rects 0",
+                    "draw",
+                    "draw",
+                    back_target.as_str(),
+                    scene_depth_entry.as_str(),
+                ],
+            ),
+            (Pass::Half, &half, vec!["draw"]),
+            (
+                Pass::Water,
+                &water,
+                vec![
+                    copy.as_str(),
+                    small_target.as_str(),
+                    "clear 1 rects 0",
+                    "draw",
+                    back_target.as_str(),
+                ],
+            ),
+        ];
+        for (pass, calls, order) in expected {
+            let at = format!("{pass:?}");
+            let s = Section::open_as(&mut nat.e, pass);
+            assert!(in_section(), "{at}");
+            for op in calls {
+                assert_eq!(native_both(&mut old, &mut nat, op, &at), D3D_OK, "{op:?}");
+            }
+            assert!(
+                native_drain(&nat.log).is_empty(),
+                "nothing sent before the end ({at})"
+            );
+            s.end(&mut nat.e);
+            assert!(!in_section(), "{at}");
+            assert!(
+                native_model(&mut old.e, old.dev) == native_model(&mut nat.e, nat.dev),
+                "the models differ ({at})"
+            );
+            let bytes = native_drain(&nat.log);
+            let seen = native_seen_in(&bytes);
+            assert_eq!(seen.len(), 1, "one chunk of packets ({at}): {seen:?}");
+            let entries: Vec<&str> = seen[0]
+                .trim_start_matches("Packets ")
+                .split("; ")
+                .filter(|e| {
+                    ["target", "depth", "clear", "draw", "copy"]
+                        .iter()
+                        .any(|k| e.starts_with(k))
+                })
+                .collect();
+            assert_eq!(entries, order, "{at}: {seen:?}");
+            native_cmds(&native_drain(&old.log), |cmd| sims[0].take(cmd));
+            native_cmds(&bytes, |cmd| sims[1].take(cmd));
+            let [a, b] = &mut sims;
+            let (a, b) = (std::mem::take(&mut a.seen), std::mem::take(&mut b.seen));
+            assert!(!a.is_empty(), "{at}");
+            assert_eq!(a, b, "what reached the card ({at})");
+        }
+        let (_, boundaries, fallbacks, _, _) =
+            super::native::counts_for_tests(device_ref!(nat.e)).expect("a section made");
+        assert_eq!(
+            (boundaries, fallbacks),
+            ([0, 0], 0),
+            "every call the section's"
+        );
+        let (passes, entries) =
+            super::native::passes_for_tests(device_ref!(nat.e)).expect("a section made");
+        assert_eq!(
+            passes,
+            [1, 1, 1, 0, 0, 0, 0, 0, 0, 0],
+            "one of each of the three kinds"
+        );
+        // [targets, depth surfaces, clears, copies, query issues, the new lighting's words]
+        assert_eq!(entries[Pass::ShadowMaps.index()], [2, 2, 1, 0, 0, 0]);
+        assert_eq!(entries[Pass::Half.index()], [0; 6]);
+        assert_eq!(entries[Pass::Water.index()], [2, 0, 1, 1, 0, 0]);
+    }
+
+    /// The first person and the extra scenes are sections of their own kinds too (stage 2, PR 2.2).
+    /// An extra scene drawn into a rendered texture as `00b6c0d0` draws one for JIP's rendered
+    /// textures, the local map or the Pip-Boy's screen (the caller sets the texture's level as
+    /// target 0 and clears it outside the scene's draw; inside, the camera's viewport and the
+    /// draws), the back buffer set back between sections, a world-draw half that samples the
+    /// texture, then the first person (`00875110`: the depth-only clear before the arms, then the
+    /// arms' draws). Every call of the sections is theirs (nothing reaches the stream before a
+    /// section's end, no boundary, nothing the old way), each answers as on an engine without
+    /// sections, both models hold the same after each section and the render side gets the same
+    /// ([`NativeSim`]). Then a first-person section with the new lighting's sun shadows on: the
+    /// clear taken (its words, then the clear) and JIP's `ToggleDepthClear` point in a frame that
+    /// skips it (the words alone), each between the arms' draws; the log counts each kind of
+    /// section and the entries in the first person's row.
+    #[test]
+    fn the_first_person_and_an_extra_scene_are_sections_of_their_own_kinds() {
+        use engine_core::native_draw::Pass;
+        let mut old = native_world_with_targets();
+        let mut nat = native_world_with_targets();
+        let mut sims = [native_sim(&mut old), native_sim(&mut nat)];
+        let (back, map) = (nat.targets[0], nat.targets[3]);
+        let (scene_depth, map_depth) = (nat.depths[0], nat.depths[1]);
+        let map_texture = device_ref!(nat.e).device_objects.surfaces[&map].container;
+        assert_ne!(map_texture, 0, "the rendered texture's level");
+        // TEST DATA, not a capture: the rendered texture's viewport (128 square) and the screen's.
+        let viewport = |w: u32, h: u32| {
+            let words = [0u32, 0, w, h, 0, 1f32.to_bits()];
+            let bytes = words.iter().flat_map(|x| x.to_le_bytes()).collect();
+            NativeOp::Call(47, vec![NATIVE_IN], bytes)
+        };
+        let call = |slot: u32, words: &[u32]| NativeOp::Call(slot, words.to_vec(), vec![]);
+        let one = 1f32.to_bits();
+        // Before the scene and after it, outside any section: the texture's target and depth
+        // surface set and cleared; the back buffer and the scene's depth surface set back.
+        let into_texture = [
+            call(37, &[0, map]),
+            call(39, &[map_depth]),
+            call(43, &[0, 0, 3, 0x0010_2030, one, 0]),
+        ];
+        let back_again = [
+            call(37, &[0, back]),
+            call(39, &[scene_depth]),
+            viewport(640, 480),
+        ];
+        let scene = [
+            viewport(128, 128),
+            call(57, &[7, 1]),
+            call(81, &[4, 0, 1]),
+            call(57, &[14, 0]),
+            call(81, &[4, 0, 1]),
+        ];
+        let half = [
+            call(65, &[0, map_texture]),
+            call(57, &[14, 1]),
+            call(81, &[4, 0, 1]),
+            call(65, &[0, 0]),
+        ];
+        let first_person = [
+            call(43, &[0, 0, 2, 0, one, 0]),
+            call(57, &[7, 1]),
+            call(81, &[4, 0, 1]),
+            call(81, &[4, 0, 1]),
+        ];
+        // What the worlds sent before (their bindings) into the sims' blocks, not compared.
+        for (sim, w) in sims.iter_mut().zip([&old, &nat]) {
+            native_cmds(&native_drain(&w.log), |cmd| sim.take(cmd));
+            sim.seen.clear();
+        }
+        let outside = |old: &mut BulkWorld, nat: &mut BulkWorld, ops: &[NativeOp], at: &str| {
+            for op in ops {
+                assert_eq!(native_both(old, nat, op, at), D3D_OK, "{op:?}");
+            }
+        };
+        let expected: [(Pass, &[NativeOp], Vec<&str>); 3] = [
+            (Pass::Scene, &scene, vec!["draw", "draw"]),
+            (Pass::Half, &half, vec!["draw"]),
+            (
+                Pass::FirstPerson,
+                &first_person,
+                vec!["clear 2 rects 0", "draw", "draw"],
+            ),
+        ];
+        for (pass, calls, order) in expected {
+            let at = format!("{pass:?}");
+            if pass == Pass::Scene {
+                outside(&mut old, &mut nat, &into_texture, "into the texture");
+                native_compare(&mut sims, &old, &nat, "into the texture");
+            }
+            let s = Section::open_as(&mut nat.e, pass);
+            assert!(in_section(), "{at}");
+            for op in calls {
+                assert_eq!(native_both(&mut old, &mut nat, op, &at), D3D_OK, "{op:?}");
+            }
+            assert!(
+                native_drain(&nat.log).is_empty(),
+                "nothing sent before the end ({at})"
+            );
+            s.end(&mut nat.e);
+            assert!(!in_section(), "{at}");
+            if pass == Pass::Scene {
+                outside(&mut old, &mut nat, &back_again, "back again");
+            }
+            assert!(
+                native_model(&mut old.e, old.dev) == native_model(&mut nat.e, nat.dev),
+                "the models differ ({at})"
+            );
+            let bytes = native_drain(&nat.log);
+            let seen = native_seen_in(&bytes);
+            let packets: Vec<&String> = seen.iter().filter(|c| c.starts_with("Packets")).collect();
+            assert_eq!(packets.len(), 1, "one chunk of packets ({at}): {seen:?}");
+            let entries: Vec<&str> = packets[0]
+                .trim_start_matches("Packets ")
+                .split("; ")
+                .filter(|e| {
+                    ["target", "depth", "clear", "draw", "copy", "words"]
+                        .iter()
+                        .any(|k| e.starts_with(k))
+                })
+                .collect();
+            assert_eq!(entries, order, "{at}: {seen:?}");
+            native_cmds(&native_drain(&old.log), |cmd| sims[0].take(cmd));
+            native_cmds(&bytes, |cmd| sims[1].take(cmd));
+            let [a, b] = &mut sims;
+            let (a, b) = (std::mem::take(&mut a.seen), std::mem::take(&mut b.seen));
+            assert!(!a.is_empty(), "{at}");
+            assert_eq!(a, b, "what reached the card ({at})");
+        }
+        let (_, boundaries, fallbacks, _, _) =
+            super::native::counts_for_tests(device_ref!(nat.e)).expect("a section made");
+        assert_eq!(
+            (boundaries, fallbacks),
+            ([0, 0], 0),
+            "every call the sections'"
+        );
+        let clears = super::native::clears_for_tests(device_ref!(nat.e)).expect("a section made");
+        assert_eq!(clears, [1, 0], "the first person's depth-only clear");
+        let (passes, entries) =
+            super::native::passes_for_tests(device_ref!(nat.e)).expect("a section made");
+        assert_eq!(
+            passes,
+            [1, 0, 0, 1, 1, 0, 0, 0, 0, 0],
+            "a half, the first person, a scene"
+        );
+        // [targets, depth surfaces, clears, copies, query issues, the new lighting's words]
+        assert_eq!(entries[Pass::Scene.index()], [0; 6], "draws alone");
+        assert_eq!(entries[Pass::Half.index()], [0; 6]);
+        assert_eq!(entries[Pass::FirstPerson.index()], [0, 0, 1, 0, 0, 0]);
+        // Draws and packet words by kind of section (REVIEW-1282 nit 3).
+        let draws = |w: &BulkWorld| {
+            super::native::draws_for_tests(device_ref!(w.e)).expect("a section made")
+        };
+        let (by_kind, words, named) = draws(&nat);
+        assert_eq!(
+            by_kind,
+            [1, 0, 0, 2, 2, 0, 0, 0, 0, 0],
+            "[halves, shadows, water, first, scenes, image space, menus, interface, movies, frame]"
+        );
+        for (k, w) in words.iter().enumerate() {
+            assert_eq!(*w > 0, by_kind[k] > 0, "words sent by kind {k}: {words:?}");
+        }
+        assert_eq!(named, [0, 0], "no target or copy inside the half");
+        // The first person with the sun shadows on: the clear's words before it, JIP's skipped
+        // point's words alone; both among the arms' draws, in order.
+        let draw =
+            |w: &mut BulkWorld| assert_eq!(w.e.vcall(w.dev, 4 * 81, &[4, 0, 1]).u32(), D3D_OK);
+        let s = Section::open_as(&mut nat.e, Pass::FirstPerson);
+        draw(&mut nat);
+        let taken = super::native::sunny_clear_taken_for_tests(&mut nat.e, nat.dev, 2);
+        assert_eq!(taken, Some(D3D_OK), "the depth-only clear taken");
+        draw(&mut nat);
+        super::super::d3d9real::depth_clear_skipped_sunny_for_tests(&mut nat.e);
+        draw(&mut nat);
+        assert!(
+            native_drain(&nat.log).is_empty(),
+            "nothing sent before the end"
+        );
+        s.end(&mut nat.e);
+        let seen = native_seen(&nat.log);
+        assert_eq!(seen.len(), 1, "{seen:?}");
+        let order: Vec<&str> = seen[0]
+            .trim_start_matches("Packets ")
+            .split("; ")
+            .filter(|e| ["draw", "words", "clear"].iter().any(|k| e.starts_with(k)))
+            .collect();
+        assert_eq!(
+            order,
+            [
+                "draw",
+                "words NVAO",
+                "words NVSS",
+                "clear 2 rects 0",
+                "draw",
+                "words NVAO",
+                "words NVSS",
+                "draw"
+            ],
+            "{seen:?}"
+        );
+        let (passes, entries) =
+            super::native::passes_for_tests(device_ref!(nat.e)).expect("a section made");
+        assert_eq!(passes, [1, 0, 0, 2, 1, 0, 0, 0, 0, 0]);
+        assert_eq!(
+            entries[Pass::FirstPerson.index()],
+            [0, 0, 2, 0, 0, 4],
+            "two depth-only clears, four words"
+        );
+        assert_eq!(
+            draws(&nat).0,
+            [1, 0, 0, 5, 2, 0, 0, 0, 0, 0],
+            "three more in the first person"
+        );
+    }
+
+    /// The image space and the 3D menus are sections of their own kinds too (stage 3, PR 3.1). The
+    /// image space as the scene's effects chain draws it: an effect into a rendered texture's level,
+    /// the next onto the back buffer sampling that texture, the scene copied; a 3D menu as
+    /// `007fba00` draws one: its texture's level and depth surface set and cleared (colour and
+    /// depth), its scene, the back buffer and the scene's depth surface set back, its screen effect
+    /// sampling the texture. Every call of the sections is theirs (nothing reaches the stream before
+    /// a section's end, no boundary, nothing the old way), each answers as on an engine without
+    /// sections, both models hold the same after each section and the render side gets the same
+    /// ([`NativeSim`]); the log counts each kind of section, its entries and its draws. Draws outside
+    /// any section are counted for the log apart (what still goes the old way), from memory apart.
+    #[test]
+    fn the_image_space_and_a_3d_menu_are_sections_of_their_own_kinds() {
+        use engine_core::native_draw::Pass;
+        let mut old = native_world_with_targets();
+        let mut nat = native_world_with_targets();
+        let mut sims = [native_sim(&mut old), native_sim(&mut nat)];
+        let (back, big, map) = (nat.targets[0], nat.targets[1], nat.targets[3]);
+        let (scene_depth, map_depth) = (nat.depths[0], nat.depths[1]);
+        let map_texture = device_ref!(nat.e).device_objects.surfaces[&map].container;
+        assert_ne!(map_texture, 0, "the rendered texture's level");
+        // TEST DATA, not a capture: the rendered texture's viewport (128 square) and the screen's.
+        let viewport = |w: u32, h: u32| {
+            let words = [0u32, 0, w, h, 0, 1f32.to_bits()];
+            let bytes = words.iter().flat_map(|x| x.to_le_bytes()).collect();
+            NativeOp::Call(47, vec![NATIVE_IN], bytes)
+        };
+        let call = |slot: u32, words: &[u32]| NativeOp::Call(slot, words.to_vec(), vec![]);
+        let one = 1f32.to_bits();
+        let image_space = [
+            call(37, &[0, map]),
+            viewport(128, 128),
+            call(81, &[4, 0, 1]),
+            call(37, &[0, back]),
+            viewport(640, 480),
+            call(65, &[0, map_texture]),
+            call(81, &[4, 0, 1]),
+            call(65, &[0, 0]),
+            call(34, &[back, 0, big, 0, 2]),
+        ];
+        let menu = [
+            call(37, &[0, map]),
+            call(39, &[map_depth]),
+            viewport(128, 128),
+            call(43, &[0, 0, 3, 0x0010_2030, one, 0]),
+            call(57, &[7, 1]),
+            call(81, &[4, 0, 1]),
+            call(37, &[0, back]),
+            call(39, &[scene_depth]),
+            viewport(640, 480),
+            call(65, &[0, map_texture]),
+            call(81, &[4, 0, 1]),
+            call(65, &[0, 0]),
+        ];
+        // What the worlds sent before (their bindings) into the sims' blocks, not compared.
+        for (sim, w) in sims.iter_mut().zip([&old, &nat]) {
+            native_cmds(&native_drain(&w.log), |cmd| sim.take(cmd));
+            sim.seen.clear();
+        }
+        let expected: [(Pass, &[NativeOp], Vec<&str>); 2] = [
+            (
+                Pass::ImageSpace,
+                &image_space,
+                vec!["target", "draw", "target", "draw", "copy"],
+            ),
+            (
+                Pass::Menu,
+                &menu,
+                vec![
+                    "target",
+                    "depth",
+                    "clear 3 rects 0",
+                    "draw",
+                    "target",
+                    "depth",
+                    "draw",
+                ],
+            ),
+        ];
+        for (pass, calls, order) in expected {
+            let at = format!("{pass:?}");
+            let s = Section::open_as(&mut nat.e, pass);
+            assert!(in_section(), "{at}");
+            for op in calls {
+                assert_eq!(native_both(&mut old, &mut nat, op, &at), D3D_OK, "{op:?}");
+            }
+            assert!(
+                native_drain(&nat.log).is_empty(),
+                "nothing sent before the end ({at})"
+            );
+            s.end(&mut nat.e);
+            assert!(!in_section(), "{at}");
+            assert!(
+                native_model(&mut old.e, old.dev) == native_model(&mut nat.e, nat.dev),
+                "the models differ ({at})"
+            );
+            let bytes = native_drain(&nat.log);
+            let seen = native_seen_in(&bytes);
+            let packets: Vec<&String> = seen.iter().filter(|c| c.starts_with("Packets")).collect();
+            assert_eq!(packets.len(), 1, "one chunk of packets ({at}): {seen:?}");
+            // Each entry by its kind (a clear in full: its flags and rectangles).
+            let entries: Vec<&str> = packets[0]
+                .trim_start_matches("Packets ")
+                .split("; ")
+                .filter_map(|e| match e.split(' ').next() {
+                    Some("clear") => Some(e),
+                    Some(k @ ("target" | "depth" | "draw" | "copy" | "words")) => Some(k),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(entries, order, "{at}: {seen:?}");
+            native_cmds(&native_drain(&old.log), |cmd| sims[0].take(cmd));
+            native_cmds(&bytes, |cmd| sims[1].take(cmd));
+            let [a, b] = &mut sims;
+            let (a, b) = (std::mem::take(&mut a.seen), std::mem::take(&mut b.seen));
+            assert!(!a.is_empty(), "{at}");
+            assert_eq!(a, b, "what reached the card ({at})");
+        }
+        let (_, boundaries, fallbacks, _, _) =
+            super::native::counts_for_tests(device_ref!(nat.e)).expect("a section made");
+        assert_eq!(
+            (boundaries, fallbacks),
+            ([0, 0], 0),
+            "every call the sections'"
+        );
+        let clears = super::native::clears_for_tests(device_ref!(nat.e)).expect("a section made");
+        assert_eq!(clears, [0, 1], "the menu's colour and depth clear");
+        let (passes, entries) =
+            super::native::passes_for_tests(device_ref!(nat.e)).expect("a section made");
+        assert_eq!(
+            passes,
+            [0, 0, 0, 0, 0, 1, 1, 0, 0, 0],
+            "the image space, a 3D menu"
+        );
+        // [targets, depth surfaces, clears, copies, query issues, the new lighting's words]
+        assert_eq!(entries[Pass::ImageSpace.index()], [2, 0, 0, 1, 0, 0]);
+        assert_eq!(entries[Pass::Menu.index()], [2, 2, 1, 0, 0, 0]);
+        let (draws, words, named) =
+            super::native::draws_for_tests(device_ref!(nat.e)).expect("a section made");
+        assert_eq!(draws, [0, 0, 0, 0, 0, 2, 2, 0, 0, 0], "two draws in each");
+        for (k, w) in words.iter().enumerate() {
+            assert_eq!(*w > 0, draws[k] > 0, "words sent by kind {k}: {words:?}");
+        }
+        assert_eq!(named, [0, 0], "no target or copy inside a half");
+        // Outside any section: a draw and a draw from memory (last: it leaves stream 0 empty),
+        // counted apart; a section's draw between them not counted.
+        let before = super::native::outside_for_tests();
+        assert_eq!(nat.e.vcall(nat.dev, 4 * 81, &[4, 0, 1]).u32(), D3D_OK);
+        let s = Section::open_as(&mut nat.e, Pass::ImageSpace);
+        assert_eq!(nat.e.vcall(nat.dev, 4 * 81, &[4, 0, 1]).u32(), D3D_OK);
+        s.end(&mut nat.e);
+        let vertices = nat.e.mem.alloc(0x60);
+        nat.e.vcall(nat.dev, 4 * 83, &[4, 1, vertices, 0x20]);
+        let after = super::native::outside_for_tests();
+        assert_eq!(
+            [
+                after[0] - before[0],
+                after[1] - before[1],
+                after[2] - before[2]
+            ],
+            [1, 1, 0],
+            "[indexed and plain, from memory, clears]: the section's draw not counted"
+        );
+    }
+
+    /// PR 3.2: the interface, a movie's frame and the frame's own calls are sections of their own
+    /// kinds. The frame's own calls as the world frame makes them: the margins' scissor set and on,
+    /// then (the sun's occlusion query) a draw; the interface as `00713fb0` draws it: the viewport,
+    /// the menu strips' two clears (colour, a rectangle each), a menu's draw, the reset (the
+    /// viewport, alpha blending off, no shaders, then `00b6b730`'s end of the frame and its present:
+    /// `EndScene` and `Present`, REVIEW-1297 nit 1) and a state set after it; a movie's frame (in the
+    /// next frame's scene) as `Movie::Update` draws it: the
+    /// clear, the letterbox viewport, the fixed-function layout, the frame's texture and its draw
+    /// from memory; the frame's own calls again: the scissor off, the viewport, the side bars' two
+    /// clears. Every other call is the sections' (one chunk at each end, nothing the old way); the
+    /// interface's `EndScene` and `Present` go the old way (the `EndScene` a boundary that hands the
+    /// packets before it over in one chunk, ahead of the `Present`), and the state set after them
+    /// goes in a second chunk. Each call
+    /// answers as without sections, both models hold the same and the render side gets the same;
+    /// the log counts the three kinds, their entries and draws, and nothing outside.
+    #[test]
+    fn the_interface_a_movie_frame_and_the_frame_s_own_calls_are_sections_of_their_own_kinds() {
+        use engine_core::native_draw::Pass;
+        let mut old = native_world_with_targets();
+        let mut nat = native_world_with_targets();
+        let mut sims = [native_sim(&mut old), native_sim(&mut nat)];
+        let map = nat.targets[3];
+        let map_texture = device_ref!(nat.e).device_objects.surfaces[&map].container;
+        // TEST DATA, not a capture: the screen (640x480), the movie's letterbox (640x360 at 60).
+        let words_in = |slot: u32, before: &[u32], words: &[u32], after: &[u32]| {
+            let bytes = words.iter().flat_map(|x| x.to_le_bytes()).collect();
+            let mut all = before.to_vec();
+            all.push(NATIVE_IN);
+            all.extend_from_slice(after);
+            NativeOp::Call(slot, all, bytes)
+        };
+        let viewport = |y: u32, h: u32| words_in(47, &[], &[0, y, 640, h, 0, 1f32.to_bits()], &[]);
+        let one = 1f32.to_bits();
+        let black = 0xff00_0000;
+        let clear_rect = |r: [u32; 4]| words_in(43, &[1], &r, &[1, black, one, 0]);
+        let call = |slot: u32, words: &[u32]| NativeOp::Call(slot, words.to_vec(), vec![]);
+        // XYZRHW | TEX1: four vertices of 24 bytes, a strip of two triangles.
+        let vertices = (0..24u32).flat_map(|x| x.to_le_bytes()).collect();
+        let frame_start = [
+            words_in(75, &[], &[80, 0, 560, 480], &[]),
+            call(57, &[174, 1]),
+            call(81, &[4, 0, 1]),
+        ];
+        let interface = [
+            viewport(0, 480),
+            clear_rect([0, 0, 640, 40]),
+            clear_rect([0, 440, 640, 480]),
+            call(81, &[4, 0, 1]),
+            viewport(0, 480),
+            call(57, &[0x1b, 0]),
+            call(107, &[0]),
+            call(92, &[0]),
+            // 00b6b730 (the CALL at 007147c4): the renderer's +0x180 and +0x184.
+            call(42, &[]),
+            call(17, &[0, 0, 0, 0]),
+            call(57, &[7, 1]),
+        ];
+        let movie = [
+            call(43, &[0, 0, 1, black, one, 0]),
+            viewport(60, 360),
+            call(89, &[0x104]),
+            call(65, &[0, map_texture]),
+            NativeOp::Call(83, vec![5, 2, NATIVE_IN, 24], vertices),
+            call(65, &[0, 0]),
+        ];
+        let frame_end = [
+            call(57, &[174, 0]),
+            viewport(0, 480),
+            clear_rect([0, 0, 80, 480]),
+            clear_rect([560, 0, 640, 480]),
+        ];
+        for (sim, w) in sims.iter_mut().zip([&old, &nat]) {
+            native_cmds(&native_drain(&w.log), |cmd| sim.take(cmd));
+            sim.seen.clear();
+        }
+        let before = super::native::outside_for_tests();
+        let expected: [(Pass, &[NativeOp], Vec<&str>); 4] = [
+            (Pass::Frame, &frame_start, vec!["draw"]),
+            (
+                Pass::Interface,
+                &interface,
+                vec!["clear 1 rects 1", "clear 1 rects 1", "draw"],
+            ),
+            (Pass::Movie, &movie, vec!["clear 1 rects 0", "draw"]),
+            (
+                Pass::Frame,
+                &frame_end,
+                vec!["clear 1 rects 1", "clear 1 rects 1"],
+            ),
+        ];
+        for (k, (pass, calls, order)) in expected.into_iter().enumerate() {
+            let at = format!("{k}: {pass:?}");
+            let s = Section::open_as(&mut nat.e, pass);
+            assert!(in_section(), "{at}");
+            // The interface's reset ends the frame and presents it inside its section.
+            let presents = pass == Pass::Interface;
+            for op in calls {
+                assert_eq!(native_both(&mut old, &mut nat, op, &at), D3D_OK, "{op:?}");
+            }
+            let mut bytes = native_drain(&nat.log);
+            if presents {
+                // The packets so far went ahead of the frame's end and its present (REVIEW-1297
+                // nit 1: the HUD in this frame, not the next).
+                let seen = native_seen_in(&bytes);
+                assert!(
+                    seen.len() == 3 && seen[0].starts_with("Packets"),
+                    "{at}: {seen:?}"
+                );
+                assert_eq!(seen[1..], ["EndScene", "Present"], "{at}");
+            } else {
+                assert!(bytes.is_empty(), "nothing sent before the end ({at})");
+            }
+            s.end(&mut nat.e);
+            assert!(!in_section(), "{at}");
+            assert!(
+                native_model(&mut old.e, old.dev) == native_model(&mut nat.e, nat.dev),
+                "the models differ ({at})"
+            );
+            bytes.extend(native_drain(&nat.log));
+            let seen = native_seen_in(&bytes);
+            let packets: Vec<&String> = seen.iter().filter(|c| c.starts_with("Packets")).collect();
+            assert_eq!(
+                packets.len(),
+                1 + usize::from(presents),
+                "one chunk of packets, two around a present ({at}): {seen:?}"
+            );
+            if presents {
+                let present = seen.iter().position(|c| c == "Present");
+                let last = seen.iter().rposition(|c| c.starts_with("Packets"));
+                assert!(
+                    last > present,
+                    "the second chunk after the present: {seen:?}"
+                );
+                assert!(
+                    packets[1].split("; ").any(|e| e.ends_with("rs 7=1")),
+                    "the state set after the present in the second chunk: {seen:?}"
+                );
+            }
+            let entries: Vec<&str> = packets[0]
+                .trim_start_matches("Packets ")
+                .split("; ")
+                .filter_map(|e| match e.split(' ').next() {
+                    Some("clear") => Some(e),
+                    Some(k @ ("target" | "depth" | "draw" | "copy" | "words")) => Some(k),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(entries, order, "{at}: {seen:?}");
+            native_cmds(&native_drain(&old.log), |cmd| sims[0].take(cmd));
+            native_cmds(&bytes, |cmd| sims[1].take(cmd));
+            let [a, b] = &mut sims;
+            let (a, b) = (std::mem::take(&mut a.seen), std::mem::take(&mut b.seen));
+            assert!(!a.is_empty(), "{at}");
+            assert_eq!(a, b, "what reached the card ({at})");
+            if presents {
+                // The next frame's scene, outside any section, for the movie's frame.
+                assert_eq!(native_both(&mut old, &mut nat, &call(41, &[]), &at), D3D_OK);
+                native_cmds(&native_drain(&old.log), |cmd| sims[0].take(cmd));
+                native_cmds(&native_drain(&nat.log), |cmd| sims[1].take(cmd));
+            }
+        }
+        let (_, boundaries, fallbacks, _, _) =
+            super::native::counts_for_tests(device_ref!(nat.e)).expect("a section made");
+        assert_eq!(
+            (boundaries, fallbacks),
+            ([1, 0], 0),
+            "every call the sections' but the interface's EndScene (a boundary of this thread: it \
+             hands the packets over; the Present after it has none to hand over)"
+        );
+        let (passes, entries) =
+            super::native::passes_for_tests(device_ref!(nat.e)).expect("a section made");
+        assert_eq!(
+            passes,
+            [0, 0, 0, 0, 0, 0, 0, 1, 1, 2],
+            "the interface, a movie's frame, the frame's own calls twice"
+        );
+        // [targets, depth surfaces, clears, copies, query issues, the new lighting's words]
+        assert_eq!(entries[Pass::Interface.index()], [0, 0, 2, 0, 0, 0]);
+        assert_eq!(entries[Pass::Movie.index()], [0, 0, 1, 0, 0, 0]);
+        assert_eq!(entries[Pass::Frame.index()], [0, 0, 2, 0, 0, 0]);
+        let (draws, words, _) =
+            super::native::draws_for_tests(device_ref!(nat.e)).expect("a section made");
+        assert_eq!(
+            draws,
+            [0, 0, 0, 0, 0, 0, 0, 1, 1, 1],
+            "one draw in each kind"
+        );
+        for (k, w) in words.iter().enumerate() {
+            assert_eq!(*w > 0, draws[k] > 0, "words sent by kind {k}: {words:?}");
+        }
+        let after = super::native::outside_for_tests();
+        assert_eq!(
+            [
+                after[0] - before[0],
+                after[1] - before[1],
+                after[2] - before[2]
+            ],
+            [0, 0, 0],
+            "nothing outside the sections"
+        );
+    }
+
+    /// PR 3.2: a draw or a clear outside any section (once a section has opened in the process) is
+    /// counted by kind and its caller named once: the kind and the eight innermost guest functions
+    /// called by address (the device's own function, then the game's callers); the same caller
+    /// again is counted, not named again; another caller (here one that differs from the first
+    /// only past the renderer's funnel and the interface) is named.
+    #[test]
+    fn draws_and_clears_outside_any_section_are_counted_and_their_callers_named_once() {
+        use engine_core::native_draw::Pass;
+        let mut w = native_world_with_targets();
+        // A section opened once in the process (the counts start then).
+        Section::open_as(&mut w.e, Pass::Frame).end(&mut w.e);
+        let named_before = super::native::outside_named_for_tests().len();
+        let before = super::native::outside_for_tests();
+        // TEST DATA, not a capture: the loading screen's thread's interface (its clear and its
+        // menu's draw) and the frame's interface.
+        let stack = |w: &mut BulkWorld, frames: &[u32]| {
+            w.e.call_stack.clear();
+            w.e.call_stack.extend_from_slice(frames);
+        };
+        let loading = [0x00aa_64d0, 0x0078_d490, 0x0071_3fb0, 0x00b6_b890];
+        let frame = [0x0086_e650, 0x0070_28b0, 0x0071_3fb0, 0x00b6_b890];
+        let clear = |w: &mut BulkWorld| {
+            assert_eq!(w.e.vcall(w.dev, 4 * 43, &[0, 0, 1, 0, 0, 0]).u32(), D3D_OK);
+        };
+        stack(&mut w, &loading);
+        clear(&mut w);
+        clear(&mut w);
+        assert_eq!(w.e.vcall(w.dev, 4 * 81, &[4, 0, 1]).u32(), D3D_OK);
+        stack(&mut w, &frame);
+        clear(&mut w);
+        let vertices = w.e.mem.alloc(0x60);
+        w.e.vcall(w.dev, 4 * 83, &[4, 1, vertices, 0x20]);
+        w.e.call_stack.clear();
+        let after = super::native::outside_for_tests();
+        assert_eq!(
+            [
+                after[0] - before[0],
+                after[1] - before[1],
+                after[2] - before[2]
+            ],
+            [1, 1, 3],
+            "[indexed and plain, from memory, clears]"
+        );
+        let named = super::native::outside_named_for_tests();
+        // Innermost the device's own function (the frame the call pushes), then the game's.
+        assert!(
+            named[named_before..]
+                .iter()
+                .all(|(_, f)| f[0] != 0 && f[5..] == [0; 3]),
+            "{named:x?}"
+        );
+        let callers: Vec<(u8, &[u32])> = named[named_before..]
+            .iter()
+            .map(|(kind, f)| (*kind, &f[1..5]))
+            .collect();
+        let (loading, frame): (Vec<u32>, Vec<u32>) = (
+            loading.iter().rev().copied().collect(),
+            frame.iter().rev().copied().collect(),
+        );
+        assert_eq!(
+            callers,
+            [
+                (2, &loading[..]),
+                (0, &loading[..]),
+                (2, &frame[..]),
+                (1, &frame[..]),
+            ],
+            "each kind and caller once"
+        );
+    }
+
+    /// REVIEW-1336 low 3: the sections' report every 4096 sections is a line only where it is asked
+    /// for (`NV_NATIVE_DRAW_CHECK` or `NV_NATIVE_DRAW_STATS`), not in every player's log; the counts
+    /// it covers begin again either way.
+    #[test]
+    fn the_sections_report_is_a_line_only_when_asked_for() {
+        use engine_core::native_draw::Pass;
+        let mut w = native_world_with_targets();
+        let passes = |w: &BulkWorld| {
+            super::native::passes_for_tests(device_ref!(w.e)).map_or([0; Pass::KINDS], |p| p.0)
+        };
+        for print in [false, true] {
+            let section = Section::open_as(&mut w.e, Pass::Interface);
+            section.end(&mut w.e);
+            assert_eq!(passes(&w)[Pass::Interface.index()], 1, "print {print}");
+            let line = super::native::report_for_tests(device!(w.e), print).expect("a section");
+            assert_eq!(passes(&w), [0; Pass::KINDS], "begun again (print {print})");
+            match line {
+                None => assert!(!print, "a line asked for"),
+                Some(line) => {
+                    assert!(print, "no line unless asked for: {line}");
+                    assert!(line.starts_with("NV_NATIVE_DRAW: "), "{line}");
+                    assert!(line.contains(" 1 interface,"), "{line}");
+                }
+            }
+        }
+    }
+
+    /// REVIEW-1297 low 1: a section another thread left open by unwinding out of it (the guard's drop
+    /// without its end: a panic, a C++ throw, the thread's exit) is ended by this thread's next open,
+    /// which then opens: its packets handed over (the model as without sections), not every later
+    /// section refused.
+    #[test]
+    fn a_section_another_thread_unwound_out_of_is_ended_by_the_next_open() {
+        use engine_core::native_draw::Pass;
+        let mut old = native_world_with_targets();
+        let mut nat = native_world_with_targets();
+        let open = |w: &BulkWorld| device_ref!(w.e).device_objects.native_open;
+        let passes = |w: &BulkWorld| {
+            super::native::passes_for_tests(device_ref!(w.e)).map_or([0; Pass::KINDS], |p| p.0)
+        };
+        // TEST DATA, not a capture: a draw in each section.
+        let draw = NativeOp::Call(81, vec![4, 0, 1], vec![]);
+        nat.e.kernel.threads.current = 3;
+        let loading = Section::open_as(&mut nat.e, Pass::Interface);
+        assert!(open(&nat));
+        assert_eq!(native_both(&mut old, &mut nat, &draw, "loading"), D3D_OK);
+        // The loading thread unwinds out of its section: the guard's drop, no end.
+        drop(loading);
+        assert!(open(&nat), "still open: only the platform ends it");
+        nat.e.kernel.threads.current = 0;
+        let half = Section::open_as(&mut nat.e, Pass::Half);
+        assert_eq!(passes(&nat)[Pass::Half.index()], 1, "main's opens");
+        assert_eq!(native_both(&mut old, &mut nat, &draw, "main"), D3D_OK);
+        half.end(&mut nat.e);
+        assert!(!open(&nat));
+        assert!(
+            native_model(&mut old.e, old.dev) == native_model(&mut nat.e, nat.dev),
+            "the models differ"
+        );
+        // The record is gone with the section: a live section of the loading thread refuses again.
+        nat.e.kernel.threads.current = 3;
+        let loading = Section::open_as(&mut nat.e, Pass::Interface);
+        nat.e.kernel.threads.current = 0;
+        let s = Section::open_as(&mut nat.e, Pass::Half);
+        assert_eq!(
+            passes(&nat)[Pass::Half.index()],
+            1,
+            "refused while it lives: no second half"
+        );
+        s.end(&mut nat.e);
+        nat.e.kernel.threads.current = 3;
+        loading.end(&mut nat.e);
+        nat.e.kernel.threads.current = 0;
+    }
+
+    /// REVIEW-1303 nit 1: a record of an unwind names the section it left, not only its thread. The
+    /// loading thread's outer guard opens a section, a nested one on the same thread ends it and
+    /// opens its own, which ends normally; then the outer guard unwinds (its record names a section
+    /// already ended). That thread's next section lives: main's open is refused while it does (a
+    /// record by thread alone would hand it over), and opens once it has ended.
+    #[test]
+    fn an_unwind_s_record_hands_over_only_the_section_it_left() {
+        use engine_core::native_draw::Pass;
+        let mut w = native_world_with_targets();
+        let open = |w: &BulkWorld| device_ref!(w.e).device_objects.native_open;
+        let passes = |w: &BulkWorld| {
+            super::native::passes_for_tests(device_ref!(w.e)).map_or([0; Pass::KINDS], |p| p.0)
+        };
+        w.e.kernel.threads.current = 3;
+        let outer = Section::open_as(&mut w.e, Pass::Interface);
+        let nested = Section::open_as(&mut w.e, Pass::Interface);
+        assert_eq!(
+            passes(&w)[Pass::Interface.index()],
+            2,
+            "the nested one opens"
+        );
+        nested.end(&mut w.e);
+        assert!(
+            !open(&w),
+            "the nested one's end ends the platform's section"
+        );
+        // The outer guard unwinds: its record names the section the nested open ended.
+        drop(outer);
+        let live = Section::open_as(&mut w.e, Pass::Interface);
+        assert!(open(&w));
+        w.e.kernel.threads.current = 0;
+        let half = Section::open_as(&mut w.e, Pass::Half);
+        assert!(open(&w), "the loading thread's live section still open");
+        assert_eq!(
+            passes(&w)[Pass::Half.index()],
+            0,
+            "a record of an earlier section hands over no live one"
+        );
+        half.end(&mut w.e);
+        w.e.kernel.threads.current = 3;
+        live.end(&mut w.e);
+        assert!(!open(&w));
+        w.e.kernel.threads.current = 0;
+        let half = Section::open_as(&mut w.e, Pass::Half);
+        assert_eq!(passes(&w)[Pass::Half.index()], 1, "main's opens after");
+        half.end(&mut w.e);
+        assert!(!open(&w));
+    }
+
+    /// PR 3.2: one section a device at a time. A section of the interface opened by another thread
+    /// (the loading screen's draws while main loads) refuses this thread's (no section opens, the
+    /// counts unchanged, the other's still open); after it ends, this thread's opens. A section a
+    /// panic left open on this same thread is ended by its next open.
+    #[test]
+    fn a_section_open_on_another_thread_refuses_this_thread_s() {
+        use engine_core::native_draw::Pass;
+        let mut w = native_world_with_targets();
+        let open = |w: &BulkWorld| device_ref!(w.e).device_objects.native_open;
+        let passes = |w: &BulkWorld| {
+            super::native::passes_for_tests(device_ref!(w.e)).map_or([0; Pass::KINDS], |p| p.0)
+        };
+        // The loading screen's thread (its index 3 here) opens the interface's section.
+        w.e.kernel.threads.current = 3;
+        let loading = Section::open_as(&mut w.e, Pass::Interface);
+        assert!(open(&w));
+        assert_eq!(passes(&w)[Pass::Interface.index()], 1);
+        // Main (index 0): its half and its scene are refused while that one is open.
+        w.e.kernel.threads.current = 0;
+        for pass in [Pass::Half, Pass::Scene] {
+            let s = Section::open_as(&mut w.e, pass);
+            assert!(open(&w), "{pass:?}: the other thread's still open");
+            assert_eq!(passes(&w)[pass.index()], 0, "{pass:?}: none opened");
+            s.end(&mut w.e);
+            assert!(open(&w), "{pass:?}: a refused section ends nothing");
+        }
+        w.e.kernel.threads.current = 3;
+        loading.end(&mut w.e);
+        assert!(!open(&w));
+        w.e.kernel.threads.current = 0;
+        let half = Section::open_as(&mut w.e, Pass::Half);
+        assert!(open(&w));
+        assert_eq!(passes(&w)[Pass::Half.index()], 1, "main's opens after");
+        // Left open (as by a panic: the guard's drop clears only the thread's flag), then this
+        // thread opens again: the one left open ends first.
+        std::mem::forget(half);
+        let again = Section::open_as(&mut w.e, Pass::Scene);
+        assert!(open(&w));
+        assert_eq!(passes(&w)[Pass::Scene.index()], 1);
+        again.end(&mut w.e);
+        assert!(!open(&w));
+    }
+
+    /// REVIEW-1286 low 1: the decals' occlusion query begins and ends in the main loop's decal
+    /// update, outside every pass, around their scene (`00b6c0d0`), which is an extra scene's
+    /// section of its own: the query's `Issue`s stay commands on both sides of the section's one
+    /// chunk of packets (the render side counts that chunk's draws: `d3d9-wgpu`'s
+    /// `an_occlusion_query_issued_outside_a_section_counts_its_packets_draws`), the answers and the
+    /// models as without sections. The log names the scene's caller once.
+    #[test]
+    fn an_occlusion_query_around_a_scene_section_is_commands_around_its_packets() {
+        use engine_core::native_draw::Pass;
+        let mut old = native_world_with_targets();
+        let mut nat = native_world_with_targets();
+        let query = nat.queries[0];
+        native_drain(&old.log);
+        native_drain(&nat.log);
+        // TEST DATA, not a capture: the decal's scene, two draws.
+        let draw = NativeOp::Call(81, vec![4, 0, 1], vec![]);
+        assert_eq!(
+            native_both(&mut old, &mut nat, &NativeOp::Issue(query, 2), "begin"),
+            D3D_OK
+        );
+        // The scene's caller as the decal update calls it (`004a04c0` -> `00b6c0d0`).
+        nat.e
+            .call_stack
+            .extend([0x004a_0030, 0x004a_04c0, 0x00b6_c0d0]);
+        let s = Section::open_as(&mut nat.e, Pass::Scene);
+        for _ in 0..2 {
+            assert_eq!(native_both(&mut old, &mut nat, &draw, "scene"), D3D_OK);
+        }
+        s.end(&mut nat.e);
+        nat.e.call_stack.clear();
+        assert_eq!(
+            native_both(&mut old, &mut nat, &NativeOp::Issue(query, 1), "end"),
+            D3D_OK
+        );
+        let seen: Vec<String> = native_seen(&nat.log)
+            .into_iter()
+            .filter(|c| c.starts_with("Query") || c.starts_with("Packets"))
+            .map(|c| {
+                if c.starts_with("Packets") {
+                    let draws = c.matches("draw").count();
+                    format!("Packets with {draws} draws")
+                } else {
+                    c
+                }
+            })
+            .collect();
+        assert_eq!(
+            seen,
+            ["QueryIssue", "Packets with 2 draws", "QueryIssue"],
+            "commands around the section's one chunk"
+        );
+        assert!(
+            native_model(&mut old.e, old.dev) == native_model(&mut nat.e, nat.dev),
+            "the models differ"
+        );
+        let named =
+            super::native::named_passes_for_tests(device_ref!(nat.e)).expect("a section made");
+        assert_eq!(
+            named,
+            [(Pass::Scene, [0x00b6_c0d0, 0x004a_04c0, 0x004a_0030, 0])]
+        );
+    }
+
+    /// The tokens of a shader function (`version`, one word, the end token) at `at`, and a
+    /// declaration of a position element and the end at `at + 0x40` (TEST DATA, not a capture).
+    fn native_resource_data(e: &mut Engine, at: u32, version: u32) {
+        for (i, token) in [version, 0x4321, 0x0000_ffff].into_iter().enumerate() {
+            e.mem.set_u32(at + 4 * i as u32, token);
+        }
+        for (i, byte) in [0u8, 0, 0, 0, 2, 0, 0, 0, 0xff, 0, 0, 0, 17, 0, 0, 0]
+            .into_iter()
+            .enumerate()
+        {
+            e.mem.set_u8(at + 0x40 + i as u32, byte);
+        }
+    }
+
+    /// Stage 4, PR 4.1: with the native resources on, a vertex shader, a pixel shader and a
+    /// declaration made through `engine_core::native_draw` (no device slot) are the model's objects
+    /// with the trapping table: the same handles and the same commands to the stream, byte for
+    /// byte, as the device's slots make; bound and drawn in a section as before (the same packets
+    /// and model); counted and given back through the layer to the same answers and the same end
+    /// (a release while bound keeps the object until the device lets go). A null function or out
+    /// answers as the device's slot does. Off, nothing is made through the layer.
+    #[test]
+    fn shaders_and_declarations_made_natively_are_the_device_s_own() {
+        use engine_core::native_draw as nd;
+        let mut old = native_world();
+        let mut nat = native_world();
+        native_drain(&old.log);
+        native_drain(&nat.log);
+        let mut made = [[0u32; 3]; 2];
+        for (side, w) in [&mut old, &mut nat].into_iter().enumerate() {
+            let native = side == 1;
+            nd::resources_for_tests(Some(native));
+            let (at, out) = (w.scratch, w.scratch + 0x80);
+            for (i, (pixel, version, slot)) in
+                [(false, 0xfffe_0300u32, 91u32), (true, 0xffff_0300, 106)]
+                    .into_iter()
+                    .enumerate()
+            {
+                native_resource_data(&mut w.e, at, version);
+                let hr = match nd::create_shader(&mut w.e, w.dev, pixel, at, out) {
+                    Some(hr) => hr,
+                    None => {
+                        assert!(!native, "made natively when on");
+                        w.e.vcall(w.dev, 4 * slot, &[at, out]).u32()
+                    }
+                };
+                assert_eq!(hr, D3D_OK);
+                made[side][i] = w.e.mem.u32(out);
+            }
+            let hr = match nd::create_declaration(&mut w.e, w.dev, at + 0x40, out) {
+                Some(hr) => hr,
+                None => w.e.vcall(w.dev, 4 * 86, &[at + 0x40, out]).u32(),
+            };
+            assert_eq!(hr, D3D_OK);
+            made[side][2] = w.e.mem.u32(out);
+            if native {
+                for f in [0, at] {
+                    let refused =
+                        nd::create_shader(&mut w.e, w.dev, false, f, out * u32::from(f == 0));
+                    assert_eq!(refused, Some(D3DERR_INVALIDCALL), "as the device's slot");
+                }
+                assert_eq!(
+                    nd::create_declaration(&mut w.e, w.dev, 0, out),
+                    Some(D3DERR_INVALIDCALL)
+                );
+            }
+            nd::resources_for_tests(None);
+        }
+        assert_eq!(made[0], made[1], "the same handles");
+        for object in made[1] {
+            assert!(nd::is_native(&nat.e, object), "{object:#x}");
+            assert!(
+                !nd::is_native(&old.e, object),
+                "{object:#x}: the old world's"
+            );
+            assert_eq!(
+                nat.e.mem.u32(nat.e.mem.u32(object)),
+                super::super::d3d9resource::NATIVE_CODE,
+                "the trapping table"
+            );
+            assert_eq!(
+                nat.e.mem.u32(object),
+                super::super::d3d9resource::NATIVE_TABLE,
+                "its page, outside the heap"
+            );
+        }
+        let (old_cmds, nat_cmds) = (native_drain(&old.log), native_drain(&nat.log));
+        assert_eq!(
+            native_seen_in(&nat_cmds),
+            ["CreateShader", "CreateShader", "CreateDeclaration"]
+        );
+        assert_eq!(old_cmds, nat_cmds, "the same commands, byte for byte");
+        assert_eq!(
+            super::super::d3d9resource::native_counts_for_tests(&mut nat.e),
+            ([1, 1, 1, 0, 0], 0, 0, 0, [0; 5])
+        );
+        // Bound and drawn in a world-draw half: the same packets and the same model.
+        let [vs, ps, decl] = made[1];
+        for w in [&mut old, &mut nat] {
+            let s = Section::open_as(&mut w.e, engine_core::native_draw::Pass::Half);
+            for (slot, args) in [
+                (92, vec![vs]),
+                (107, vec![ps]),
+                (87, vec![decl]),
+                (81, vec![4, 0, 1]),
+            ] {
+                assert_eq!(
+                    w.e.vcall(w.dev, 4 * slot, &args).u32(),
+                    D3D_OK,
+                    "slot {slot}"
+                );
+            }
+            // Another kind refused, as by the model.
+            assert_eq!(w.e.vcall(w.dev, 4 * 107, &[vs]).u32(), D3DERR_INVALIDCALL);
+            s.end(&mut w.e);
+        }
+        let (old_cmds, nat_cmds) = (native_drain(&old.log), native_drain(&nat.log));
+        assert!(
+            native_seen_in(&nat_cmds)
+                .iter()
+                .any(|c| c.contains(&format!("shader 0={vs:#x}")) && c.contains("draw")),
+            "{:?}",
+            native_seen_in(&nat_cmds)
+        );
+        assert_eq!(old_cmds, nat_cmds, "the same packets");
+        assert!(native_model(&mut old.e, old.dev) == native_model(&mut nat.e, nat.dev));
+        // Counted and given back: the program's count, a release while bound (the object lives on
+        // until the device lets go), then the device's.
+        for w in [&mut old, &mut nat] {
+            assert_eq!(nd::add_ref(&mut w.e, vs).u32(), 2);
+            assert_eq!(nd::release(&mut w.e, vs).u32(), 1);
+            assert_eq!(nd::release(&mut w.e, vs).u32(), 0, "none: still bound");
+            assert!(super::super::d3d9resource::alive(&mut w.e, vs));
+            assert_eq!(w.e.vcall(w.dev, 4 * 92, &[0]).u32(), D3D_OK);
+            assert!(
+                !super::super::d3d9resource::alive(&mut w.e, vs),
+                "gone at the unbinding"
+            );
+            assert_eq!(nd::release(&mut w.e, decl).u32(), 0, "bound: lives on");
+        }
+        let (old_cmds, nat_cmds) = (native_drain(&old.log), native_drain(&nat.log));
+        assert!(native_seen_in(&nat_cmds).contains(&format!("Destroy {vs:#x}")));
+        assert_eq!(old_cmds, nat_cmds, "the same end");
+        assert_eq!(
+            super::super::d3d9resource::native_counts_for_tests(&mut nat.e),
+            ([1, 1, 1, 0, 0], 1, 3, 1, [0; 5])
+        );
+    }
+
+    /// Stage 4, PR 4.1: a native creation, `AddRef` and `Release` count the stepped threads' time
+    /// slice as the device's slot and the object's own slots did, so a stepped run hands over
+    /// between threads where it does without the native resources (the picture proofs repeat).
+    #[test]
+    fn native_resources_count_the_time_slice_as_the_old_calls() {
+        use engine_core::native_draw as nd;
+        fn hook(_: &mut Engine, _: u32) {}
+        let mut spent = [[0u64; 6]; 2];
+        for (side, native) in [false, true].into_iter().enumerate() {
+            let mut w = native_world();
+            let (at, out) = (w.scratch, w.scratch + 0x80);
+            nd::resources_for_tests(Some(native));
+            w.e.slice_hook = Some(hook);
+            w.e.slice_left = 1000;
+            let mut made = Vec::new();
+            for (k, (slot, version)) in [(91u32, 0xfffe_0300u32), (106, 0xffff_0300), (86, 0)]
+                .into_iter()
+                .enumerate()
+            {
+                native_resource_data(&mut w.e, at, version);
+                let made_here = match k {
+                    0 | 1 => nd::create_shader(&mut w.e, w.dev, k == 1, at, out),
+                    _ => nd::create_declaration(&mut w.e, w.dev, at + 0x40, out),
+                };
+                if made_here.is_none() {
+                    let args = if k == 2 { [at + 0x40, out] } else { [at, out] };
+                    w.e.vcall(w.dev, 4 * slot, &args);
+                }
+                made.push(w.e.mem.u32(out));
+                spent[side][k] = 1000 - w.e.slice_left;
+            }
+            nd::add_ref(&mut w.e, made[0]);
+            spent[side][3] = 1000 - w.e.slice_left;
+            nd::release(&mut w.e, made[1]);
+            spent[side][4] = 1000 - w.e.slice_left;
+            nd::release(&mut w.e, made[2]);
+            spent[side][5] = 1000 - w.e.slice_left;
+            assert_eq!(made.iter().all(|o| nd::is_native(&w.e, *o)), native);
+            w.e.slice_hook = None;
+            nd::resources_for_tests(None);
+        }
+        assert!(spent[0][0] > 0, "{spent:?}");
+        assert_eq!(spent[0], spent[1], "the slice spent after each step");
+    }
+
+    /// Stage 4, PR 4.1: a native shader's or declaration's old Direct3D 9 interface traps: any of
+    /// its slots called through its table stops the run, naming the object, the slot and the guest
+    /// callers; a creation through the device's slot while the run makes them natively is counted
+    /// for the log (what still makes them the old way).
+    #[test]
+    fn a_native_object_s_old_interface_traps_and_the_old_way_is_counted() {
+        use engine_core::native_draw as nd;
+        let mut w = native_world();
+        let (at, out) = (w.scratch, w.scratch + 0x80);
+        native_resource_data(&mut w.e, at, 0xffff_0300);
+        nd::resources_for_tests(Some(true));
+        assert_eq!(
+            nd::create_shader(&mut w.e, w.dev, true, at, out),
+            Some(D3D_OK)
+        );
+        let ps = w.e.mem.u32(out);
+        for (slot, name) in [
+            (0, "QueryInterface"),
+            (4, "AddRef"),
+            (8, "Release"),
+            (0xc, "GetDevice"),
+            (0x10, "GetFunction"),
+        ] {
+            w.e.call_stack.extend([0x00e6_99c0, 0x00e8_98c0]);
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                w.e.vcall(ps, slot, &[0, 0])
+            }));
+            w.e.call_stack.clear();
+            let message = r.expect_err("the trap stops the run");
+            let text = message
+                .downcast_ref::<String>()
+                .cloned()
+                .unwrap_or_default();
+            assert!(text.contains("TRAP: a native pixel shader"), "{text}");
+            assert!(
+                text.contains(&format!("({name}, slot {slot:#x})")),
+                "{text}"
+            );
+            assert!(text.contains("00e898c0 < 00e699c0"), "{text}");
+        }
+        // The device's slot while on: made the old way, counted.
+        assert_eq!(w.e.vcall(w.dev, 4 * 91, &[at, out]).u32(), D3D_OK);
+        assert!(!nd::is_native(&w.e, w.e.mem.u32(out)));
+        nd::resources_for_tests(None);
+        assert_eq!(
+            super::super::d3d9resource::native_counts_for_tests(&mut w.e),
+            ([0, 1, 0, 0, 0], 0, 0, 0, [1, 0, 0, 0, 0])
+        );
+        // Off: the device's slot is not counted.
+        assert_eq!(w.e.vcall(w.dev, 4 * 106, &[at, out]).u32(), D3D_OK);
+        assert_eq!(
+            super::super::d3d9resource::native_counts_for_tests(&mut w.e).4,
+            [1, 0, 0, 0, 0]
+        );
+    }
+
+    /// Stage 4, PR 4.2: with the native resources on, a dynamic vertex buffer and a managed index
+    /// buffer made through `engine_core::native_draw` (no device slot) are the model's objects with
+    /// the trapping table: the same handles, memory and commands, byte for byte, as the device's
+    /// slots make. Locked, written, unlocked and described through the layer (outside a section and
+    /// inside one, where the lock is still the boundary before its upload) they give the same
+    /// answers, the same packets and uploads in the same order and the same model; counted and given
+    /// back to the same end. Arguments the device's slot refuses are refused the same way.
+    #[test]
+    fn buffers_made_natively_are_the_device_s_own() {
+        use engine_core::native_draw::{self as nd, NewBuffer};
+        let vertex = NewBuffer {
+            index: false,
+            length: 0x40,
+            usage: 0x208,
+            format: 0x142,
+            pool: 0,
+            shared: 0,
+        };
+        let index = NewBuffer {
+            index: true,
+            length: 0x10,
+            usage: 8,
+            format: 101,
+            pool: 1,
+            shared: 0,
+        };
+        let mut old = native_world();
+        let mut nat = native_world();
+        native_drain(&old.log);
+        native_drain(&nat.log);
+        let mut made = [[0u32; 2]; 2];
+        for (side, w) in [&mut old, &mut nat].into_iter().enumerate() {
+            let native = side == 1;
+            nd::resources_for_tests(Some(native));
+            let out = w.scratch + 0x80;
+            for (i, b) in [vertex, index].into_iter().enumerate() {
+                let hr = match nd::create_buffer(&mut w.e, w.dev, b, out) {
+                    Some(hr) => hr,
+                    None => {
+                        assert!(!native, "made natively when on");
+                        let slot = if b.index { 27 } else { 26 };
+                        let args = [b.length, b.usage, b.format, b.pool, out, b.shared];
+                        w.e.vcall(w.dev, 4 * slot, &args).u32()
+                    }
+                };
+                assert_eq!(hr, D3D_OK);
+                made[side][i] = w.e.mem.u32(out);
+            }
+            if native {
+                for bad in [
+                    NewBuffer {
+                        length: 0,
+                        ..vertex
+                    },
+                    NewBuffer {
+                        shared: 4,
+                        ..vertex
+                    },
+                    NewBuffer { pool: 7, ..vertex },
+                    NewBuffer { pool: 1, ..vertex },
+                    NewBuffer {
+                        format: 0x42,
+                        ..index
+                    },
+                ] {
+                    assert_eq!(
+                        nd::create_buffer(&mut w.e, w.dev, bad, out),
+                        Some(D3DERR_INVALIDCALL),
+                        "{bad:?}: as the device's slot"
+                    );
+                }
+                assert_eq!(
+                    nd::create_buffer(&mut w.e, w.dev, vertex, 0),
+                    Some(D3DERR_INVALIDCALL)
+                );
+            }
+            nd::resources_for_tests(None);
+        }
+        assert_eq!(made[0], made[1], "the same handles");
+        for buffer in made[1] {
+            assert!(nd::is_native(&nat.e, buffer), "{buffer:#x}");
+            assert!(
+                !nd::is_native(&old.e, buffer),
+                "{buffer:#x}: the old world's"
+            );
+            assert_eq!(
+                nat.e.mem.u32(buffer),
+                super::super::d3d9resource::NATIVE_TABLE,
+                "the trapping table"
+            );
+        }
+        let (old_cmds, nat_cmds) = (native_drain(&old.log), native_drain(&nat.log));
+        assert_eq!(native_seen_in(&nat_cmds), ["CreateBuffer", "CreateBuffer"]);
+        assert_eq!(old_cmds, nat_cmds, "the same commands, byte for byte");
+        // Locked, written, unlocked and described outside a section: the same answers and uploads.
+        let [vb, ib] = made[1];
+        let lock_and_write = |w: &mut BulkWorld, buffer: u32, at: u32, size: u32, flags: u32| {
+            let out = w.scratch + 0x90;
+            let hr = nd::lock(&mut w.e, buffer, at, size, out, flags).u32();
+            if hr == D3D_OK {
+                let bits = w.e.mem.u32(out);
+                for i in 0..size / 4 {
+                    w.e.mem.set_u32(bits + 4 * i, 0x1111 * (at + i + 1));
+                }
+            }
+            (hr, nd::unlock(&mut w.e, buffer).u32())
+        };
+        let mut seen = Vec::new();
+        for w in [&mut old, &mut nat] {
+            let desc = w.scratch + 0xa0;
+            let mut answers = vec![
+                lock_and_write(w, vb, 0, 0x20, 0x2000),
+                lock_and_write(w, vb, 0x20, 0x10, 0x1000),
+                lock_and_write(w, ib, 0, 0, 0),
+                lock_and_write(w, ib, 8, 0x10, 0),
+            ];
+            answers.push((nd::unlock(&mut w.e, ib).u32(), 0));
+            for buffer in [vb, ib] {
+                answers.push((nd::buffer_desc(&mut w.e, buffer, desc).u32(), 0));
+                answers.extend((0..6).map(|i| (w.e.mem.u32(desc + 4 * i), 1)));
+            }
+            seen.push(answers);
+        }
+        assert_eq!(seen[0], seen[1], "the same answers");
+        assert_eq!(seen[1][2], (D3D_OK, D3D_OK), "the whole buffer");
+        assert_eq!(seen[1][3].0, D3DERR_INVALIDCALL, "past the end");
+        assert_eq!(seen[1][4].0, D3DERR_INVALIDCALL, "not locked");
+        let (old_cmds, nat_cmds) = (native_drain(&old.log), native_drain(&nat.log));
+        assert_eq!(
+            native_seen_in(&nat_cmds),
+            ["UploadBuffer", "UploadBuffer", "UploadBuffer"]
+        );
+        assert_eq!(old_cmds, nat_cmds, "the same uploads, byte for byte");
+        // Drawn in a world-draw half, the vertex buffer rewritten between two draws: the lock is a
+        // boundary, its upload after the first draw's packets; the same model.
+        for w in [&mut old, &mut nat] {
+            let s = Section::open_as(&mut w.e, engine_core::native_draw::Pass::Half);
+            for (slot, args) in [
+                (100, vec![0, vb, 0, 16]),
+                (104, vec![ib]),
+                (81, vec![4, 0, 1]),
+            ] {
+                assert_eq!(
+                    w.e.vcall(w.dev, 4 * slot, &args).u32(),
+                    D3D_OK,
+                    "slot {slot}"
+                );
+            }
+            assert_eq!(lock_and_write(w, vb, 0, 0x10, 0x2000), (D3D_OK, D3D_OK));
+            assert_eq!(w.e.vcall(w.dev, 4 * 81, &[4, 0, 1]).u32(), D3D_OK);
+            s.end(&mut w.e);
+        }
+        let (old_cmds, nat_cmds) = (native_drain(&old.log), native_drain(&nat.log));
+        let order: Vec<String> = native_seen_in(&nat_cmds)
+            .into_iter()
+            .map(|c| {
+                if c.starts_with("Packets") {
+                    format!("Packets with {} draws", c.matches("draw").count())
+                } else {
+                    c
+                }
+            })
+            .collect();
+        assert_eq!(
+            order,
+            [
+                "Packets with 1 draws",
+                "UploadBuffer",
+                "Packets with 1 draws"
+            ],
+            "the upload between the two draws"
+        );
+        assert_eq!(old_cmds, nat_cmds, "the same packets and uploads");
+        assert!(native_model(&mut old.e, old.dev) == native_model(&mut nat.e, nat.dev));
+        // Counted and given back: a release while bound keeps the buffer until the device lets go.
+        for w in [&mut old, &mut nat] {
+            assert_eq!(nd::add_ref(&mut w.e, vb).u32(), 2);
+            assert_eq!(nd::release(&mut w.e, vb).u32(), 1);
+            assert_eq!(nd::release(&mut w.e, vb).u32(), 0, "none: still bound");
+            assert!(super::super::d3d9resource::alive(&mut w.e, vb));
+            assert_eq!(w.e.vcall(w.dev, 4 * 100, &[0, 0, 0, 0]).u32(), D3D_OK);
+            assert!(!super::super::d3d9resource::alive(&mut w.e, vb), "gone");
+            assert_eq!(nd::release(&mut w.e, ib).u32(), 0, "bound: lives on");
+        }
+        let (old_cmds, nat_cmds) = (native_drain(&old.log), native_drain(&nat.log));
+        assert!(native_seen_in(&nat_cmds).contains(&format!("Destroy {vb:#x}")));
+        assert_eq!(old_cmds, nat_cmds, "the same end");
+        assert_eq!(
+            super::super::d3d9resource::native_counts_for_tests(&mut nat.e),
+            ([0, 0, 0, 1, 1], 1, 3, 1, [0; 5])
+        );
+        assert_eq!(
+            super::super::d3d9resource::native_buffer_calls_for_tests(&mut nat.e),
+            [5, 6, 2]
+        );
+        assert_eq!(
+            super::super::d3d9resource::native_buffer_calls_for_tests(&mut old.e),
+            [0, 0, 0]
+        );
+    }
+
+    thread_local! {
+        /// The addresses the stepped threads' time slice was handed ([`slice_noted`]).
+        static SLICED: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// A time slice's hook that writes down the address it was handed (REVIEW-1303 low 4: a
+    /// stepped run switches threads only at the layer's own addresses, so the address matters).
+    fn slice_noted(_: &mut Engine, at: u32) {
+        SLICED.with(|s| s.borrow_mut().push(at));
+    }
+
+    /// Stage 4, PRs 4.1 and 4.2 (REVIEW-1303 low 4): a native shader's, declaration's or buffer's
+    /// creation, a buffer's lock, unlock and description, and an `AddRef` and `Release` count the
+    /// stepped threads' time slice as the device's slot and the object's own slots did, and hand the
+    /// slice the same addresses (the slice spent at every step: the hook fires each time).
+    #[test]
+    fn native_resources_hand_the_time_slice_the_old_calls_addresses() {
+        use engine_core::native_draw::{self as nd, NewBuffer};
+        let mut noted = Vec::new();
+        for native in [false, true] {
+            let mut w = native_world();
+            let (at, out) = (w.scratch, w.scratch + 0x80);
+            nd::resources_for_tests(Some(native));
+            SLICED.with(|s| s.borrow_mut().clear());
+            w.e.slice_hook = Some(slice_noted);
+            w.e.slice_left = 0;
+            let mut made = Vec::new();
+            for (k, (slot, version)) in [(91u32, 0xfffe_0300u32), (106, 0xffff_0300), (86, 0)]
+                .into_iter()
+                .enumerate()
+            {
+                native_resource_data(&mut w.e, at, version);
+                let here = match k {
+                    0 | 1 => nd::create_shader(&mut w.e, w.dev, k == 1, at, out),
+                    _ => nd::create_declaration(&mut w.e, w.dev, at + 0x40, out),
+                };
+                if here.is_none() {
+                    let args = if k == 2 { [at + 0x40, out] } else { [at, out] };
+                    w.e.vcall(w.dev, 4 * slot, &args);
+                }
+                made.push(w.e.mem.u32(out));
+            }
+            for index in [false, true] {
+                let b = NewBuffer {
+                    index,
+                    length: 0x40,
+                    usage: 0x208,
+                    format: if index { 101 } else { 0x142 },
+                    pool: 0,
+                    shared: 0,
+                };
+                if nd::create_buffer(&mut w.e, w.dev, b, out).is_none() {
+                    let args = [b.length, b.usage, b.format, b.pool, out, 0];
+                    w.e.vcall(w.dev, 4 * (26 + u32::from(index)), &args);
+                }
+                made.push(w.e.mem.u32(out));
+            }
+            nd::lock(&mut w.e, made[3], 0, 8, out, 0x2000);
+            nd::unlock(&mut w.e, made[3]);
+            nd::buffer_desc(&mut w.e, made[4], out);
+            nd::add_ref(&mut w.e, made[0]);
+            nd::release(&mut w.e, made[1]);
+            nd::release(&mut w.e, made[4]);
+            assert_eq!(made.iter().all(|o| nd::is_native(&w.e, *o)), native);
+            w.e.slice_hook = None;
+            nd::resources_for_tests(None);
+            noted.push(SLICED.with(|s| std::mem::take(&mut *s.borrow_mut())));
+        }
+        assert_eq!(noted[0].len(), 11, "{:x?}", noted[0]);
+        assert_eq!(noted[0], noted[1], "the same addresses, step for step");
+        use super::super::d3d9resource::{INDEX_BUFFER_CODE, VERTEX_BUFFER_CODE};
+        assert_eq!(
+            noted[1][5..9],
+            [
+                VERTEX_BUFFER_CODE + 0x2c,
+                VERTEX_BUFFER_CODE + 0x30,
+                INDEX_BUFFER_CODE + 0x34,
+                super::super::d3d9resource::VERTEX_SHADER_CODE + 4,
+            ],
+            "the buffer's and the shader's own slots"
+        );
+    }
+
+    /// REVIEW-1303 low 3: a create slot a mod registered over, or whose vtable word a mod replaced,
+    /// makes the object itself: the layer makes nothing natively there (`create_*` answer `None` and
+    /// the caller goes through the slot, the mod's function answering), the other slots stay native.
+    #[test]
+    fn a_create_slot_a_mod_took_over_is_left_to_the_mod() {
+        use engine_core::native_draw::{self as nd, NewBuffer};
+        fn mods(_: &mut Engine, _: &[u32]) -> crate::Ret {
+            crate::abi::RetVal::into_ret(0x1234u32)
+        }
+        let mut w = native_world();
+        let (at, out) = (w.scratch, w.scratch + 0x80);
+        nd::resources_for_tests(Some(true));
+        let vb = NewBuffer {
+            index: false,
+            length: 0x40,
+            usage: 0x208,
+            format: 0x142,
+            pool: 0,
+            shared: 0,
+        };
+        let ib = NewBuffer {
+            index: true,
+            format: 101,
+            ..vb
+        };
+        w.e.register(super::DEVICE_CODE + 0x68, mods);
+        assert_eq!(
+            nd::create_buffer(&mut w.e, w.dev, vb, out),
+            None,
+            "registered over"
+        );
+        assert_eq!(
+            nd::make_buffer(&mut w.e, w.dev, vb, out).u32(),
+            0x1234,
+            "the mod's answer"
+        );
+        assert_eq!(
+            nd::create_buffer(&mut w.e, w.dev, ib, out),
+            Some(D3D_OK),
+            "another slot"
+        );
+        // A vtable word replaced: the pixel shader's slot holds the vertex shader's function.
+        let vtable = w.e.mem.u32(w.dev);
+        w.e.mem.set_u32(vtable + 0x1a8, super::DEVICE_CODE + 0x16c);
+        native_resource_data(&mut w.e, at, 0xffff_0300);
+        assert_eq!(
+            nd::create_shader(&mut w.e, w.dev, true, at, out),
+            None,
+            "word replaced"
+        );
+        assert_eq!(
+            nd::create_shader(&mut w.e, w.dev, false, at, out),
+            Some(D3D_OK)
+        );
+        nd::resources_for_tests(None);
+    }
+
+    /// Stage 4, PR 4.2: a native buffer's old Direct3D 9 interface traps: any of its 14 slots called
+    /// through its table stops the run, naming the buffer, the slot and the guest callers; a buffer
+    /// made through the device's slot while the run makes them natively is counted for the log.
+    #[test]
+    fn a_native_buffer_s_old_interface_traps_and_the_old_way_is_counted() {
+        use engine_core::native_draw::{self as nd, NewBuffer};
+        let mut w = native_world();
+        let out = w.scratch + 0x80;
+        nd::resources_for_tests(Some(true));
+        let index = NewBuffer {
+            index: true,
+            length: 0x10,
+            usage: 0x208,
+            format: 101,
+            pool: 0,
+            shared: 0,
+        };
+        assert_eq!(nd::create_buffer(&mut w.e, w.dev, index, out), Some(D3D_OK));
+        let ib = w.e.mem.u32(out);
+        for (slot, name) in super::super::d3d9resource::BUFFER_SLOTS.iter().enumerate() {
+            let slot = 4 * slot as u32;
+            w.e.call_stack.extend([0x00e7_0140, 0x00e8_f200]);
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                w.e.vcall(ib, slot, &[0, 0, 0, 0])
+            }));
+            w.e.call_stack.clear();
+            let message = r.expect_err("the trap stops the run");
+            let text = message
+                .downcast_ref::<String>()
+                .cloned()
+                .unwrap_or_default();
+            assert!(text.contains("TRAP: a native index buffer"), "{text}");
+            assert!(
+                text.contains(&format!("({name}, slot {slot:#x})")),
+                "{text}"
+            );
+            assert!(text.contains("00e8f200 < 00e70140"), "{text}");
+        }
+        // The device's slot while on: made the old way, counted.
+        let args = [0x20, 0x208, 0x142, 0, out, 0];
+        assert_eq!(w.e.vcall(w.dev, 4 * 26, &args).u32(), D3D_OK);
+        assert!(!nd::is_native(&w.e, w.e.mem.u32(out)));
+        nd::resources_for_tests(None);
+        assert_eq!(
+            super::super::d3d9resource::native_counts_for_tests(&mut w.e),
+            ([0, 0, 0, 0, 1], 0, 0, 0, [0, 0, 0, 1, 0])
+        );
+        // Off: the device's slot is not counted.
+        let args = [0x20, 0x208, 101, 0, out, 0];
+        assert_eq!(w.e.vcall(w.dev, 4 * 27, &args).u32(), D3D_OK);
+        assert_eq!(
+            super::super::d3d9resource::native_counts_for_tests(&mut w.e).4,
+            [0, 0, 0, 1, 0]
+        );
+    }
+
+    /// REVIEW-1319 low 2: without the check (a player's run on a path the census missed), a native
+    /// vertex buffer's, index buffer's and declaration's old interface goes on as the old object's
+    /// slots did: slots 0-3 and 9-13 of a buffer and 0-4 of a declaration, called through their
+    /// tables, give the old objects' answers and out words, the same commands and the same model,
+    /// counted by the layer; each caller named once. A buffer's slots 4-8 and a declaration's 5-13
+    /// (which the old objects did not provide) still stop the run. A forwarded `Lock` counts the
+    /// stepped threads' time slice once, as the old buffer's vtable `Lock` does (neither address a
+    /// platform import, the one thing a stepped switch reads from it).
+    #[test]
+    fn without_the_check_a_native_object_s_old_interface_goes_on_as_the_old_slots() {
+        use super::super::d3d9resource as res;
+        use engine_core::native_draw::{self as nd, NewBuffer};
+        let vertex = NewBuffer {
+            index: false,
+            length: 0x40,
+            usage: 0x208,
+            format: 0x142,
+            pool: 0,
+            shared: 0,
+        };
+        let index = NewBuffer {
+            index: true,
+            length: 0x10,
+            usage: 8,
+            format: 101,
+            pool: 1,
+            shared: 0,
+        };
+        let mut old = native_world();
+        let mut nat = native_world();
+        // [vertex buffer, index buffer, declaration] of each world.
+        let mut made = [[0u32; 3]; 2];
+        for (side, w) in [&mut old, &mut nat].into_iter().enumerate() {
+            nd::resources_for_tests(Some(side == 1));
+            let out = w.scratch + 0x80;
+            for (i, b) in [vertex, index].into_iter().enumerate() {
+                let hr = nd::create_buffer(&mut w.e, w.dev, b, out).unwrap_or_else(|| {
+                    let args = [b.length, b.usage, b.format, b.pool, out, b.shared];
+                    let slot = 26 + u32::from(b.index);
+                    w.e.vcall(w.dev, 4 * slot, &args).u32()
+                });
+                assert_eq!(hr, D3D_OK);
+                made[side][i] = w.e.mem.u32(out);
+            }
+            native_resource_data(&mut w.e, w.scratch, 0);
+            let at = w.scratch + 0x40;
+            let hr = nd::create_declaration(&mut w.e, w.dev, at, out)
+                .unwrap_or_else(|| w.e.vcall(w.dev, 4 * 86, &[at, out]).u32());
+            assert_eq!(hr, D3D_OK);
+            made[side][2] = w.e.mem.u32(out);
+            nd::resources_for_tests(None);
+            assert!(made[side]
+                .iter()
+                .all(|o| nd::is_native(&w.e, *o) == (side == 1)));
+        }
+        assert_eq!(made[0], made[1], "the same handles");
+        native_drain(&old.log);
+        native_drain(&nat.log);
+        // TEST DATA, not a capture: a guest caller of the old interface.
+        let caller = [0x0012_3450, 0x0012_3460];
+        res::trap_stops_for_tests(Some(false));
+        let mut seen = [Vec::new(), Vec::new()];
+        for (side, w) in [&mut old, &mut nat].into_iter().enumerate() {
+            let (iid, out) = (w.scratch + 0xc0, w.scratch + 0xd0);
+            w.e.mem.write(iid, &super::IID_IUNKNOWN);
+            let [vb, ib, decl] = made[side];
+            let buffer_calls = |out: u32| -> [(u32, Vec<u32>); 9] {
+                [
+                    (0, vec![iid, out]),
+                    (1, vec![]),
+                    (2, vec![]),
+                    (3, vec![out]),
+                    (9, vec![]),
+                    (10, vec![]),
+                    (11, vec![0, 0x10, out, 0]),
+                    (12, vec![]),
+                    (13, vec![out]),
+                ]
+            };
+            let mut calls: Vec<(u32, u32, Vec<u32>)> = Vec::new();
+            for buffer in [vb, ib] {
+                calls.extend(buffer_calls(out).into_iter().map(|(s, a)| (buffer, s, a)));
+            }
+            for (slot, args) in [
+                (0, vec![iid, out]),
+                (1, vec![]),
+                (2, vec![]),
+                (3, vec![out]),
+                (4, vec![0, out]),
+            ] {
+                calls.push((decl, slot, args));
+            }
+            for (object, slot, args) in calls {
+                w.e.mem.write(out, &[0; 0x18]);
+                w.e.call_stack.extend(caller);
+                let answer = w.e.vcall(object, 4 * slot, &args).u32();
+                w.e.call_stack.clear();
+                let words: Vec<u32> = (0..6).map(|i| w.e.mem.u32(out + 4 * i)).collect();
+                if slot == 11 && answer == D3D_OK {
+                    // The locked bytes written, for the unlock's upload.
+                    let bits = w.e.mem.u32(out);
+                    for i in 0..4 {
+                        w.e.mem.set_u32(bits + 4 * i, 0x7171 * (i + 1));
+                    }
+                }
+                seen[side].push((object, slot, answer, words));
+            }
+        }
+        assert_eq!(seen[0], seen[1], "the old objects' answers and out words");
+        assert!(
+            seen[1]
+                .iter()
+                .filter(|s| [0, 3, 4, 11, 12, 13].contains(&s.1))
+                .all(|s| s.2 == D3D_OK),
+            "{:x?}",
+            seen[1]
+        );
+        let (old_cmds, nat_cmds) = (native_drain(&old.log), native_drain(&nat.log));
+        assert!(
+            native_seen_in(&nat_cmds).contains(&"UploadBuffer".to_string()),
+            "{:?}",
+            native_seen_in(&nat_cmds)
+        );
+        assert_eq!(old_cmds, nat_cmds, "the same commands, byte for byte");
+        assert!(native_model(&mut old.e, old.dev) == native_model(&mut nat.e, nat.dev));
+        // Counted through the layer: two buffers' lock, unlock and description; each object's count
+        // raised and given back once.
+        assert_eq!(res::native_buffer_calls_for_tests(&mut nat.e), [2, 2, 2]);
+        let counts = res::native_counts_for_tests(&mut nat.e);
+        assert_eq!((counts.1, counts.2), (3, 3), "{counts:?}");
+        // Each caller named once: the same caller again adds nothing, another is named.
+        let named = |frame: u32| {
+            res::traps_named_for_tests()
+                .iter()
+                .filter(|(_, frames)| frames.contains(&frame))
+                .count()
+        };
+        assert_eq!(named(caller[1]), 10, "nine buffer slots and GetDeclaration");
+        let bits = nat.scratch + 0xd0;
+        nat.e.call_stack.extend(caller);
+        assert_eq!(
+            nat.e.vcall(made[1][0], 0x2c, &[0, 0x10, bits, 0]).u32(),
+            D3D_OK
+        );
+        nat.e.call_stack.clear();
+        nat.e.call_stack.extend([0x0012_3450, 0x0012_3470]);
+        assert_eq!(nat.e.vcall(made[1][0], 0x30, &[]).u32(), D3D_OK);
+        nat.e.call_stack.clear();
+        assert_eq!(named(caller[1]), 10, "the same caller again");
+        assert_eq!(named(0x0012_3470), 1, "another caller");
+        // What the old objects did not provide still stops the run.
+        let [vb, ib, decl] = made[1];
+        let stops = |w: &mut BulkWorld, object: u32, slot: u32| {
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                w.e.vcall(object, 4 * slot, &[0, 0, 0, 0])
+            }));
+            w.e.call_stack.clear();
+            let text = r
+                .err()
+                .and_then(|m| m.downcast_ref::<String>().cloned())
+                .unwrap_or_default();
+            text.contains("TRAP: a native")
+        };
+        for slot in 4..=8 {
+            assert!(stops(&mut nat, vb, slot), "vertex buffer slot {slot}");
+            assert!(stops(&mut nat, ib, slot), "index buffer slot {slot}");
+        }
+        for slot in 5..=13 {
+            assert!(stops(&mut nat, decl, slot), "declaration slot {slot}");
+        }
+        // The time slice: one step for a forwarded `Lock`, as for the old buffer's.
+        let mut noted = Vec::new();
+        for (side, w) in [&mut old, &mut nat].into_iter().enumerate() {
+            let bits = w.scratch + 0xd0;
+            SLICED.with(|s| s.borrow_mut().clear());
+            w.e.slice_hook = Some(slice_noted);
+            w.e.slice_left = 0;
+            let answer = w.e.vcall(made[side][0], 0x2c, &[0, 0x10, bits, 0]).u32();
+            w.e.slice_hook = None;
+            assert_eq!(answer, D3D_OK);
+            assert_eq!(w.e.vcall(made[side][0], 0x30, &[]).u32(), D3D_OK);
+            noted.push(SLICED.with(|s| std::mem::take(&mut *s.borrow_mut())));
+        }
+        assert_eq!(
+            noted,
+            [
+                vec![res::VERTEX_BUFFER_CODE + 0x2c],
+                vec![res::NATIVE_CODE + 0x2c]
+            ],
+            "one step each"
+        );
+        for at in [res::VERTEX_BUFFER_CODE + 0x2c, res::NATIVE_CODE + 0x2c] {
+            assert!(!old.e.platform_calls.contains(&at), "{at:08x}");
+        }
+        res::trap_stops_for_tests(Some(true));
+    }
+
+    /// DESIGN F PR 1.3: `NV_NATIVE_DRAW` unset is on. Where wgpu alone draws, a world-draw half's
+    /// section and a pass's open and the resources are made natively; `NV_NATIVE_DRAW=0` keeps the
+    /// old way, and so does the real Direct3D 9 drawing (`NV_D3D9=real`, the tee, Windows'
+    /// fallback) whatever the switch says.
+    #[test]
+    fn the_default_draws_natively_where_wgpu_alone_draws() {
+        use engine_core::native_draw::{self as nd, NewBuffer, Pass};
+        let mut w = native_world();
+        let default = nd::parse_wanted(std::env::var("NV_NATIVE_DRAW").ok().as_deref());
+        let b = NewBuffer {
+            index: false,
+            length: 0x40,
+            usage: 0x208,
+            format: 0x142,
+            pool: 0,
+            shared: 0,
+        };
+        let out = w.scratch + 0x80;
+        // (NV_NATIVE_DRAW pinned, wgpu alone draws, native)
+        for (pin, wgpu, on) in [
+            (None, true, default),
+            (Some(false), true, false),
+            (None, false, false),
+            (Some(true), true, true),
+            (Some(true), false, false),
+        ] {
+            nd::wanted_for_tests(pin);
+            super::super::d3d9real::TEST_WGPU_DRAWS.with(|t| t.set(Some(wgpu)));
+            let case = format!("{pin:?}, wgpu {wgpu}");
+            assert_eq!(nd::wanted(), pin.unwrap_or(default), "{case}");
+            let s = Section::begin(&mut w.e, false);
+            assert_eq!(nd::in_section(), on, "a half's section, {case}");
+            s.end(&mut w.e);
+            let opened = nd::pass(&mut w.e, Pass::Water, |_| nd::in_section());
+            assert_eq!(opened, on, "a pass's section, {case}");
+            assert_eq!(nd::resources_on(&w.e), on, "{case}");
+            match nd::create_buffer(&mut w.e, w.dev, b, out) {
+                Some(hr) => {
+                    assert!(on, "{case}");
+                    assert_eq!(hr, D3D_OK);
+                    assert!(nd::is_native(&w.e, w.e.mem.u32(out)), "{case}");
+                }
+                None => assert!(!on, "{case}"),
+            }
+        }
+        nd::wanted_for_tests(Some(false));
+        assert!(
+            default || std::env::var_os("NV_NATIVE_DRAW").is_some(),
+            "unset is on"
+        );
+    }
+
+    /// REVIEW-1286 low 1: the log names each caller of an extra scene's, the image space's or a 3D
+    /// menu's section once (the pass's function and its caller, from the guest call stack), not
+    /// the halves' or the other passes' sections, and not the same caller twice.
+    #[test]
+    fn each_caller_of_a_scene_an_effect_or_a_menu_is_named_once() {
+        use engine_core::native_draw::Pass;
+        let mut w = native_world_with_targets();
+        let open = |w: &mut BulkWorld, pass: Pass, stack: &[u32]| {
+            w.e.call_stack.clear();
+            w.e.call_stack.extend_from_slice(stack);
+            let s = Section::open_as(&mut w.e, pass);
+            s.end(&mut w.e);
+            w.e.call_stack.clear();
+        };
+        // TEST DATA, not a capture: callers as the exe's (the Pip-Boy's menu, the chain, the HUD).
+        let pipboy = [0x0087_0bd0, 0x0087_5110, 0x00b6_c0d0];
+        open(&mut w, Pass::Scene, &pipboy);
+        open(&mut w, Pass::Scene, &pipboy);
+        open(&mut w, Pass::ImageSpace, &[0x0087_5fd0, 0x00b5_5ac0]);
+        open(&mut w, Pass::Menu, &[0x0070_9b40, 0x0077_f0d0]);
+        open(&mut w, Pass::Scene, &[0x0077_f0d0, 0x00b6_c0d0]);
+        open(&mut w, Pass::Half, &[0x0087_0bd0, 0x00b6_ba20]);
+        open(&mut w, Pass::Water, &[0x0087_0bd0, 0x004e_1bc0]);
+        open(&mut w, Pass::Menu, &[0x0070_9b40, 0x0077_f0d0]);
+        // PR 3.2 (REVIEW-1290 nit 1): the key is the four innermost frames, so a caller that
+        // differs only at the third (the interface through `Interface::Click` from the main loop and
+        // from the menu frame `0086ff70`, as the route's log names them) is named again; the new
+        // kinds are named, the water's late pass is not.
+        open(
+            &mut w,
+            Pass::Interface,
+            &[0x0086_a850, 0x0086_e650, 0x0070_28b0, 0x0071_3fb0],
+        );
+        open(
+            &mut w,
+            Pass::Interface,
+            &[0x0045_3dc0, 0x0086_ff70, 0x0070_28b0, 0x0071_3fb0],
+        );
+        open(&mut w, Pass::Movie, &[0x00ec_0f20, 0x00ec_1060]);
+        open(
+            &mut w,
+            Pass::Frame,
+            &[0x0087_0bd0, 0x0087_3200, 0x0064_26a0],
+        );
+        open(
+            &mut w,
+            Pass::Water,
+            &[0x0087_0bd0, 0x0087_5e40, 0x00b6_5550],
+        );
+        let named =
+            super::native::named_passes_for_tests(device_ref!(w.e)).expect("a section made");
+        assert_eq!(
+            named,
+            [
+                (Pass::Scene, [0x00b6_c0d0, 0x0087_5110, 0x0087_0bd0, 0]),
+                (Pass::ImageSpace, [0x00b5_5ac0, 0x0087_5fd0, 0, 0]),
+                (Pass::Menu, [0x0077_f0d0, 0x0070_9b40, 0, 0]),
+                (Pass::Scene, [0x00b6_c0d0, 0x0077_f0d0, 0, 0]),
+                (
+                    Pass::Interface,
+                    [0x0071_3fb0, 0x0070_28b0, 0x0086_e650, 0x0086_a850]
+                ),
+                (
+                    Pass::Interface,
+                    [0x0071_3fb0, 0x0070_28b0, 0x0086_ff70, 0x0045_3dc0]
+                ),
+                (Pass::Movie, [0x00ec_1060, 0x00ec_0f20, 0, 0]),
+                (Pass::Frame, [0x0064_26a0, 0x0087_3200, 0x0087_0bd0, 0]),
+            ]
+        );
+    }
+
+    /// REVIEW-1282 low 1: the log names the callers of the targets set and the copies made inside
+    /// world-draw halves (the game code behind the halves' shape of two targets and one copy), the
+    /// first three of each for the run; those in the other passes are taken as entries, unnamed.
+    #[test]
+    fn targets_and_copies_inside_a_half_name_their_callers() {
+        use engine_core::native_draw::Pass;
+        let mut w = native_world_with_targets();
+        let (back, big, small) = (w.targets[0], w.targets[1], w.targets[2]);
+        let call =
+            |w: &mut BulkWorld, slot: u32, args: &[u32]| w.e.vcall(w.dev, 4 * slot, args).u32();
+        let named = |w: &BulkWorld| {
+            super::native::draws_for_tests(device_ref!(w.e))
+                .expect("a section made")
+                .2
+        };
+        // TEST DATA, not a capture: a target swapped, the scene copied, the back buffer set back.
+        let shape = |w: &mut BulkWorld| {
+            assert_eq!(call(w, 37, &[0, small]), D3D_OK);
+            assert_eq!(call(w, 34, &[back, 0, big, 0, 2]), D3D_OK);
+            assert_eq!(call(w, 37, &[0, back]), D3D_OK);
+        };
+        native_drain(&w.log);
+        let s = Section::open_as(&mut w.e, Pass::Water);
+        shape(&mut w);
+        s.end(&mut w.e);
+        native_drain(&w.log);
+        assert_eq!(named(&w), [0, 0], "the water's: not named");
+        for round in 1..=4u8 {
+            let s = Section::open(&mut w.e);
+            shape(&mut w);
+            assert!(native_drain(&w.log).is_empty(), "taken: nothing sent yet");
+            s.end(&mut w.e);
+            native_drain(&w.log);
+            assert_eq!(
+                named(&w),
+                [(2 * round).min(3), round.min(3)],
+                "round {round}"
+            );
+        }
+        let (_, entries) =
+            super::native::passes_for_tests(device_ref!(w.e)).expect("a section made");
+        assert_eq!(entries[Pass::Half.index()], [8, 0, 0, 4, 0, 0]);
+        assert_eq!(entries[Pass::Water.index()], [2, 0, 0, 1, 0, 0]);
+    }
+
+    /// REVIEW-1278 low 2: an occlusion query's `BEGIN` and `END` taken by a section (entries of its
+    /// packets) count the `END` its answers wait for, as the old way counts it: after the section
+    /// both engines have one `END` counted, and `GetData` answers "not in yet" and then the count
+    /// the render side posts for that `END`, alike. Without the count, the section's query would
+    /// answer "not in yet" for ever.
+    #[test]
+    fn an_occlusion_query_ended_in_a_section_is_counted_and_answers_as_without_one() {
+        let mut old = native_world_with_targets();
+        let mut nat = native_world_with_targets();
+        let q = nat.queries[0];
+        assert_eq!(q, old.queries[0], "the occlusion query, alike");
+        let boards: Vec<_> = [&mut old, &mut nat]
+            .into_iter()
+            .map(|w| {
+                super::super::d3d9real::test_forwarded(&mut w.e, q);
+                super::super::d3d9real::query_answers_for_tests(&mut w.e, q)
+            })
+            .collect();
+        native_drain(&old.log);
+        native_drain(&nat.log);
+        let s = Section::open(&mut nat.e);
+        for op in [
+            NativeOp::Issue(q, 2),
+            NativeOp::Call(81, vec![4, 0, 1], vec![]),
+            NativeOp::Issue(q, 1),
+        ] {
+            assert_eq!(native_both(&mut old, &mut nat, &op, "the query"), D3D_OK);
+        }
+        assert!(native_drain(&nat.log).is_empty(), "taken: nothing sent yet");
+        s.end(&mut nat.e);
+        let seen = native_seen(&nat.log);
+        assert_eq!(seen.len(), 1, "{seen:?}");
+        let order: Vec<&str> = seen[0]
+            .trim_start_matches("Packets ")
+            .split("; ")
+            .filter(|e| e.starts_with("issue") || e.starts_with("draw"))
+            .collect();
+        let (begin, end) = (format!("issue {q:#x} 2"), format!("issue {q:#x} 1"));
+        assert_eq!(order, [begin.as_str(), "draw", end.as_str()], "{seen:?}");
+        for w in [&mut old, &mut nat] {
+            let ends = super::super::d3d9real::query_ends_for_tests(&mut w.e, q);
+            assert_eq!(ends, Some(1), "one END counted");
+        }
+        let get = |w: &mut BulkWorld| {
+            let out = w.scratch + 0x100;
+            w.e.mem.set_u32(out, 0);
+            let answer = w.e.vcall(q, 4 * 7, &[out, 4, 0]).u32();
+            (answer, w.e.mem.u32(out))
+        };
+        for w in [&mut old, &mut nat] {
+            assert_eq!(get(w), (1, 0), "S_FALSE before the render side's count");
+        }
+        for b in &boards {
+            let n = b.ended(q);
+            assert_eq!(n, 1);
+            b.post(q, n, 42);
+        }
+        for w in [&mut old, &mut nat] {
+            assert_eq!(get(w), (D3D_OK, 42), "the count of that END");
+        }
+    }
+
+    /// REVIEW-1278 nit 1: a render-target texture's level set as a target in a section, the
+    /// program's references to the texture given back, then the set that lets go of the level: that
+    /// release would end the texture, so the set goes the old way after the boundary, and the
+    /// texture's end comes before it, as without a section (the shadow maps and the water's
+    /// reflections are such textures).
+    #[test]
+    fn a_target_texture_let_go_of_ends_at_the_set_that_lets_go_of_its_level() {
+        let mut w = native_world_with_targets();
+        let level = w.targets[3];
+        let texture = device_ref!(w.e).device_objects.surfaces[&level].container;
+        let call =
+            |w: &mut BulkWorld, slot: u32, args: &[u32]| w.e.vcall(w.dev, 4 * slot, args).u32();
+        let refs = |w: &BulkWorld| device_ref!(w.e).device_objects.textures[&texture].references;
+        native_drain(&w.log);
+        let s = Section::open(&mut w.e);
+        let before = refs(&w);
+        assert_eq!(call(&mut w, 37, &[1, level]), D3D_OK);
+        assert_eq!(
+            refs(&w),
+            before + 1,
+            "the level's texture counted at the call"
+        );
+        // The program gives back what it holds: the level, then the texture (each a boundary).
+        w.e.vcall(level, 8, &[]);
+        while refs(&w) > 1 {
+            w.e.vcall(texture, 8, &[]);
+        }
+        assert_eq!(refs(&w), 1, "the target's own reference left");
+        assert_eq!(call(&mut w, 37, &[1, 0]), D3D_OK);
+        s.end(&mut w.e);
+        let seen = native_seen(&w.log);
+        let target = format!("target 1={level:#x}");
+        assert!(
+            seen.iter()
+                .any(|c| c.starts_with("Packets") && c.contains(&target)),
+            "{seen:?}"
+        );
+        let destroy = format!("Destroy {texture:#x}");
+        let at = seen
+            .iter()
+            .position(|c| *c == destroy)
+            .expect("the texture ended");
+        assert_eq!(seen[at + 1..], ["SetRenderTarget"], "{seen:?}");
+        assert!(!device_ref!(w.e)
+            .device_objects
+            .textures
+            .contains_key(&texture));
+        let (_, _, fallbacks, _, _) =
+            super::native::counts_for_tests(device_ref!(w.e)).expect("a section made");
+        assert_eq!(fallbacks, 1);
+    }
+
+    /// REVIEW-1278 nit 2: the new lighting's marks at JIP's skipped depth clear (the frame's camera
+    /// and sun, the sun shadows' frame) are commands outside a section and entries of its packets
+    /// inside one, between the draws around them, with nothing sent before the section's end.
+    #[test]
+    fn the_skipped_depth_clears_words_are_entries_between_the_draws_in_a_section() {
+        use engine_core::native_draw::Pass;
+        let mut w = native_world();
+        let call =
+            |w: &mut BulkWorld, slot: u32, args: &[u32]| w.e.vcall(w.dev, 4 * slot, args).u32();
+        native_drain(&w.log);
+        super::super::d3d9real::depth_clear_skipped_sunny_for_tests(&mut w.e);
+        let seen = native_seen(&w.log);
+        assert_eq!(seen, ["SetTransform", "SetTransform"], "outside: commands");
+        let s = Section::open(&mut w.e);
+        assert_eq!(call(&mut w, 81, &[4, 0, 1]), D3D_OK);
+        super::super::d3d9real::depth_clear_skipped_sunny_for_tests(&mut w.e);
+        assert_eq!(call(&mut w, 81, &[4, 0, 1]), D3D_OK);
+        assert!(
+            native_drain(&w.log).is_empty(),
+            "nothing sent before the end"
+        );
+        s.end(&mut w.e);
+        let seen = native_seen(&w.log);
+        assert_eq!(seen.len(), 1, "{seen:?}");
+        let order: Vec<&str> = seen[0]
+            .trim_start_matches("Packets ")
+            .split("; ")
+            .filter(|e| e.starts_with("draw") || e.starts_with("words"))
+            .collect();
+        assert_eq!(
+            order,
+            ["draw", "words NVAO", "words NVSS", "draw"],
+            "{seen:?}"
+        );
+        let (_, entries) =
+            super::native::passes_for_tests(device_ref!(w.e)).expect("a section made");
+        assert_eq!(entries[Pass::Half.index()], [0, 0, 0, 0, 0, 2], "two words");
+    }
+
     /// A state a section sets back to what the render side's native block holds, after the calls
     /// between sections set another (the Direct3D 9 side's block and the model alone), is sent
     /// all the same: the render side's hand-over gives the Direct3D 9 side's block the section's
@@ -11843,8 +14637,10 @@ pub(crate) mod tests {
         taken: u64,
         /// Of those, the ones written straight into the section.
         direct: u64,
-        /// With the check on: the ones checked against the taking function, and those that differed.
+        /// With the check on: the ones checked against the taking function, the declines of the
+        /// direct writes checked to change nothing, and those that differed.
         checked: u64,
+        declined: u64,
         differed: u64,
     }
 
@@ -12075,7 +14871,7 @@ pub(crate) mod tests {
             stack,
             "the call stack as before the half"
         );
-        let (direct_writes, (checked, differed)) = {
+        let (direct_writes, (checked, declined, differed)) = {
             let _device = rt::device_guard(&w.e);
             let state = device_ref!(w.e);
             (
@@ -12104,6 +14900,7 @@ pub(crate) mod tests {
             taken,
             direct: direct_writes,
             checked,
+            declined,
             differed,
         }
     }
@@ -12166,6 +14963,13 @@ pub(crate) mod tests {
                 (direct.direct, 0, direct.taken),
                 "every direct write checked, none different (seed {seed:#x})"
             );
+            // The declines checked to change nothing: at least the six objects let go of for
+            // good at the end and the six loads after their releases.
+            assert!(
+                checked.declined >= 12,
+                "declines checked: {} (seed {seed:#x})",
+                checked.declined
+            );
             assert!(usual.answers.contains(&D3DERR_INVALIDCALL));
             assert!(usual.commands.len() > 10, "{}", usual.commands.len());
         }
@@ -12181,7 +14985,13 @@ pub(crate) mod tests {
         );
         assert!(taken.2 == usual.2, "the model differs through the changes");
         entry_step("another thread's calls in a half");
-        another_threads_calls_in_a_half();
+        let (w, setup) = another_threads_calls_in_a_half();
+        entry_step("another thread's section and main's half");
+        let w = another_threads_section_and_main_s_half(w, setup);
+        entry_step("a native object counted without the device lock held");
+        let w = a_native_count_takes_the_device_lock(w);
+        entry_step("another thread unwound out of its section");
+        another_thread_unwound_out_of_its_section(w);
     }
 
     /// A slot that a mod's function is registered over, or whose vtable word a mod replaced, goes
@@ -12464,7 +15274,8 @@ pub(crate) mod tests {
     /// layer's function, then straight in again); the device's vtable moved to a copy (its words
     /// the layer's: straight in) and one word of the copy replaced (that slot the usual way, the
     /// others straight in); and a registration over a slot by another thread while this one keeps
-    /// its hold (seen at the next call: the mod's function answers there).
+    /// its hold (seen at the next call: the mod's function answers there). After each section's
+    /// end, one call before the half's end (the usual way: the section's end looked again).
     fn entry_looks_again(on: bool) -> (Vec<u32>, Vec<Vec<u8>>, Vec<u32>) {
         use engine_core::real_threads as rt;
         use Way::{Direct, Entry, Usual};
@@ -12502,6 +15313,14 @@ pub(crate) mod tests {
         };
         let end = |e: &mut Engine, s: Section| {
             s.end(e);
+            // Between the section's end and the half's (nothing runs there in the game): the
+            // section's end looked again, so the usual way (the answer is the mod's after the
+            // registration over the slot).
+            assert_eq!(
+                entry_way(e, state(0x77)).1,
+                Usual,
+                "after the section's end"
+            );
             rt::direct_end();
             assert!(
                 !rt::device_lock_held(e),
@@ -12683,8 +15502,9 @@ pub(crate) mod tests {
     /// thread's call reaches the model with a boundary from another thread first (main's section
     /// hands its state over and loads everything again at its next taken call), and main's next
     /// call takes the hold again; the one after is written straight in. The model ends with both
-    /// threads' states. (One pool a process: this world alone forks.)
-    fn another_threads_calls_in_a_half() {
+    /// threads' states. (One pool a process: this world alone forks; it is handed on with what its
+    /// log held before these calls, for [`another_threads_section_and_main_s_half`].)
+    fn another_threads_calls_in_a_half() -> (BulkWorld, Vec<Vec<u8>>) {
         use engine_core::real_threads as rt;
         let mut w = native_world();
         let dev = w.dev;
@@ -12693,7 +15513,7 @@ pub(crate) mod tests {
         // holding it), which the helper's calls may take while main waits for it.
         rt::end_start_hold_for_tests(&w.e);
         rt::force_direct_for_tests();
-        native_drain(&w.log);
+        let setup = native_drain(&w.log);
         let state = |v: u32| move |e: &mut Engine| rt::device_set_render_state(e, dev, 7, v);
         assert!(rt::direct_begin(&w.e));
         let s = Section::open(&mut w.e);
@@ -12731,11 +15551,533 @@ pub(crate) mod tests {
         );
         s.end(&mut w.e);
         rt::direct_end();
-        let _device = rt::device_guard(&w.e);
-        let rs = &device_ref!(w.e).device_objects.devices[&dev]
-            .render_states
-            .0;
-        assert_eq!((rs[7], rs[9]), (Some(5), Some(3)), "both threads' states");
+        {
+            let _device = rt::device_guard(&w.e);
+            let rs = &device_ref!(w.e).device_objects.devices[&dev]
+                .render_states
+                .0;
+            assert_eq!((rs[7], rs[9]), (Some(5), Some(3)), "both threads' states");
+        }
+        (w, setup)
+    }
+
+    /// The loading screen's thread's interface calls for [`another_threads_section_and_main_s_half`]
+    /// (TEST DATA, not a capture): the viewport (640x480, its words at `scratch`), a clear of the
+    /// target and a draw, each made by `call` (device, slot, words).
+    fn interface_calls(
+        e: &mut Engine,
+        dev: u32,
+        scratch: u32,
+        call: fn(&mut Engine, u32, u32, &[u32]) -> u32,
+    ) {
+        for (i, word) in [0, 0, 640, 480, 0, 1f32.to_bits()].into_iter().enumerate() {
+            e.mem.set_u32(scratch + 4 * i as u32, word);
+        }
+        for (slot, args) in [
+            (47, vec![scratch]),
+            (43, vec![0, 0, 1, 0xff00_0000, 1f32.to_bits(), 0]),
+            (81, vec![4, 0, 1]),
+        ] {
+            assert_eq!(call(e, dev, 4 * slot, &args), D3D_OK, "slot {slot}");
+        }
+    }
+
+    /// REVIEW-1297 low 2: with real threads, another game thread's interface section (the loading
+    /// screen's thread draws while main loads) and main's half on two OS threads at once. Main's
+    /// open waits for the device lock only until that thread's next device call gives its hold up
+    /// (not until its section ends), opens no section (this OS thread's own `in_section` false)
+    /// and makes its calls the old way, boundaries from another thread of the open section; once
+    /// that thread has ended its section, main's next half opens. The model and what reached the
+    /// card are the same as the same calls made in that order without sections. `w` is the world
+    /// that forked before (one pool a process), `setup` what its log held before its calls there.
+    fn another_threads_section_and_main_s_half(mut w: BulkWorld, setup: Vec<Vec<u8>>) -> BulkWorld {
+        use engine_core::native_draw::{self as nd, Pass};
+        use engine_core::real_threads as rt;
+        use std::sync::atomic::{AtomicU8, Ordering::SeqCst};
+        let (dev, scratch) = (w.dev, w.scratch);
+        // The loading thread's calls as the game's draw code makes them (`device_vcall`: in its
+        // section the device lock held from its first call, given up when another thread waits).
+        let game: fn(&mut Engine, u32, u32, &[u32]) -> u32 =
+            |e, dev, slot, args| rt::device_vcall(e, dev, slot, args).u32();
+        // Main's outside a section, each under the device lock as a game thread's device call
+        // takes it (this world's device functions were registered before its real threads began,
+        // so its engines do not wrap them in it).
+        let main_call: fn(&mut Engine, u32, u32, &[u32]) -> u32 = |e, dev, slot, args| {
+            let _device = rt::device_guard(e);
+            rt::device_vcall(e, dev, slot, args).u32()
+        };
+        // The same world without sections, as `another_threads_calls_in_a_half` left `w`.
+        let mut old = native_world();
+        for (state, value) in [(7, 1), (7, 2), (9, 3), (7, 4), (7, 5)] {
+            assert_eq!(old.e.vcall(old.dev, 4 * 57, &[state, value]).u32(), D3D_OK);
+        }
+        let mut sims = [native_sim(&mut old), {
+            let _device = rt::device_guard(&w.e);
+            native_sim(&mut w)
+        }];
+        native_cmds(&native_drain(&old.log), |cmd| sims[0].take(cmd));
+        native_cmds(&setup, |cmd| sims[1].take(cmd));
+        native_cmds(&native_drain(&w.log), |cmd| sims[1].take(cmd));
+        for sim in &mut sims {
+            sim.seen.clear();
+        }
+        // [boundaries from this thread, from others], the halves and the interface sections.
+        let counts = |e: &Engine| {
+            let _device = rt::device_guard(e);
+            let state = device_ref!(e);
+            let (_, boundaries, ..) = super::native::counts_for_tests(state).expect("a section");
+            let (passes, _) = super::native::passes_for_tests(state).expect("a section");
+            (
+                boundaries,
+                passes[Pass::Half.index()],
+                passes[Pass::Interface.index()],
+            )
+        };
+        let before = counts(&w.e);
+        // 1: the other thread's section open and its calls made; 2: its next call (main waits
+        // for the device lock); 3: that call made; 4: main's calls made.
+        let step = AtomicU8::new(0);
+        let until = |n: u8, what: &str| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            while step.load(SeqCst) < n {
+                assert!(std::time::Instant::now() < deadline, "never came: {what}");
+                std::thread::yield_now();
+            }
+        };
+        let main_s = std::sync::Mutex::new(None);
+        let job: &(dyn Fn(&mut Engine, usize) + Sync) = &|h: &mut Engine, i: usize| {
+            if i == 1 {
+                // The loading screen's thread.
+                super::super::d3d9real::TEST_WGPU_DRAWS.with(|t| t.set(Some(true)));
+                nd::pass_for_tests(h, Pass::Interface, |h| {
+                    assert!(nd::in_section(), "the other thread's section opens");
+                    interface_calls(h, dev, scratch, game);
+                    assert!(rt::direct_holds(), "its calls hold the device lock");
+                    step.store(1, SeqCst);
+                    assert!(
+                        rt::device_waited_for_tests(h),
+                        "main waits for the device lock"
+                    );
+                    step.store(2, SeqCst);
+                    // Its next call gives the hold up for the rest of the section.
+                    assert_eq!(game(h, dev, 4 * 57, &[14, 1]), D3D_OK);
+                    assert!(!rt::direct_holds(), "the hold given up");
+                    step.store(3, SeqCst);
+                    until(4, "main's calls");
+                });
+                super::super::d3d9real::TEST_WGPU_DRAWS.with(|t| t.set(None));
+            } else {
+                until(1, "the other thread's section");
+                let (at_open, opened) = nd::pass_for_tests(h, Pass::Half, |h| {
+                    let at_open = step.load(SeqCst);
+                    let opened = nd::in_section();
+                    until(3, "the other thread's next call");
+                    assert_eq!(main_call(h, dev, 4 * 57, &[7, 6]), D3D_OK);
+                    assert_eq!(main_call(h, dev, 4 * 81, &[4, 0, 1]), D3D_OK);
+                    (at_open, opened)
+                });
+                *main_s.lock().unwrap() = Some((at_open, opened, counts(h)));
+                step.store(4, SeqCst);
+            }
+        };
+        assert!(rt::fork_join(&mut w.e, 1, job), "the helper ran");
+        let (at_open, opened, during) = main_s.lock().unwrap().take().expect("main's part ran");
+        assert!(
+            (2..=3).contains(&at_open),
+            "main's open waited for the other thread's next call only: step {at_open}"
+        );
+        assert!(!opened, "no section for main while the other's is open");
+        assert_eq!(during.1, before.1, "no half opened");
+        assert_eq!(
+            during.2,
+            before.2 + 1,
+            "the other thread's interface section"
+        );
+        assert!(
+            during.0[1] > before.0[1],
+            "main's calls are boundaries from another thread: {:?} -> {:?}",
+            before.0,
+            during.0
+        );
+        // The other thread's section ended: main's next half opens.
+        let s = Section::open_as(&mut w.e, Pass::Half);
+        assert!(nd::in_section(), "main's half opens");
+        assert_eq!(main_call(&mut w.e, dev, 4 * 81, &[4, 0, 1]), D3D_OK);
+        s.end(&mut w.e);
+        assert_eq!(counts(&w.e).1, before.1 + 1, "one half");
+        // The same calls in the same order, no sections.
+        interface_calls(&mut old.e, old.dev, old.scratch, |e, dev, slot, args| {
+            e.vcall(dev, slot, args).u32()
+        });
+        for (slot, args) in [(57, vec![14, 1]), (57, vec![7, 6]), (81, vec![4, 0, 1])] {
+            assert_eq!(old.e.vcall(old.dev, 4 * slot, &args).u32(), D3D_OK);
+        }
+        assert_eq!(old.e.vcall(old.dev, 4 * 81, &[4, 0, 1]).u32(), D3D_OK);
+        let model = {
+            let _device = rt::device_guard(&w.e);
+            native_model(&mut w.e, dev)
+        };
+        assert!(
+            native_model(&mut old.e, old.dev) == model,
+            "the models differ"
+        );
+        let bytes = native_drain(&w.log);
+        let seen = native_seen_in(&bytes);
+        assert!(
+            seen.first()
+                .is_some_and(|c| c.starts_with("Packets") && c.contains("draw"))
+                && seen.last().is_some_and(|c| c.starts_with("Packets")),
+            "the other thread's packets ahead of main's calls, main's half's last: {seen:?}"
+        );
+        native_cmds(&native_drain(&old.log), |cmd| sims[0].take(cmd));
+        native_cmds(&bytes, |cmd| sims[1].take(cmd));
+        let [a, b] = &mut sims;
+        assert!(!a.seen.is_empty());
+        assert_eq!(a.seen, b.seen, "what reached the card");
+        w
+    }
+
+    /// REVIEW-1303 medium 1 and REVIEW-1319 low 1: with real threads, every native entry takes the
+    /// device lock before it reaches the layer's state (the time slice's look-up of the object
+    /// included), as the old path's device entry does. Main, outside any section and without the
+    /// lock, counts a native declaration, and makes a native vertex buffer, locks, writes, unlocks and
+    /// describes it; then, while another game thread holds its interface section, main's count and
+    /// main's lock each wait for the lock and are one boundary from another thread of that section.
+    /// The trap of its old interface takes the lock first too. First the device's create slots are
+    /// registered again after the start (as the game's are): still the layer's own, a declaration and
+    /// a vertex buffer made natively. Last (REVIEW-1319 low 3), inside a world-draw half whose calls
+    /// hold the device lock, a thread waiting for it gets it at main's next native lock, as at an old
+    /// buffer's `Lock` through its table. `w` is the world that forked before (one pool a process).
+    fn a_native_count_takes_the_device_lock(mut w: BulkWorld) -> BulkWorld {
+        use engine_core::native_draw as nd;
+        use engine_core::real_threads as rt;
+        let (dev, scratch) = (w.dev, w.scratch);
+        nd::resources_for_tests(Some(true));
+        native_resource_data(&mut w.e, scratch, 0);
+        // The game's device is made after the threads start, so its functions are registered then,
+        // and real threads wrap a device function in the device lock's own wrapper: its create slots
+        // are still the layer's own (REVIEW-1303 low 3's test; the whole mods route made nothing
+        // natively when it saw only the kernel lock's wrapper).
+        for (slot, own) in super::CREATE {
+            let addr = super::DEVICE_CODE + 4 * slot;
+            w.e.register(addr, own);
+            assert!(
+                rt::registered_behind_lock(&w.e, addr)
+                    .is_some_and(|f| engine_core::abi::same_fn(f, own)),
+                "create slot {slot} seen through its wrapper"
+            );
+        }
+        let decl = {
+            let _device = rt::device_guard(&w.e);
+            let made = nd::create_declaration(&mut w.e, dev, scratch + 0x40, scratch + 0x80);
+            assert_eq!(made, Some(D3D_OK));
+            w.e.mem.u32(scratch + 0x80)
+        };
+        let b = nd::NewBuffer {
+            index: false,
+            length: 0x40,
+            usage: 0x208,
+            format: 0x142,
+            pool: 0,
+            shared: 0,
+        };
+        let vb = {
+            let _device = rt::device_guard(&w.e);
+            assert_eq!(
+                nd::create_buffer(&mut w.e, dev, b, scratch + 0x90),
+                Some(D3D_OK)
+            );
+            w.e.mem.u32(scratch + 0x90)
+        };
+        // REVIEW-1319 low 1: one made without the test's hold of the device lock: the creation takes
+        // it (the debug build stops a reach of the layer's state without it).
+        assert!(!rt::device_lock_held(&w.e), "main holds no device lock");
+        assert_eq!(
+            nd::create_buffer(&mut w.e, dev, b, scratch + 0x94),
+            Some(D3D_OK)
+        );
+        let vb2 = w.e.mem.u32(scratch + 0x94);
+        nd::resources_for_tests(None);
+        assert!(nd::is_native(&w.e, decl));
+        assert!(nd::is_native(&w.e, vb));
+        assert!(nd::is_native(&w.e, vb2));
+        assert!(!rt::device_lock_held(&w.e), "main holds no device lock");
+        assert_eq!(nd::add_ref(&mut w.e, decl).u32(), 2);
+        assert_eq!(nd::release(&mut w.e, decl).u32(), 1);
+        // Locked, written, unlocked and described the same way: each takes the lock and gives it back.
+        let (bits, desc) = (scratch + 0x98, scratch + 0xa0);
+        assert_eq!(nd::lock(&mut w.e, vb2, 0, 0x10, bits, 0x2000).u32(), D3D_OK);
+        let at = w.e.mem.u32(bits);
+        for i in 0..4 {
+            w.e.mem.set_u32(at + 4 * i, 0x5151 * (i + 1));
+        }
+        assert_eq!(nd::unlock(&mut w.e, vb2).u32(), D3D_OK);
+        assert_eq!(nd::buffer_desc(&mut w.e, vb2, desc).u32(), D3D_OK);
+        assert_eq!(
+            (w.e.mem.u32(desc + 4), w.e.mem.u32(desc + 0x10)),
+            (6, 0x40),
+            "a vertex buffer of 0x40 bytes"
+        );
+        assert!(!rt::device_lock_held(&w.e), "given back");
+        // Its old interface reached without the lock (a path a census missed): the trap looks the
+        // object up under the device lock too (in tests it then stops the run, naming the object).
+        let depth = w.e.call_stack.len();
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            w.e.vcall(decl, 4 * 3, &[scratch + 0xc0])
+        }));
+        w.e.call_stack.truncate(depth);
+        let stop = r.expect_err("the trap stops the run in tests");
+        let text = stop
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| stop.downcast_ref::<&str>().map(|s| s.to_string()))
+            .unwrap_or_default();
+        assert!(
+            text.contains("TRAP: a native vertex declaration"),
+            "the trap, not the state reached unlocked: {text}"
+        );
+        assert!(
+            !rt::device_lock_held(&w.e),
+            "given back as the trap unwound"
+        );
+        // Beside another thread's section: main's count, then main's lock, each its one reach there.
+        let (n, before, during) =
+            beside_another_threads_section(&mut w, &|h: &mut Engine| nd::add_ref(h, decl).u32());
+        assert_eq!(n, 2, "counted by the layer");
+        assert_eq!(
+            during[1],
+            before[1] + 1,
+            "the count: one boundary from another thread: {before:?} -> {during:?}"
+        );
+        assert_eq!(nd::release(&mut w.e, decl).u32(), 1);
+        let (hr, before, during) = beside_another_threads_section(&mut w, &|h: &mut Engine| {
+            nd::lock(h, vb2, 0, 0x10, bits, 0).u32()
+        });
+        assert_eq!(hr, D3D_OK);
+        assert_eq!(
+            during[1],
+            before[1] + 1,
+            "the lock: one boundary from another thread: {before:?} -> {during:?}"
+        );
+        assert_eq!(nd::unlock(&mut w.e, vb2).u32(), D3D_OK);
+        // REVIEW-1319 low 3: in a world-draw half whose first call took the device lock and keeps
+        // it, another thread begins to wait for it; main's next device function gives the hold up,
+        // so the waiting thread gets the lock then: an old buffer's `Lock` through its table (the
+        // device lock's wrapper, `device_call`) and a native buffer's lock through the layer alike.
+        // REVIEW-1336 low 2: and so does every other native entry a half reaches: the unlock, the
+        // description, a count raised and one given back, and the three creations.
+        #[derive(Clone, Copy, Debug)]
+        enum Entry {
+            OldLock,
+            Lock,
+            Unlock,
+            Desc,
+            AddRef,
+            Release,
+            Shader,
+            Declaration,
+            Buffer,
+        }
+        let old = w.vertex[0];
+        assert!(!nd::is_native(&w.e, old), "made the old way");
+        // A vertex shader's function at `scratch`, the declaration's elements at `scratch + 0x40`.
+        native_resource_data(&mut w.e, scratch, 0xfffe_0300);
+        let made = scratch + 0xd0;
+        for entry in [
+            Entry::OldLock,
+            Entry::Lock,
+            Entry::Unlock,
+            Entry::Desc,
+            Entry::AddRef,
+            Entry::Release,
+            Entry::Shader,
+            Entry::Declaration,
+            Entry::Buffer,
+        ] {
+            // What the entry needs before the half: a lock to undo, a count to give back, the
+            // native resources on for a creation.
+            match entry {
+                Entry::Unlock => {
+                    assert_eq!(nd::lock(&mut w.e, vb2, 0, 0x10, bits, 0).u32(), D3D_OK);
+                }
+                Entry::Release => assert_eq!(nd::add_ref(&mut w.e, decl).u32(), 2),
+                Entry::Shader | Entry::Declaration | Entry::Buffer => {
+                    nd::resources_for_tests(Some(true));
+                }
+                _ => {}
+            }
+            assert!(rt::direct_begin(&w.e));
+            assert_eq!(
+                rt::device_vcall(&mut w.e, dev, 4 * 57, &[7, 6]).u32(),
+                D3D_OK
+            );
+            assert!(rt::direct_holds(), "the half holds the device lock");
+            let (got, taker) = rt::device_taker_for_tests(&w.e).expect("real threads");
+            let waited = rt::device_waited_for_tests(&w.e);
+            let (answer, want) = match entry {
+                Entry::OldLock => (w.e.vcall(old, 0x2c, &[0, 0x10, bits, 0]).u32(), D3D_OK),
+                Entry::Lock => (nd::lock(&mut w.e, vb2, 0, 0x10, bits, 0).u32(), D3D_OK),
+                Entry::Unlock => (nd::unlock(&mut w.e, vb2).u32(), D3D_OK),
+                Entry::Desc => (nd::buffer_desc(&mut w.e, vb2, desc).u32(), D3D_OK),
+                Entry::AddRef => (nd::add_ref(&mut w.e, decl).u32(), 2),
+                Entry::Release => (nd::release(&mut w.e, decl).u32(), 1),
+                Entry::Shader => (
+                    nd::create_shader(&mut w.e, dev, false, scratch, made).expect("native"),
+                    D3D_OK,
+                ),
+                Entry::Declaration => (
+                    nd::create_declaration(&mut w.e, dev, scratch + 0x40, made).expect("native"),
+                    D3D_OK,
+                ),
+                Entry::Buffer => (
+                    nd::create_buffer(&mut w.e, dev, b, made).expect("native"),
+                    D3D_OK,
+                ),
+            };
+            let in_time = got.recv_timeout(std::time::Duration::from_secs(5)).is_ok();
+            let held = rt::direct_holds();
+            rt::direct_end();
+            taker.join().expect("the waiting thread");
+            // Undone after the half: the lock, the count raised, the object made.
+            let undone = match entry {
+                Entry::OldLock => w.e.vcall(old, 0x30, &[]).u32(),
+                Entry::Lock => nd::unlock(&mut w.e, vb2).u32(),
+                Entry::AddRef => u32::from(nd::release(&mut w.e, decl).u32() != 1),
+                Entry::Shader | Entry::Declaration | Entry::Buffer => {
+                    nd::resources_for_tests(None);
+                    let object = w.e.mem.u32(made);
+                    assert!(nd::is_native(&w.e, object), "{entry:?} made natively");
+                    nd::release(&mut w.e, object).u32()
+                }
+                _ => D3D_OK,
+            };
+            assert!(waited, "the other thread waits ({entry:?})");
+            assert_eq!((answer, undone), (want, D3D_OK), "{entry:?}");
+            assert!(
+                in_time,
+                "the waiting thread got the device lock at main's {entry:?}"
+            );
+            assert!(!held, "the half's hold given up ({entry:?})");
+            assert!(!rt::device_lock_held(&w.e));
+        }
+        w
+    }
+
+    /// `main`, one reach of the device's state on main, while another game thread holds its interface
+    /// section (the loading screen's): main waits for the device lock until that thread's next call
+    /// gives its hold up, and its reach is a boundary from another thread of that section. Main's
+    /// answer, and the section's boundaries [this thread's, others'] before and when main's reach is
+    /// done. `w` is the world that forked before (one pool a process).
+    fn beside_another_threads_section(
+        w: &mut BulkWorld,
+        main: &(dyn Fn(&mut Engine) -> u32 + Sync),
+    ) -> (u32, [u64; 2], [u64; 2]) {
+        use engine_core::native_draw::{self as nd, Pass};
+        use engine_core::real_threads as rt;
+        use std::sync::atomic::{AtomicU8, Ordering::SeqCst};
+        let (dev, scratch) = (w.dev, w.scratch);
+        let game: fn(&mut Engine, u32, u32, &[u32]) -> u32 =
+            |e, dev, slot, args| rt::device_vcall(e, dev, slot, args).u32();
+        let boundaries = |e: &Engine| {
+            let _device = rt::device_guard(e);
+            let (_, boundaries, ..) =
+                super::native::counts_for_tests(device_ref!(e)).expect("a section");
+            boundaries
+        };
+        let before = boundaries(&w.e);
+        let step = AtomicU8::new(0);
+        let until = |n: u8, what: &str| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            while step.load(SeqCst) < n {
+                assert!(std::time::Instant::now() < deadline, "never came: {what}");
+                std::thread::yield_now();
+            }
+        };
+        let main_s = std::sync::Mutex::new(None);
+        let job: &(dyn Fn(&mut Engine, usize) + Sync) = &|h: &mut Engine, i: usize| {
+            if i == 1 {
+                super::super::d3d9real::TEST_WGPU_DRAWS.with(|t| t.set(Some(true)));
+                nd::pass_for_tests(h, Pass::Interface, |h| {
+                    assert!(nd::in_section(), "the other thread's section opens");
+                    interface_calls(h, dev, scratch, game);
+                    step.store(1, SeqCst);
+                    assert!(
+                        rt::device_waited_for_tests(h),
+                        "main waits for the device lock"
+                    );
+                    assert_eq!(game(h, dev, 4 * 57, &[14, 1]), D3D_OK);
+                    until(2, "main's reach");
+                });
+                super::super::d3d9real::TEST_WGPU_DRAWS.with(|t| t.set(None));
+            } else {
+                until(1, "the other thread's section");
+                let answer = main(h);
+                *main_s.lock().unwrap() = Some((answer, boundaries(h)));
+                step.store(2, SeqCst);
+            }
+        };
+        assert!(rt::fork_join(&mut w.e, 1, job), "the helper ran");
+        let (answer, during) = main_s.lock().unwrap().take().expect("main's part ran");
+        (answer, before, during)
+    }
+
+    /// REVIEW-1297 low 1 on two OS threads (REVIEW-1303 nit 1): another game thread unwinds out of
+    /// its interface section (a panic inside its pass, caught by its job), so the section stays
+    /// open with that thread's record; main's next half, on its own OS thread, ends it in its place
+    /// and opens, and its call goes into main's section. `w` is the world that forked before (one
+    /// pool a process).
+    fn another_thread_unwound_out_of_its_section(mut w: BulkWorld) {
+        use engine_core::native_draw::{self as nd, Pass};
+        use engine_core::real_threads as rt;
+        let (dev, scratch) = (w.dev, w.scratch);
+        let game: fn(&mut Engine, u32, u32, &[u32]) -> u32 =
+            |e, dev, slot, args| rt::device_vcall(e, dev, slot, args).u32();
+        // [open, halves, interface sections].
+        let state = |e: &Engine| {
+            let _device = rt::device_guard(e);
+            let s = device_ref!(e);
+            let (passes, _) = super::native::passes_for_tests(s).expect("a section");
+            [
+                s.device_objects.native_open as u64,
+                passes[Pass::Half.index()],
+                passes[Pass::Interface.index()],
+            ]
+        };
+        let before = state(&w.e);
+        assert_eq!(before[0], 0, "none open before");
+        let job: &(dyn Fn(&mut Engine, usize) + Sync) = &|h: &mut Engine, i: usize| {
+            if i == 1 {
+                super::super::d3d9real::TEST_WGPU_DRAWS.with(|t| t.set(Some(true)));
+                let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    nd::pass_for_tests(h, Pass::Interface, |h| {
+                        assert!(nd::in_section(), "the other thread's section opens");
+                        interface_calls(h, dev, scratch, game);
+                        panic!("TEST DATA: the other thread unwinds out of its section");
+                    })
+                }));
+                assert!(unwound.is_err(), "it unwound");
+                assert!(!nd::in_section(), "the guard's drop clears its flag");
+                assert!(!rt::direct_holds(), "and gives the device lock up");
+                super::super::d3d9real::TEST_WGPU_DRAWS.with(|t| t.set(None));
+            }
+        };
+        assert!(rt::fork_join(&mut w.e, 1, job), "the helper ran");
+        let left = state(&w.e);
+        assert_eq!(left[0], 1, "left open: only the platform ends it");
+        assert_eq!(left[2], before[2] + 1, "the other thread's section");
+        let s = Section::open_as(&mut w.e, Pass::Half);
+        assert!(nd::in_section(), "main's half opens in its place");
+        {
+            let _device = rt::device_guard(&w.e);
+            assert_eq!(
+                rt::device_vcall(&mut w.e, dev, 4 * 81, &[4, 0, 1]).u32(),
+                D3D_OK
+            );
+        }
+        let during = state(&w.e);
+        assert_eq!(during[1], before[1] + 1, "one half");
+        s.end(&mut w.e);
+        assert_eq!(state(&w.e)[0], 0, "main's half ended it");
     }
 
     /// The check of the direct writes (`NV_NATIVE_DRAW_CHECK`) finds a direct write that stores
@@ -12752,15 +16094,21 @@ pub(crate) mod tests {
         let checks = |w: &BulkWorld| super::native::checks_for_tests(device_ref!(w.e));
         let wrong = super::native::check_a_wrong_write_for_tests;
         assert!(wrong(&mut w.e, dev, (7, 2), (7, 2)), "answered");
-        assert_eq!(checks(&w), (1, 0), "the same store");
+        assert_eq!(checks(&w), (1, 0, 0), "the same store");
         assert!(wrong(&mut w.e, dev, (7, 3), (7, 4)), "answered");
-        assert_eq!(checks(&w), (2, 1), "another value stored");
+        assert_eq!(checks(&w), (2, 0, 1), "another value stored");
         assert!(wrong(&mut w.e, dev, (8, 1), (7, 1)), "answered");
-        assert_eq!(checks(&w), (3, 2), "another state stored");
+        assert_eq!(checks(&w), (3, 0, 2), "another state stored");
+        // A refusal goes the device entry's way, which gives the game the refusal's answer.
+        assert!(
+            !super::native::check_a_refused_call_for_tests(&mut w.e, dev),
+            "refused: not answered here"
+        );
+        assert_eq!(checks(&w), (4, 0, 3), "a call the taking function refuses");
         assert!(!wrong(&mut w.e, dev, (300, 1), (7, 1)), "sent the old way");
         assert_eq!(
             checks(&w),
-            (4, 3),
+            (5, 0, 4),
             "a call the taking function sends the old way"
         );
         s.end(&mut w.e);
@@ -12772,6 +16120,86 @@ pub(crate) mod tests {
             (Some(3), Some(1)),
             "what the taking functions stored"
         );
+    }
+
+    /// The check of the direct writes (`NV_NATIVE_DRAW_CHECK`) finds a direct write that changes
+    /// something and then declines: a state stored, a packet written, an object's bound count
+    /// raised, a load made due (a field of the section outside its recording context). Each is a
+    /// counted difference and is put back, so the call goes on as without the write (the section
+    /// still loaded, holding what it held, the count as before); a decline that changes nothing is
+    /// counted as a decline only.
+    #[test]
+    fn the_check_finds_a_direct_write_that_declines_after_changing_something() {
+        use super::native::Planted;
+        let mut w = native_world();
+        let dev = w.dev;
+        let t = w.textures[0];
+        let s = Section::open(&mut w.e);
+        // The first taken call loads the section.
+        assert_eq!(w.e.vcall(dev, 4 * 57, &[7, 1]).u32(), D3D_OK);
+        let checks = |w: &BulkWorld| super::native::checks_for_tests(device_ref!(w.e));
+        let bound = |w: &BulkWorld| {
+            device_ref!(w.e)
+                .device_objects
+                .textures
+                .get(&t)
+                .map(|t| t.bound)
+        };
+        let planted = super::native::check_a_planted_decline_for_tests;
+        let was = bound(&w);
+        assert!(was.is_some(), "a texture of this layer");
+        assert!(!planted(&mut w.e, dev, Planted::Nothing), "declined");
+        assert_eq!(checks(&w), (0, 1, 0), "a decline that changes nothing");
+        for (i, p) in [
+            Planted::Stored,
+            Planted::Packet,
+            Planted::Counted(t),
+            Planted::Load,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert!(!planted(&mut w.e, dev, p), "declined ({p:?})");
+            let i = i as u64;
+            assert_eq!(checks(&w), (0, 2 + i, 1 + i), "found: {p:?}");
+            assert_eq!(bound(&w), was, "the count put back ({p:?})");
+        }
+        // Put back: the section still loaded (the same store written straight in and checked
+        // alike) and holding what it held.
+        assert!(super::native::check_a_wrong_write_for_tests(
+            &mut w.e,
+            dev,
+            (7, 2),
+            (7, 2)
+        ));
+        assert_eq!(checks(&w), (1, 5, 4), "loaded, nothing left over");
+        s.end(&mut w.e);
+        let rs = &device_ref!(w.e).device_objects.devices[&dev]
+            .render_states
+            .0;
+        assert_eq!(rs[7], Some(2), "what the taking function stored");
+    }
+
+    /// The check finds a direct write that takes a call as the taking function does and also changes
+    /// a field of the section outside its recording context (a load made due): only the compare of
+    /// the fields after a taken write sees it (REVIEW-1276 nit 2). A counted difference; the game
+    /// keeps the taking function's state (no load due, the state stored).
+    #[test]
+    fn the_check_finds_a_direct_write_that_takes_a_call_and_changes_a_field() {
+        let mut w = native_world();
+        let dev = w.dev;
+        let s = Section::open(&mut w.e);
+        assert_eq!(w.e.vcall(dev, 4 * 57, &[7, 2]).u32(), D3D_OK);
+        let checks = |w: &BulkWorld| super::native::checks_for_tests(device_ref!(w.e));
+        assert!(super::native::check_a_planted_take_for_tests(&mut w.e, dev));
+        assert_eq!(checks(&w), (1, 0, 1), "taken, and found");
+        let (reload, ..) = super::native::counts_for_tests(device_ref!(w.e)).expect("a section");
+        assert_eq!(reload, 0, "the taking function's fields kept");
+        s.end(&mut w.e);
+        let rs = &device_ref!(w.e).device_objects.devices[&dev]
+            .render_states
+            .0;
+        assert_eq!(rs[7], Some(1), "what the taking function stored");
     }
 
     /// The cost of a native section's calls with real threads and the half holding the device lock
@@ -12809,6 +16237,8 @@ pub(crate) mod tests {
             fn stream(&mut self, _: u32, _: u32, _: u32, _: u32, _: Option<u32>) {}
             fn indices(&mut self, _: u32) {}
             fn constants(&mut self, _: u8, _: u32, _: &[[u32; 4]]) {}
+            fn target(&mut self, _: u32, _: u32) {}
+            fn depth_stencil(&mut self, _: u32) {}
             fn viewport(&mut self, _: [u32; 6]) {}
             fn scissor(&mut self, _: d3d9_stream::Rect) {}
             fn transform(&mut self, _: u32, _: &[u32; 16]) {}

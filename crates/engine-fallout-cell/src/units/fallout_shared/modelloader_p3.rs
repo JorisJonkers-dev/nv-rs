@@ -2337,30 +2337,29 @@ pub fn fn_00448c10(e: &mut Engine, this: Ptr) -> bool {
     true
 }
 
-/// The time limit (milliseconds) of [`fn_00448cc0_limited`] in play: 0 = the exe's own (the host's
-/// switch `NV_LOADER_WALK_MS` sets it before the first frame).
+/// The time limit (milliseconds) of [`fn_00448cc0_limited`] in play: 0 = the exe's own. The host sets
+/// it before the first frame: the loads-in-small-steps row (on in the fixes preset) to 1, the
+/// measuring switch `NV_LOADER_WALK_MS` to its value.
 pub static LOADER_WALK_MS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-/// [`fn_00448cc0`] with another time limit in play, a port-side switch (`NV_LOADER_WALK_MS`, off by
-/// default): the walk over the queued references gives up after [`LOADER_WALK_MS`] instead of the
-/// exe's 5.0 (`0101712c`, on the same timer scale as the IO manager's millisecond budget) when the IO
-/// manager is in mode 6 (play). While nothing is in flight
-/// (the IO manager's `+0x18` is 0: the loaders idle) the exe's limit
-/// comes back, so whatever the smaller limit left gets checked.
+/// [`fn_00448cc0`] with another time limit in play, set by the loads-in-small-steps row (fixes
+/// preset) or `NV_LOADER_WALK_MS`: the walk over the queued references gives up after
+/// [`LOADER_WALK_MS`] instead of the exe's 5.0 (`0101712c`, milliseconds on the timer scale the IO
+/// manager's budget uses) when the IO
+/// manager is in mode 6 (play), whatever the IO manager's count (`+0x18`) says: right after a cell
+/// border the new cells' references wait in this map with none of their loads started (this walk
+/// starts them), so the count reads 0 exactly then.
 /// Outside play (the exe's 100000.0) and with 0 it is the translation.
 /// The walk itself is unchanged: from the start of the map each call, each yielded reference's
 /// `QueuedReference::QueueMe` (slot `0x20`, `0043fed0`: starts its loads; the step `0044b8d0`
 /// takes the entry out of the map, so the walk drains it front to back), the timer looked at
-/// between entries.
+/// between entries. The walk runs as `IOManager::UpdateQueue`'s first callback (`00c3dbf0`,
+/// `+0x74`, through `00446e40`): the exe's clock for the completed loads starts before it, and so does the
+/// row's play budget (`run_00c3dbf0::fn_00c3dbf0_play_budget`) except in its catch-up for a lasting backlog.
 pub fn fn_00448cc0_limited(e: &mut Engine, this: Ptr) -> bool {
     let limit_ms = LOADER_WALK_MS.load(std::sync::atomic::Ordering::Relaxed);
     let manager = e.global::<u32>(TASK_MANAGER);
-    // Loaders idle (nothing in flight, the IO manager's +0x18): the exe's limit, so what is left clears.
-    if limit_ms == 0
-        || manager == 0
-        || fn_00448de0(e, Ptr::new(manager))
-        || e.mem.u32(manager + 0x18) == 0
-    {
+    if limit_ms == 0 || manager == 0 || fn_00448de0(e, Ptr::new(manager)) {
         return fn_00448cc0(e, this);
     }
     let _timed = engine_core::hitch::Timed::main(engine_core::hitch::Count::LoaderWalkNs);
@@ -2397,8 +2396,9 @@ pub fn fn_00448cc0_limited(e: &mut Engine, this: Ptr) -> bool {
 
 // Translated from 00448cc0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Starts a timer ([`fn_00448e00`], [`bs_precision_timer_reset`]) of 5.0
-/// seconds (100000.0 when the task manager's dword at +0x68 is 6,
-/// [`fn_00448de0`]) and walks the map at `this + 0xC`: until the iterator is
+/// (100000.0 when the task manager's dword at +0x68 is not 6, [`fn_00448de0`]:
+/// a wait for loads or a loading screen), in units of the timer scale
+/// (milliseconds), and walks the map at `this + 0xC`: until the iterator is
 /// done or the timer has run out ([`fn_00448e70`]), every task it yields has
 /// its virtual function `0x20` called. Returns whether the iterator is done.
 pub fn fn_00448cc0(e: &mut Engine, this: Ptr) -> bool {
@@ -5861,6 +5861,45 @@ mod tests {
         assert!(e.call(0x0044_8cc0, &args![this]).bool());
         assert_eq!(*seen.borrow(), vec!["task 1", "task 2", "task 3"]);
         assert_eq!(converted_ticks(&e), 1_000_000.0);
+    }
+
+    /// The row's walk ([`fn_00448cc0_limited`]) keeps its limit in play whatever the IO manager's
+    /// count (`+0x18`) says: at 0 (right after a cell border the new cells' references wait here
+    /// with none of their loads started) it still gives up after 1 ms where the exe's walk takes
+    /// 5.0; outside play, or with no limit, it is the exe's walk.
+    #[test]
+    fn the_limited_walk_keeps_its_limit_in_play_with_the_count_at_zero() {
+        use std::sync::atomic::Ordering::Relaxed;
+        // Scale 50: the row's 1 ms is 50 ticks (the look at 40 passes, 80 does not), the exe's
+        // 5.0 is 250 (all three).
+        let walk = |state: u32, limited: bool| {
+            let mut e = engine();
+            let (this, seen) = timed_walk(&mut e, state);
+            e.mem.set_u32(TIMER_SCALE, 50.0f32.to_bits());
+            log(&mut e);
+            let manager = e.mem.u32(TASK_MANAGER);
+            assert_eq!(
+                e.mem.u32(manager + 0x18),
+                0,
+                "the IO manager's count reads 0"
+            );
+            let done = if limited {
+                fn_00448cc0_limited(&mut e, Ptr::new(this))
+            } else {
+                e.call(0x0044_8cc0, &args![this]).bool()
+            };
+            let seen = seen.borrow().clone();
+            (done, seen, converted_ticks(&e))
+        };
+        let all: Vec<String> = ["task 1", "task 2", "task 3"].map(String::from).to_vec();
+        LOADER_WALK_MS.store(1, Relaxed);
+        assert_eq!(walk(6, true), (false, all[..1].to_vec(), 50.0));
+        assert_eq!(walk(6, false), (true, all.clone(), 250.0));
+        // Outside play: the exe's long timeout (100000.0 x 50).
+        assert_eq!(walk(3, true), (true, all.clone(), 5_000_000.0));
+        // No limit set: the exe's walk in play.
+        LOADER_WALK_MS.store(0, Relaxed);
+        assert_eq!(walk(6, true), (true, all, 250.0));
     }
 
     #[test]

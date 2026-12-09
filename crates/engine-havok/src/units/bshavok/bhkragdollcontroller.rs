@@ -6161,8 +6161,8 @@ pub fn fn_00c755e0(e: &mut Engine, this: Ptr, index: u32, target: Ptr) -> f32 {
 /// [`fn_00c755e0`] past its early exit, in its frame: `turn` and `axis` are its two locals.
 fn turn_bone_body(e: &mut Engine, this: u32, entry: u32, target: Ptr, turn: u32, axis: u32) -> f32 {
     let current_at = entry.wrapping_add(0x120);
-    fn_00c74ac0(e, Ptr::new(turn), target, Ptr::new(current_at));
-    let mut angle = x87_store32(f64::from(fn_00c74c20(e, Ptr::new(turn))));
+    e.call(0x00c7_4ac0, &args![turn, target, current_at]);
+    let mut angle = x87_store32(e.call(0x00c7_4c20, &args![turn]).f64());
     let limit_at = if e.mem.u8(this + 0xb2) == 0 {
         ANGLE_LIMIT_SOFT
     } else {
@@ -6173,7 +6173,7 @@ fn turn_bone_body(e: &mut Engine, this: u32, entry: u32, target: Ptr, turn: u32,
     let limit = x87_mul(x87_load32(limit_degrees), radians);
     if x87_load32(angle) > limit {
         angle = x87_store32(limit);
-        fn_00c74c90(e, Ptr::new(turn), Ptr::new(axis));
+        e.call(0x00c7_4c90, &args![turn, axis]);
         let normalised = refined_normal(e, load4(e, axis));
         store4(e, axis, normalised);
         e.call(SET_AXIS_ANGLE, &args![turn, axis, angle]);
@@ -7368,6 +7368,8 @@ mod tests {
     /// every product and sum is a float's (as `f32` arithmetic gives it), under the other threads'
     /// (53 bits) only the three stores round. The quaternions are ones whose sums carry low bits.
     #[test]
+    // The last quaternion's words are digits picked for their low bits, not the constants they look like.
+    #[allow(clippy::approx_constant)]
     fn ni_quaternion_normalize_rounds_each_step_to_the_threads_precision() {
         let quaternions: [[f32; 4]; 4] = [
             [0.3, 0.7, 0.1, 0.9],

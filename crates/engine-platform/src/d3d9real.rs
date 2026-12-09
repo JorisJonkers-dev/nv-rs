@@ -1000,7 +1000,7 @@ pub fn sun_shadows_drawn() -> bool {
 
 /// The new lighting's reader while this frame has a part of it on (none while both are off: the
 /// frame records nothing for them).
-fn frame_reader() -> Option<fn(&Engine) -> Option<SceneView>> {
+pub(super) fn frame_reader() -> Option<fn(&Engine) -> Option<SceneView>> {
     SCENE_LIGHT
         .get()
         .copied()
@@ -1035,12 +1035,19 @@ fn depth_clear_skipped(e: &mut Engine) {
 /// stream for it, as at the clear).
 fn depth_clear_skipped_lit(e: &mut Engine, read: fn(&Engine) -> Option<SceneView>) {
     let _device = engine_core::real_threads::device_guard(e);
-    let Some(this) = real(e).devices.first().map(|(d, _)| *d) else {
-        return;
+    // The backend's device and its stream read without a boundary (neither is a native section's
+    // state), so inside a section the words land among its draws as `native::words` writes them.
+    let this = {
+        let held = crate::device_held(e);
+        let r = &mut crate::device_raw(&mut e.device, held).real;
+        let Some(this) = r.devices.first().map(|(d, _)| *d) else {
+            return;
+        };
+        if stream_of(r, this).is_none() {
+            return;
+        }
+        this
     };
-    if stream_of(real(e), this).is_none() {
-        return;
-    }
     world_drawn_marks(e, this, read);
 }
 
@@ -1048,25 +1055,86 @@ fn depth_clear_skipped_lit(e: &mut Engine, read: fn(&Engine) -> Option<SceneView
 /// frame's camera and sun for the new lighting, then with the sun shadows on
 /// ([`want_sun_shadows`]) the camera's rotation and place and the sun, after the frustum (none
 /// without a sun); draws after it (the first-person arms and weapon) neither cast nor take the
-/// shadows.
+/// shadows. Inside a native section of `this` on this thread the words are its packets' entries
+/// (stage 2, PR 2.0: in order among its draws, no boundary), else commands.
 fn world_drawn_marks(e: &mut Engine, this: u32, read: fn(&Engine) -> Option<SceneView>) {
-    record_scene_light(e, this, read);
-    let sun = read(e)
-        .as_ref()
-        .filter(|_| d3d9_wgpu::sun_shadow::enabled())
-        .and_then(d3d9_wgpu::sun_shadow::Frame::from_game);
-    if let Some(f) = sun {
-        let m = f.to_words();
+    let words = marks_words(e, read);
+    if words.is_empty() || super::d3d9device::native::words(e, this, &words) {
+        return;
+    }
+    record_words(e, this, &words);
+}
+
+/// The port's words `words` recorded on the device `this` (`SetTransform`s of their numbers).
+fn record_words(e: &mut Engine, this: u32, words: &[(u32, [u32; 16])]) {
+    for (state, m) in words {
         record(
             e,
             this,
             Cmd::SetTransform {
                 device: this,
-                state: d3d9_wgpu::sun_shadow::STATE,
-                matrix: Data::from_words(&m),
+                state: *state,
+                matrix: Data::from_words(m),
             },
         );
     }
+}
+
+/// The words [`world_drawn_marks`] records: the frame's camera and sun for the new lighting
+/// ([`scene_light_words`]), then with the sun shadows on the sun shadows' frame (none without a
+/// sun).
+fn marks_words(e: &Engine, read: fn(&Engine) -> Option<SceneView>) -> Vec<(u32, [u32; 16])> {
+    let mut words = Vec::new();
+    let view = read(e);
+    if let Some(m) = scene_light_words(view.as_ref()) {
+        words.push((d3d9_wgpu::scene_light::STATE, m));
+    }
+    let sun = view
+        .as_ref()
+        .filter(|_| d3d9_wgpu::sun_shadow::enabled())
+        .and_then(d3d9_wgpu::sun_shadow::Frame::from_game);
+    if let Some(f) = sun {
+        words.push((d3d9_wgpu::sun_shadow::STATE, f.to_words()));
+    }
+    words
+}
+
+/// The new lighting's words a `Clear` with `flags` records just before it, in order (`light`: the
+/// frame's reader, [`frame_reader`]; none while off): at the depth-only clear (before the
+/// first-person arms) [`marks_words`]; at a colour and depth clear (the scene's, before the world
+/// is drawn; the water reflection's too) with the sun shadows on, the world the camera is in, the
+/// camera and the frame (`d3d9_wgpu::sun_shadow::BEGIN_STATE`) for the lit draws that follow.
+pub(super) fn clear_words(
+    e: &Engine,
+    flags: u32,
+    light: Option<fn(&Engine) -> Option<SceneView>>,
+) -> Vec<(u32, [u32; 16])> {
+    let Some(read) = light else {
+        return Vec::new();
+    };
+    if flags == 2 {
+        return marks_words(e, read);
+    }
+    if flags & 3 == 3 && d3d9_wgpu::sun_shadow::enabled() {
+        let view = read(e);
+        let params = view
+            .as_ref()
+            .and_then(d3d9_wgpu::scene_light::Params::from_game);
+        let frame = view
+            .as_ref()
+            .and_then(d3d9_wgpu::sun_shadow::Frame::from_game);
+        if let (Some(p), Some(f), Some(v)) = (params, frame, view.as_ref()) {
+            return vec![
+                (
+                    d3d9_wgpu::sun_shadow::WORLD_STATE,
+                    d3d9_wgpu::sun_shadow::world_words(v.world),
+                ),
+                (d3d9_wgpu::sun_shadow::VIEW_STATE, p.to_words()),
+                (d3d9_wgpu::sun_shadow::BEGIN_STATE, f.to_words()),
+            ];
+        }
+    }
+    Vec::new()
 }
 
 /// [`world_drawn`] with the reader `read`, under the device lock: on the game's device (the
@@ -1083,25 +1151,20 @@ fn world_drawn_lit(e: &mut Engine, read: fn(&Engine) -> Option<SceneView>) {
 /// (`SetTransform` of `d3d9_wgpu::scene_light::STATE`) on the device `this`, at the run's strength;
 /// nothing when the game has no usable camera.
 fn record_scene_light(e: &mut Engine, this: u32, read: fn(&Engine) -> Option<SceneView>) {
-    let params = read(e)
-        .as_ref()
-        .and_then(d3d9_wgpu::scene_light::Params::from_game);
-    if let Some(mut p) = params {
-        let chosen = SCENE_LIGHT_STRENGTH.load(std::sync::atomic::Ordering::Relaxed);
-        if chosen != 0 {
-            p.strength = f32::from_bits(chosen);
-        }
-        let m = p.to_words();
-        record(
-            e,
-            this,
-            Cmd::SetTransform {
-                device: this,
-                state: d3d9_wgpu::scene_light::STATE,
-                matrix: Data::from_words(&m),
-            },
-        );
+    if let Some(m) = scene_light_words(read(e).as_ref()) {
+        record_words(e, this, &[(d3d9_wgpu::scene_light::STATE, m)]);
     }
+}
+
+/// The new lighting's words for the frame's camera and sun in `view` (`d3d9_wgpu::scene_light::STATE`),
+/// at the run's strength; none when the game has no usable camera.
+fn scene_light_words(view: Option<&SceneView>) -> Option<[u32; 16]> {
+    let mut p = view.and_then(d3d9_wgpu::scene_light::Params::from_game)?;
+    let chosen = SCENE_LIGHT_STRENGTH.load(std::sync::atomic::Ordering::Relaxed);
+    if chosen != 0 {
+        p.strength = f32::from_bits(chosen);
+    }
+    Some(p.to_words())
 }
 
 /// Turns the sun shadows on (`d3d9_wgpu::sun_shadow`; the run's choice,
@@ -1664,47 +1727,10 @@ fn clear_lit(
     if stream_of(real(e), this).is_none() {
         return;
     }
-    // `D3DCLEAR_ZBUFFER` alone: the game's depth-only clear of its scene before the first-person
-    // arms. With the new lighting on, the frame's camera and sun first.
-    if flags == 2 {
-        if let Some(read) = light {
-            world_drawn_marks(e, this, read);
-        }
-    }
-    // A colour and depth clear (the scene's, before the world is drawn; the water reflection's too):
-    // with the sun shadows on, the frame's camera and sun for the lit draws that follow
-    // (`d3d9_wgpu::sun_shadow::BEGIN_STATE`).
-    if flags & 3 == 3 && d3d9_wgpu::sun_shadow::enabled() {
-        if let Some(read) = light {
-            let view = read(e);
-            let params = view
-                .as_ref()
-                .and_then(d3d9_wgpu::scene_light::Params::from_game);
-            let frame = view
-                .as_ref()
-                .and_then(d3d9_wgpu::sun_shadow::Frame::from_game);
-            if let (Some(p), Some(f), Some(v)) = (params, frame, view.as_ref()) {
-                for (state, m) in [
-                    (
-                        d3d9_wgpu::sun_shadow::WORLD_STATE,
-                        d3d9_wgpu::sun_shadow::world_words(v.world),
-                    ),
-                    (d3d9_wgpu::sun_shadow::VIEW_STATE, p.to_words()),
-                    (d3d9_wgpu::sun_shadow::BEGIN_STATE, f.to_words()),
-                ] {
-                    record(
-                        e,
-                        this,
-                        Cmd::SetTransform {
-                            device: this,
-                            state,
-                            matrix: Data::from_words(&m),
-                        },
-                    );
-                }
-            }
-        }
-    }
+    // With the new lighting on, its words first ([`clear_words`]). (Inside a native section this
+    // is a clear the section did not take: the boundary above sent its packets first.)
+    let words = clear_words(e, flags, light);
+    record_words(e, this, &words);
     // The rectangles' words on the stack up to 16 rectangles (the game clears one or none).
     let mut inline = [0u32; 64];
     let mut heap = Vec::new();
@@ -1733,6 +1759,62 @@ fn clear_lit(
             model,
         },
     );
+}
+
+/// Tests: the sun shadows' switch is the run's: the tests that turn it on hold this.
+#[cfg(test)]
+static SUN_SWITCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Tests: `f` run with the sun shadows on (the switch held), given a reader of a sunny exterior
+/// camera (a run with the new lighting records its words for it at a clear).
+#[cfg(test)]
+pub(crate) fn with_sun_for_tests<T>(f: impl FnOnce(fn(&Engine) -> Option<SceneView>) -> T) -> T {
+    fn sunny(_: &Engine) -> Option<SceneView> {
+        Some(SceneView {
+            frustum: [-0.7, 0.7, 0.4, -0.4, 5.0, 5000.0],
+            ortho: false,
+            rotate: [0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            position: [100.0, 200.0, 300.0],
+            to_sun: Some([0.2, -0.1, 0.9]),
+            sun_colour: [1.0, 0.9, 0.8],
+            interior: false,
+            world: 0x0013_b308,
+        })
+    }
+    let _switch = SUN_SWITCH.lock().unwrap_or_else(|p| p.into_inner());
+    d3d9_wgpu::sun_shadow::enable(true);
+    let out = f(sunny);
+    d3d9_wgpu::sun_shadow::enable(false);
+    out
+}
+
+/// Tests: the render thread's answers board for the occlusion query `query` (made once at the
+/// backend and on the game's side, as a run on wgpu has it), read by `query_get_data` from now on;
+/// the board, for the test to carry the backend's side.
+#[cfg(test)]
+pub(crate) fn query_answers_for_tests(
+    e: &mut Engine,
+    query: u32,
+) -> std::sync::Arc<d3d9_wgpu::QueryAnswers> {
+    let answers = std::sync::Arc::new(d3d9_wgpu::QueryAnswers::default());
+    answers.made(query, true);
+    let r = real(e);
+    r.wgpu_answers = Some(std::sync::Arc::clone(&answers));
+    r.queries_made.insert(query, 1);
+    answers
+}
+
+/// Tests: the game's `END`s of `query` counted for its answers (`query_get_data`).
+#[cfg(test)]
+pub(crate) fn query_ends_for_tests(e: &mut Engine, query: u32) -> Option<u64> {
+    real(e).query_ends.get(&query).copied()
+}
+
+/// Tests: JIP's skipped depth clear's marks ([`depth_clear_skipped`]) with the sun shadows on and
+/// a sunny exterior camera ([`with_sun_for_tests`]).
+#[cfg(test)]
+pub(crate) fn depth_clear_skipped_sunny_for_tests(e: &mut Engine) {
+    with_sun_for_tests(|sunny| depth_clear_skipped_lit(e, sunny));
 }
 
 /// The rectangle at `at` (left, top, right, bottom), none for a null pointer.
@@ -2720,6 +2802,20 @@ pub fn query_issue(e: &mut Engine, query: u32, flags: u32) {
         *real(e).query_ends.entry(query).or_default() += 1;
     }
     record_on(e, query, Cmd::QueryIssue { query, flags });
+}
+
+/// [`query_issue`] taken by a native section (its `Issue` an entry of the section's packets,
+/// `super::d3d9device`'s `native`): whether the query's counterpart was asked of the backend (the
+/// entry is written then, as [`query_issue`] records the command only then), an `END` counted as
+/// [`query_issue`] counts it.
+pub(super) fn query_issue_taken(r: &mut Real, query: u32, flags: u32) -> bool {
+    if !r.forwarded.contains(&query) {
+        return false;
+    }
+    if flags & ISSUE_END != 0 {
+        *r.query_ends.entry(query).or_default() += 1;
+    }
+    true
 }
 
 /// `GetData` of the real query after the game's `END`: its answer and its 4-byte result; `None`
@@ -4638,9 +4734,6 @@ mod tests {
         );
         assert_eq!(got[0].1, d3d9_wgpu::sun_shadow::world_words(0x0013_b308));
     }
-
-    /// The sun shadows' switch is the run's: the tests that turn it on hold this.
-    static SUN_SWITCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     /// The sun light from the sky turns the game's light only while [`sun_shadows_drawn`] answers
     /// true. With the default settings (sun shadows off) it answers false on wgpu, so the
