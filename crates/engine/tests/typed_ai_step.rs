@@ -893,6 +893,12 @@ const BY_ADDRESS: &[u32] = &[
     0x0064_50c0,
     0x0095_0a60,
     0x0040_3e20,
+    // The animation family's idle manager, loaded hook, queue for the process and working test
+    // (`typed_animation_idles` runs them).
+    0x0049_6940,
+    0x0049_6cd0,
+    0x0049_7f20,
+    0x0049_8f80,
 ];
 
 /// The common part of every test here.
