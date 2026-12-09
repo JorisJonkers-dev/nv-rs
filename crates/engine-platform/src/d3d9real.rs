@@ -349,6 +349,13 @@ pub struct Real {
     /// With the render thread on wgpu: the occlusion counts the backend posts
     /// (`d3d9_wgpu::QueryAnswers`), read without waiting for the render thread.
     wgpu_answers: Option<std::sync::Arc<d3d9_wgpu::QueryAnswers>>,
+    /// Queries whose answer did not come within [`QUERY_GIVE_UP`] and were answered as visible
+    /// ([`GIVEN_UP_COUNT`]): the query's `made` and `END` counts then. Asked again for the same
+    /// `END` they answer the same at once, so a game loop that polls until ready ends.
+    given_up: engine_core::AddrMap<u32, (u64, u64)>,
+    /// With wgpu: when the query's current `END` (its `made` and `END` counts) was first answered
+    /// "not in yet".
+    not_in_since: engine_core::AddrMap<u32, (u64, u64, std::time::Instant)>,
     /// The game's side's notes already printed.
     logged: HashSet<&'static str>,
     /// Whether the stream gets a render thread ([`want_render_thread`]).
@@ -643,6 +650,8 @@ pub fn forget(e: &mut Engine, object: u32) {
     let r = real(e);
     r.locks.remove(&object);
     r.query_ends.remove(&object);
+    r.given_up.remove(&object);
+    r.not_in_since.remove(&object);
     let device = match r.devices.iter().position(|(d, _)| *d == object) {
         Some(at) => {
             r.devices.remove(at);
@@ -2699,8 +2708,12 @@ pub fn query_created(e: &mut Engine, this: u32, query: u32, kind: u32) {
 const ISSUE_END: u32 = 1;
 const GETDATA_FLUSH: u32 = 1;
 const S_FALSE: u32 = 1;
-/// How long `NV_REPEATABLE` waits for a GPU query's answer before it gives up (`query_get_data`).
-const REPEATABLE_QUERY_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+/// How long a GPU query's answer may stay out before it is given up (`query_get_data`): under
+/// `NV_REPEATABLE` the wait for it, with wgpu the time since it was first answered "not in yet".
+const QUERY_GIVE_UP: std::time::Duration = std::time::Duration::from_secs(2);
+/// The count a given-up occlusion query answers: one pixel passed, so whatever it guards is drawn
+/// (a reference volume is not occluded; the sun test reads it as no pixels, as a count of 0).
+const GIVEN_UP_COUNT: u32 = 1;
 
 pub fn query_issue(e: &mut Engine, query: u32, flags: u32) {
     if flags & ISSUE_END != 0 && is_forwarded(e, query) {
@@ -2720,40 +2733,21 @@ pub fn query_issue(e: &mut Engine, query: u32, flags: u32) {
 /// the result is not in yet, and the commands recorded so far are handed over so it comes; a call
 /// with `D3DGETDATA_FLUSH` (the game's sun tests poll with it once a frame, its reference volumes
 /// in a loop until ready: `00b63540`, `00b63680`) waits for the render thread, as before.
+///
+/// An answer that never comes would hold a loop of the game's that polls until ready forever
+/// (issue #1034 of the Toolbox: a stability sweep hung in `dcworld09`): under `NV_REPEATABLE` and
+/// with wgpu one out for [`QUERY_GIVE_UP`] is given up and answered as visible
+/// ([`GIVEN_UP_COUNT`]).
 pub fn query_get_data(e: &mut Engine, query: u32, flags: u32) -> Option<(u32, u32)> {
     if !is_forwarded(e, query) {
         return None;
     }
     // `NV_REPEATABLE`: the answer once the GPU has it, whenever the game asks, so the game takes
-    // the same path on every run (a sync command, after every command before it). A query that
-    // never comes in (never issued, a hidden or lost device) gives up after
-    // [`REPEATABLE_QUERY_WAIT`] with the last answer and a line.
+    // the same path on every run (a sync command, after every command before it).
     if e.repeatable {
-        let started = std::time::Instant::now();
-        loop {
-            match call(
-                e,
-                Cmd::QueryGetData {
-                    query,
-                    flags: flags | GETDATA_FLUSH,
-                },
-            ) {
-                Some(Reply::Query(Some((S_FALSE, value)))) => {
-                    if started.elapsed() >= REPEATABLE_QUERY_WAIT {
-                        eprintln!(
-                            "NV_REPEATABLE: query {query:#x} not in after {REPEATABLE_QUERY_WAIT:?}: \
-                             answered not ready (this run may not repeat)"
-                        );
-                        return Some((S_FALSE, value));
-                    }
-                    std::thread::yield_now();
-                }
-                Some(Reply::Query(answer)) => return answer,
-                _ => return None,
-            }
-        }
+        return repeatable_answer(e, query, flags, QUERY_GIVE_UP);
     }
-    if let Some(answer) = wgpu_answer(real(e), query) {
+    if let Some(answer) = wgpu_answer(real(e), query, QUERY_GIVE_UP) {
         return answer;
     }
     #[cfg(windows)]
@@ -2766,6 +2760,67 @@ pub fn query_get_data(e: &mut Engine, query: u32, flags: u32) -> Option<(u32, u3
     }
 }
 
+/// The query's `made` and `END` counts on the game's side: which `END` an answer is for.
+fn query_turn(r: &Real, query: u32) -> (u64, u64) {
+    (
+        r.queries_made.get(&query).copied().unwrap_or(0),
+        r.query_ends.get(&query).copied().unwrap_or(0),
+    )
+}
+
+/// The given-up answer ([`GIVEN_UP_COUNT`], `S_OK`) when this `END` of the query was given up.
+fn given_up_answer(r: &Real, query: u32) -> Option<(u32, u32)> {
+    (r.given_up.get(&query) == Some(&query_turn(r, query))).then_some((0, GIVEN_UP_COUNT))
+}
+
+/// Gives up the query's current `END`: answered as visible from now on, until its next `END`.
+fn give_up(r: &mut Real, query: u32) -> (u32, u32) {
+    let turn = query_turn(r, query);
+    r.given_up.insert(query, turn);
+    r.not_in_since.remove(&query);
+    (0, GIVEN_UP_COUNT)
+}
+
+/// [`query_get_data`] under `NV_REPEATABLE`: the backend asked again (a sync command with
+/// `D3DGETDATA_FLUSH`) until the answer is in. One that does not come within `wait` (never
+/// issued, a hidden or lost device, a count the GPU never hands back) is given up: it answers
+/// `S_OK` and [`GIVEN_UP_COUNT`], now and whenever this `END` is asked again, without a wait.
+/// A loop of the game's that polls until ready (`00b63680`) then ends, and a reader that asks
+/// once a frame does not wait again each frame.
+fn repeatable_answer(
+    e: &mut Engine,
+    query: u32,
+    flags: u32,
+    wait: std::time::Duration,
+) -> Option<(u32, u32)> {
+    if let Some(answer) = given_up_answer(real(e), query) {
+        return Some(answer);
+    }
+    let started = std::time::Instant::now();
+    loop {
+        match call(
+            e,
+            Cmd::QueryGetData {
+                query,
+                flags: flags | GETDATA_FLUSH,
+            },
+        ) {
+            Some(Reply::Query(Some((S_FALSE, _)))) => {
+                if started.elapsed() >= wait {
+                    eprintln!(
+                        "NV_REPEATABLE: query {query:#x} not in after {wait:?}: given up, \
+                         answered as visible (count {GIVEN_UP_COUNT}; this run may not repeat)"
+                    );
+                    return Some(give_up(real(e), query));
+                }
+                std::thread::yield_now();
+            }
+            Some(Reply::Query(answer)) => return answer,
+            _ => return None,
+        }
+    }
+}
+
 /// [`query_get_data`] with the render thread on wgpu, never waiting for it (`None` without them):
 /// the count the render thread posted for the game's last `END` of this query (it posts each once
 /// the GPU has it, `d3d9_wgpu::QueryAnswers`), else `S_FALSE`, as Direct3D 9 answers until the
@@ -2775,7 +2830,11 @@ pub fn query_get_data(e: &mut Engine, query: u32, flags: u32) -> Option<(u32, u3
 /// exe's readers ask once a frame and take "not yet" as "ask again later"; none waits in a loop:
 /// the reference volumes' loop, `00b63680`, repeats only while answers are ready, and its one
 /// caller does not ask it to wait). An event query's answer is the model's (`None` inside).
-fn wgpu_answer(r: &mut Real, query: u32) -> Option<Option<(u32, u32)>> {
+///
+/// An answer that stays out for `limit` after it was first asked for (the count never posted: a
+/// read-back that never maps, an `END` the backend never carried out) is given up as in
+/// [`repeatable_answer`]: `S_OK` and [`GIVEN_UP_COUNT`] for that `END`, once with a line.
+fn wgpu_answer(r: &mut Real, query: u32, limit: std::time::Duration) -> Option<Option<(u32, u32)>> {
     let answers = r.wgpu_answers.as_ref()?;
     let recorded = r.query_ends.get(&query).copied().unwrap_or(0);
     let made = r.queries_made.get(&query).copied().unwrap_or(0);
@@ -2792,6 +2851,25 @@ fn wgpu_answer(r: &mut Real, query: u32) -> Option<Option<(u32, u32)>> {
         }
         // Not in yet, or the game's last `END` (or the query) not carried out yet.
         _ => {
+            if let Some(answer) = given_up_answer(r, query) {
+                return Some(Some(answer));
+            }
+            let turn = query_turn(r, query);
+            let now = std::time::Instant::now();
+            let since = match r.not_in_since.get(&query) {
+                Some(&(made, ends, since)) if (made, ends) == turn => since,
+                _ => {
+                    r.not_in_since.insert(query, (turn.0, turn.1, now));
+                    now
+                }
+            };
+            if now.duration_since(since) >= limit {
+                fork_log::warn!(
+                    target: "d3d9",
+                    "query {query:#x} not in after {limit:?}: given up, answered as visible (count {GIVEN_UP_COUNT})"
+                );
+                return Some(Some(give_up(r, query)));
+            }
             if let Some(s) = r.stream.as_mut() {
                 s.flush();
                 s.note("query results not in yet");
@@ -4301,6 +4379,131 @@ mod tests {
         assert!(!request(0x00cf_0000).visible());
         assert!(!request(0).visible());
         assert!(!request(0xefff_ffff).visible());
+    }
+
+    /// A backend whose occlusion queries never come in: every read answers `S_FALSE` (a count the
+    /// GPU never hands back), counted.
+    struct NeverReady(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+    impl d3d9_stream::Backend for NeverReady {
+        fn execute(&mut self, cmd: Cmd<Data<'_>>) -> Reply {
+            match cmd {
+                Cmd::QueryGetData { .. } => {
+                    self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    Reply::Query(Some((S_FALSE, 0)))
+                }
+                _ => Reply::None,
+            }
+        }
+    }
+
+    /// An engine whose stream ends at [`NeverReady`], with the occlusion query `query` made and
+    /// forwarded; the backend's count of reads.
+    fn never_ready(query: u32) -> (Engine, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        let mut e = Engine::new();
+        let reads = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let r = real(&mut e);
+        r.stream = Some(Stream::direct(Box::new(NeverReady(std::sync::Arc::clone(
+            &reads,
+        )))));
+        r.forwarded.insert(query);
+        r.queries_made.insert(query, 1);
+        (e, reads)
+    }
+
+    /// The game's reference-volume loop (`00b63680`): polls until the answer is not "not ready",
+    /// at most `polls` times; how many it took, `None` when it would still be polling.
+    fn poll_until_ready(
+        mut ask: impl FnMut() -> Option<(u32, u32)>,
+        polls: usize,
+    ) -> Option<(usize, Option<(u32, u32)>)> {
+        (1..=polls).find_map(|n| {
+            let answer = ask();
+            (answer != Some((S_FALSE, 0))).then_some((n, answer))
+        })
+    }
+
+    /// Issue #1034 of the Toolbox: under `NV_REPEATABLE` a query whose answer never comes no
+    /// longer leaves a loop of the game's that polls until ready waiting for ever. The first read
+    /// waits its limit and is given up as visible (`S_OK`, one pixel); asked again for the same
+    /// `END` it answers the same at once, without asking the backend; its next `END` waits again.
+    #[test]
+    fn a_repeatable_query_that_never_comes_is_given_up_as_visible() {
+        let query = 0x2e40_9b48;
+        let (mut e, reads) = never_ready(query);
+        e.repeatable = true;
+        query_issue(&mut e, query, ISSUE_END);
+        let wait = std::time::Duration::from_millis(20);
+        let t = std::time::Instant::now();
+        let polled = poll_until_ready(|| repeatable_answer(&mut e, query, 0, wait), 3);
+        assert_eq!(polled, Some((1, Some((0, GIVEN_UP_COUNT)))));
+        assert!(t.elapsed() >= wait);
+        let asked = reads.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(asked >= 1);
+        // The same END again: the same answer at once, the backend not asked.
+        for _ in 0..100 {
+            assert_eq!(
+                repeatable_answer(&mut e, query, GETDATA_FLUSH, std::time::Duration::MAX),
+                Some((0, GIVEN_UP_COUNT))
+            );
+        }
+        assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), asked);
+        // Through the device's own read too (the limit of a real run is not waited again).
+        assert_eq!(
+            query_get_data(&mut e, query, GETDATA_FLUSH),
+            Some((0, GIVEN_UP_COUNT))
+        );
+        // The next END is a new answer: asked for again, and given up again.
+        query_issue(&mut e, query, ISSUE_END);
+        assert_eq!(
+            repeatable_answer(&mut e, query, 0, wait),
+            Some((0, GIVEN_UP_COUNT))
+        );
+        assert!(reads.load(std::sync::atomic::Ordering::SeqCst) > asked);
+        // Destroyed and made again at the same address: not the old one's answer.
+        forget(&mut e, query);
+        assert!(real(&mut e).given_up.is_empty());
+    }
+
+    /// With wgpu a count that is never posted answers "not in yet" until its limit has passed
+    /// since it was first asked for, then is given up as visible: a game loop polling it ends.
+    /// A count posted in time is read as before, and a later `END` gets its own limit.
+    #[test]
+    fn a_wgpu_query_that_never_comes_is_given_up_as_visible() {
+        let query = 0x2e40_9b40;
+        let (mut e, _reads) = never_ready(query);
+        let answers = std::sync::Arc::new(d3d9_wgpu::QueryAnswers::default());
+        real(&mut e).wgpu_answers = Some(std::sync::Arc::clone(&answers));
+        answers.made(query, true);
+        query_issue(&mut e, query, ISSUE_END);
+        // A limit far off: not in yet, as before.
+        let far = std::time::Duration::from_secs(3600);
+        assert_eq!(
+            poll_until_ready(|| wgpu_answer(real(&mut e), query, far).flatten(), 1000),
+            None
+        );
+        // Past the limit (counted from the first ask): given up, and the game's loop ends.
+        let limit = std::time::Duration::from_millis(20);
+        std::thread::sleep(limit);
+        assert_eq!(
+            poll_until_ready(|| wgpu_answer(real(&mut e), query, limit).flatten(), 1000),
+            Some((1, Some((0, GIVEN_UP_COUNT))))
+        );
+        // The same END: the same answer, whatever the limit.
+        assert_eq!(
+            wgpu_answer(real(&mut e), query, far),
+            Some(Some((0, GIVEN_UP_COUNT)))
+        );
+        // The next END: its count, when it is posted.
+        query_issue(&mut e, query, ISSUE_END);
+        assert_eq!(
+            wgpu_answer(real(&mut e), query, far),
+            Some(Some((S_FALSE, 0)))
+        );
+        answers.ended(query);
+        let second = answers.ended(query);
+        answers.post(query, second, 42);
+        assert_eq!(wgpu_answer(real(&mut e), query, far), Some(Some((0, 42))));
     }
 
     /// A backend that keeps each command's name and its state or flags word.
