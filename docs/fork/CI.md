@@ -32,15 +32,18 @@ checks it against `cargo metadata` and turns it into the job matrix of [`fork-bu
 | 2 | `platform` | 1 | window, Direct3D 9 / D3DX entry points, input, sound, loader | Windows |
 | 3 | `fallout-gameplay` | 4 | scripts, quests, magic, pathfinding, AI | both |
 | 4 | `fallout-front` | 4 | menus, dialogue, main loop, audio, unplaced runs | both |
-| 5 | `integration` | 4 | the assembled engine: seven jobs, see below | Windows |
+| 5 | `integration` | 4 | the assembled engine: six jobs and a Windows aggregator, see below | Linux |
 
 `python3 -I scripts/fork/components.py graph` prints the same table with each component's closure (what
 `cargo test -p` compiles) and an estimate of its compile cost; the `Plan components` job puts it in the run summary.
 
 **`integration`** holds the engine crate, which links all 19 engine crates, and is split inside the component along
 the typed families (the test files of `crates/engine/tests` already mirror `engine-typed`'s modules; the jobs group
-families by subject, not by size): typed shader; draw, render, lights, particles; scene queries (culling, dispatch, collision); geometry and pathing; animation; runtime (crt, process, lock-free, leaves); and one aggregator job (the engine's lib
-tests, doctests and `par_render`, plus `host`, `play-patch` and `nv-viewer`). `components.py check` fails when a file
+families by subject, not by size): typed shader; draw, render, lights, particles and the scene queries (culling,
+dispatch, collision); geometry, pathing and animation; runtime (crt, process, lock-free, leaves, the AI queries,
+FaceGen, saves); the AI processes and the forms; the interface binary in two shards; typed Havok with the engine
+crate's own tests (its lib tests and `par_render` and the rest); and one Windows aggregator (`host`, `play-patch`,
+`nv-viewer`, the doctests, and the engine tests that stay on Windows). `components.py check` fails when a file
 in `crates/engine/tests` is in no job, so a new upstream test file cannot be lost. A file that upstream is about to add can be listed first under the job's `optional_tests` (`"engine/name"`): it is run once the file exists and ignored until then, which lets the map be fixed on `fork` before the replay that brings the file.
 
 The three `fallout-*` components have the same large test closure (18 crates) because every fallout crate
@@ -101,18 +104,18 @@ dependencies (the check says exactly which are missing). A crate in two componen
 - **A changed test file selects its own job:** a file `crates/<crate>/tests/<name>.rs` that a component job lists with
   `--test <name>` reaches that job only (the mapping is `.fork/components.toml`, the same one the coverage plan reads); a
   change to the crate's source or to a dependency reaches every job that links it.
-- **The typed jobs gate on Linux:** the `integration` component is `runs_on = "both"`, `windows = "nightly"`: its typed Diff jobs
-  (the same split, one definition) run on Linux on every pull request and push, because a Diff test compares two Rust
-  implementations and needs no Windows. The Windows twin of every job runs in the nightly, a manual run and with the label
-  `ci:all-os`. A job with `os = "windows"` (the aggregator: host and Play, the doctests) stays on Windows and follows the
-  same rule. Move a family back to Windows only by naming `os = "windows"` on its job and
-  listing why here: none is known.
+- **The typed jobs run on Linux only (nv-rs#1242):** the `integration` component is `runs_on = "both"` with no
+  `windows` attribute: its typed Diff jobs run on Linux on every pull request and push, because a Diff test compares two Rust
+  implementations and needs no Windows. There are no Windows twins; the one `os = "windows"` job (the aggregator: host
+  and Play, the doctests, the two engine tests that drive `engine-platform`, the eight tagged engine files) is the
+  component's only Windows job and runs in the nightly, a manual run and with the label `ci:all-os`. Move a family back
+  to Windows only by naming `os = "windows"` on its job and listing why here: none is known.
 - **Small components share a Windows job:** a component with `group = "..."` in `.fork/components.toml` runs in the group's one
   Windows job (`Component: small crates (Windows)`, `Component: medium crates (Windows)`), only the members the change reaches,
   one after the other: a Windows job costs about 50 s before its first test. Linux jobs stay one per component.
 - **Slots and wall time:** the component matrix runs at most 16 jobs of a run at a time (`max-parallel`), the coverage matrix 3, and the
   long typed jobs start first. A new commit on a pull request cancels the run still going (`concurrency` of `fork-ci.yml`), which
-  frees its runners. `typed interface` is three shards of its one test binary, so it is no longer the tail of the run.
+  frees its runners. `typed interface` is two shards of its one test binary, so it is no longer the tail of the run.
 - The Linux probe runs in the schedule and manual runs only. "Repository checks" also runs the `nvinspect`
   hygiene test, so it runs when the builds are skipped.
 - Measured on the last 300 upstream commits (simulation of the rule): 253 of 283 code commits reach the five slow typed

@@ -261,17 +261,23 @@ name = "integration"
 purpose = "The assembled engine and the host: the differential tests of every typed family against its translation, and the program that runs the game. The slow part of CI: the engine crate links all 19 engine crates"
 crates = ["engine", "host", "play-patch", "fork-scene-run", "nv-viewer"]
 requires = ["core", "formats", "engine-base", "fallout-world", "fallout-gameplay", "fallout-front", "scripting", "rendering", "platform", "presence", "memlog", "log", "hitch", "qos", "game-folders", "game-profile", "mod-chooser", "mod-install", "scene", "gfx"]
-# The Diff tests compare two Rust implementations, so the typed jobs gate on Linux (free runners that start faster). The
-# Windows twin of every job is required too but runs only in the full run (the nightly) and on a push to fork that changes
-# platform code (`windows = "nightly"`); a job with `os = "windows"` stays on Windows always.
+# The Diff tests compare two Rust implementations, so the typed jobs are platform-agnostic: they run on Linux
+# only, in every event (nv-rs#1242) — the Windows twin of every job re-ran the same comparisons on a second OS and
+# found nothing a Diff test could have missed. What can differ per platform stays in the one `os = "windows"` job
+# (the aggregator below): the host and Play build, the engine's doctests (they build the Windows entry points),
+# the two engine tests that drive `engine-platform` (water_clip_plane, xinput_pad), and the eight tagged engine
+# test files, whose Windows evidence the coverage catalogue's ratchet needs (docs/fork/COVERAGE.md).
 runs_on = "both"
-windows = "nightly"
-# The typed jobs are sized by measured test time (about 7 minutes of tests each, 2026-11-23 run: the one runtime job took
-# 36 minutes alone, mostly binaries run one after another with few tests each); a family goes in a job of its own when
-# its binary is the longest.
-# These run when anything under them changed (about 9 in 10 code commits reach them), so they are split along
-# the typed families: one test binary per family, mirroring engine-typed's modules, grouped by subject and not
-# by size. Every file of crates/engine/tests must be named in a job (checked), so a new test file cannot be lost.
+# The jobs are grouped by subject and sized by measured test time: one compile of the engine closure (about 5 to
+# 8 minutes) per job, and every job's tests far under the 90-minute timeout. The numbers used: the shader family's
+# slowest shard measured 973 s (compile 297 s), about 2 900 s of tests in all (2026-11-23 run); the draw, render
+# and scene-query families measured typed_draw 753 s, typed_dispatch 597 s and typed_culling 558 s at opt-level 0
+# (.fork/test-timings.json); the geometry, pathing and animation families 556, 532 and about 500 s; the five
+# runtime jobs ran 9 m 03 s to 15 m 38 s each, tests plus one compile (runs 45675930207 and 45652900290); the
+# interface binary was the tail of the run, 17 to 50 minutes per shard. A family that shared no job before
+# shares one now when the subject allows and the measured total stays under the timeout.
+# These run when anything under them changed (about 9 in 10 code commits reach them). Every file of
+# crates/engine/tests must be named in a job (checked), so a new test file cannot be lost.
 #
 # `optional_tests` of a job: "crate/test" names of test files upstream is about to add. The map is fork-owned, so
 # it cannot name a file before the commit that adds it is replayed, and that replay's own checks would fail on the
@@ -285,90 +291,52 @@ windows = "nightly"
 # for them too is 5 times faster but compiles 5.5 minutes longer.
 [[component.job]]
 name = "typed shader family"
-# 307 tests, 973 s of the slowest job (compile 297 s): three shards of the one binary (run-component.sh, SHARD) bring the tests to about a third.
-shards = 3
+# About 2 900 s of tests (973 s in the slowest of the three shards this used to be split into, compile 297 s):
+# the binary's tests one after another in under 50 minutes, so the shards are gone and the job compiles once.
 args = ["-p engine --test typed_shader"]
 config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
 [[component.job]]
-name = "typed draw"
-args = ["-p engine --test typed_draw --test draw_pass_state"]
+name = "typed draw, render and scene queries"
+args = ["-p engine --test typed_draw --test draw_pass_state --test typed_render --test typed_lights --test typed_particles --test typed_multibound --test typed_speedtree --test typed_speedtree_runs --test typed_speedtree_spline --test typed_culling --test typed_fade --test compact_culling --test typed_dispatch --test typed_collision"]
 config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
 [[component.job]]
-name = "typed render, lights, particles, SpeedTree"
-args = ["-p engine --test typed_render --test typed_lights --test typed_particles --test typed_multibound --test typed_speedtree --test typed_speedtree_runs --test typed_speedtree_spline"]
+name = "typed geometry, pathing and animation"
+args = ["-p engine --test typed_geometry --test typed_pathing --test typed_navmesh_edges --test typed_animation --test typed_anim_keys --test typed_anim_values --test typed_anim_accum"]
 config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
 [[component.job]]
-name = "typed culling"
-args = ["-p engine --test typed_culling --test typed_fade --test compact_culling"]
+name = "typed runtime: process, HUD, facegen and save"
+# The five runtime jobs of the old split measured 9.5 to 16 minutes of tests each (run 45675930207, typed_process
+# 390 s of the longest; run 45652900290, about 9.5 min of tests each for the facegen and save jobs).
+args = ["-p engine --test typed_process --test typed_leaves --test typed_lockfree --test typed_facegen_pass --test typed_after_draw --test typed_crt --test typed_script_run --test typed_hud --test typed_setup --test typed_scripts --test typed_ai_queries --test typed_archives --test typed_cell_refs --test typed_game_update --test typed_facegen --test typed_facegen_colours --test typed_facegen_coords --test typed_facegen_matrix --test typed_facegen_sizes --test typed_facegen_head --test typed_save --test typed_script_lines --test typed_script_params --test typed_hud_idle"]
 config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
 [[component.job]]
-name = "typed dispatch and collision"
-args = ["-p engine --test typed_dispatch --test typed_collision"]
-config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
-[[component.job]]
-name = "typed Havok"
-# At opt-level 0 throughout, as upstream runs it (about 13 minutes on windows-latest). The Havok family computes
-# with plain host floats, as its translations in engine-havok do (engine-typed/src/havok/plain.rs, nv-rs#1240):
-# at opt-level 1 for the typed side alone, the optimiser's operand order picks another NaN than the translation's,
-# a Diff case branches on it, and five Diffs differed.
-args = ["-p engine --test typed_havok"]
-[[component.job]]
-name = "typed geometry"
-args = ["-p engine --test typed_geometry"]
-config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
-[[component.job]]
-name = "typed pathing"
-args = ["-p engine --test typed_pathing"]
-config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
-[[component.job]]
-name = "typed animation"
-args = ["-p engine --test typed_animation --test typed_anim_keys --test typed_anim_values --test typed_anim_accum"]
-config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
-[[component.job]]
-# typed_hud_idle (one test, 135 to 142 s) runs in 5/5: with it, 1/5 was the longest runtime job (15 m 38 s in run 45675930207,
-# typed_process 390 s of it), 5/5 the shortest (9 m 03 s).
-name = "typed runtime 1/5: process, leaves"
-args = ["-p engine --test typed_process --test typed_leaves --test typed_lockfree"]
-config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
-[[component.job]]
-name = "typed runtime 2/5: facegen pass, crt, scripts"
-args = ["-p engine --test typed_facegen_pass --test typed_after_draw --test typed_crt --test typed_script_run"]
-config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
-[[component.job]]
-name = "typed runtime 3/5: HUD, setup, scripts"
-args = ["-p engine --test typed_hud --test typed_setup --test typed_scripts --test typed_ai_queries --test typed_archives --test typed_cell_refs --test typed_game_update"]
-config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
-[[component.job]]
-# 4/5 and 5/5 were one job, the longest of a push run (19 to 26 min on Windows: 13 to 19 min of tests one binary after
-# another). Split by measured test time (run 45652900290, s): colours 206, coords 243, matrix 110 | facegen 159, head 44,
-# save 131, script lines 218, script params 22: about 9.5 min of tests each.
-name = "typed runtime 4/5: facegen colours, coords, matrix, sizes, navmesh edges"
-args = ["-p engine --test typed_facegen_colours --test typed_facegen_coords --test typed_facegen_matrix --test typed_facegen_sizes --test typed_navmesh_edges"]
-config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
-[[component.job]]
-name = "typed runtime 5/5: facegen, save, script lines, idle HUD"
-args = ["-p engine --test typed_facegen --test typed_save --test typed_script_lines --test typed_facegen_head --test typed_script_params --test typed_hud_idle"]
-config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
-[[component.job]]
-name = "typed AI processes"
-args = ["-p engine --test typed_ai_process --test typed_ai_low_process --test typed_ai_middle_low_process --test typed_ai_process_lists --test typed_ai_actor_frame --test typed_ai_movement --test typed_ai_move --test typed_ai_step --test typed_ai_update"]
+name = "typed AI processes and forms"
+args = ["-p engine --test typed_ai_process --test typed_ai_low_process --test typed_ai_middle_low_process --test typed_ai_process_lists --test typed_ai_actor_frame --test typed_ai_movement --test typed_ai_move --test typed_ai_step --test typed_ai_update --test typed_forms --test typed_form_array --test typed_form_map --test typed_extra_nodes --test typed_s36e3734a7b8ae1e9 --test typed_0086a830 --test typed_004a4020 --test typed_s680707dea67c970e"]
 config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
 [[component.job]]
 name = "typed interface"
+# The tail of the old run: its three shards took 17 to 50 minutes each, so the whole binary can pass the timeout
+# alone and keeps shards — two of them (run-component.sh, SHARD), each about half the binary in the worst run.
 args = ["-p engine --test typed_interface"]
-# Three shards of the one binary: the job was the tail of the run (17 to 50 minutes in the last runs).
-shards = 3
+shards = 2
 config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
 [[component.job]]
-name = "typed forms"
-args = ["-p engine --test typed_forms --test typed_form_array --test typed_form_map --test typed_extra_nodes --test typed_s36e3734a7b8ae1e9 --test typed_0086a830 --test typed_004a4020 --test typed_s680707dea67c970e"]
-config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
+name = "typed Havok and the engine's own tests"
+# At opt-level 0 throughout, as upstream runs it (about 13 minutes on windows-latest). The Havok family computes
+# with plain host floats, as its translations in engine-havok do (engine-typed/src/havok/plain.rs, nv-rs#1240):
+# at opt-level 1 for the typed side alone, the optimiser's operand order picks another NaN than the translation's,
+# a Diff case branches on it, and five Diffs differed. The engine crate's own tests below are platform-agnostic
+# (nv-rs#1242): they ran in the Windows aggregator because that job held everything of the engine crate that no
+# typed family claimed, not because they need Windows; the two that do (water_clip_plane, xinput_pad) stayed there.
+args = ["-p engine --test typed_havok", "-p engine --lib --test par_render --test real_scda --test jip_call_arity --test jg_editor_ids_compile --test stewie_fixes --test recursive_lock_publication --test par_bones --test scrap_heap_publication --test node_pool_publication --test menu_mouse_move --test save_changes_map --test save_maps --test menu_tiles --test xnvse_inline_arguments --test xnvse_line_reader --test havok_bodies --test par_manager --test par_tasks --test backend_gap_diff --test diff_reference_peer --test capture_run_mode"]
 [[component.job]]
-name = "aggregator: engine lib, doctests and par_render, host, play-patch, viewer"
-# The host and Play build and the doctests stay on Windows (the Windows entry points are cfg(windows) code).
+name = "aggregator: host, play-patch and viewer, doctests, and the engine tests that stay on Windows"
+# The host and Play build and the doctests stay on Windows (the Windows entry points are cfg(windows) code). The
+# engine tests here are the two that drive `engine-platform` (water_clip_plane: the Direct3D 9 device model,
+# xinput_pad: XInput) and the eight tagged engine test files, whose Windows evidence the coverage catalogue's
+# ratchet needs (docs/fork/COVERAGE.md); the same files run on Linux in the typed jobs.
 os = "windows"
-args = ["-p host -p play-patch -p nv-viewer -p fork-scene-run", "-p engine --lib --test par_render --test real_scda --test jip_call_arity --test jg_editor_ids_compile --test stewie_fixes --test recursive_lock_publication --test par_bones --test scrap_heap_publication --test node_pool_publication --test menu_mouse_move --test save_changes_map --test save_maps --test menu_tiles --test water_clip_plane --test xinput_pad --test xnvse_inline_arguments --test xnvse_line_reader --test havok_bodies --test par_manager --test par_tasks --test diff_reference_peer --test backend_gap_diff", "-p engine --doc"]
-optional_tests = ["engine/capture_run_mode"]
+args = ["-p host -p play-patch -p nv-viewer -p fork-scene-run", "-p engine --test water_clip_plane --test xinput_pad --test typed_ai_queries --test typed_archives --test typed_cell_refs --test typed_facegen_colours --test typed_facegen_coords --test typed_facegen_head --test typed_facegen_matrix --test typed_lockfree", "-p engine --doc"]
 
 [[component]]
 name = "repo-checks"

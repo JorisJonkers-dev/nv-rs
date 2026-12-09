@@ -312,37 +312,6 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  # The tagged engine tests (as in the macOS job) on Linux: the component jobs run crates/engine/tests only on Windows, so without this
-  # none of those engine functions could be covered. Pushes, the schedule and manual runs only.
-  linux-engine:
-    name: Linux (tagged engine tests)
-    if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    env:
-      CARGO_INCREMENTAL: 0
-      CARGO_PROFILE_DEV_DEBUG: 0
-      CARGO_TERM_COLOR: always
-      CARGO_TERM_PROGRESS_WHEN: never
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          shared-key: linux-engine
-          save-if: ${{ github.ref == 'refs/heads/fork' }}
-      - name: Tagged engine tests
-        run: scripts/fork/tagged-engine-tests.sh "$RUNNER_TEMP/testlog/test-linux-engine.log"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: ${{ !cancelled() }}
-        with:
-          name: testlog-linux-engine
-          path: ${{ runner.temp }}/testlog/
-          if-no-files-found: warn
-          retention-days: 7
-
   # Coverage of the components the change reaches, and the changed-line coverage gate of the fork-owned crates
   # (fork-coverage.yml, docs/fork/COVERAGE.md). Pull requests only; the nightly baseline is that workflow's own schedule.
   coverage:
@@ -471,7 +440,7 @@ jobs:
   # tested commit, so an engine change cannot leave the generated report stale on fork.
   catalogue:
     name: Catalogue results
-    needs: [changes, build, macos, linux-engine]
+    needs: [changes, build, macos]
     if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -523,9 +492,10 @@ jobs:
             fi
             for f in "${found[@]}"; do logs+=(--libtest "$f"); done
           done
-          # The macOS job and the Linux engine job write logs the glob above does not single out: require each by name, or a lost
-          # one would drop covered without an error.
-          for f in test-macos.log test-macos-tagged.log test-macos-engine.log test-linux-engine.log; do
+          # The macOS job writes logs the glob above does not single out: require each by name, or a lost
+          # one would drop covered without an error. The Linux evidence needs no such name: the component
+          # jobs of fork-build.yml run crates/engine/tests on Linux and upload test-linux-*.log.
+          for f in test-macos.log test-macos-tagged.log test-macos-engine.log; do
             if [ ! -f "$LOGS/$f" ]; then
               echo "::error title=Catalogue::no test log $f"; exit 1
             fi
@@ -594,7 +564,7 @@ jobs:
 
   pipeline-complete:
     name: Pipeline Complete
-    needs: [changes, hygiene, commit-messages, lint, verify-sync, layout-window, progress, build, coverage, facade, macos, linux-engine, catalogue]
+    needs: [changes, hygiene, commit-messages, lint, verify-sync, layout-window, progress, build, coverage, facade, macos, catalogue]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -609,14 +579,14 @@ jobs:
           sparse-checkout: scripts/fork
 
       # A skipped job fails, except the four that only run on pull requests (hygiene also skips when
-      # its override label is set), "Catalogue results" and the Linux tagged-engine-test job on a pull request (they run on fork only), the build when only documentation or fork-owned files changed and the macOS job
+      # its override label is set), "Catalogue results" on a pull request (it runs on fork only), the build when only documentation or fork-owned files changed and the macOS job
       # when no macOS code changed (the `os` step of `changes`).
       - name: Every job passed
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           set -euo pipefail
-          failed="$(jq -r --arg ev "$GITHUB_EVENT_NAME" '. as $n | to_entries[] | select(.value.result != "success") | select(.value.result != "skipped" or ((.key | IN("hygiene", "commit-messages", "coverage", "progress")) or ((.key == "catalogue" or .key == "linux-engine") and ($ev != "schedule" and $ev != "workflow_dispatch")) or ((.key == "build") and $n.changes.outputs.code == "false") or ((.key == "macos") and $n.changes.outputs.macos == "false") | not)) | "\(.key): \(.value.result)"' <<<"$NEEDS")"
+          failed="$(jq -r --arg ev "$GITHUB_EVENT_NAME" '. as $n | to_entries[] | select(.value.result != "success") | select(.value.result != "skipped" or ((.key | IN("hygiene", "commit-messages", "coverage", "progress")) or ((.key == "catalogue") and ($ev != "schedule" and $ev != "workflow_dispatch")) or ((.key == "build") and $n.changes.outputs.code == "false") or ((.key == "macos") and $n.changes.outputs.macos == "false") | not)) | "\(.key): \(.value.result)"' <<<"$NEEDS")"
           if [ -n "$failed" ]; then echo "::error title=Pipeline::$failed"; exit 1; fi
 
       # Read-only; shown whether the pipeline passed or not: every component's result and duration.
