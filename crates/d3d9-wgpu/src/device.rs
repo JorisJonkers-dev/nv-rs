@@ -34,7 +34,7 @@ use crate::state::{self, rs, SamplerKey};
 use crate::sun_shadow;
 use d3d9_stream::hitch;
 use d3d9_stream::{Handle, Rect};
-use packet::{DrawPacket, VertexSources};
+use packet::{DrawPacket, SunSources, VertexSources};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -5049,9 +5049,10 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             (None, Some(d)) => (d.width, d.height),
             _ => return,
         };
-        let v = self.st.viewport;
-        let scissored =
-            self.st.rs[rs::SCISSORTESTENABLE] != 0 && self.st.scissor != [0, 0, w as i32, h as i32];
+        // The block in force ([`Device::b`]): a native section's clear reads the section's.
+        let b = self.b();
+        let (v, scissor, scissor_on) = (b.viewport, b.scissor, b.rs[rs::SCISSORTESTENABLE] != 0);
+        let scissored = scissor_on && scissor != [0, 0, w as i32, h as i32];
         let whole = v.x == 0 && v.y == 0 && v.w >= w && v.h >= h && !scissored;
         let rects_whole = match rects {
             None => true,
@@ -5073,8 +5074,8 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                 (v.x + v.w).min(w) as i32,
                 (v.y + v.h).min(h) as i32,
             ];
-            if self.st.rs[rs::SCISSORTESTENABLE] != 0 {
-                let s = self.st.scissor;
+            if scissor_on {
+                let s = scissor;
                 area = [
                     area[0].max(s[0]),
                     area[1].max(s[1]),
@@ -6530,6 +6531,35 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         let ffp_pixel = block
             .ffp_ps
             .then(|| ffp::pixel_constants(self.b().rs[RS_TEXTUREFACTOR], &self.b().tss));
+        // The sun shadows' caster record's own inputs, while it records casters this frame (the
+        // executor's test before [`Device::sun_record`]); not for a draw from memory, which it
+        // never records.
+        let recording = self
+            .sun
+            .as_ref()
+            .is_some_and(|s| s.recording(self.presents));
+        let sun = (recording && up_stride.is_none()).then(|| {
+            let b = self.b();
+            let mut streams: [(Option<Arc<Buf>>, Handle, u32, u32); 16] = Default::default();
+            // Each stream once (a declaration names one stream in several elements).
+            let mut seen = 0u16;
+            for e in &block.decl.elements {
+                let k = usize::from(e.stream);
+                if k >= 16 || seen & (1 << k) != 0 {
+                    continue;
+                }
+                seen |= 1 << k;
+                if let (Some(s), Some(&(h, _, _))) = (b.streams.get(k), b.bound.streams.get(k)) {
+                    streams[k] = (s.buffer.clone(), h, s.offset, s.stride);
+                }
+            }
+            Box::new(SunSources {
+                texture0: b.textures[0].clone(),
+                streams,
+                indices: b.indices.clone(),
+                bound_indices: b.bound.indices,
+            })
+        });
         let r = &self.b().rs;
         Some(DrawPacket {
             kind,
@@ -6554,6 +6584,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             header: self.b().header,
             header_gen: self.b().header_gen,
             touch,
+            sun,
             block,
         })
     }
@@ -7213,6 +7244,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                 samplers,
                 &key_states,
                 sources,
+                p.sun.as_deref(),
                 strides,
                 kind,
                 indexed.then_some(index32),
@@ -8856,6 +8888,28 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         pass.draw(0..3, 0..1);
     }
 
+    /// The port's own words (`SetTransform` of a number no Direct3D 9 transform has; a command,
+    /// or a native section's entry): the new lighting's camera and sun at the game's clears, its
+    /// switch after a `Present`. Other numbers are not the port's: nothing.
+    pub(crate) fn port_words(&mut self, state: u32, words: &[u32]) {
+        match state {
+            // The new lighting's frame parameters, recorded just before the game's depth-only
+            // clear of its scene ([`scene_light`]).
+            scene_light::STATE => self.scene_light(words),
+            // The sun shadows' frame, recorded just after the new lighting's ([`sun_shadow`]).
+            sun_shadow::STATE => self.sun_shadows(words),
+            // The sun shadows' camera and frame at the scene's clear, for this frame's lit draws.
+            sun_shadow::VIEW_STATE => self.sun_begin_view(words),
+            // The world the camera is in, before them: a new one forgets the casters kept.
+            sun_shadow::WORLD_STATE => self.sun_world(words),
+            sun_shadow::BEGIN_STATE => self.sun_lookup(words),
+            // The new lighting switched while playing, recorded right after the game's `Present`:
+            // its parts on or off from the next frame ([`scene_light::SWITCH_STATE`]).
+            scene_light::SWITCH_STATE => self.switch_lighting(words),
+            _ => {}
+        }
+    }
+
     /// The new lighting's step ([`scene_light`]) on the bound colour target and depth surface,
     /// `words` the frame's [`scene_light::Params`]: once a frame (the first of the frame's points:
     /// where the world is drawn, then the depth-only clear before the arms), when this device has
@@ -9431,6 +9485,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         samplers: &[((u32, u8, bool), usize)],
         states: &[u32; 30],
         sources: &VertexSources,
+        own: Option<&SunSources>,
         strides: [u32; 8],
         kind: u32,
         index32: Option<bool>,
@@ -9438,6 +9493,11 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         start: u32,
         count: u32,
     ) {
+        // Its own inputs, in the packet while it records casters (the executor's test).
+        debug_assert!(own.is_some(), "a caster record without its inputs");
+        let Some(own) = own else {
+            return;
+        };
         // The depth and blend states from the pipeline key, the alpha test from the pixel block's
         // inputs ([`store::HeaderInputs`]).
         const ZENABLE: usize = key_state(rs::ZENABLE);
@@ -9541,7 +9601,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                     // kept meanwhile.
                     None => {
                         if !per_frame {
-                            self.sun_wait(link, indexed, start, count, base_vertex);
+                            self.sun_wait(own, link, indexed, start, count, base_vertex);
                         }
                         self.sun_reject(2, vs, ps, count);
                         return;
@@ -9619,7 +9679,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                 Some(s) => s,
                 None => {
                     let s = self
-                        .sun_skin_spheres(decl, index32.is_some(), base_vertex, start, count)
+                        .sun_skin_spheres(own, decl, index32.is_some(), base_vertex, start, count)
                         .map(Arc::new);
                     let sun = self.sun.as_mut().expect("on");
                     if sun.skins.len() >= sun_shadow::body_limit() {
@@ -9675,6 +9735,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                     .collect();
                 let b = self
                     .sun_bounds(
+                        own,
                         decl,
                         index32.is_some(),
                         topology == wgpu::PrimitiveTopology::TriangleStrip,
@@ -9782,9 +9843,8 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         // cable's share of each texel) added into the coverage maps; an opaque ribbon is a solid
         // strip and casts as one.
         // A cut-out of ribbons is cables only when its texture is mostly clear (a fence is not).
-        // The one read of the Direct3D 9 side's state left in the executor (the bridge until the
-        // new lighting is fed from packets, PR 1.4): sampler 0's texture, sampled by the shader or not.
-        let alpha = self.b().textures[0].as_ref().map_or(f32::NAN, |t| {
+        // Sampler 0's texture, sampled by the shader or not (the packet's [`SunSources`]).
+        let alpha = own.texture0.as_ref().map_or(f32::NAN, |t| {
             f32::from_bits(t.alpha.load(Ordering::Relaxed))
         });
         // Ribbons that are no cables (opaque, or a texture too opaque) beside round cables: the
@@ -10021,6 +10081,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
     #[allow(clippy::too_many_arguments)]
     fn sun_bounds(
         &self,
+        own: &SunSources,
         decl: &Decl,
         indexed: bool,
         strip: bool,
@@ -10039,13 +10100,13 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             _ => return None,
         };
         let k = usize::from(e.stream);
-        let stream = self.b().streams.get(k)?;
+        let (buffer, handle, offset, stride) = own.streams.get(k)?;
         let held = |h: Handle, b: &Arc<Buf>| match self.objects.get(&h) {
             Some(Obj::Buffer(x, bytes)) if Arc::ptr_eq(x, b) => Some(bytes),
             _ => None,
         };
-        let vertices = held(self.b().bound.streams[k].0, stream.buffer.as_ref()?)?;
-        let (offset, stride) = (stream.offset as usize, stream.stride as usize);
+        let vertices = held(*handle, buffer.as_ref()?)?;
+        let (offset, stride) = (*offset as usize, *stride as usize);
         let position = |v: i64| -> Option<[f32; 3]> {
             let at = offset + usize::try_from(v).ok()? * stride + usize::from(e.offset);
             let b = vertices.get(at..at + 3 * width)?;
@@ -10063,8 +10124,8 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         }
         // Each corner's place and its number in the draw (the index as read, or the vertex).
         let points: Option<Vec<([f32; 3], u32)>> = if indexed {
-            let ib = self.b().indices.as_ref()?;
-            let indices = held(self.b().bound.indices, ib)?;
+            let ib = own.indices.as_ref()?;
+            let indices = held(own.bound_indices, ib)?;
             let size = if ib.index32 { 4 } else { 2 };
             (start..start + count)
                 .map(|i| {
@@ -10166,6 +10227,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
     /// layout every byte of a vertex counts. None when they cannot be read.
     fn sun_skin_spheres(
         &self,
+        own: &SunSources,
         decl: &Decl,
         indexed: bool,
         base_vertex: i32,
@@ -10186,9 +10248,9 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                 .iter()
                 .find(|e| e.usage == usage && e.index == 0)?;
             let k = usize::from(e.stream);
-            let stream = self.b().streams.get(k)?;
-            let bytes = held(self.b().bound.streams[k].0, stream.buffer.as_ref()?)?;
-            Some((e, bytes, stream.offset as usize, stream.stride as usize))
+            let (buffer, handle, offset, stride) = own.streams.get(k)?;
+            let bytes = held(*handle, buffer.as_ref()?)?;
+            Some((e, bytes, *offset as usize, *stride as usize))
         };
         // Its bytes for vertex `v` (`size` of them, at most 16), copied into a fixed array.
         let read = |(e, bytes, offset, stride): &(Element, &Vec<u8>, usize, usize),
@@ -10252,8 +10314,8 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         };
         // The vertices the draw uses, each once (one list, sorted; no allocation a vertex).
         let mut numbers: Vec<i64> = if indexed {
-            let ib = self.b().indices.as_ref()?;
-            let bytes = held(self.b().bound.indices, ib)?;
+            let ib = own.indices.as_ref()?;
+            let bytes = held(own.bound_indices, ib)?;
             let size = if ib.index32 { 4 } else { 2 };
             let mut n = Vec::with_capacity(count as usize);
             for i in start..start + count {
@@ -10333,6 +10395,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
     /// the stream sources and indices hold it, waiting ([`Device::sun_waiting`]).
     fn sun_wait(
         &mut self,
+        own: &SunSources,
         link: &VertexLink,
         indexed: bool,
         start: u32,
@@ -10344,12 +10407,12 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             if a.is_empty() {
                 continue;
             }
-            let Some(b) = self.b().streams[k].buffer.as_ref() else {
+            let (Some(b), _, offset, _) = &own.streams[k] else {
                 return;
             };
-            streams[k] = (b.id, u64::from(self.b().streams[k].offset));
+            streams[k] = (b.id, u64::from(*offset));
         }
-        let index = match (indexed, self.b().indices.as_ref()) {
+        let index = match (indexed, own.indices.as_ref()) {
             (true, Some(b)) => b.id,
             (true, None) => return,
             (false, _) => 0,

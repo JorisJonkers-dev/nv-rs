@@ -7,9 +7,10 @@
 //! real function there (the modifiers, the system's updates, the data's particle removal), which the
 //! typed side then calls directly.
 //!
-//! What stands in: the square roots (`00ec6040`, `00ec6054`) and `exp`, `NiParticlesData`'s particle
-//! removal, the system reset, the data's change mark, the update hand-off's callees, the mesh and
-//! strip bound updates, the memory manager and the thread id. Everything else runs translated.
+//! What stands in: the square roots (`00ec6040`, `00ec6054`) and `exp`, the system reset, the update
+//! hand-off's callees, the mesh and strip bound updates, the memory manager and the thread id.
+//! Everything else runs translated. The emission's tests (`emission`, a child module) add their own:
+//! `rand` and `_ftol2`, the interpolators' slots and getters, the skinned emissions.
 
 use engine as _;
 use engine_core::prelude::*;
@@ -17,6 +18,33 @@ use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::{MAIN_THREAD, OTHER_THREADS};
 use engine_typed::particles::{self, modifiers, system};
 use engine_typed::{culling, dispatch, pathing};
+
+/// The scene family's maths and shared helpers this file's code calls typed (scene lane batch 10): by
+/// address to their translations here (`typed_dispatch`'s `scene_helpers` Diffs run them).
+const SCENE_HELPERS: &[u32] = &[
+    0x004b_46a0,
+    0x004b_3ae0,
+    0x004b_3ab0,
+    0x0076_b610,
+    0x004f_9bf0,
+    0x0056_c7f0,
+    0x0055_9a40,
+    0x0066_b0d0,
+    0x00a7_b850,
+    0x0049_5d50,
+    0x00a8_9af0,
+    0x0076_1540,
+    0x0040_4eb0,
+    0x0040_4ee0,
+    0x0040_4f70,
+    0x004b_c320,
+    0x0056_f930,
+    0x00a5_bdd0,
+    0x00b0_8af0,
+];
+
+#[path = "typed_particles/emission.rs"]
+mod emission;
 
 /// Where the test's virtual functions are registered: past `.text`, one per vtable slot.
 const VT_FN: u32 = 0x00ff_2000;
@@ -151,17 +179,9 @@ fn stand_ins(e: &mut Engine) {
         log(e, 0xae6c, a[1]);
         ret_f(f64_arg(a, 0).exp())
     });
-    // `NiParticlesData::RemoveParticle`: the count goes down.
-    e.register(0x00a9_64c0, |e, a| {
-        log(e, 0x64c0, a[1]);
-        let n = e.mem.u16(a[0] + 0x50);
-        e.mem.set_u16(a[0] + 0x50, n.wrapping_sub(1));
-        ret(0)
-    });
-    // The system reset, the change mark, the thread id, the hand-off's object and set-up, the mesh
-    // and strip bound updates.
+    // The system reset, the thread id, the hand-off's object and set-up, the mesh and strip bound
+    // updates. (`NiParticlesData::RemoveParticle` and the change mark are this family's now and run.)
     e.register(0x00c1_b120, logged::<0xb120>);
-    e.register(0x00a6_7090, logged::<0x7090>);
     e.register(0x00c2_58e0, logged::<0x58e0>);
     e.register(0x00c2_dce0, logged::<0xdce0>);
     e.register(0x00c2_d880, logged::<0xd880>);
@@ -393,14 +413,15 @@ fn inputs(parts: &[&[Input]]) -> Vec<Input> {
     parts.iter().flat_map(|p| p.iter().copied()).collect()
 }
 
-/// The dispatch family's functions this family's code calls: the bomb modifier's `invert_non_uniform`,
-/// `compose`, `rotate` and `normalize`, and the controller walk's `first_controller`, `next_controller`
-/// and `has_property_controllers`.
+/// The dispatch family's functions this family's code calls: the bomb modifier's and the emitters'
+/// `invert_non_uniform`, `compose`, `rotate` and `normalize`, the volume emitter's `make_identity`, and
+/// the controller walk's `first_controller`, `next_controller` and `has_property_controllers`.
 const DISPATCH_CALLED: &[u32] = &[
     0x004b_4880,
     0x0062_c250,
     0x004b_4500,
     0x004a_0c10,
+    0x00a8_6bf0,
     0x0043_b230,
     0x004a_8a90,
     0x004f_0000,
@@ -444,9 +465,11 @@ impl Common for Diff {
 /// [`Common`]'s families but dispatch and culling, and the rest it adds.
 fn families(d: Diff) -> Diff {
     d.family(&particles::PARTICLES)
+        .goes_by_address(crate::SCENE_HELPERS)
         .family(&pathing::PATHING)
         .family(&leaf::LEAVES)
-        .goes_by_address(&[0x00ec_6040])
+        // The square root, and `DontDoUpdate` (the animation family's, which these tests leave out).
+        .goes_by_address(&[0x00ec_6040, 0x00a3_6250])
         // What the translations of the dispatch family's matrix functions and of the controller walk
         // call plainly (its PLAIN list).
         .translation_calls_plainly(&[
@@ -793,7 +816,9 @@ fn particles_grow_fade() {
 #[test]
 fn particles_bound_update() {
     // The count (60 makes the step's limit 2); the skip (-1 sets it from the capacity); the update
-    // count; plain, mesh or strip data; the particles' floats.
+    // count; plain, mesh or strip data; the particles' floats. The data's `GetRTTI` a stand-in
+    // answering the chain, or its own body (00c24e90, answered in place) whose record's base is the
+    // asked one.
     for base in BY_THREAD {
         Diff::new(entry!(
             0x00c2_df20,
@@ -808,6 +833,7 @@ fn particles_bound_update() {
                 Input::Of(&[0, MESH_PSYS_DATA_RTTI, STRIP_PSYS_DATA_RTTI]),
             ],
             &P3,
+            &[Input::Flag],
         ]))
         .max_cases(256)
         .setup(|e, case| {
@@ -817,6 +843,10 @@ fn particles_bound_update() {
             // The data's RTTI chain: its own record, whose base is the asked one (none for plain data).
             let chain = block(e, 8, &[0x0120_2558, case.word(3)]);
             set_answer(e, d, chain);
+            if case.word(7) != 0 {
+                set_slot(e, d, 8, 0x00c2_4e90);
+                words(e, 0x0120_2558, &[0x0120_2600, case.word(3)]);
+            }
             let s = particle_system(e, case, d, &[], 4);
             let m = modifier(e, 0x20, s);
             let skip = case.word(1) as u16;
@@ -1173,6 +1203,10 @@ fn particles_do_update_system() {
                 if case.word(4) != 0 {
                     e.mem.set_u32(d + 0x1c, 0);
                 }
+                // The data's `ResolveAddedParticles` (+0xac) the native one for an active first modifier.
+                if case.word(1) == 0 {
+                    set_slot(e, d, 0xac, 0x00c2_4d20);
+                }
                 let s = particle_system(e, case, d, &[], 6);
                 if case.word(0) != 0 || case.word(1) != 0 {
                     let kind = MODIFIER_KINDS[case.word(0) as usize];
@@ -1180,9 +1214,13 @@ fn particles_do_update_system() {
                     if case.word(1) == 1 {
                         e.mem.set_u8(first + 0x14, 0);
                     }
-                    // Slot +0xa0 answers the vtable's word: the second is kept for last when the case says.
+                    // Slot +0xa0 answers the vtable's word: the second is kept for last when the case says;
+                    // otherwise the slot holds the shared "no" body (`00ee8990`), answered in place.
                     let second = modifier_of(e, case, 0, s, 7);
                     set_answer(e, second, u32::from(case.word(1) == 2));
+                    if case.word(1) != 2 {
+                        set_slot(e, second, 0xa0, 0x00ee_8990);
+                    }
                     set_modifiers(e, s, &[first, second]);
                 }
                 e.mem.set_u8(s + 0xd8, case.word(2) as u8);
@@ -1295,6 +1333,10 @@ fn particles_update_ctlr() {
                 if case.word(0) == 2 {
                     let ec = object(e, 0x40);
                     set_answer(e, ec, emitter_rtti);
+                    // With flags 4 its `GetRTTI` is the class's own (`00c1c2f0`), answered in place.
+                    if case.word(1) == 4 {
+                        set_slot(e, ec, 8, 0x00c1_c2f0);
+                    }
                     e.mem.set_u8(ec + 8, case.word(1) as u8);
                     e.mem.set_u32(ec + 0x3c, emitter);
                     chain = ec;
@@ -1302,6 +1344,10 @@ fn particles_update_ctlr() {
                 if case.word(0) >= 1 {
                     let pc = object(e, 0x40);
                     set_answer(e, pc, plain_rtti);
+                    // A modifier on/off controller's `GetRTTI` (`00c29d40`) for flags 2.
+                    if case.word(1) == 2 {
+                        set_slot(e, pc, 8, 0x00c2_9d40);
+                    }
                     e.mem.set_u32(pc + 0x30, chain);
                     chain = pc;
                 }
@@ -1352,8 +1398,10 @@ fn particles_update_ctlr() {
     }
 }
 
-/// The typed controller walk (the dispatch family's `004eff50`) with a particle system's update
-/// controller in its chain: its `Update` slot holds `00c271c0`, which the walk calls directly.
+/// The typed controller walk (the dispatch family's `004eff50`) with a particle controller in its
+/// chain: its `Update` slot a stand-in, the system's update controller (`00c271c0`), the emitter
+/// controller (`00c1c630`) or the modifier on/off controller (`00c32cb0`), each of which the walk
+/// calls directly.
 #[test]
 fn particles_controller_walk() {
     for base in BY_THREAD {
@@ -1362,8 +1410,8 @@ fn particles_controller_walk() {
             dispatch::scene::update_object_controllers(Ptr<_>, Ptr<_>, u8)
         ))
         .by(base)
-        .inputs(&inputs(&[&[Input::Flag, Input::Flag], &P3]))
-        .max_cases(64)
+        .inputs(&inputs(&[&[Input::Of(&[0, 1, 2, 3]), Input::Flag], &P3]))
+        .max_cases(96)
         .setup(|e, case| {
             stand_ins(e);
             let d = particle_data(e, case, 3, 3, 2);
@@ -1373,7 +1421,7 @@ fn particles_controller_walk() {
             e.mem.set_u32(m + 0x10, s);
             set_slot(e, s, 0xf0, UPDATE_SYSTEM);
             set_slot(e, s, 0xf4, DO_UPDATE_SYSTEM);
-            let c = object(e, 0x34);
+            let c = object(e, 0x5c);
             // The controller is in its own target's chain: its slot 8 answers a plain RTTI record.
             let rtti = block(e, 8, &[0x0120_0000, 0]);
             set_answer(e, c, rtti);
@@ -1381,8 +1429,11 @@ fn particles_controller_walk() {
             e.mem.set_u32(c + 0x20, ONE);
             e.mem.set_u32(c + 0x28, bits(case, 2));
             e.mem.set_u32(c + 0x2c, s);
-            if case.word(0) != 0 {
-                set_slot(e, c, 0x94, 0x00c2_71c0);
+            match case.word(0) {
+                1 => set_slot(e, c, 0x94, 0x00c2_71c0),
+                2 => set_slot(e, c, 0x94, 0x00c1_c630),
+                3 => set_slot(e, c, 0x94, 0x00c3_2cb0),
+                _ => {}
             }
             // A second, plain controller after it.
             let c2 = object(e, 0x34);

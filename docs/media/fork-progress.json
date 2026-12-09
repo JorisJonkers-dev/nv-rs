@@ -75,9 +75,9 @@
     "features.declared": 5,
     "features.done": 5,
     "features.reference": 92,
-    "native.families": 44,
+    "native.families": 45,
     "native.stage2_families": 3,
-    "native.typed": 4083
+    "native.typed": 5116
   },
   "engine_port": {
     "game_functions": 69459,
@@ -90,7 +90,7 @@
     "library": 16
   },
   "native_64bit": {
-    "typed": 4083,
+    "typed": 5116,
     "translated_by_hand": 47733,
     "families": [
       "ai",
@@ -108,13 +108,13 @@
       "extra_data",
       "f004a4020",
       "f0086a830",
-      "f009373f0",
       "facegen",
       "formarray",
       "formmap",
       "forms",
       "game_update",
       "geometry",
+      "havok",
       "hud",
       "interface",
       "leaves",
@@ -135,6 +135,7 @@
       "scripts",
       "setup",
       "shader",
+      "speedtree",
       "topic_order",
       "topic_search"
     ],

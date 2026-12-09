@@ -102,22 +102,20 @@ jobs:
           census = [f for f in diff("ACDMRT") if f.startswith(census_files[0]) or f == census_files[1]]
           print("census=" + ("true" if census else "false"))
           ' >>"$GITHUB_OUTPUT"
-      # The macOS job runs in the nightly run and a manual run, and on a pull request or a push to fork only when the change
-      # reaches code the job builds for macOS (d3d9-*, engine-platform, fork-window, the facade, or a cfg on macos), or
-      # the pull request has the label ci:all-os when its run starts (a label added later counts from the next push).
+      # The macOS job runs only when asked for (nv-rs#1242, the rule of components.py other_platforms): the nightly run, a
+      # manual run, or a pull request with the label ci:all-os when its run starts (a label added later counts from the next
+      # push). Other pull requests and pushes to fork run Linux only, whatever they change.
       - id: os
         env:
           EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          HEAD: ${{ github.sha }}
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: |
           set -euo pipefail
-          if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ] || [ -z "${BASE:-}" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ] || ! git cat-file -e "$BASE" 2>/dev/null || jq -e 'index("ci:all-os")' <<<"$LABELS" >/dev/null; then
-            echo "macos=true" >>"$GITHUB_OUTPUT"; exit 0
+          if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ] || jq -e 'index("ci:all-os")' <<<"$LABELS" >/dev/null; then
+            echo "macos=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "macos=false" >>"$GITHUB_OUTPUT"
           fi
-          rustup toolchain install
-          echo "macos=$(python3 -I scripts/fork/components.py platform --macos --base "$BASE" --head "$HEAD")" >>"$GITHUB_OUTPUT"
 
   hygiene:
     name: Hygiene
@@ -250,8 +248,8 @@ jobs:
 
   # The engine on macOS (Apple silicon, wgpu on Metal; nv-rs#378): the crates the Toolbox links and the window and
   # device layers build, and their tests that need no game run. The game's window on macOS is nv-rs#379; until then
-  # the device layer stays off screen there. On a pull request it runs only for macOS-relevant changes or with the label
-  # ci:all-os; pushes to fork, the schedule and manual runs always run it.
+  # the device layer stays off screen there. It runs in the nightly run, a manual run and on a pull request with the label
+  # ci:all-os only (nv-rs#1242).
   macos:
     name: macOS
     needs: changes

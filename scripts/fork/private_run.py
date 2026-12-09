@@ -54,6 +54,7 @@ DATA_TARGETS = (
     ("engine typed script lines", "engine", "typed_script_lines"),
     ("engine typed scripts", "engine", "typed_scripts"),
     ("esm cell offsets", "esm", "cell_offsets_real"),
+    ("esm bench route", "esm", "bench_route_real"),
     ("host live player move", "host", "live_player_move"),
     ("host static initializers", "host", "static_initializers"),
 )

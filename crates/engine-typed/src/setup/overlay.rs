@@ -10,11 +10,12 @@
 //! `004a0ea0`: the renderer and the texture manager; the root, its child and the scene target).
 
 use super::pass::{
-    held, player_node, scene_target, ACCUMULATE_SCENE, IMAGE_SPACE, PLAYER, PROFILE_SCOPE,
-    PROFILE_SCOPE_END, SET_ACCUMULATOR, SOURCE_FILE_NAME,
+    held, player_node, scene_target, scope_close, scope_open, ACCUMULATE_SCENE, IMAGE_SPACE,
+    PLAYER, SET_ACCUMULATOR, SOURCE_FILE_NAME,
 };
 use super::world::{child, flag, root, set_flag};
 use super::FAMILY;
+use crate::{culling, scene, shader};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::{args, typed_call, Engine};
@@ -26,7 +27,6 @@ const INTERFACE_HOLDS: u32 = 0x0055_85e0;
 const DRAW_TARGET_TO_TEXTURE: u32 = 0x0080_0f30;
 /// The offscreen target's `NiPointer` (`011deb38`) and its assignment (`0066b0d0`).
 const TARGET_POINTER: u32 = 0x011d_eb38;
-const POINTER_ASSIGN: u32 = 0x0066_b0d0;
 /// The decal object (`011f9508`), the renderer (`011f4748`), the texture manager (`011f91a8`).
 const DECAL: u32 = 0x011f_9508;
 const RENDERER: u32 = 0x011f_4748;
@@ -41,8 +41,6 @@ const SET_SHADER_STATE: u32 = 0x00b9_8380;
 const END_GROUP: u32 = 0x004e_ced0;
 /// `SetCameraFOV(root, fov, ...)` (`00c52020`), the field of view's set (`00b54000`) and the
 /// player's own field of view (`00710ab0`).
-const SET_CAMERA_FOV: u32 = 0x00c5_2020;
-const SET_FOV: u32 = 0x00b5_4000;
 const PLAYER_FOV: u32 = 0x0071_0ab0;
 /// The colour's constructor (`00414430`, four floats).
 const COLOR_CTOR: u32 = 0x0041_4430;
@@ -77,20 +75,43 @@ fn draw_target(e: &mut Engine, words: [u32; 5]) {
     );
 }
 
+/// `SetCameraFOV(root, fov, 0, camera, 0)` (the culling family's `00c52020`).
+fn camera_fov(e: &mut Engine, root: u32, fov: f32, camera: u32) {
+    typed_call!(
+        culling::FAMILY,
+        0x00c5_2020,
+        culling::scene_graph::set_camera_fov(
+            e,
+            Ptr::new(root),
+            fov,
+            false,
+            Ptr::new(camera),
+            false
+        )
+    );
+}
+
 /// `SetCameraFOV(root, fov, 0, made, 0)` then the field of view's set, each with a fresh field of
 /// view (`00874900` on the player when `own`, else the player's `00710ab0`).
 fn set_camera_fov(e: &mut Engine, root: u32, own: bool) {
     let fov = player_fov(e, own);
-    e.call(SET_CAMERA_FOV, &args![root, fov, 0u32, 0u32, 0u32]);
+    camera_fov(e, root, fov, 0);
     let fov = player_fov(e, own);
-    e.call(SET_FOV, &args![fov]);
+    typed_call!(
+        shader::FAMILY,
+        0x00b5_4000,
+        shader::tasks::fov_ratio(e, fov)
+    );
 }
 
 /// The field of view: the player's +0x674 (`00874900`) when `own`, else `00710ab0` on the player.
+/// The exe's `00874900` loads the float with `FLD` and its callers push it with `FSTP`, so a
+/// signalling NaN arrives quiet, as the translation's call by address gives it.
 fn player_fov(e: &mut Engine, own: bool) -> f32 {
     let player = player(e);
     if own {
-        typed_call!(FAMILY, 0x0087_4900, fov(e, Ptr::new(player)))
+        let fov = typed_call!(FAMILY, 0x0087_4900, fov(e, Ptr::new(player)));
+        f32::from_bits(engine_core::x87::x87_quiet_bits(fov.to_bits()))
     } else {
         e.call(PLAYER_FOV, &args![player]).f32()
     }
@@ -183,13 +204,10 @@ pub fn refraction_normals(e: &mut Engine, _this: Ptr, accumulator: u32, target: 
     engine_core::draw_thread::finish_at(e, 0x0087_4920);
     e.with_stack(0x10, |e, guard| {
         let guard = guard.addr();
-        e.call(
-            PROFILE_SCOPE,
-            &args![guard, 0x27u32, 1u32, SOURCE_FILE_NAME, 0x20d5u32],
-        );
+        scope_open(e, guard, 0x27, SOURCE_FILE_NAME, 0x20d5);
         let root_child = child(e, root(e));
         e.call(0x00b6_4570, &args![accumulator, root_child, target]);
-        e.call(PROFILE_SCOPE_END, &args![guard]);
+        scope_close(e, guard);
     });
 }
 
@@ -212,7 +230,11 @@ pub fn overlay_target(e: &mut Engine, _this: Ptr) -> u8 {
                 &args![manager, renderer, 0x2fu32, 0u32, 0u32, 0u32],
             )
             .u32();
-        e.call(POINTER_ASSIGN, &args![TARGET_POINTER, created]);
+        typed_call!(
+            scene::FAMILY,
+            0x0066_b0d0,
+            scene::helpers::pointer_assign(e, Ptr::new(TARGET_POINTER), Ptr::new(created))
+        );
     }
     let object = interface(e);
     if held(e, object) != 0 || held(e, TARGET_POINTER) == 0 || !interface_holds(e) {
@@ -273,10 +295,14 @@ pub fn water_pass(e: &mut Engine, _this: Ptr, accumulator: u32, last: u32) {
     let root = root(e);
     if mode_not_4(e) {
         let fov = player_fov(e, false);
-        e.call(SET_CAMERA_FOV, &args![root, fov, 0u32, 0u32, 0u32]);
+        camera_fov(e, root, fov, 0);
     }
     let fov = player_fov(e, false);
-    e.call(SET_FOV, &args![fov]);
+    typed_call!(
+        shader::FAMILY,
+        0x00b5_4000,
+        shader::tasks::fov_ratio(e, fov)
+    );
     e.with_stack(0x20, |e, frame| {
         let temporary = frame.addr();
         let guard = temporary + 0x10;
@@ -285,25 +311,24 @@ pub fn water_pass(e: &mut Engine, _this: Ptr, accumulator: u32, last: u32) {
         let made = e.vcall(root_child, 0x48, &args![temporary]).u32();
         if mode_not_4(e) {
             let fov = player_fov(e, true);
-            e.call(SET_CAMERA_FOV, &args![root, fov, 0u32, made, 0u32]);
+            camera_fov(e, root, fov, made);
         }
-        e.call(
-            PROFILE_SCOPE,
-            &args![guard, 0x27u32, 1u32, SOURCE_FILE_NAME, 0x234cu32],
-        );
+        scope_open(e, guard, 0x27, SOURCE_FILE_NAME, 0x234c);
         let root_child = child(e, root);
         e.call(0x00b6_5550, &args![accumulator, root_child, made, last]);
         if made != 0 {
             e.vcall(made, 0, &args![1u32]);
         }
-        e.call(PROFILE_SCOPE_END, &args![guard]);
+        scope_close(e, guard);
         e.call(0x004a_d1d0, &args![temporary]);
     });
 }
 
 // Typed from 00875fa0
 /// `thiscall(main, accumulator, last)`: `00b651e0(accumulator, root's child, last)`. `this` is not
-/// read.
+/// read. Unreachable in the exe: its one caller, the world frame `00870bd0` at `00870fdc`, sits
+/// behind a jump that is always taken (`XOR ECX,ECX; JZ`), so neither the translation nor the typed
+/// world frame calls it; it is typed for callers by address only.
 pub fn water_accumulate(e: &mut Engine, _this: Ptr, accumulator: u32, last: u32) {
     let root_child = child(e, root(e));
     e.call(0x00b6_51e0, &args![accumulator, root_child, last]);

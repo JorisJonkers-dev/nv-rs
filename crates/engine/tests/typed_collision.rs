@@ -311,6 +311,14 @@ impl Common for Diff {
             .family(&culling::CULLING)
             .family(&leaf::LEAVES)
             .goes_by_address(&[0x00ec_6040])
+            // The Havok family's: the world, the hard keyframe, the normalisation, the velocities.
+            .goes_by_address(&[
+                0x00c8_7a40,
+                0x00c8_e160,
+                0x0056_11c0,
+                0x0056_1690,
+                0x0056_17c0,
+            ])
             // The native quaternion takes its square roots with `FSQRT`, not the CRT's `_CIsqrt`.
             .ignore_calls(&[0x00ec_6040])
             // What the dispatch family's translations call plainly (its PLAIN list): the Havok position's
@@ -566,6 +574,47 @@ fn collision_ni_to_hk() {
                 case.word(3),
             ];
             ni_to_hk_world(e, case, w, 4)
+        })
+        .run()
+        .assert_same();
+    // The body's position slot holding `bhkRigidBody::GetPosition` (the Havok family's, a typed call;
+    // by address on both sides here, since the stand-ins double a Havok member, `00cb2d90`): the Havok
+    // object's position (+0x120) near or far; each pair of velocities, each test; floats.
+    Diff::new(entry!(0x00c6_5b00, body::ni_to_hk(Ptr<_>)))
+        .common()
+        .goes_by_address(&[0x00c8_d0f0])
+        .inputs(&inputs(&[
+            &[
+                Input::Flag,
+                Input::Flag,
+                Input::Of(&[0, 1, 2, 3]),
+                Input::Of(&[0, 1, 2]),
+            ],
+            &P3,
+        ]))
+        .max_cases(256)
+        .setup(|e, case| {
+            let w = [
+                2,
+                1,
+                case.word(0),
+                0,
+                0,
+                case.word(1),
+                case.word(2),
+                case.word(3),
+            ];
+            let c = ni_to_hk_world(e, case, w, 4);
+            let b = e.mem.u32(c[0] + 0x10);
+            set_slot(e, b, 0xd4, 0x00c8_d0f0);
+            let h = e.mem.u32(b + 8);
+            let position = if case.word(1) != 0 {
+                [0; 4]
+            } else {
+                [ONE, TWO, 0x4040_0000, 0]
+            };
+            words(e, h + 0x120, &position);
+            c
         })
         .run()
         .assert_same();

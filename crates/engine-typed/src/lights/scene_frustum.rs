@@ -9,9 +9,9 @@
 //! rounded root) and the `NiPointer` counts. Typed calls: the culler's frustum set-up, the scene
 //! graph's update and property, the shader manager's accumulator, the point maths (normalize,
 //! scale, length, add), the frustum planes, the light's accumulator hold (`00b9cfd0`), the scene
-//! draw, the renderer's camera and `D3DXMatrixMultiply`. What stays by address: the cube map
-//! camera, the culler's constructor, `UnitCross`, the extra data, the cameras' set-ups, the
-//! renderer's shadow maps, the rendering system's tasks and stages and the depth pass.
+//! draw, the renderer's camera, `D3DXMatrixMultiply` and the shader manager's shadow maps taken and
+//! given back. What stays by address: the cube map camera, the culler's constructor, `UnitCross`,
+//! the extra data, the cameras' set-ups, the rendering system's tasks and stages and the depth pass.
 //!
 //! `NV_LIGHT_CHECK`'s lines on why `TestFrustumCull` culled a light are the translation's: with
 //! this family on they are not printed (`NV_TYPED=lights:off` brings them back).
@@ -26,7 +26,8 @@ use super::scene_light::{release, set_held_1a0};
 use super::ShadowSceneLight;
 use super::FAMILY;
 use crate::native::{float_precision, to_float, Double, Real, Single};
-use crate::scene_node;
+use crate::scene::{extra, helpers};
+use crate::{scene_node, shader};
 use engine_core::lamp_distance;
 use engine_core::ptr::Ptr;
 use engine_core::sync_direct::interlocked_increment;
@@ -362,7 +363,24 @@ const SHADOW_FAR: u32 = 0x011f_9450;
 const ELAPSED_STEP: u32 = 0x011f_9410;
 const FADE_TIME: u32 = 0x011a_d834;
 const RENDERER: u32 = 0x011f_91a8;
-const RENDERER_RELEASE_MAP: u32 = 0x00b6_d4c0;
+
+/// A shadow map given back to the shader manager (the shader family's `00b6d4c0`).
+fn give_back_map(e: &mut Engine, renderer: u32, map: u32) {
+    typed_call!(
+        shader::FAMILY,
+        0x00b6_d4c0,
+        shader::shadow_maps::give_back_map(e, Ptr::new(renderer), map)
+    );
+}
+
+/// A free shadow map taken from the shader manager (the shader family's `00b6d3f0`).
+fn take_map(e: &mut Engine, renderer: u32) -> u32 {
+    typed_call!(
+        shader::FAMILY,
+        0x00b6_d3f0,
+        shader::shadow_maps::take_map(e, Ptr::new(renderer))
+    )
+}
 /// The culler's planes (+0x2c, six of four words) and their mask (+0x8c).
 const PLANE_MASK: u32 = 0x8c;
 /// A geometry's property (+0xa8), its type (+0x1c, 1 to 12) and its "lights changed" byte (+0x74).
@@ -382,7 +400,7 @@ fn release_shadow_map(e: &mut Engine, this: Ptr<ShadowSceneLight>) -> bool {
         return false;
     }
     let renderer = e.global::<u32>(RENDERER);
-    e.call(RENDERER_RELEASE_MAP, &args![renderer, map]);
+    give_back_map(e, renderer, map);
     let map = e.get(this, ShadowSceneLight::spDynamicShadowMap);
     if map != 0 {
         release(e, map);
@@ -603,10 +621,8 @@ fn test_frustum_cull_in<R: Real>(e: &mut Engine, this: Ptr<ShadowSceneLight>, cu
 // ---------------------------------------------------------------------------------------------
 // 00b9dfc0: MTSetupFrustumDepthMap.
 
-/// The renderer's free shadow map (`00b6d3f0`),
-/// the rendering system (`01200088`) and its `SetThreadStage` (`00ba30f0`, `RET 8`) and
+/// The rendering system (`01200088`) and its `SetThreadStage` (`00ba30f0`, `RET 8`) and
 /// `AddAccumTask` (`00ba3390`, `RET 0x24`); the dimmer limit (`double` 0.05 at `01082cb0`).
-const RENDERER_GET_MAP: u32 = 0x00b6_d3f0;
 const RENDERING_SYSTEM: u32 = 0x0120_0088;
 const SET_THREAD_STAGE: u32 = 0x00ba_30f0;
 const ADD_ACCUM_TASK: u32 = 0x00ba_3390;
@@ -623,7 +639,6 @@ const UNIT_CROSS: u32 = 0x0053_d1a0;
 /// scale (`double` 1.5 at `01016ff0`), cap (`float` 256.0 at `01032adc`), the field of view's
 /// scale (`double` 150.0 at `0106c948`), the sun offset (`double` 10.0 at `01020758`), the far
 /// plane's extra (`double` 400.0 at `0106b178`) and the near share (`double` 0.2 at `01018a90`).
-const GET_EXTRA_DATA: u32 = 0x00a5_bdd0;
 const EXTRA_DATA_NAME: u32 = 0x0120_31e4;
 const EXTENT_SCALE: u32 = 0x0101_6ff0;
 const EXTENT_CAP: u32 = 0x0103_2adc;
@@ -638,7 +653,6 @@ const NEAR_SHARE: u32 = 0x0101_8a90;
 /// pass flag (`011f91b0`).
 const SCRIPT_TEST: u32 = 0x005b_f7b0;
 const ACCUMULATOR_SOURCE: u32 = 0x00b5_40f0;
-const NI_POINTER_ASSIGN: u32 = 0x0066_b0d0;
 const NEW_OBJECT: u32 = 0x00aa_13e0;
 const NI_CAMERA_CONSTRUCT: u32 = 0x00a7_12f0;
 const LOOK_AT_WORLD_POINT: u32 = 0x00a7_01b0;
@@ -675,7 +689,7 @@ pub fn setup_frustum_depth_map(
         || e.get(this, ShadowSceneLight::bShadowSpotlight) != 0;
     if e.get(this, ShadowSceneLight::spDynamicShadowMap) == 0 {
         let renderer = e.global::<u32>(RENDERER);
-        let map = e.call(RENDERER_GET_MAP, &args![renderer]).u32();
+        let map = take_map(e, renderer);
         if map == 0 {
             let light = e.get(this, ShadowSceneLight::spLight);
             let flags = e.mem.u32(light.wrapping_add(FLAGS));
@@ -712,7 +726,12 @@ pub fn setup_frustum_depth_map(
 /// `NiAVObject::GetExtraData` of the extents' name on the shadow scene.
 fn extents_data(e: &mut Engine, scene: u32) -> u32 {
     let name = e.global::<u32>(EXTRA_DATA_NAME);
-    e.call(GET_EXTRA_DATA, &args![scene, name]).u32()
+    typed_call!(
+        crate::scene::FAMILY,
+        0x00a5_bdd0,
+        extra::get_extra_data(e, Ptr::new(scene), Ptr::new(name))
+    )
+    .addr()
 }
 
 /// `NiPoint3::operator*` (`0045bb20`): the point at `point` times `scale` into `out`; answers `out`.
@@ -882,7 +901,11 @@ fn shadow_camera<R: Real>(
     let accumulator_slot = base.wrapping_add(ShadowSceneLight::spShadowAccumulator.off);
     let camera_slot = base.wrapping_add(ShadowSceneLight::spShadowCamera.off);
     let accumulator = e.call(ACCUMULATOR_SOURCE, &args![]).u32();
-    e.call(NI_POINTER_ASSIGN, &args![accumulator_slot, accumulator]);
+    typed_call!(
+        crate::scene::FAMILY,
+        0x0066_b0d0,
+        helpers::pointer_assign(e, Ptr::new(accumulator_slot), Ptr::new(accumulator))
+    );
     let accumulator = e.get(this, ShadowSceneLight::spShadowAccumulator);
     e.mem.set_u32(accumulator.wrapping_add(0x19c), 7);
     if e.get(this, ShadowSceneLight::spShadowCamera) == 0 {
@@ -892,7 +915,11 @@ fn shadow_camera<R: Real>(
         } else {
             0
         };
-        e.call(NI_POINTER_ASSIGN, &args![camera_slot, camera]);
+        typed_call!(
+            crate::scene::FAMILY,
+            0x0066_b0d0,
+            helpers::pointer_assign(e, Ptr::new(camera_slot), Ptr::new(camera))
+        );
     }
     let camera = e.get(this, ShadowSceneLight::spShadowCamera);
     set_three(e, camera.wrapping_add(0x58), origin);
@@ -1021,7 +1048,6 @@ const DEPTH_VALUE_SET: u32 = 0x0120_03c4;
 const RENDER_MANAGER: u32 = 0x011f_91ac;
 const PASS_ADD: u32 = 0x00ba_3cb0;
 const RENDER_PASS: u32 = 0x00b9_7550;
-const DEBUG_TEXTURE: u32 = 0x004b_c320;
 const DEBUG_SHOWER: u32 = 0x00b5_5560;
 const DEBUG_SHOW: u32 = 0x00bd_22c0;
 
@@ -1168,7 +1194,11 @@ fn render_frustum_depth_map_in<R: Real>(
     }
     if e.get(this, ShadowSceneLight::bShowDebugTexture) != 0 {
         let map = e.get(this, ShadowSceneLight::spDynamicShadowMap);
-        let texture = e.call(DEBUG_TEXTURE, &args![map, 0u32]).u32();
+        let texture = typed_call!(
+            crate::scene::FAMILY,
+            0x004b_c320,
+            helpers::rendered_texture(e, Ptr::new(map), 0)
+        );
         let shower = e.call(DEBUG_SHOWER, &args![9u32]).u32();
         e.call(DEBUG_SHOW, &args![shower, texture]);
     }
@@ -1180,7 +1210,7 @@ fn render_frustum_depth_map_in<R: Real>(
 /// shadow map, the map handed back, the locals destroyed.
 fn depth_pass(e: &mut Engine, this: Ptr<ShadowSceneLight>) {
     let renderer = e.global::<u32>(RENDERER);
-    let map = e.call(RENDERER_GET_MAP, &args![renderer]).u32();
+    let map = take_map(e, renderer);
     e.with_stack(0x34, |e, frame| {
         let pass = frame.addr();
         let list = pass + 0x10;
@@ -1206,7 +1236,7 @@ fn depth_pass(e: &mut Engine, this: Ptr<ShadowSceneLight>) {
             &args![manager, 0x11u32, state, shadow_map, shadow_map, list, 1u32],
         );
         let renderer = e.global::<u32>(RENDERER);
-        e.call(RENDERER_RELEASE_MAP, &args![renderer, map]);
+        give_back_map(e, renderer, map);
         e.call(PASS_LIST_DESTRUCT, &args![list]);
         e.call(PASS_LOCAL_DESTRUCT, &args![pass]);
     });
