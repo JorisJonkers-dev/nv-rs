@@ -3,6 +3,24 @@
 //! source unit's functions, registered at their exe addresses over the translations in
 //! `engine-fallout-ai`.
 //!
+//! - [`actor_frame`]: the actors' per-frame bodies the process lists' passes call (`Actor`,
+//!   `MobileObject`, `HighProcess`, `MiddleHighProcess`, `PlayerCharacter`, `ActorMover`): the
+//!   actor's update with the frame time, the step of an actor that is not the player, the
+//!   animation step and its movement without a world update, the swimming flag, the actor values
+//!   and the modified value, the knock-down test, and the one-load getters those ask.
+//! - [`actor_step`]: the actors' per-frame step after the draw on main (the process lists' ragdoll
+//!   and process step, `009781d0`): the actor's pending animation and equipment actions, the
+//!   `HighProcess` bodies the step reaches through the process's slots (the expired detection
+//!   event, the 3D model update, the light value, the weapon's reparent, the fade) with the
+//!   one-load getters and setters they ask, the target notice after a 3D update, the muzzle
+//!   flashes (each flash's update, position and firing, the process lists' own),
+//!   `Actor::GetFireNode`, the ragdoll controller's flag and an explosion's 3D step.
+//! - [`actor_update`]: the high-process actors' per-frame update's callees (the P1 stage): the AI task
+//!   manager's test of the running thread, `Actor::UpdateMagic`, the timed update of an actor that
+//!   is not the player (the mover's elapsed time and the creature's movement sound),
+//!   `HighProcess::RandomlyPlaySpecialIdles` and `CheckforNewPackage`, `Actor::CanUseIdle`,
+//!   `IsAtPoint`, `GetHeight` and `IsEating`, `HighProcess::RemoveDetectionActor` with the list's
+//!   removal, and the one-load getters and setters those and `HighProcess::Update` ask.
 //! - [`actor_package`]: `ActorPackage` (its Xbox PDB source unit): the package record a process
 //!   holds (the current one is embedded in every process): its clear, its start from a package,
 //!   its move, its reference count, its save and load (the save/load game's and a buffer's) and
@@ -28,6 +46,19 @@
 //!   damage modifiers on top of `LowProcess`'s actor values, the hourly package check, the combat
 //!   rounds, `Update` (the package's procedure actions), the destructors, the copy and the save,
 //!   load and revert of its part of the process; and `Calendar::GetDay`, which the processes ask.
+//! - [`mobile_object`]: `MobileObject` (its Xbox PDB source unit): `MobileObject::Move` (the move
+//!   `Actor::Move` and the projectiles make each frame: the controller's step, the warp onto the
+//!   navmesh, the ground), the character controller's flag tests and setters, the controller and
+//!   process level getters, the dialogue with the player test and the unit's one-store setters.
+//! - [`movement`]: the actors' movement and the getters the per-frame AI asks most: `Actor::Move`,
+//!   `MobileObject`'s location set, looking angle, heading, controller word and process vectors,
+//!   the combat target map's attacker array, `NiPointer`'s assignment, the processes' and
+//!   actors' one-load getters, the running procedure index and sit/sleep state, the mover's
+//!   pathing tests, `Actor::GetHeading`, a creature's actor values and the modifier lookups.
+//! - [`movement_step`]: the actor's movement step (slot 0x348, which AI thread 2's movement pass
+//!   calls for every actor: the move along the mover's path through `Actor::Move`, the level of
+//!   detail, the death ragdoll, the turret's collision re-sync) with the bip blend step, the
+//!   controller's flag setters and the constraint handles' helpers.
 //! - [`process_lists`]: `ProcessLists` (its Xbox PDB source unit): the passes AI threads 1 and 2
 //!   make over the high-process actors each frame: the level-0 update with the followers (and its
 //!   temporary change list, the package check's test, the excess dead and the two
@@ -56,10 +87,16 @@ use engine_core::ptr::Ptr;
 use engine_core::typed::{Family, FamilyId, Threads};
 use engine_core::{entry, AbiFn};
 
+pub mod actor_frame;
 pub mod actor_package;
+pub mod actor_step;
+pub mod actor_update;
 pub mod base_process;
 pub mod low_process;
 pub mod middle_low_process;
+pub mod mobile_object;
+pub mod movement;
+pub mod movement_step;
 pub mod process_lists;
 
 /// This family's bit: what each `typed_call!` of it names (39).
@@ -331,5 +368,172 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x0092_ea30, middle_low_process::save_game_buffer(Ptr, Ptr)),
         entry!(0x0092_eaa0, middle_low_process::load_game_buffer(Ptr, u32)),
         entry!(0x0092_eb00, middle_low_process::revert_buffer(Ptr, u32)),
+        entry!(0x008d_83e0, actor_frame::run_once_package(Ptr) -> u32),
+        entry!(0x008d_8480, actor_frame::process_char_controller(Ptr) -> u32),
+        entry!(0x008d_8540, actor_frame::knock_state(Ptr) -> i32),
+        entry!(0x008d_8800, actor_frame::attached_arrow_list(Ptr) -> u32),
+        entry!(0x0060_2150, actor_frame::process_animation(Ptr) -> u32),
+        entry!(0x0096_11e0, actor_frame::word_at_18(Ptr) -> u32),
+        entry!(0x0080_41a0, actor_frame::generic_location(Ptr) -> u32),
+        entry!(0x0088_7a00, actor_frame::second_collision_key() -> u32),
+        entry!(0x0087_d770, actor_frame::byte_at_145(Ptr) -> u8),
+        entry!(0x0087_d6a0, actor_frame::life_state_is_1(Ptr) -> bool),
+        entry!(0x0087_d750, actor_frame::base_is_immobile(Ptr) -> bool),
+        entry!(0x008b_70d0, actor_frame::actor_animation(Ptr) -> u32),
+        entry!(0x0088_4560, actor_frame::knocked(Ptr) -> bool),
+        entry!(0x0091_eec0, actor_frame::package_that_is_running(Ptr) -> u32),
+        entry!(0x0088_46e0, actor_frame::mover_flags(Ptr) -> u32),
+        entry!(0x009d_db70, actor_frame::move_mode(Ptr) -> u32),
+        entry!(0x0088_4990, actor_frame::refresh_swimming(Ptr)),
+        entry!(0x0088_85a0, actor_frame::update_movement_no_world_update(Ptr)),
+        entry!(0x0088_0580, actor_frame::actor_value(Ptr, u32) -> u32),
+        entry!(0x0088_05f0, actor_frame::actor_value_float(Ptr, u32) -> f64),
+        entry!(0x0090_02b0, actor_frame::high_process_actor_value(Ptr, u32, u32, u32) -> i32),
+        entry!(0x0088_03a0, actor_frame::actor_value_modified(Ptr, u32) -> f32),
+        entry!(0x0088_4690, actor_frame::base_allows_knock_down(Ptr) -> bool),
+        entry!(0x0088_46c0, actor_frame::word_122_set(Ptr) -> bool),
+        entry!(0x0088_45a0, actor_frame::can_knock_down(Ptr) -> bool),
+        entry!(0x0088_7b90, actor_frame::non_player_step(Ptr, f32, u32)),
+        entry!(0x0088_6360, actor_frame::update(Ptr, f32)),
+        entry!(0x0088_8070, actor_frame::animation_step(Ptr, f32)),
+        entry!(0x008d_8920, actor_frame::lip_synch_anim(Ptr) -> u32),
+        entry!(0x008d_8940, actor_frame::lip_synch_start_time(Ptr) -> u32),
+        entry!(0x0087_d7d0, actor_frame::set_lip_synch_start_time(Ptr, u32)),
+        entry!(0x008d_8310, actor_frame::is_running_run_once(Ptr) -> bool),
+        entry!(0x0093_1620, movement::set_location(Ptr, u32)),
+        entry!(0x0093_1d70, movement::looking(Ptr) -> f64),
+        entry!(0x0093_1d90, movement::set_looking(Ptr, f32)),
+        entry!(0x0093_1ed0, movement::controller_word(Ptr, u32) -> u32),
+        entry!(0x0093_1b60, movement::set_heading(Ptr, f32)),
+        entry!(0x0093_3630, movement::first_process_vector(Ptr, u32) -> u32),
+        entry!(0x0093_3700, movement::second_process_vector(Ptr, u32) -> u32),
+        entry!(0x008a_62b0, movement::actor_move(Ptr, f32, u32, u32) -> u32),
+        entry!(0x009a_4250, movement::target_attacker_array(Ptr, u32) -> u32),
+        entry!(0x006e_5cc0, movement::ni_pointer_assign(Ptr, Ptr) -> u32),
+        entry!(0x005f_36f0, movement::word_at_34(Ptr) -> u32),
+        entry!(0x0093_73f0, movement::byte_at_0(Ptr) -> u8),
+        entry!(0x0097_4d90, movement::byte_at_28(Ptr) -> u8),
+        entry!(0x008d_a230, movement::anim_action(Ptr) -> i32),
+        entry!(0x008d_81e0, movement::current_weapon(Ptr) -> u32),
+        entry!(0x0047_27d0, movement::post_animation_actions(Ptr) -> u32),
+        entry!(0x0091_5d40, movement::weapon_drawn(Ptr) -> u8),
+        entry!(0x0088_4920, movement::word_2c_set(Ptr) -> bool),
+        entry!(0x0088_4e90, movement::flags_clear(Ptr, u32) -> bool),
+        entry!(0x008b_0140, movement::set_vis_flags(Ptr, u8, u32)),
+        entry!(0x008d_91e0, movement::currently_reanimating(Ptr) -> u8),
+        entry!(0x0087_eeb0, movement::turret_behavior(Ptr) -> u8),
+        entry!(0x008d_8420, movement::run_once_procedure_index(Ptr) -> u32),
+        entry!(0x0091_ec20, movement::procedure_index_running(Ptr) -> u32),
+        entry!(0x008d_8b20, movement::sit_sleep_state(Ptr) -> u32),
+        entry!(0x009d_cd40, movement::is_pathing_complete(Ptr) -> bool),
+        entry!(0x009d_cdb0, movement::is_pathing(Ptr) -> bool),
+        entry!(0x008b_d7b0, movement::heading(Ptr, u8) -> f32),
+        entry!(0x008d_4a80, movement::creature_value_index(Ptr, u32) -> u32),
+        entry!(0x008d_4840, movement::creature_actor_value(Ptr, u32) -> u32),
+        entry!(0x008d_4870, movement::creature_actor_value_float(Ptr, u32) -> f64),
+        entry!(0x0093_7760, movement::modifier_of(Ptr, u8) -> u32),
+        entry!(0x0093_76e0, movement::modifier_value(Ptr, u8, Ptr) -> f64),
+        entry!(0x0094_df60, movement::is_sleeping_or_resting(Ptr) -> bool),
+        entry!(0x0056_6950, movement::force_next_update(Ptr) -> u8),
+        entry!(0x008b_8e90, movement::is_in_faction(Ptr, u32) -> bool),
+        entry!(0x0092_f260, mobile_object::move_by(Ptr, f32, u32, u32) -> u32),
+        entry!(0x0093_04a0, mobile_object::period_index() -> u32),
+        entry!(0x0093_04b0, mobile_object::flag_20(Ptr) -> bool),
+        entry!(0x0093_04d0, mobile_object::init_step_record(Ptr) -> u32),
+        entry!(0x0093_0540, mobile_object::set_flag_100(Ptr, u8)),
+        entry!(0x0093_0570, mobile_object::flag_40000(Ptr) -> bool),
+        entry!(0x0093_05a0, mobile_object::flag_2000000(Ptr) -> bool),
+        entry!(0x0093_05d0, mobile_object::flag_4000000(Ptr) -> bool),
+        entry!(0x0093_0600, mobile_object::set_float_558(Ptr, f32)),
+        entry!(0x0093_0620, mobile_object::copy_float_530(Ptr)),
+        entry!(0x0093_06b0, mobile_object::state_is_5(Ptr) -> bool),
+        entry!(0x0093_06d0, mobile_object::char_controller(Ptr) -> u32),
+        entry!(0x0093_0c50, mobile_object::word_18_set(Ptr) -> bool),
+        entry!(0x0093_14d0, mobile_object::set_float_ac(Ptr, f32)),
+        entry!(0x0093_14f0, mobile_object::set_byte_97(Ptr, u8)),
+        entry!(0x0093_1510, mobile_object::set_byte_96(Ptr, u8)),
+        entry!(0x0093_1530, mobile_object::set_flag_400000(Ptr, u8)),
+        entry!(0x0093_1560, mobile_object::set_float_55c(Ptr, f32)),
+        entry!(0x0093_1580, mobile_object::word_at_434(Ptr) -> u32),
+        entry!(0x0093_15a0, mobile_object::set_byte_241(Ptr, u8)),
+        entry!(0x0093_1850, mobile_object::current_process_type(Ptr) -> i32),
+        entry!(0x0093_3840, mobile_object::in_dialogue_with_player(Ptr) -> bool),
+        entry!(0x0088_6cb0, movement_step::step(Ptr, f32, u32)),
+        entry!(0x0088_6b30, movement_step::bip_step(Ptr, u32) -> bool),
+        entry!(0x0088_6c80, movement_step::set_flag_1000(Ptr, u8)),
+        entry!(0x0088_79d0, movement_step::set_flag_40000(Ptr, u8)),
+        entry!(0x0088_7a10, movement_step::handle_target(Ptr) -> u32),
+        entry!(0x0088_7a80, movement_step::set_motor(Ptr, u8)),
+        entry!(0x0088_7ac0, movement_step::set_target_float(Ptr, f32)),
+        entry!(0x0088_7af0, movement_step::set_proxy_value(Ptr, u32)),
+        entry!(0x0088_7b20, movement_step::set_value_40(Ptr, u32)),
+        entry!(0x0088_7b40, movement_step::set_proxy_byte(Ptr, u8)),
+        entry!(0x0088_7b70, movement_step::set_byte_5c(Ptr, u8)),
+        entry!(0x008b_a600, actor_step::pending_actions(Ptr)),
+        entry!(0x008b_a3e0, actor_step::back_pack_test(Ptr) -> u8),
+        entry!(0x008b_a410, actor_step::power_armor_test(Ptr) -> u8),
+        entry!(0x008d_96b0, actor_step::clear_post_animation_actions(Ptr)),
+        entry!(0x008d_8cf0, actor_step::automatic_fire(Ptr) -> u8),
+        entry!(0x008d_8d10, actor_step::set_automatic_fire(Ptr, u8)),
+        entry!(0x008d_83c0, actor_step::automatic_shot_delay(Ptr) -> f32),
+        entry!(0x008d_82d0, actor_step::back_pack_worn(Ptr) -> u8),
+        entry!(0x008d_8290, actor_step::power_armor_worn(Ptr) -> u8),
+        entry!(0x008d_87e0, actor_step::update_flags(Ptr) -> u8),
+        entry!(0x008d_87a0, actor_step::clear_update_flags(Ptr)),
+        entry!(0x008d_94f0, actor_step::light_level_timer(Ptr) -> f32),
+        entry!(0x008d_9510, actor_step::set_light_level_timer(Ptr, f32)),
+        entry!(0x008d_94d0, actor_step::set_light_level(Ptr, f32)),
+        entry!(0x0050_2430, actor_step::fire_node(Ptr) -> u32),
+        entry!(0x008d_82f0, actor_step::set_fire_node(Ptr, u32)),
+        entry!(0x0092_3000, actor_step::member_at_d4(u32) -> u32),
+        entry!(0x0097_8400, actor_step::byte_at_18(Ptr) -> u8),
+        entry!(0x008f_f080, actor_step::fading_out(Ptr) -> bool),
+        entry!(0x008f_69e0, actor_step::update_3d_model(Ptr, Ptr)),
+        entry!(0x0093_6ef0, actor_step::within_notice_limit(u32) -> bool),
+        entry!(0x0093_6fb0, actor_step::notice_flag(u32) -> bool),
+        entry!(0x0093_6f50, actor_step::notice_target(u32, u8)),
+        entry!(0x0090_3f90, actor_step::check_expired_detection_event(Ptr)),
+        entry!(0x0092_2b80, actor_step::calculate_light_value(Ptr, u32, u8)),
+        entry!(0x0092_3020, actor_step::update_reparent_weapon(Ptr, u32)),
+        entry!(0x009b_b080, actor_step::flash_update(Ptr, f32, Ptr)),
+        entry!(0x009b_b240, actor_step::flash_position_3d(Ptr, Ptr)),
+        entry!(0x009b_b690, actor_step::flash_fire(Ptr)),
+        entry!(0x0097_8890, actor_step::update_flashes(Ptr, f32)),
+        entry!(0x008b_e0a0, actor_step::actor_fire_node(Ptr) -> u32),
+        entry!(0x008f_ec10, actor_step::fade_update(Ptr, u32) -> bool),
+        entry!(0x009a_d5f0, actor_step::without_cell(Ptr) -> bool),
+        entry!(0x009b_17a0, actor_step::explosion_step(Ptr, u32)),
+        entry!(0x008c_7bc0, actor_update::second_flag() -> u8),
+        entry!(0x0071_3d90, actor_update::enabled_flag() -> u8),
+        entry!(0x0045_37b0, actor_update::current_object() -> u32),
+        entry!(0x0071_3d80, actor_update::thread_table() -> u32),
+        entry!(0x008c_7a30, actor_update::thread_stage(Ptr, i32) -> u32),
+        entry!(0x008c_7aa0, actor_update::thread_is_special() -> bool),
+        entry!(0x008a_ced0, actor_update::process_flag(Ptr, u32) -> bool),
+        entry!(0x0089_3500, actor_update::fatigue(Ptr) -> f64),
+        entry!(0x008a_5170, actor_update::flag_bit_0(Ptr) -> bool),
+        entry!(0x008b_3bd0, actor_update::is_pathing(Ptr) -> bool),
+        entry!(0x008a_1710, actor_update::current_weapon(Ptr) -> u32),
+        entry!(0x008d_9610, actor_update::fade_state(Ptr) -> u32),
+        entry!(0x008d_7e00, actor_update::set_low_process_flag(Ptr, u8, u8)),
+        entry!(0x008d_7ee0, actor_update::set_is_aggressor(Ptr, u8)),
+        entry!(0x0095_0bb0, actor_update::player_3d(Ptr, u8) -> u32),
+        entry!(0x008c_4560, actor_update::process_byte_3d8(Ptr) -> u8),
+        entry!(0x0092_bf20, actor_update::clear_shooting_action(Ptr, u32)),
+        entry!(0x0088_5490, actor_update::cached_height(Ptr) -> f32),
+        entry!(0x0088_54b0, actor_update::set_cached_height(Ptr, f32)),
+        entry!(0x004d_6170, actor_update::form_array_at(Ptr, u32) -> u32),
+        entry!(0x008f_66e0, actor_update::remove_detection_actor(Ptr, u32, i32)),
+        entry!(0x0088_53a0, actor_update::height(Ptr) -> f32),
+        entry!(0x008b_2f90, actor_update::is_at_point(Ptr, Ptr, f32, bool, bool) -> bool),
+        entry!(0x008b_2010, actor_update::can_use_idle(Ptr, u32) -> bool),
+        entry!(0x008a_7870, actor_update::is_eating(Ptr) -> bool),
+        entry!(0x008d_afd0, actor_update::randomly_play_special_idles(Ptr, Ptr)),
+        entry!(0x008d_a670, actor_update::check_for_new_package(Ptr, Ptr, u8) -> bool),
+        entry!(0x0088_b510, actor_update::restore_health(Ptr, f32)),
+        entry!(0x0088_b5a0, actor_update::restore_fatigue(Ptr, f32)),
+        entry!(0x0088_b660, actor_update::restore_action_points(Ptr, f32)),
+        entry!(0x008c_3c40, actor_update::update_magic(Ptr, bool, bool)),
+        entry!(0x008b_3230, actor_update::timed_update(Ptr, f32)),
     ]
 }

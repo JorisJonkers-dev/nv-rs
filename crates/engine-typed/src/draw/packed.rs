@@ -260,9 +260,6 @@ const REPORT: u32 = 0x00a2_9680;
 const LOCK_FAILED_MESSAGE: u32 = 0x010e_ddd0;
 /// Whether the device is Direct3D 9Ex (`0126f0d0`, a byte).
 const DIRECT3D_IS_EX: u32 = 0x0126_f0d0;
-/// `IDirect3DIndexBuffer9::Lock` (slot 11) and `Unlock` (slot 12).
-const INDEX_BUFFER_LOCK: u32 = 0x2c;
-const INDEX_BUFFER_UNLOCK: u32 = 0x30;
 /// The renderer's camera right and up vectors in model space, which the points draw writes
 /// (+0x64c, +0x658) from the camera's (+0x634, +0x640).
 const QUAD_RIGHT: u32 = 0x64c;
@@ -367,16 +364,12 @@ pub fn draw_points(e: &mut Engine, this: Ptr, geometry: Ptr) {
                 }
             }
             e.mem.set_u32(f + 0x1c, 0);
-            let locked = e
-                .vcall(
-                    index_buffer,
-                    INDEX_BUFFER_LOCK,
-                    &args![0u32, count * 12, f + 0x1c, 0u32],
-                )
-                .u32() as i32;
+            let locked =
+                engine_core::native_draw::lock(e, index_buffer, 0u32, count * 12, f + 0x1c, 0u32)
+                    .u32() as i32;
             if locked < 0 {
                 e.call(REPORT, &args![LOCK_FAILED_MESSAGE]);
-                e.vcall(index_buffer, INDEX_BUFFER_UNLOCK, &args![]);
+                engine_core::native_draw::unlock(e, index_buffer);
                 own::release(e, index_buffer);
                 return;
             }
@@ -393,7 +386,7 @@ pub fn draw_points(e: &mut Engine, this: Ptr, geometry: Ptr) {
                 }
                 point += 1;
             }
-            e.vcall(index_buffer, INDEX_BUFFER_UNLOCK, &args![]);
+            engine_core::native_draw::unlock(e, index_buffer);
             index_buffer
         };
         if index_buffer == 0 {
@@ -561,14 +554,20 @@ fn made_declaration(e: &mut Engine, this: Ptr, slot: u32, elements: &[VertexElem
             e.mem.set_u8(at + 7, *index);
             at += 8;
         }
-        (engine_core::real_threads::device_vcall(
-            e,
-            device,
-            DEVICE_CREATE_VERTEX_DECLARATION,
-            &args![array, slot],
-        )
-        .u32() as i32)
-            < 0
+        // With the native resources on (`NV_NATIVE_DRAW`, DESIGN F stage 4, PR 4.1): made for the
+        // renderer directly, the same answer.
+        let result =
+            match engine_core::native_draw::create_declaration(e, device, array.addr(), slot) {
+                Some(result) => result,
+                None => engine_core::real_threads::device_vcall(
+                    e,
+                    device,
+                    DEVICE_CREATE_VERTEX_DECLARATION,
+                    &args![array, slot],
+                )
+                .u32(),
+            };
+        (result as i32) < 0
     });
     if failed {
         e.mem.set_u32(slot, 0);

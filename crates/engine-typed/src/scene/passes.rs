@@ -239,17 +239,15 @@ pub fn get_controller(e: &mut Engine, this: Ptr, rtti: Ptr) -> Ptr {
 
 // Typed from 00a5d7c0
 /// `NiProperty::Update` (`thiscall(this, data)`): each controller's `Update` (+0x94) with the
-/// word, the particle system's update controller (`00c271c0`) directly when the slot holds it.
+/// word, the particles family's controllers (a system's update controller, an emitter controller, a
+/// modifier on/off controller) and the animation family's directly when the slot holds them.
 pub fn property_update(e: &mut Engine, this: Ptr, data: u32) {
     let mut controller = e.mem.u32(this.addr().wrapping_add(CONTROLLERS));
     while controller != 0 {
-        if slot_target(e, controller, SLOT_CONTROLLER_UPDATE) == 0x00c2_71c0 {
-            typed_call!(
-                crate::particles::FAMILY,
-                0x00c2_71c0,
-                crate::particles::system::update_ctlr(e, Ptr::new(controller), Ptr::new(data))
-            );
-        } else {
+        let update = slot_target(e, controller, SLOT_CONTROLLER_UPDATE);
+        if !crate::particles::emitter_ctlr::update_known(e, controller, update, data)
+            && !crate::animation::controllers::update_known(e, controller, update, data)
+        {
             e.vcall(controller, SLOT_CONTROLLER_UPDATE, &args![data]);
         }
         controller = e.mem.u32(controller.wrapping_add(CONTROLLER_NEXT));
@@ -264,6 +262,20 @@ fn keep_time(e: &mut Engine, node: u32, data: u32) {
     e.mem.set_u32(node + BILLBOARD_TIME, time);
 }
 
+/// The billboard node's `UpdateWorldBound` (+0xbc): its own (`00a7e630`, the culling family's)
+/// directly when the slot holds it, any other through the vtable.
+fn billboard_world_bound(e: &mut Engine, node: u32) {
+    if slot_target(e, node, SLOT_UPDATE_WORLD_BOUND) == 0x00a7_e630 {
+        typed_call!(
+            culling::FAMILY,
+            0x00a7_e630,
+            culling::billboard::update_world_bound(e, Ptr::new(node))
+        );
+    } else {
+        e.vcall(node, SLOT_UPDATE_WORLD_BOUND, &args![]);
+    }
+}
+
 // Typed from 00a7da80
 /// `NiBillboardNode::UpdateSelectedDownwardPass` (`thiscall(this, data, flags)`): the update's
 /// time kept at `+0xb0`, `NiNode::UpdateSelectedDownwardPass` (`00a5ded0`) with both words, then
@@ -276,7 +288,7 @@ pub fn billboard_update_selected(e: &mut Engine, this: Ptr<NiNode>, data: Ptr, u
         0x00a5_ded0,
         dispatch::scene::update_selected_downward(e, this, data.addr(), update_flags)
     );
-    e.vcall(t, SLOT_UPDATE_WORLD_BOUND, &args![]);
+    billboard_world_bound(e, t);
 }
 
 // Typed from 00a7dae0
@@ -298,7 +310,7 @@ pub fn billboard_update_downward(e: &mut Engine, this: Ptr<NiNode>, data: Ptr, u
         0x00a5_dd70,
         dispatch::scene::update_downward(e, this, d, update_flags)
     );
-    e.vcall(t, SLOT_UPDATE_WORLD_BOUND, &args![]);
+    billboard_world_bound(e, t);
 }
 
 // Typed from 00a7dab0
@@ -313,7 +325,7 @@ pub fn billboard_update_rigid(e: &mut Engine, this: Ptr<NiNode>, data: Ptr, upda
         0x00a5_e1f0,
         node_update_rigid(e, this, data.addr(), update_flags)
     );
-    e.vcall(t, SLOT_UPDATE_WORLD_BOUND, &args![]);
+    billboard_world_bound(e, t);
 }
 
 // Typed from 00b4ea20

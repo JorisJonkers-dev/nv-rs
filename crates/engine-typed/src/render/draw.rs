@@ -156,6 +156,15 @@ thread_local! {
         const { RefCell::new([Probe::empty(); PROBE_SLOTS]) };
 }
 
+/// The word at `table + offset`, a virtual's slot, read only for [`ProbeKey`]. The key is compared
+/// whole with a kept answer's and never with a function's address, so no slot answers the call in
+/// place here; typed_interface's in-place scan, which follows each vtable read to its comparisons,
+/// has nothing of this one to follow.
+#[inline(always)]
+fn key_word(e: &Engine, table: u32, offset: u32) -> u32 {
+    e.mem.u32(table.wrapping_add(offset))
+}
+
 // Typed from 00e72c20
 /// Unnamed in the engine map: `thiscall`, two words (a geometry and an object or 0). False when the
 /// geometry's data (+0xb8) has a word at +0x34; true when the chain +0xbc, +0xc, +0xc ends in an
@@ -192,14 +201,10 @@ pub fn is_skinned(e: &mut Engine, this: Ptr, geometry: Ptr, object: u32) -> bool
     // The virtuals are dispatched through these two pointers and their slots. Any of them can be
     // changed in place without touching the object's address, so they are part of the answer's key.
     let renderer_vtable = e.mem.u32(t);
-    let renderer_a0 = e.mem.u32(renderer_vtable.wrapping_add(0xa0));
+    let renderer_a0 = key_word(e, renderer_vtable, 0xa0);
     let (target_vtable, target_d4, target_bc) = if target != 0 {
         let vtable = e.mem.u32(target);
-        (
-            vtable,
-            e.mem.u32(vtable.wrapping_add(0xd4)),
-            e.mem.u32(vtable.wrapping_add(0xbc)),
-        )
+        (vtable, key_word(e, vtable, 0xd4), key_word(e, vtable, 0xbc))
     } else {
         (0, 0, 0)
     };
