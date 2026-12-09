@@ -250,6 +250,9 @@ pub struct Runner {
     prev_bits: [u32; 3],
     scan: Option<([u32; 3], u32)>,
     just_sent: bool,
+    /// The place was sent in this frame: the clock of the way there starts at the next step, not at the frame that
+    /// sent it, since sending can hold the main thread for long (a movie, a load) and that is not time on the way.
+    restart_clock: bool,
     /// The idle camera's setting is set.
     vanity_off: bool,
     /// The experience settings are set.
@@ -301,6 +304,7 @@ impl Runner {
             prev_bits: [0; 3],
             scan: None,
             just_sent: false,
+            restart_clock: false,
             tick: 0,
             hidden: 0,
             plugins_checked: false,
@@ -535,6 +539,7 @@ impl Runner {
                 match w.go_to(place) {
                     Ok(t) => {
                         self.just_sent = true;
+                        self.restart_clock = true;
                         self.target = t.pos;
                         self.place_frames = 0;
                         fork_log::info!(target: "scene", "scene: {} resolved to {:.1} {:.1} {:.1}, heading {:.1}, pitch {:.1}", place.name, t.pos[0], t.pos[1], t.pos[2], t.heading, t.pitch);
@@ -545,42 +550,33 @@ impl Runner {
                 }
             }
             Phase::Going { since } => {
-                if now - since > f64::from(self.request.timeout_s) {
-                    let at = w.player().map_or("no player cell".to_string(), |a| {
-                        format!("player at {:.0} {:.0} {:.0}", a.pos[0], a.pos[1], a.pos[2])
-                    });
-                    return Step::Failed(format!(
-                        "scene: place {} was not reached within {} s (screen {:?}, top menu {:#x}, {at}, wanted {:.0} {:.0} {:.0})",
-                        place.name,
-                        self.request.timeout_s,
-                        w.screen(),
-                        w.top_menu(),
-                        self.target[0],
-                        self.target[1],
-                        self.target[2]
-                    ));
-                }
-                if w.screen() != Screen::Play {
-                    return Step::Continue;
-                }
-                let Some(at) = w.player() else {
+                let since = if std::mem::take(&mut self.restart_clock) {
+                    self.phase = Phase::Going { since: now };
+                    now
+                } else {
+                    since
+                };
+                let arrived = self.arrived(w);
+                // Arriving wins over the clock: a player who stands at the place counts even in the step where the time
+                // is up, and a frame the screen shows a menu or a load in is only a frame not to decide in.
+                let Some(at) = arrived else {
+                    if now - since > f64::from(self.request.timeout_s) {
+                        let at = w.player().map_or("no player cell".to_string(), |a| {
+                            format!("player at {:.0} {:.0} {:.0}", a.pos[0], a.pos[1], a.pos[2])
+                        });
+                        return Step::Failed(format!(
+                            "scene: place {} was not reached within {} s (screen {:?}, top menu {:#x}, {at}, wanted {:.0} {:.0} {:.0})",
+                            place.name,
+                            self.request.timeout_s,
+                            w.screen(),
+                            w.top_menu(),
+                            self.target[0],
+                            self.target[1],
+                            self.target[2]
+                        ));
+                    }
                     return Step::Continue;
                 };
-                let interior = w.target_cell();
-                if interior != 0 {
-                    // An interior: arrived when the player's parent cell is the cell (its coordinates are not a grid).
-                    if w.player_cell() != interior {
-                        return Step::Continue;
-                    }
-                } else {
-                    let cell = (
-                        (at.pos[0] / 4096.0).floor() as i32,
-                        (at.pos[1] / 4096.0).floor() as i32,
-                    );
-                    if cell != fork_scene::cell_of(self.target) {
-                        return Step::Continue;
-                    }
-                }
                 if self.request.freeze.is_some() {
                     w.pin_sway_time();
                 }
@@ -912,6 +908,26 @@ impl Runner {
         Some(())
     }
 
+    /// Where the player stands when the place has been reached: on the play screen, in the place's cell.
+    #[allow(clippy::cast_possible_truncation)]
+    fn arrived(&self, w: &mut dyn World) -> Option<Standing> {
+        if w.screen() != Screen::Play {
+            return None;
+        }
+        let at = w.player()?;
+        let interior = w.target_cell();
+        if interior != 0 {
+            // An interior: arrived when the player's parent cell is the cell (its coordinates are not a grid).
+            (w.player_cell() == interior).then_some(at)
+        } else {
+            let cell = (
+                (at.pos[0] / 4096.0).floor() as i32,
+                (at.pos[1] / 4096.0).floor() as i32,
+            );
+            (cell == fork_scene::cell_of(self.target)).then_some(at)
+        }
+    }
+
     fn finish(&mut self, name: String, pos: [f64; 3], picture: Option<std::path::PathBuf>) -> Step {
         self.next += 1;
         self.phase = Phase::WaitMenu;
@@ -1234,13 +1250,46 @@ mod tests {
         send(&mut r, &mut w, 0.0);
         w.screen = Screen::Loading;
         assert_eq!(r.step(&mut w, 5.0), Step::Continue);
-        let Step::Failed(line) = r.step(&mut w, 11.0) else {
+        assert_eq!(r.step(&mut w, 14.0), Step::Continue);
+        let Step::Failed(line) = r.step(&mut w, 16.0) else {
             panic!("no failure")
         };
         assert!(
             line.contains("place a") && line.contains("10 s") && !line.contains('\n'),
             "{line}"
         );
+    }
+
+    /// Sending a place can hold the main thread for minutes (a movie plays, the world loads): the time of the way there
+    /// starts when the next frame comes, so a place the player is at is not failed for the time the send took.
+    #[test]
+    fn the_time_of_the_way_starts_after_the_send_that_held_the_thread() {
+        let mut r = Runner::new(request(10));
+        let mut w = fake(Screen::Menu);
+        send(&mut r, &mut w, 0.0);
+        w.screen = Screen::Play;
+        w.standing = Some(Standing {
+            pos: [100.0, 100.0, 5.0],
+        });
+        // The first frame after the send comes 300 s later.
+        assert_eq!(r.step(&mut w, 300.0), Step::Continue, "now settling");
+        assert!(matches!(r.step(&mut w, 301.0), Step::Reached { .. }));
+    }
+
+    /// A screen that reads as a menu while the player is already there is not an arrival, and only the time it lasts
+    /// fails the place; once the play screen is back, standing there counts even past the time.
+    #[test]
+    fn arriving_counts_in_the_step_the_time_is_up() {
+        let mut r = Runner::new(request(10));
+        let mut w = fake(Screen::Menu);
+        send(&mut r, &mut w, 0.0);
+        w.screen = Screen::Menu;
+        w.standing = Some(Standing {
+            pos: [100.0, 100.0, 5.0],
+        });
+        assert_eq!(r.step(&mut w, 1.0), Step::Continue);
+        w.screen = Screen::Play;
+        assert_eq!(r.step(&mut w, 12.0), Step::Continue, "now settling");
     }
 
     #[test]
@@ -1689,7 +1738,7 @@ mod tests {
         for t in 1..4 {
             r.step(&mut w, f64::from(t));
         }
-        let Step::Failed(line) = r.step(&mut w, 11.0) else {
+        let Step::Failed(line) = r.step(&mut w, 12.0) else {
             panic!("no failure")
         };
         assert!(
