@@ -7150,6 +7150,7 @@ fn ssl_copy_new() {
             e.mem.set_u32(other + 0xb4, max);
             vec![this, other]
         })
+        .goes_by_address(&[0x009a_7c40])
         .run()
         .assert_same();
     }
@@ -7169,6 +7170,7 @@ fn ssl_copy_to() {
                 safe_straight_line(e, 0),
             ]
         })
+        .goes_by_address(&[0x009a_7c40])
         .run()
         .assert_same();
 }
@@ -17920,6 +17922,7 @@ const NATIVES_BY_ADDRESS: &[u32] = &[
     0x0049_f1c0,
     0x0049_f1f0,
     0x004b_0460,
+    0x009a_7c40,
 ];
 
 /// The scalar deleting destructor runs the array's destructor body, then frees only with bit 0.
