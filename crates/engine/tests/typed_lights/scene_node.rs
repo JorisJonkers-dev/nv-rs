@@ -18,8 +18,8 @@
 //! compound frustum's and `NiNode`'s destructors, the free and the deleting destructor slot.
 
 use super::{
-    block, log, logged, object, ret, ret_f, set_logged_answer, stand_ins, words, EXE_BODIES, HALF,
-    LOG, MINUS_ONE, ONE, OTHER_RTTI, THIRD, TWO, VT_FN, VT_SLOTS,
+    block, data_and_slots, log, logged, object, ret, ret_f, set_logged_answer, words, EXE_BODIES,
+    HALF, LOG, MINUS_ONE, ONE, OTHER_RTTI, THIRD, TWO, VT_FN, VT_SLOTS,
 };
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input};
@@ -43,7 +43,17 @@ const COMPARE: u32 = 0x00ff_3000;
 /// them): the queues' lock, the counted list's add, the shadow drop, the light's constructor,
 /// `SetLight`, shadow flag and `RemoveTriGeom`, the object update, the cast, the culling process's
 /// frustum, the light's luminance at a point and depth map draw, and the shader accumulator.
-const CROSS: [u32; 13] = [
+const CROSS: [u32; 21] = [
+    // The lights family's light update, cull, property walk, word compare and list removals, and the
+    // shader family's shadow maps (batch 5).
+    0x00b5_d300,
+    0x00b9_ef30,
+    0x00b7_0490,
+    0x00b5_a980,
+    0x00b9_efa0,
+    0x00b9_fcc0,
+    0x00b6_d4c0,
+    0x00b6_d3f0,
     0x0040_fbf0,
     0x00a5_a310,
     0x00b5_c3c0,
@@ -157,7 +167,7 @@ fn compare(e: &mut Engine, a: &[u32]) -> Ret {
 
 /// The data and stand-ins every test here uses.
 fn world(e: &mut Engine) {
-    stand_ins(e);
+    data_and_slots(e);
     e.mem.set_u32(RENDERER, 0x0abc_0000);
     words(e, POINT_RTTI, &[0, LIGHT_RTTI]);
     words(e, RADIUS_FREE_RTTI, &[0, LIGHT_RTTI]);
@@ -1298,6 +1308,15 @@ fn luminance(e: &mut Engine, a: &[u32]) -> Ret {
     ret_f(f64::from(f32::from_bits(e.mem.u32(a[0] + 0x1f0))))
 }
 
+/// `MTRenderFrustumDepthMap`'s stand-in: logs the frame's pass it runs in (port-added: the shadow
+/// maps' pass, `engine_core::native_draw::pass_now`; 1 + its number, 0 for none), then its words as
+/// [`logged`] does.
+fn depth_map<const TAG: u32>(e: &mut Engine, a: &[u32]) -> Ret {
+    let pass = engine_core::native_draw::pass_now().map_or(0, |p| p.index() as u32 + 1);
+    log(e, TAG | 0x2_0000, pass);
+    logged::<TAG>(e, a)
+}
+
 /// The passes' stand-ins and data (part of [`world`]).
 fn passes_stand_ins(e: &mut Engine) {
     // The sun colour, the zero point, the renderer's map word.
@@ -1325,7 +1344,7 @@ fn passes_stand_ins(e: &mut Engine) {
     e.register(0x00b5_a980, compare_words);
     e.register(0x00b9_bc50, luminance);
     e.register(0x00bd_8290, this_logged::<0x58>);
-    e.register(0x00b9_f780, logged::<0x59>);
+    e.register(0x00b9_f780, depth_map::<0x59>);
     e.register(0x00ba_3130, logged::<0x5a>);
     e.register(0x00b4_f2f0, logged::<0x5b>);
     e.register(0x00b6_da10, logged::<0x5c>);
@@ -2053,7 +2072,14 @@ fn pointer_list_remove_fenced_lights() {
 /// their translations; their own tests run the typed ones): the accumulator's set-up slot, the
 /// light's frustum test, `NiNode::OnVisible`, `NiAVObject::Cull`, the shared add, the portal graph's
 /// always-rendered objects, the shader accumulator and `memset`.
-const VISIBLE_CROSS: [u32; 9] = [
+const VISIBLE_CROSS: [u32; 16] = [
+    0x00c4_7980,
+    0x00c4_7a70,
+    0x00c4_8800,
+    0x00c4_7ae0,
+    0x00c4_9700,
+    0x00b9_efa0,
+    0x00b9_fcc0,
     0x00c4_f360,
     0x00b9_e970,
     0x00a5_dbe0,
@@ -2108,7 +2134,14 @@ fn visible_world(e: &mut Engine, held: u32) {
         (0x005b_f7b0, logged::<0x54>),
         (0x00c4_7660, logged::<0x55>),
         (0x00c4_7770, logged::<0x56>),
-        (0x00b5_ba80, logged::<0x57>),
+        // The shared compound frustum (`00b5ba80`, this family's) runs; the culling family's frustum
+        // functions it calls stand in.
+        (0x00c4_7980, logged::<0x57>),
+        (0x00c4_7a70, logged::<0x60>),
+        (0x00c4_8800, logged::<0x61>),
+        (0x00c4_7ae0, logged::<0x62>),
+        (0x00c4_9700, logged::<0x63>),
+        (0x00c4_9850, logged::<0x64>),
         (0x00aa_42e0, logged::<0x58>),
         (0x00aa_5610, logged::<0x59>),
         (0x00b4_f5c0, logged::<0x5a>),
@@ -2297,3 +2330,6 @@ fn scene_node_on_visible() {
         .run()
         .assert_same();
 }
+
+#[path = "light_list.rs"]
+mod light_list;

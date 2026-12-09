@@ -1,22 +1,33 @@
-//! `ProcessLists` (its Xbox PDB source unit): the passes AI thread 1 makes over the high-process
-//! (level 0) actors each frame: the level-0 update (`0096bcd0`: each actor's own update, a
+//! `ProcessLists` (its Xbox PDB source unit): the passes over the high-process (level 0) actors
+//! each frame. AI thread 1: the level-0 update (`0096bcd0`: each actor's own update, a
 //! character's package check when it is due, the rest while the player sleeps and the followers
-//! kept or let go), the animation step (`0096cca0`), `Actor::Update` for the actors to process
-//! (`0096c7c0`) and a visitor over one level (`0096bbc0`).
+//! kept or let go, then the excess dead, `00977130`), the animation step (`0096cca0`), the
+//! slot-0x350 pass and its task (`0096cda0`, `0096cf60`), the ragdoll pass, `Actor::Update` for
+//! the actors to process (`0096c7c0`), the magic pass and a visitor over one level (`0096bbc0`).
+//! AI thread 2: the movement pass (`0096db30`) and the player's detection pass (`0096c330`).
+//! Main: the temporary change list and its followers, the player's followers check and the
+//! actors close to the player's insert, sort and rebuild.
 //!
 //! Each walks the process array with its level's start and end (the process family's), the
 //! element store (the dispatch family's) and the leaf tests directly; the actors' and processes'
-//! own slots stay virtual, and the heavy callees (the profiling scope, the package and health
-//! calls, the temporary change list) stay by address. The one getter bodies are done in place: the
-//! process level (`00931850`), the extra data list (`005d43c0`, +0x44), the parent cell
-//! (`008d6f30`, +0x40), the package's procedure (`0041ca90`), the list's empty test (`008256d0`)
-//! and the frame time (`0084d030`).
+//! own slots stay virtual unless they hold a known body (the character test, slot 0x100, and the
+//! excess dead's two process slots are answered in place), and the heavy callees (the profiling
+//! scope, the package and health calls, the temporary change list) stay by address. The one
+//! getter bodies are done in place: the process level (`00931850`), the extra data list
+//! (`005d43c0`, +0x44), the parent cell (`008d6f30`, +0x40), the package's procedure
+//! (`0041ca90`), the list's empty test (`008256d0`) and the frame time (`0084d030`).
 //!
-//! **Floats:** one subtraction (the hour less 1.0, both exact floats, rounded to a float: the same
-//! on either thread's precision); the rest are moved.
+//! **Floats:** the hour less 1.0 (both exact floats, rounded to a float), the detection spread
+//! (an integer count times the frame time, exact in a double, then stored as a float) and the
+//! excess dead's timer less the time (one subtraction, stored as a float): each the same on either
+//! thread's precision. The movement pass's time above level 0 is double maths stored as a float:
+//! the AI threads' 53-bit result; no caller of the exe reaches it (`008c7bd0`, `008c7f50` and
+//! `FastTravel` pass level 0). The rest are moved, compared, or loaded with `FLD` (which quiets a
+//! signalling NaN).
 
 use super::low_process::{delete_list, list_empty, new_list, process_level};
-use super::middle_low_process::{check_for_new_package, procedure};
+use super::middle_low_process::{check_for_new_package, procedure, procedure_index_running};
+use super::{mobile_object, movement, movement_step, FAMILY};
 use crate::{dispatch, extra_data, process};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
@@ -43,13 +54,9 @@ const EXTRA_LIST: u32 = 0x44;
 const PARENT_CELL: u32 = 0x40;
 const PROCESS_ME: u32 = 0xbc;
 const FOLLOWER_LIST: u32 = 0xc;
-/// By address: `PlayerCharacter::IsSleepingorResting`
-/// (`0094df60`), `Actor::RestoreHealth` and `RestoreFatigue` (`0088b510`, `0088b5a0`),
-/// `Actor::GetPackageSetAsPcurrent` (`00881510`), `Calendar::GetHour` (`00867da0`), the cell's
-/// test (`00450ff0`) and the lists' add (`00905820`, the item) and push (`005ae3d0`, its address).
-const PLAYER_SLEEPING_OR_RESTING: u32 = 0x0094_df60;
-const RESTORE_HEALTH: u32 = 0x0088_b510;
-const RESTORE_FATIGUE: u32 = 0x0088_b5a0;
+/// By address: `Actor::GetPackageSetAsPcurrent` (`00881510`), `Calendar::GetHour` (`00867da0`),
+/// the cell's test (`00450ff0`) and the lists' add (`00905820`, the item) and push (`005ae3d0`, its
+/// address).
 const PACKAGE_SET_AS_CURRENT: u32 = 0x0088_1510;
 const GET_HOUR: u32 = 0x0086_7da0;
 const CELL_TEST: u32 = 0x0045_0ff0;
@@ -58,6 +65,10 @@ const LIST_PUSH: u32 = 0x005a_e3d0;
 /// Actor slots: `IsActor` (+0x100), the 3D node (+0x1d0), the update with the time (+0x25c), the
 /// animation step (+0x268) and `Actor::Update` (+0x2f8); the process's package check (+0x24).
 const SLOT_IS_ACTOR: u32 = 0x100;
+/// The two bodies slot 0x100 holds: `Actor`'s (`008d0360`, true) and the references' (`0047c850`,
+/// false).
+const IS_ACTOR_TRUE: u32 = 0x008d_0360;
+const IS_ACTOR_FALSE: u32 = 0x0047_c850;
 const SLOT_GET_NODE: u32 = 0x1d0;
 const SLOT_UPDATE: u32 = 0x25c;
 const SLOT_ANIMATION_STEP: u32 = 0x268;
@@ -85,7 +96,6 @@ const SLOT_350_TASK: u32 = 0x0096_cf60;
 const RAGDOLL_CONTROLLER: u32 = 0xac;
 const RAGDOLL_TEST: u32 = 0x0055_2490;
 const NODE_TEST: u32 = 0x0055_2470;
-const IN_DIALOGUE_WITH_PLAYER: u32 = 0x0093_3840;
 const RAGDOLL_UPDATE: u32 = 0x0088_8970;
 const SKIP_FADE_IN: u32 = 0x008f_f030;
 /// The player's followers: `Actor::EndInterruptPackage` (`00881680`) and the float the kept ones
@@ -134,29 +144,28 @@ const DESIRED_LEVEL: u32 = 0x0093_34b0;
 const FRAME_COUNT: u32 = 0x0052_4c90;
 const NODE_LIMIT: u32 = 0x0103_0ff0;
 const NODE_TEST_LIMIT: u32 = 0x00b4_e030;
-/// More actor slots: `SetNeedToChangeProcess` (+0xd8), +0x160, the walk's +0x220 and +0x224
-/// (objects that are not actors), +0x22c, the check's +0x2b0, +0x2b4 (a float) and +0x2b8, the
-/// move (+0x348), +0x350 and +0x434; the process's +0x70 (accepts a detection), +0x22c, +0x280,
-/// +0x360, +0x5f8 and +0x5fc.
+/// More actor slots: `SetNeedToChangeProcess` (+0xd8), +0x160, the walk's +0x220 (and +0x224,
+/// `mobile_object::slot_224`; objects that are not actors), +0x22c, the check's +0x2b0, +0x2b4 (a
+/// float) and +0x2b8, the move (+0x348), +0x350 and +0x434; the process's +0x70 (accepts a
+/// detection), +0x22c, +0x280, +0x360, +0x5f8 and +0x5fc.
 const SLOT_CHANGE_PROCESS: u32 = 0xd8;
 const SLOT_160: u32 = 0x160;
 const SLOT_220: u32 = 0x220;
-const SLOT_224: u32 = 0x224;
 const SLOT_22C: u32 = 0x22c;
 const SLOT_2B0: u32 = 0x2b0;
 const SLOT_2B4: u32 = 0x2b4;
 const SLOT_2B8: u32 = 0x2b8;
 const SLOT_MOVE: u32 = 0x348;
+/// The actors' movement step (`00886cb0`, slot 0x348 of `Character` and `Creature`).
+const MOVEMENT_STEP: u32 = 0x0088_6cb0;
 const SLOT_350: u32 = 0x350;
 const SLOT_434: u32 = 0x434;
 const SLOT_ACCEPTS: u32 = 0x70;
-const SLOT_280: u32 = 0x280;
 const SLOT_360: u32 = 0x360;
 const SLOT_5F8: u32 = 0x5f8;
 const SLOT_5FC: u32 = 0x5fc;
 /// The magic pass's `Actor::UpdateMagic` (`008c3c40`); the temporary change list's leader
 /// (`00881650`), `Actor::AddFollower` (`008bc790`) and the process's package (+0x27c) and +0xc8.
-const UPDATE_MAGIC: u32 = 0x008c_3c40;
 const LEADER: u32 = 0x0088_1650;
 const ADD_FOLLOWER: u32 = 0x008b_c790;
 const SLOT_PACKAGE: u32 = 0x27c;
@@ -193,8 +202,14 @@ fn process_of(e: &mut Engine, actor: u32) -> u32 {
     typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, actor))
 }
 
+/// Whether an object is a character (its slot 0x100): in place when the slot holds `Actor`'s
+/// `008d0360` (`MOV AL, 1`) or a reference's `0047c850` (`XOR AL, AL`), through the slot otherwise.
 fn is_actor(e: &mut Engine, object: u32) -> bool {
-    e.vcall(object, SLOT_IS_ACTOR, &[]).bool()
+    match crate::slot_target(e, object, SLOT_IS_ACTOR) {
+        IS_ACTOR_TRUE => true,
+        IS_ACTOR_FALSE => false,
+        _ => e.vcall(object, SLOT_IS_ACTOR, &[]).bool(),
+    }
 }
 
 /// A double stored as the float the exe stores (`FSTP dword`).
@@ -340,11 +355,19 @@ fn level_0_actor(e: &mut Engine, this: Ptr, actor: u32, time: f32) {
     }
     if character {
         let player = e.mem.u32(PLAYER);
-        if e.call(PLAYER_SLEEPING_OR_RESTING, &args![player]).bool() {
-            let amount = x87_quiet_bits(e.mem.u32(REST_AMOUNT));
-            e.call(RESTORE_HEALTH, &args![actor, amount]);
-            let amount = x87_quiet_bits(e.mem.u32(REST_AMOUNT));
-            e.call(RESTORE_FATIGUE, &args![actor, amount]);
+        if movement::sleeping(e, player) {
+            let amount = f32::from_bits(x87_quiet_bits(e.mem.u32(REST_AMOUNT)));
+            typed_call!(
+                FAMILY,
+                0x0088_b510,
+                super::actor_update::restore_health(e, Ptr::new(actor), amount)
+            );
+            let amount = f32::from_bits(x87_quiet_bits(e.mem.u32(REST_AMOUNT)));
+            typed_call!(
+                FAMILY,
+                0x0088_b5a0,
+                super::actor_update::restore_fatigue(e, Ptr::new(actor), amount)
+            );
         }
     }
     if !checked {
@@ -430,16 +453,20 @@ fn level_0_followers(e: &mut Engine, actor: u32) {
     }
 }
 
-/// Whether an actor's animation and movement passes take it: a 3D node (slot 0x1d0, asked after
-/// its parent cell is read), neither form flag 0x20 nor 0x800, a parent cell that passes
-/// `00450ff0` and `bProcessMe` set.
+/// Whether the slot-0x350 pass (`0096cda0`) takes an actor: a 3D node (slot 0x1d0), neither form
+/// flag 0x20 nor 0x800, then a parent cell (+0x40, read after the node and the flags, as
+/// `0096cda0` reads it: once here where the exe reads it for the test and again for `00450ff0`,
+/// which nothing between writes) that passes `00450ff0`, and `bProcessMe` set.
 fn processable(e: &mut Engine, actor: u32) -> bool {
-    let cell = e.mem.u32(actor.wrapping_add(PARENT_CELL));
     let node = e.vcall(actor, SLOT_GET_NODE, &[]).u32();
-    node != 0
-        && !typed_call!(leaf::FAMILY, 0x0044_0d80, leaf::form_flag_20(e, actor))
-        && !typed_call!(leaf::FAMILY, 0x0044_0da0, leaf::form_flag_800(e, actor))
-        && cell != 0
+    if node == 0
+        || typed_call!(leaf::FAMILY, 0x0044_0d80, leaf::form_flag_20(e, actor))
+        || typed_call!(leaf::FAMILY, 0x0044_0da0, leaf::form_flag_800(e, actor))
+    {
+        return false;
+    }
+    let cell = e.mem.u32(actor.wrapping_add(PARENT_CELL));
+    cell != 0
         && e.call(CELL_TEST, &args![cell]).bool()
         && e.mem.u8(actor.wrapping_add(PROCESS_ME)) != 0
 }
@@ -516,7 +543,11 @@ pub fn ragdoll_pass(e: &mut Engine, this: Ptr) {
             let handled = node != 0 && ragdoll_ok && {
                 let node = e.vcall(actor, SLOT_GET_NODE, &[]).u32();
                 !e.call(NODE_TEST, &args![node]).bool()
-                    && !e.call(IN_DIALOGUE_WITH_PLAYER, &args![actor]).bool()
+                    && !typed_call!(
+                        FAMILY,
+                        0x0093_3840,
+                        mobile_object::in_dialogue_with_player(e, Ptr::new(actor))
+                    )
             };
             if handled {
                 e.call(RAGDOLL_UPDATE, &args![actor, 1u32]);
@@ -649,7 +680,8 @@ pub fn movement_pass(e: &mut Engine, _this: Ptr, time: f32, flag: u8, level: u32
                     let milliseconds = e.call(MILLISECONDS, &args![FRAME_TIMER]).u32();
                     let now = f64::from(milliseconds)
                         / f64::from_bits(e.mem.u64(MILLISECONDS_PER_SECOND));
-                    let process = process_of(e, object);
+                    // `008d8520` in place here and below: the actor's word at +0x68.
+                    let process = e.mem.u32(object.wrapping_add(0x68));
                     let last = typed_call!(
                         process::FAMILY,
                         0x007d_f1f0,
@@ -657,12 +689,24 @@ pub fn movement_pass(e: &mut Engine, _this: Ptr, time: f32, flag: u8, level: u32
                     );
                     time = stored(now - f64::from(last));
                 }
-                e.vcall(object, SLOT_MOVE, &args![time, flag]);
+                // `FLD`/`FSTP` of the time onto the stack (0096dc11): a signalling NaN quieted.
+                // The actors' own step (`00886cb0`) as a typed call when the slot holds it.
+                let quiet = f32::from_bits(x87_quiet_bits(time.to_bits()));
+                if crate::slot_target(e, object, SLOT_MOVE) == MOVEMENT_STEP {
+                    typed_call!(
+                        FAMILY,
+                        0x0088_6cb0,
+                        movement_step::step(e, Ptr::new(object), quiet, u32::from(flag))
+                    );
+                } else {
+                    e.vcall(object, SLOT_MOVE, &args![quiet, flag]);
+                }
                 if level == 0 {
-                    let process = process_of(e, object);
+                    let process = e.mem.u32(object.wrapping_add(0x68));
                     e.call(PROCESS_MOVE, &args![process, object]);
                 }
-            } else if e.vcall(object, SLOT_224, &[]).bool() {
+            } else if mobile_object::slot_224(e, object) {
+                // Slot 0x224 in place for its known bodies (`008d0360`, `005725b0`), as `Move` does.
                 e.call(MOVE_224, &args![object, 0.0f32]);
             } else if e.vcall(object, SLOT_220, &[]).bool() {
                 e.call(MOVE_220, &args![object, 0.0f32]);
@@ -857,7 +901,7 @@ pub fn add_to_temp_change_list(e: &mut Engine, this: Ptr, actor: u32) {
         || typed_call!(leaf::FAMILY, 0x0044_0d80, leaf::form_flag_20(e, actor))
         || {
             let player = e.mem.u32(PLAYER);
-            e.call(PLAYER_SLEEPING_OR_RESTING, &args![player]).bool()
+            movement::sleeping(e, player)
         };
     if change {
         push(e);
@@ -881,7 +925,7 @@ pub fn package_check_due(e: &mut Engine, this: Ptr) -> bool {
     if object != 0 {
         let goes_on = matches!(procedure(e, object), 5 | 6) && {
             let process = process_of(e, actor);
-            e.vcall(process, SLOT_280, &[]).u32() != 0
+            procedure_index_running(e, process) != 0
         };
         if !goes_on {
             return false;
@@ -925,7 +969,11 @@ pub fn update_magic(e: &mut Engine, this: Ptr) {
     while index < level_end(e, this, 0) {
         let actor = object_at(e, this, index);
         if actor != 0 && is_actor(e, actor) {
-            e.call(UPDATE_MAGIC, &args![actor, 0u32, 0u32]);
+            typed_call!(
+                FAMILY,
+                0x008c_3c40,
+                super::actor_update::update_magic(e, Ptr::new(actor), false, false)
+            );
         }
         index = index.wrapping_add(1);
     }
@@ -986,6 +1034,9 @@ const LIST_CLEAR: u32 = 0x0047_0470;
 const LIST_DESTRUCT: u32 = 0x0046_ffb0;
 const SLOT_610: u32 = 0x610;
 const SLOT_4B0: u32 = 0x4b0;
+/// The bodies `HighProcess` holds in those two slots.
+const DEAD_TIME: u32 = 0x008d_8f90;
+const SLOT_610_BODY: u32 = 0x008d_9610;
 
 // Typed from 00977130
 /// The excess dead (`thiscall(lists, time)`, `RET 4`; the level-0 update's end): the timer at
@@ -1035,7 +1086,8 @@ pub fn remove_excess_dead(e: &mut Engine, this: Ptr, time: f32) {
             .call(SETTING_ADDRESS, &args![DEAD_TIMER_SETTINGS[pick]])
             .u32();
         let reload = e.mem.u32(reload);
-        e.mem.set_u32(timer_at, reload);
+        // `FLD`/`FSTP` twice (0097733b, 00977354): a signalling NaN quieted.
+        e.mem.set_u32(timer_at, x87_quiet_bits(reload));
         let minimum_collected = e.mem.u32(COLLECTED_SETTINGS[pick].wrapping_add(4));
         let minimum_seen = e.mem.u32(SEEN_SETTINGS[pick].wrapping_add(4));
         if collected >= minimum_collected && seen >= minimum_seen {
@@ -1059,12 +1111,12 @@ pub fn remove_excess_dead(e: &mut Engine, this: Ptr, time: f32) {
                     if actor != 0 {
                         let better = best == 0 || {
                             let process = process_of(e, actor);
-                            best_value > e.vcall(process, SLOT_4B0, &[]).f32()
+                            best_value > dead_time(e, process)
                         };
                         if better {
                             best = actor;
                             let process = process_of(e, actor);
-                            best_value = e.vcall(process, SLOT_4B0, &[]).f32();
+                            best_value = dead_time(e, process);
                         }
                     }
                     node = e.mem.u32(node.wrapping_add(4));
@@ -1080,6 +1132,26 @@ pub fn remove_excess_dead(e: &mut Engine, this: Ptr, time: f32) {
     });
 }
 
+/// The process's slot 0x4b0 (a float): `HighProcess`' `008d8f90` in place (`FLD` of its float at
+/// +0x330) when the slot holds it.
+fn dead_time(e: &mut Engine, process: u32) -> f32 {
+    if crate::slot_target(e, process, SLOT_4B0) == DEAD_TIME {
+        f32::from_bits(x87_quiet_bits(e.mem.u32(process.wrapping_add(0x330))))
+    } else {
+        e.vcall(process, SLOT_4B0, &[]).f32()
+    }
+}
+
+/// The process's slot 0x610: `HighProcess`' `008d9610` in place (its word at +0x3e8) when the slot
+/// holds it.
+fn slot_610(e: &mut Engine, process: u32) -> u32 {
+    if crate::slot_target(e, process, SLOT_610) == SLOT_610_BODY {
+        e.mem.u32(process.wrapping_add(0x3e8))
+    } else {
+        e.vcall(process, SLOT_610, &[]).u32()
+    }
+}
+
 /// Whether [`remove_excess_dead`] collects a character it has seen.
 fn excess_dead(e: &mut Engine, actor: u32) -> bool {
     if e.mem.u32(actor.wrapping_add(0x108)) != 2 {
@@ -1088,11 +1160,11 @@ fn excess_dead(e: &mut Engine, actor: u32) -> bool {
     let process = process_of(e, actor);
     let collect = process != 0
         && e.mem.u32(process.wrapping_add(0x28)) == 0
-        && e.vcall(process, SLOT_610, &[]).u32() == 0
+        && slot_610(e, process) == 0
         && !e.vcall(actor, SLOT_160, &[]).bool()
         && !e.call(DEATH_TEST, &args![actor]).bool()
         && !e.call(IS_DEAD, &args![actor, 0u32]).bool()
-        && e.vcall(process, SLOT_4B0, &[]).f32() < 0.0;
+        && dead_time(e, process) < 0.0;
     collect
         && match e.call(ACTOR_LIST, &args![actor]).u32() {
             0 => true,
@@ -1113,7 +1185,6 @@ const CLOSE_COUNT: u32 = 0x150;
 const CLOSE_LOCK: u32 = 0x10300;
 const CLOSE_CAPACITY: i32 = 50;
 const CLOSE_CAP_SETTING: u32 = 0x011c_de2c;
-const CHARACTER_CONTROLLER: u32 = 0x0093_06d0;
 const CONTROLLER_DISTANCE: u32 = 0x008a_3b50;
 const DISTANCE_COMPARE: u32 = 0x0097_0ee0;
 const MEMMOVE: u32 = 0x0086_61e0;
@@ -1153,7 +1224,11 @@ fn close_cap(e: &Engine) -> i32 {
 
 /// An actor's distance key: its character controller's distance, none without a controller.
 fn distance_key(e: &mut Engine, actor: u32) -> Option<f32> {
-    match e.call(CHARACTER_CONTROLLER, &args![actor]).u32() {
+    match typed_call!(
+        FAMILY,
+        0x0093_06d0,
+        mobile_object::char_controller(e, Ptr::new(actor))
+    ) {
         0 => None,
         controller => Some(e.call(CONTROLLER_DISTANCE, &args![controller]).f32()),
     }

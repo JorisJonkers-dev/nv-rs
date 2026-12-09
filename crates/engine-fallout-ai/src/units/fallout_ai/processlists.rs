@@ -4799,7 +4799,7 @@ pub fn fn_00974cb0(e: &mut Engine, this: Ptr<ProcessLists>, worldspace: u32) -> 
     for_each_effect_of_type(e, list, EFFECT_TYPE_011DC804, |e, effect| {
         if effect_worldspace(e, effect) == worldspace {
             let value = e.call(0x0062_1b00, &args![effect]).f32();
-            if value < best_value && fn_00974d90(e, Ptr::new(effect)) == 0 {
+            if value < best_value && e.call(0x0097_4d90, &args![effect]).u8() == 0 {
                 best = effect;
                 best_value = e.call(0x0062_1b00, &args![effect]).f32();
             }
@@ -4830,7 +4830,7 @@ pub fn processlists_find_and_cleanup_weapon_shader_hit_effect(
     let mut found = 0u32;
     for_each_effect_of_type(e, list, EFFECT_TYPE_011DC804, |e, effect| {
         if effect_worldspace(e, effect) == worldspace
-            && fn_00974d90(e, Ptr::new(effect)) != 0
+            && e.call(0x0097_4d90, &args![effect]).u8() != 0
             && !e.call(0x0054_3c30, &args![effect]).bool()
         {
             if typed_call!(leaf::FAMILY, 0x0067_1d10, leaf::word_at_30(e, effect)) == shader
@@ -6391,6 +6391,9 @@ pub fn fn_009781a0(e: &mut Engine, this: Ptr<ProcessLists>) {
 /// argument: the value pushed before it is the second argument of the call
 /// after it, as in the code.
 pub fn fn_009781d0(e: &mut Engine, this: Ptr<ProcessLists>, delta: f32) {
+    // Each call takes the frame time through `FLD`/`FSTP` (slot 0x34c 00978314, `009b17a0` 0097839f,
+    // `00978890` 009783b3): a signalling NaN goes quieted.
+    let delta = x87_quiet(delta);
     let array = mob_process_array(this);
     let mut index = 0u32;
     while index < array_tail(e, array, 0) {
@@ -6659,6 +6662,8 @@ pub fn fn_00978890(e: &mut Engine, this: Ptr<ProcessLists>, delta: f32) {
         if item != 0 {
             remove = e.call(MUZZLE_FLASH_FLAG, &args![item]).u8() == 0;
             let reference = e.call(MUZZLE_FLASH_REFERENCE, &args![item]).u32();
+            // `FLD`/`FSTP` of the frame time (00978917): a signalling NaN goes quieted.
+            let delta = x87_quiet_bits(delta.to_bits());
             e.call(MUZZLE_FLASH_UPDATE, &args![item, delta, reference]);
             if remove {
                 list_remove_value(e, list, item);
@@ -13893,6 +13898,14 @@ mod tests {
             calls(&e, slot(0x170)).last().unwrap(),
             &vec![process, player]
         );
+        // The frame time goes on through `FLD`/`FSTP`: a signalling NaN arrives quieted.
+        e.call_log = Some(vec![]);
+        e.call(0x0097_81d0, &args![lists, 0x7f80_0001u32]);
+        assert_eq!(calls(&e, slot(0x34c)), vec![vec![actor, 0x7fc0_0001, 1]]);
+        assert_eq!(
+            calls(&e, 0x0097_8890),
+            vec![vec![lists.addr(), 0x7fc0_0001]]
+        );
     }
 
     // --- 00978400 .. 00978ea0 -------------------------------------------------
@@ -14140,6 +14153,19 @@ mod tests {
         assert_eq!(
             calls(&e, MUZZLE_FLASH_DELETE),
             vec![vec![f[0], 1], vec![f[2], 1]]
+        );
+    }
+
+    /// `MuzzleFlash::Update` gets the frame time through `FLD`/`FSTP` (00978917): quieted.
+    #[test]
+    fn update_muzzle_flashes_quiets_the_frame_time() {
+        let mut e = fixture();
+        let (lists, f) = flash_world(&mut e);
+        e.call_log = Some(vec![]);
+        e.call(0x0097_8890, &args![lists, 0x7f80_0001u32]);
+        assert_eq!(
+            calls(&e, MUZZLE_FLASH_UPDATE)[0],
+            vec![f[0], 0x7fc0_0001, 5]
         );
     }
 

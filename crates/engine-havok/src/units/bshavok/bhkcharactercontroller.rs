@@ -1291,7 +1291,8 @@ pub fn fn_00c6d6b0(e: &mut Engine, this: Ptr<Ctl>, point: Ptr, reference: u32) {
     let b = load4(e, base);
     let d: [f32; 3] = std::array::from_fn(|lane| (p[lane] as f64 - b[lane] as f64) as f32);
     let [dx, dy, dz] = d.map(|v| v as f64);
-    let sum = (dz * dz + (dx * dx + dy * dy)) as f32;
+    // The x87 steps at the running thread's precision (the exe stores only the sum).
+    let sum = x87_add(x87_mul(dz, dz), x87_add(x87_mul(dx, dx), x87_mul(dy, dy))) as f32;
     let root = e.call(X87_SQRT, &args![sum as f64]).f32();
     let rest = (root as f64 - e.mem.f32(base + 0xc) as f64) as f32;
     let distance = if rest > 0.0 { rest } else { 0.0 };
@@ -1445,7 +1446,7 @@ pub fn fn_00c6d900(e: &mut Engine, object: u32) -> u32 {
         return 0;
     }
     e.with_stack(8, |e, out| {
-        hkp_world_object_get_property(e, Ptr::new(object), out, PROPERTY_KEY, 0);
+        e.call(0x00c6_d840, &args![object, out, PROPERTY_KEY, 0u32]);
         let target = e.mem.u32(out.addr());
         e.mem.u32(target.wrapping_add(0xc0))
     })
@@ -1630,7 +1631,7 @@ pub fn bhk_character_controller_find_bs_reference(e: &mut Engine, key: u32, obje
         return 0;
     }
     e.with_stack(8, |e, out| {
-        hkp_world_object_get_property(e, Ptr::new(object), out, key, 0);
+        e.call(0x00c6_d840, &args![object, out, key, 0u32]);
         e.mem.u32(out.addr())
     })
 }
@@ -2775,7 +2776,7 @@ pub fn bhk_character_controller_check_inside_of_object(e: &mut Engine, this: Ptr
     };
     let quarter: f64 = e.global(QUARTER);
     let step = (e.get(this, Ctl::fActorHeight) as f64 * quarter) as f32;
-    let radius = bhk_character_controller_get_radius(e, this) as f64;
+    let radius = e.call(0x00c6_e280, &args![this]).f32() as f64;
     let thirty_two: f64 = e.global(THIRTY_TWO);
     let lift = (radius + e.global::<f32>(INVERSE_SCALE) as f64 * thirty_two) as f32;
     let zero: f32 = e.global(FLOAT_ZERO);
