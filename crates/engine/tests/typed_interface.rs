@@ -20,6 +20,17 @@ use engine_typed::interface;
 mod arena;
 use arena::{Arg, InArena};
 
+/// The forms, game update and scene families' functions these tests reach through `typed_call!`:
+/// their own tests run them, so here they go by address.
+const NATIVES_BY_ADDRESS: &[u32] = &[
+    0x0045_6540,
+    0x0045_6610,
+    0x0045_6a20,
+    0x0046_ffb0,
+    0x0047_02f0,
+    0x0047_0470,
+];
+
 /// Every address the native code calls by address (and the translations call): a logging stand-in
 /// in each test's world.
 const CALLEES: &[u32] = &[
@@ -110,6 +121,7 @@ const CALLEES: &[u32] = &[
     0x0045_c670,
     0x0045_cec0,
     0x0046_9880,
+    0x0046_f310,
     0x0046_ffb0,
     0x0047_02f0,
     0x0047_0470,
@@ -233,6 +245,7 @@ const CALLEES: &[u32] = &[
     0x0061_01b0,
     0x0061_66e0,
     0x0061_6710,
+    0x0061_b440,
     0x0062_86d0,
     0x0063_c8a0,
     0x0063_f7b0,
@@ -350,7 +363,6 @@ const CALLEES: &[u32] = &[
     0x0073_acb0,
     0x0073_ad50,
     0x0073_b7e0,
-    0x0074_0f30,
     0x0075_3230,
     0x0075_3420,
     0x0075_4690,
@@ -589,13 +601,16 @@ const CALLEES: &[u32] = &[
     0x00c4_f2d0,
     0x00c5_cf30,
     0x00ec_17c0,
+    0x00ec_408c,
     0x00ec_43fb,
+    0x00ec_7b08,
     0x00ec_5fce,
     0x00ec_623a,
     0x00ec_62c0,
     0x00ec_68e4,
     0x00ec_7750,
     0x00ec_782f,
+    0x00ec_bc5b,
     0x00ee_6dc2,
     0x00fd_f044,
     0x00fd_f054,
@@ -717,6 +732,15 @@ const CALLEES: &[u32] = &[
     0x0095_0030,
     0x00ec_7d40,
     0x00ec_bc5b,
+    0x00fd_f094,
+    0x00fd_f184,
+    0x00fd_f1d0,
+    0x0084_6c90,
+    0x0084_6d20,
+    0x0085_3130,
+    0x00aa_15a0,
+    0x00aa_1750,
+    0x00aa_8610,
 ];
 
 #[test]
@@ -927,6 +951,7 @@ fn interface_isolate_menu_elements_diff() {
         interface::interface_cpp::interface_isolate_menu_elements(u8, u8)
     ))
     .in_arena(&[Arg::Byte, Arg::Byte], CALLEES, &[0x0070_2990])
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -1657,6 +1682,8 @@ fn interface_update_actor_value_diff() {
 fn interface_create_container_menu_diff() {
     Diff::new(engine_core::entry!(0x0070_4ed0, interface::interface_cpp::interface_create_container_menu(u32, u32) -> u32))
         .in_arena(&[Arg::Word, Arg::Word], CALLEES, &[])
+        // `TESObjectREFR::GetOwner`, the cell references' (their test runs it).
+        .goes_by_address(&[0x0056_7790])
         .run()
         .assert_same();
 }
@@ -2988,6 +3015,7 @@ fn interface_release_model_file_diff() {
 fn interface_load_model_file_diff() {
     Diff::new(engine_core::entry!(0x0070_7660, interface::interface_cpp_p2::interface_load_model_file(u32, u32) -> u32))
         .in_arena(&[Arg::Word, Arg::Word], CALLEES, &[])
+        .goes_by_address(NATIVES_BY_ADDRESS)
         .run()
         .assert_same();
 }
@@ -3240,6 +3268,7 @@ fn interface_handle_queued_menu_open_diff() {
             0x0070_9860,
             0x0070_6130,
             0x0070_5ec0,
+            0x0075_5260,
         ],
         QUEUED,
         put_queued,
@@ -3429,7 +3458,7 @@ fn fn_00709b10_diff() {
         0x0070_9b10,
         interface::interface_cpp_p2::fn_00709b10()
     ))
-    .in_arena(&[], CALLEES, &[])
+    .in_arena_without(&[], CALLEES, &[], &[0x0070_9ac0])
     .run()
     .assert_same();
 }
@@ -3451,7 +3480,7 @@ fn fn_00709b30_diff() {
         0x0070_9b30,
         interface::interface_cpp_p2::fn_00709b30()
     ))
-    .in_arena(&[], CALLEES, &[])
+    .in_arena_without(&[], CALLEES, &[], &[0x0070_9ac0])
     .run()
     .assert_same();
 }
@@ -3649,6 +3678,7 @@ fn fn_0071f570_diff() {
         interface::menu_manager::fn_0071f570(Ptr)
     ))
     .in_arena(&[Arg::Ptr], CALLEES, &[])
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -3668,6 +3698,7 @@ fn fn_0071f600_diff() {
         interface::menu_manager::fn_0071f600(Ptr)
     ))
     .in_status_effects(&[Arg::Ptr], &[0x0071_f9f0, 0x0071_f570])
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -3686,6 +3717,7 @@ fn stats_menu_get_class_diff() {
 fn stats_menu_named_effects_list_scalar_deleting_destructor_diff() {
     Diff::new(engine_core::entry!(0x0071_f670, interface::menu_manager::stats_menu_named_effects_list_scalar_deleting_destructor(Ptr, u32) -> Ptr))
     .in_arena(&[Arg::Ptr, Arg::Word], CALLEES, &[0x0071_f570])
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -3694,6 +3726,7 @@ fn stats_menu_named_effects_list_scalar_deleting_destructor_diff() {
 fn stats_menu_status_effect_list_scalar_deleting_destructor_diff() {
     Diff::new(engine_core::entry!(0x0071_f6a0, interface::menu_manager::stats_menu_status_effect_list_scalar_deleting_destructor(Ptr, u32) -> Ptr))
     .in_status_effects(&[Arg::Ptr, Arg::Word], &[0x0071_f600, 0x0071_f9f0, 0x0071_f570])
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -3702,6 +3735,7 @@ fn stats_menu_status_effect_list_scalar_deleting_destructor_diff() {
 fn stats_menu_scalar_deleting_destructor_diff() {
     Diff::new(engine_core::entry!(0x0071_f6d0, interface::menu_manager::stats_menu_scalar_deleting_destructor(Ptr, u32) -> Ptr))
     .in_status_effects(&[Arg::Ptr, Arg::Word], &[0x0071_f700, 0x0071_f9f0, 0x0071_f570, 0x0071_f8c0, 0x0071_f900, 0x0071_f930, 0x0071_f600, 0x0072_11e0, 0x0072_1990, 0x0072_2140, 0x0072_28f0, 0x0072_30e0])
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -3728,6 +3762,7 @@ fn fn_0071f700_diff() {
             0x0072_30e0,
         ],
     )
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -3739,6 +3774,7 @@ fn fn_0071f8c0_diff() {
         interface::menu_manager::fn_0071f8c0()
     ))
     .in_arena(&[], CALLEES, &[0x0071_f900, 0x0071_f930])
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -3749,6 +3785,7 @@ fn fn_0071f900_diff() {
         engine_core::entry!(0x0071_f900, interface::menu_manager::fn_0071f900(Ptr, u32) -> Ptr),
     )
     .in_arena(&[Arg::Ptr, Arg::Word], CALLEES, &[0x0071_f930])
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -3760,6 +3797,7 @@ fn fn_0071f930_diff() {
         interface::menu_manager::fn_0071f930(Ptr)
     ))
     .in_arena(&[Arg::Ptr], CALLEES, &[])
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -3770,6 +3808,7 @@ fn fn_0071f9c0_diff() {
         engine_core::entry!(0x0071_f9c0, interface::menu_manager::fn_0071f9c0(Ptr, u32) -> Ptr),
     )
     .in_arena(&[Arg::Ptr, Arg::Word], CALLEES, &[0x0071_f9f0, 0x0071_f570])
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -3781,6 +3820,7 @@ fn fn_0071f9f0_diff() {
         interface::menu_manager::fn_0071f9f0(Ptr)
     ))
     .in_arena(&[Arg::Ptr], CALLEES, &[0x0071_f570])
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -4190,6 +4230,7 @@ fn fn_00721150_diff() {
         put_list_box,
     )
     .max_cases(28)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -4213,6 +4254,7 @@ fn list_box_actor_value_remove_all_diff() {
     ))
     .in_arena_and(&[Arg::Ptr], CALLEES, &[], &LIST_BOX_VARIANTS, put_list_box)
     .max_cases(28)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -4277,6 +4319,7 @@ fn fn_00721920_diff() {
         put_list_box,
     )
     .max_cases(28)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -4289,6 +4332,7 @@ fn list_box_perk_rank_data_remove_all_diff() {
     ))
     .in_arena_and(&[Arg::Ptr], CALLEES, &[], &LIST_BOX_VARIANTS, put_list_box)
     .max_cases(28)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -4353,6 +4397,7 @@ fn fn_007220d0_diff() {
         put_list_box,
     )
     .max_cases(28)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -4365,6 +4410,7 @@ fn list_box_misc_stat_id_remove_all_diff() {
     ))
     .in_arena_and(&[Arg::Ptr], CALLEES, &[], &LIST_BOX_VARIANTS, put_list_box)
     .max_cases(28)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -4429,6 +4475,7 @@ fn fn_00722880_diff() {
         put_list_box,
     )
     .max_cases(28)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -4441,6 +4488,7 @@ fn list_box_status_effect_remove_all_diff() {
     ))
     .in_arena_and(&[Arg::Ptr], CALLEES, &[], &LIST_BOX_VARIANTS, put_list_box)
     .max_cases(28)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -4505,6 +4553,7 @@ fn fn_00723070_diff() {
         put_list_box,
     )
     .max_cases(28)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -4517,6 +4566,7 @@ fn list_box_tes_reputation_remove_all_diff() {
     ))
     .in_arena_and(&[Arg::Ptr], CALLEES, &[], &LIST_BOX_VARIANTS, put_list_box)
     .max_cases(28)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -4581,6 +4631,7 @@ fn fn_00723820_diff() {
         put_list_box,
     )
     .max_cases(28)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -4593,6 +4644,7 @@ fn list_box_unsigned_int_remove_all_diff() {
     ))
     .in_arena_and(&[Arg::Ptr], CALLEES, &[], &LIST_BOX_VARIANTS, put_list_box)
     .max_cases(28)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -4743,6 +4795,7 @@ fn list_box_actor_value_scalar_deleting_destructor_diff() {
     Diff::new(engine_core::entry!(0x0072_4090, interface::menu_manager_p2::list_box_actor_value_scalar_deleting_destructor(Ptr, u32) -> Ptr))
     .in_arena_and(&[Arg::Ptr, Arg::Byte], CALLEES, &[0x0072_1150, 0x0072_11e0], &LIST_BOX_VARIANTS, put_list_box)
     .max_cases(42)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -4762,6 +4815,7 @@ fn list_box_perk_rank_data_scalar_deleting_destructor_diff() {
     Diff::new(engine_core::entry!(0x0072_40e0, interface::menu_manager_p2::list_box_perk_rank_data_scalar_deleting_destructor(Ptr, u32) -> Ptr))
     .in_arena_and(&[Arg::Ptr, Arg::Byte], CALLEES, &[0x0072_1920, 0x0072_1990], &LIST_BOX_VARIANTS, put_list_box)
     .max_cases(42)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -4771,6 +4825,7 @@ fn list_box_misc_stat_id_scalar_deleting_destructor_diff() {
     Diff::new(engine_core::entry!(0x0072_4110, interface::menu_manager_p2::list_box_misc_stat_id_scalar_deleting_destructor(Ptr, u32) -> Ptr))
     .in_arena_and(&[Arg::Ptr, Arg::Byte], CALLEES, &[0x0072_20d0, 0x0072_2140], &LIST_BOX_VARIANTS, put_list_box)
     .max_cases(42)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -4780,6 +4835,7 @@ fn list_box_status_effect_scalar_deleting_destructor_diff() {
     Diff::new(engine_core::entry!(0x0072_4140, interface::menu_manager_p2::list_box_status_effect_scalar_deleting_destructor(Ptr, u32) -> Ptr))
     .in_arena_and(&[Arg::Ptr, Arg::Byte], CALLEES, &[0x0072_2880, 0x0072_28f0], &LIST_BOX_VARIANTS, put_list_box)
     .max_cases(42)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -4789,6 +4845,7 @@ fn list_box_tes_reputation_scalar_deleting_destructor_diff() {
     Diff::new(engine_core::entry!(0x0072_4170, interface::menu_manager_p2::list_box_tes_reputation_scalar_deleting_destructor(Ptr, u32) -> Ptr))
     .in_arena_and(&[Arg::Ptr, Arg::Byte], CALLEES, &[0x0072_3070, 0x0072_30e0], &LIST_BOX_VARIANTS, put_list_box)
     .max_cases(42)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -4798,6 +4855,7 @@ fn list_box_unsigned_int_scalar_deleting_destructor_diff() {
     Diff::new(engine_core::entry!(0x0072_41a0, interface::menu_manager_p2::list_box_unsigned_int_scalar_deleting_destructor(Ptr, u32) -> Ptr))
     .in_arena_and(&[Arg::Ptr, Arg::Byte], CALLEES, &[0x0072_3820, 0x0072_3890], &LIST_BOX_VARIANTS, put_list_box)
     .max_cases(42)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -5636,17 +5694,13 @@ const KNOWN_TO_GO_BY_ADDRESS: &[(&str, u32)] = &[
     ("interface", 0x0073_04b0),
     ("interface", 0x0073_08e0),
     ("interface", 0x0073_0950),
-    // script-005's `005a5e70` (an objective's shown check) is overridden by JohnnyGuitar, a
-    // built-in: the family goes by address while it runs.
     ("scripts", 0x005a_5e70),
-    // main's `008706b0` (the menu frame) is overridden by JIP LN and nv-rs' smooth physics
-    // drawing fix, both built in: the family goes by address while one runs.
-    ("main", 0x0087_06b0),
-    // havok-005: `00c65a80` (the collision object's transform) is overridden by nv-rs' smooth
-    // physics drawing and `00d53a80` (the constraint chain's copy) by the fixes preset's guard,
-    // both built in: the family goes by address while one runs.
     ("havok", 0x00c6_5a80),
     ("havok", 0x00d5_3a80),
+    ("main", 0x0086_ba60),
+    ("main", 0x0086_bae0),
+    ("main", 0x0086_c600),
+    ("main", 0x0087_06b0),
 ];
 
 /// A wrap an extender registers over a member of a family (its WRAPS rows, the game patches'
@@ -5984,6 +6038,10 @@ const SLOT_WORDS_NOT_COMPARED: &[(&str, &str)] = &[
     ("process/bones.rs", "slot_target(e, object, SLOT_DOWNWARD),"),
     (
         "crt/string.rs",
+        "let locator = e.mem.u32(vtable.wrapping_sub(4));",
+    ),
+    (
+        "crt/rtti.rs",
         "let locator = e.mem.u32(vtable.wrapping_sub(4));",
     ),
     ("culling/probe.rs", "target,"),
@@ -6720,8 +6778,8 @@ fn no_slot_answer_or_in_place_callee_is_wrapped_or_patched() {
         (
             0x0093_e860,
             "`PlayerCharacter::Update`, a game update member answered in `game_update/frame.rs`; its \
-             typed body keeps `e.site` at JIP LN's three sites in it (00940998, 00943279, 009438f6), \
-             the only extender sites in 0093e860..0094421d",
+             typed body keeps `e.site` at JIP LN's three sites in it (00940998, 00943279, 009438f6) \
+             and JohnnyGuitar's (00943748), the only extender sites in 0093e860..0094421d",
         ),
     ];
     // Compared, not answered: `process/bones.rs` sorts the interpolators by it for the off-by-default
@@ -7074,15 +7132,28 @@ fn no_member_of_a_family_on_by_default_holds_a_seam() {
     const KEPT: &[(u32, &str)] = &[
         (0x009b_7e14, "ai"),
         (0x009b_ad76, "ai"),
+        // The seams inside members the run converted: each typed body keeps its `e.site`.
+        (0x00850398, "save"),
+        (0x0072fe3e, "interface"),
+        (0x0072ff20, "interface"),
+        (0x0072d661, "interface"),
+        (0x0072d8b4, "interface"),
+        (0x0072f33d, "interface"),
+        (0x0073005c, "interface"),
+        (0x00454576, "cell_refs"),
+        (0x00452737, "cell_refs"),
+        (0x0083d413, "interface"),
+        (0x00870244, "main"),
+        (0x008702a9, "main"),
         (0x006b_10a3, "pathing"),
         (0x0063_4b30, "sky"),
         (0x0040_f9d7, "cell_refs"),
         (0x0045_234e, "cell_refs"),
-        // cell-024: `TES::UpdateCurrentGridCell` keeps JIP MiniMap's small-grid seam and the
-        // exterior switch keeps JIP LN's G90 seam.
-        (0x0045_2737, "cell_refs"),
-        (0x0045_4576, "cell_refs"),
+        (0x0054_e2a4, "cell_refs"),
+        (0x0054_e421, "cell_refs"),
+        (0x0054_e4e1, "cell_refs"),
         (0x00c6_5b5b, "collision"),
+        (0x00c5_244a, "culling"),
         (0x00a0_968c, "dispatch"),
         (0x006f_6df1, "distant_terrain"),
         (0x00a7_d6e2, "geometry"),
@@ -7090,6 +7161,7 @@ fn no_member_of_a_family_on_by_default_holds_a_seam() {
         (0x0086_fe75, "game_update"),
         (0x0094_0998, "game_update"),
         (0x0094_3279, "game_update"),
+        (0x0094_3748, "game_update"),
         (0x0094_38f6, "game_update"),
         (0x0096_4675, "game_update"),
         (0x0041_1978, "extra_data"),
@@ -7132,20 +7204,10 @@ fn no_member_of_a_family_on_by_default_holds_a_seam() {
         (0x0079_d330, "interface"),
         (0x00a7_d7c3, "nimain"),
         (0x007e_0c1f, "interface"),
-        // interface-003: the barter menu keeps JIP LN's G56 title seam before the first fill
-        // (0072d661), its O9 quantity short keys (0072d8b4) and G82 entry name (0072f33d), the
-        // script extender's OnSell seams at the bought and sold counts (0072fe3e, 0072ff20) and
-        // JIP's G64 vendor caps seam (0073005c).
-        (0x0072_d661, "interface"),
-        (0x0072_d8b4, "interface"),
-        (0x0072_f33d, "interface"),
-        (0x0072_fe3e, "interface"),
-        (0x0072_ff20, "interface"),
-        (0x0073_005c, "interface"),
-        (0x0085_0398, "save"),
         (0x0040_6720, "magic"),
         (0x0040_686d, "magic"),
         (0x0040_69d4, "magic"),
+        (0x0082_36fd, "magic"),
         (0x00b5_cd2a, "scene_node"),
         (0x0059_3fbc, "scripts"),
         (0x0059_49d4, "scripts"),
@@ -7514,6 +7576,7 @@ fn item_list_box_remove_item_group_diff() {
         interface::item_list_box::list_box_remove_item_group(Ptr, u32)
     ))
     .in_item_list(&[Arg::Ptr, Arg::Byte], 48)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -7539,6 +7602,7 @@ fn item_list_box_remove_item_diff() {
         interface::item_list_box::list_box_remove_item(Ptr, Ptr) -> bool
     ))
     .in_item_list(&[Arg::Ptr, Arg::ListTile], 56)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -7594,6 +7658,7 @@ fn item_list_box_fn_0071aaa0_diff() {
         interface::item_list_box::fn_0071aaa0(Ptr, u32, u32) -> bool
     ))
     .in_item_list(&[Arg::Ptr, Arg::ListNode, Arg::ListNode], 64)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -8208,6 +8273,7 @@ fn stats_menu_fn_00406de0_diff() {
         interface::stats_menu::fn_00406de0(Ptr)
     ))
     .in_stats(&[Arg::Ptr])
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -8605,6 +8671,7 @@ fn stats_menu_fn_007e07f0_diff() {
         interface::stats_menu::fn_007e07f0(Ptr)
     ))
     .in_status_effects(&[Arg::Ptr], &[0x0071_f9f0, 0x0071_f570])
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -8627,6 +8694,7 @@ fn stats_menu_fn_007e09b0_diff() {
         interface::stats_menu::fn_007e09b0(Ptr)
     ))
     .in_arena(&[Arg::Ptr], CALLEES, &[])
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -9811,6 +9879,7 @@ fn map_menu_fn_007a1d60_diff() {
         interface::map_menu::fn_007a1d60(Ptr)
     ))
     .in_list_box(&[Arg::Ptr], 28)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -9830,6 +9899,7 @@ fn map_menu_list_box_tes_quest_remove_all_diff() {
         interface::map_menu::list_box_tes_quest_remove_all(Ptr)
     ))
     .in_list_box(&[Arg::Ptr], 28)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -9876,6 +9946,7 @@ fn map_menu_list_box_tes_quest_get_highlight_target_diff() {
 fn map_menu_fn_007a6130_diff() {
     Diff::new(engine_core::entry!(0x007a_6130, interface::map_menu::fn_007a6130(Ptr, u32) -> Ptr))
         .in_list_box(&[Arg::Ptr, Arg::Byte], 42)
+        .goes_by_address(NATIVES_BY_ADDRESS)
         .run()
         .assert_same();
 }
@@ -9944,6 +10015,7 @@ fn map_menu_fn_007a28c0_diff() {
         interface::map_menu::fn_007a28c0(Ptr)
     ))
     .in_list_box(&[Arg::Ptr], 28)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -9963,6 +10035,7 @@ fn map_menu_list_box_bgs_note_remove_all_diff() {
         interface::map_menu::list_box_bgs_note_remove_all(Ptr)
     ))
     .in_list_box(&[Arg::Ptr], 28)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -10009,6 +10082,7 @@ fn map_menu_list_box_bgs_note_get_highlight_target_diff() {
 fn map_menu_fn_007a6160_diff() {
     Diff::new(engine_core::entry!(0x007a_6160, interface::map_menu::fn_007a6160(Ptr, u32) -> Ptr))
         .in_list_box(&[Arg::Ptr, Arg::Byte], 42)
+        .goes_by_address(NATIVES_BY_ADDRESS)
         .run()
         .assert_same();
 }
@@ -10096,6 +10170,7 @@ fn map_menu_fn_007a37b0_diff() {
         interface::map_menu::fn_007a37b0(Ptr)
     ))
     .in_list_box(&[Arg::Ptr], 28)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -10115,6 +10190,7 @@ fn map_menu_list_box_tes_object_refr_remove_all_diff() {
         interface::map_menu::list_box_tes_object_refr_remove_all(Ptr)
     ))
     .in_list_box(&[Arg::Ptr], 28)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -10150,6 +10226,7 @@ fn map_menu_list_box_tes_object_refr_get_highlight_target_diff() {
 fn map_menu_fn_007a6190_diff() {
     Diff::new(engine_core::entry!(0x007a_6190, interface::map_menu::fn_007a6190(Ptr, u32) -> Ptr))
         .in_list_box(&[Arg::Ptr, Arg::Byte], 42)
+        .goes_by_address(NATIVES_BY_ADDRESS)
         .run()
         .assert_same();
 }
@@ -10237,6 +10314,7 @@ fn map_menu_fn_007a4470_diff() {
         interface::map_menu::fn_007a4470(Ptr)
     ))
     .in_list_box(&[Arg::Ptr], 28)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -10256,6 +10334,7 @@ fn map_menu_list_box_bgs_quest_objective_remove_all_diff() {
         interface::map_menu::list_box_bgs_quest_objective_remove_all(Ptr)
     ))
     .in_list_box(&[Arg::Ptr], 28)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -10302,6 +10381,7 @@ fn map_menu_list_box_bgs_quest_objective_get_highlight_target_diff() {
 fn map_menu_fn_007a61c0_diff() {
     Diff::new(engine_core::entry!(0x007a_61c0, interface::map_menu::fn_007a61c0(Ptr, u32) -> Ptr))
         .in_list_box(&[Arg::Ptr, Arg::Byte], 42)
+        .goes_by_address(NATIVES_BY_ADDRESS)
         .run()
         .assert_same();
 }
@@ -10389,6 +10469,7 @@ fn map_menu_fn_007a51c0_diff() {
         interface::map_menu::fn_007a51c0(Ptr)
     ))
     .in_list_box(&[Arg::Ptr], 28)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -10408,6 +10489,7 @@ fn map_menu_list_box_tes_challenge_remove_all_diff() {
         interface::map_menu::list_box_tes_challenge_remove_all(Ptr)
     ))
     .in_list_box(&[Arg::Ptr], 28)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -10454,6 +10536,7 @@ fn map_menu_list_box_tes_challenge_get_highlight_target_diff() {
 fn map_menu_fn_007a61f0_diff() {
     Diff::new(engine_core::entry!(0x007a_61f0, interface::map_menu::fn_007a61f0(Ptr, u32) -> Ptr))
         .in_list_box(&[Arg::Ptr, Arg::Byte], 42)
+        .goes_by_address(NATIVES_BY_ADDRESS)
         .run()
         .assert_same();
 }
@@ -11006,6 +11089,7 @@ fn map_menu_scalar_deleting_destructor_diff() {
         interface::map_menu_p2::map_menu_scalar_deleting_destructor(Ptr, u32) -> Ptr
     ))
     .in_map_menu(&[Arg::MapMenu, Arg::Byte], &[0], 600)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -11017,6 +11101,7 @@ fn map_menu_fn_00796a80_diff() {
         interface::map_menu_p2::fn_00796a80(Ptr)
     ))
     .in_map_menu(&[Arg::MapMenu], &[0], 600)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -11030,6 +11115,7 @@ fn map_menu_create_diff() {
         interface::map_menu_p2::map_menu_create() -> u32
     ))
     .in_map_menu(&[], &[0, 1, 2, 5, 6, 11, 12], 3000)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -11157,6 +11243,7 @@ fn map_menu_update_current_page_diff() {
     // Fork: the stats and map menus' kept translations (engine_typed::kept) reach the leaves.
     .family(&engine_core::typed::leaf::LEAVES)
     .in_map_menu(&[Arg::MapMenu], &MAP_VARIANTS, 4000)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -11359,6 +11446,7 @@ fn map_menu_update_radio_list_diff() {
         interface::map_menu_p2::map_menu_update_radio_list(Ptr)
     ))
     .in_map_menu(&[Arg::MapMenu], &[0, 1, 9], 2000)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -11471,6 +11559,7 @@ fn map_menu_clear_map_memory_diff() {
         interface::map_menu_p2::map_menu_clear_map_memory()
     ))
     .in_map_menu(&[], &[0, 2, 5], 400)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -11969,6 +12058,8 @@ fn map_menu_do_idle_diff() {
     ))
     .in_map_world(&[Arg::MapMenu], &[8, 9, 10, 0, 1, 3, 4, 6, 7], 12000)
     .max_cases(96)
+    .goes_by_address(NATIVES_BY_ADDRESS)
+    .goes_by_address(&[0x00aa_13e0])
     .run()
     .assert_same();
 }
@@ -12002,6 +12093,7 @@ fn map_menu_set_player_marker_callback_diff() {
         interface::map_menu_p3::map_menu_set_player_marker_callback()
     ))
     .in_map_world(&[], &[0, 1, 7], 3000)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -12013,6 +12105,7 @@ fn map_menu_fn_00798a00_diff() {
         interface::map_menu_p3::fn_00798a00()
     ))
     .in_map_world(&[], &[0, 1, 5], 200)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -12234,6 +12327,7 @@ fn map_menu_update_world_map_diff() {
         interface::map_menu_p3::map_menu_update_world_map(Ptr)
     ))
     .in_map_world(&[Arg::MapMenu], &[9, 1, 0, 10], 3000)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -12256,6 +12350,7 @@ fn map_menu_add_quest_markers_diff() {
         interface::map_menu_p3::map_menu_add_quest_markers(Ptr)
     ))
     .in_map_world(&[Arg::MapMenu], &[8, 9, 0, 1, 7], 3000)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -12278,6 +12373,7 @@ fn map_menu_create_player_marker_diff() {
         interface::map_menu_p3::map_menu_create_player_marker(Ptr)
     ))
     .in_map_world(&[Arg::MapMenu], &[9, 8, 0, 1, 7], 2000)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -12338,6 +12434,7 @@ fn map_menu_create_waypoint_path_diff() {
         3000,
     )
     .max_cases(48)
+    .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
     .assert_same();
 }
@@ -12350,6 +12447,8 @@ fn map_menu_fn_0079ffb0_diff() {
         interface::map_menu_p3::fn_0079ffb0(u8)
     ))
     .in_map_world(&[Arg::Byte], &[0, 7, 5], 6000)
+    .goes_by_address(NATIVES_BY_ADDRESS)
+    .goes_by_address(&[0x00aa_13e0])
     .run()
     .assert_same();
 }
@@ -15664,7 +15763,8 @@ fn menutopic_menu_topic_save_game_diff() {
         0x0083_fb10,
         interface::menutopic::menu_topic_save_game(Ptr<_>, u32)
     ))
-    .in_arena(&[Arg::Ptr, Arg::Word], CALLEES, &[])
+    .in_arena_and(&[Arg::Ptr, Arg::Word], CALLEES, &[], &[0], put_buffer)
+    .max_calls(2000)
     .run()
     .assert_same();
 }
@@ -15675,7 +15775,7 @@ fn menutopic_menu_topic_load_game_ov2_diff() {
         0x0083_fbe0,
         interface::menutopic::menu_topic_load_game_ov2(Ptr<_>, u32)
     ))
-    .in_arena(&[Arg::Ptr, Arg::Word], CALLEES, &[])
+    .in_arena_and(&[Arg::Ptr, Arg::Word], CALLEES, &[], &[0], put_buffer)
     .run()
     .assert_same();
 }
@@ -15691,6 +15791,32 @@ const ONE_RESPONSE: &[u32] = &[1];
 
 fn one_response(e: &mut Engine, _value: u32) {
     e.register(0x0086_4a60, |_, _| 1u32.into_ret());
+}
+
+/// Sets the load/save buffer at the first `Arg::Word` (object 5) to a buffer in the arena's pad page:
+/// `pBuffer` (+4), `iBufferSize` (+8) and `iBufferPosition` (+0xc), so the buffer functions read and
+/// write mapped memory instead of following the arena's random pointer. `value` varies the position.
+fn put_buffer(e: &mut Engine, value: u32) {
+    let buffer = arena::ARENA + 5 * arena::OBJECT;
+    let page = arena::ARENA + arena::OBJECTS * arena::OBJECT;
+    e.mem.set_u32(buffer + 4, page);
+    e.mem.set_u32(buffer + 8, 0x4000);
+    e.mem.set_u32(buffer + 0xc, value % 0x100);
+}
+
+/// [`one_response`] and [`put_buffer`], for a test that needs both.
+fn one_response_and_buffer(e: &mut Engine, value: u32) {
+    one_response(e, value);
+    put_buffer(e, value);
+}
+
+/// Makes the response-list clone empty: the iterator's first word 0, so a dialogue constructor
+/// makes no responses (the arena's random list is unbounded).
+fn no_responses(e: &mut Engine, _value: u32) {
+    e.register_double(0x0061_e760, |e, words| {
+        e.mem.set_u32(words[1], 0);
+        Ret::default()
+    });
 }
 
 /// Puts `value` in the item of the second node of object 3's list (the first `Arg::Ptr`), so a
@@ -15721,6 +15847,7 @@ fn conversation_conversation_ov2_diff() {
         interface::conversation::conversation_conversation_ov2(Ptr<_>, u32, u32, u32) -> Ptr
     ))
     .in_arena(&[Arg::Ptr, Arg::Word, Arg::Word, Arg::Word], CALLEES, &[])
+    .max_calls(2000)
     .run()
     .assert_same();
 }
@@ -15847,7 +15974,8 @@ fn conversation_conversation_save_game_diff() {
         0x0083_c270,
         interface::conversation::conversation_save_game(Ptr<_>, u32)
     ))
-    .in_arena(&[Arg::Ptr, Arg::Word], CALLEES, &[])
+    .in_arena_and(&[Arg::Ptr, Arg::Word], CALLEES, &[], &[0], put_buffer)
+    .max_calls(2000)
     .run()
     .assert_same();
 }
@@ -15863,7 +15991,7 @@ fn conversation_conversation_load_game_ov2_diff() {
         CALLEES,
         &[],
         ONE_RESPONSE,
-        one_response,
+        one_response_and_buffer,
     )
     .run()
     .assert_same();
@@ -15908,11 +16036,14 @@ fn dialogue_item_constructor_diff() {
         0x0083_c520,
         interface::dialogue_item::dialogue_item_constructor(Ptr<_>, u32, u32, u32, u32) -> Ptr
     ))
-    .in_arena(
+    .in_arena_and(
         &[Arg::Ptr, Arg::Word, Arg::Word, Arg::Word, Arg::Word],
         CALLEES,
         &[],
+        &[0],
+        no_responses,
     )
+    .max_calls(8000)
     .run()
     .assert_same();
 }
@@ -15985,11 +16116,18 @@ fn dialogue_item_get_current_response_diff() {
 
 #[test]
 fn dialogue_item_run_result_diff() {
+    // The info's result script (0061f170, a real call) copies the script's text in a loop on
+    // the arena's words forever: the three callees are answered here, so the test stays about
+    // 0083c850's own choice (the info test's answer: variant 0 returns, 1 goes on).
     Diff::new(engine_core::entry!(
         0x0083_c850,
         interface::dialogue_item::dialogue_item_run_result(Ptr<_>, u32)
     ))
-    .in_arena(&[Arg::Ptr, Arg::Word], CALLEES, &[])
+    .in_arena_and(&[Arg::Ptr, Arg::Word], CALLEES, &[], &[0, 1], |e, value| {
+        e.register_double(0x0057_9200, move |_, _| value.into_ret());
+        e.register(0x0061_f150, |_, _| 0u32.into_ret());
+        e.register(0x0061_f170, |_, _| 0u32.into_ret());
+    })
     .run()
     .assert_same();
 }
@@ -16077,7 +16215,7 @@ fn dialogue_item_save_game_diff() {
         0x0083_ce40,
         interface::dialogue_item::dialogue_item_save_game(Ptr<_>, u32)
     ))
-    .in_arena(&[Arg::Ptr, Arg::Word], CALLEES, &[])
+    .in_arena_and(&[Arg::Ptr, Arg::Word], CALLEES, &[], &[0], put_buffer)
     .run()
     .assert_same();
 }
@@ -16093,7 +16231,7 @@ fn dialogue_item_load_game_ov2_diff() {
         CALLEES,
         &[],
         ONE_RESPONSE,
-        one_response,
+        one_response_and_buffer,
     )
     .run()
     .assert_same();
@@ -16200,7 +16338,7 @@ fn dialogue_response_save_game_diff() {
         0x0083_d690,
         interface::dialogue_response::dialogue_response_save_game(Ptr<_>, u32)
     ))
-    .in_arena(&[Arg::Ptr, Arg::Word], CALLEES, &[])
+    .in_arena_and(&[Arg::Ptr, Arg::Word], CALLEES, &[], &[0], put_buffer)
     .run()
     .assert_same();
 }
@@ -16211,7 +16349,7 @@ fn dialogue_response_load_game_diff() {
         0x0083_d740,
         interface::dialogue_response::dialogue_response_load_game(Ptr<_>, u32)
     ))
-    .in_arena(&[Arg::Ptr, Arg::Word], CALLEES, &[])
+    .in_arena_and(&[Arg::Ptr, Arg::Word], CALLEES, &[], &[0], put_buffer)
     .run()
     .assert_same();
 }
@@ -16276,6 +16414,7 @@ fn barter_menu_fn_00730490_diff() {
         interface::barter_menu::fn_00730490(u32, u32) -> u32
     ))
     .in_arena(&[Arg::Word, Arg::Word], CALLEES, &[])
+    .max_calls(2000)
     .run()
     .assert_same();
 }
@@ -16481,7 +16620,7 @@ fn barter_menu_fn_0072d6d0_diff() {
         0x0072_d6d0,
         interface::barter_menu::fn_0072d6d0()
     ))
-    .in_arena(&[], CALLEES, &[])
+    .in_arena(&[], CALLEES, &[0x0070_27b0])
     .run()
     .assert_same();
 }
@@ -16503,6 +16642,7 @@ fn barter_menu_do_click_diff() {
         &[0],
         put_barter,
     )
+    .max_calls(2000)
     .run()
     .assert_same();
 }
@@ -16513,7 +16653,7 @@ fn barter_menu_fn_0072db40_diff() {
         0x0072_db40,
         interface::barter_menu::fn_0072db40()
     ))
-    .in_arena(&[], CALLEES, &[])
+    .in_arena(&[], CALLEES, &[0x0070_27b0])
     .run()
     .assert_same();
 }
@@ -16538,6 +16678,8 @@ fn barter_menu_fn_0072dc30_diff() {
         interface::barter_menu::fn_0072dc30(Ptr<interface::barter_menu::BarterMenu>, u32)
     ))
     .in_arena_and(&[Arg::Object, Arg::Word], CALLEES, &[], &[0], put_barter)
+    .goes_by_address(NATIVES_BY_ADDRESS)
+    .max_calls(2000)
     .run()
     .assert_same();
 }
@@ -16696,6 +16838,7 @@ fn barter_menu_item_select_callback_diff() {
         interface::barter_menu::barter_menu_item_select_callback(i32)
     ))
     .in_arena_and(&[Arg::Int], CALLEES, &[], &[0], put_barter)
+    .max_calls(2000)
     .run()
     .assert_same();
 }
