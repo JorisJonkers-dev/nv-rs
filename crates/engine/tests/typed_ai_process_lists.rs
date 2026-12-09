@@ -88,6 +88,12 @@ fn logged<const TAG: u32>(e: &mut Engine, a: &[u32]) -> Ret {
     ret(e.mem.u32(ANSWERS + 4 * (TAG & 0x3f)))
 }
 
+/// A callee of the magic update or the regeneration: logs its words under `TAG`, answers 0.
+fn generic<const TAG: u32>(e: &mut Engine, a: &[u32]) -> Ret {
+    log_words(e, TAG, a);
+    Ret::default()
+}
+
 /// The stand-in for a slot: logs the slot and its words, answers the object's answer for it (the
 /// word at its vtable + `VT_SLOTS` + the slot).
 fn slot<const SLOT: u32>(e: &mut Engine, a: &[u32]) -> Ret {
@@ -179,8 +185,10 @@ fn stand_ins(e: &mut Engine) {
         0x011d_e000,
         0x011e_0000,
         0x011f_1000,
+        0x011f_2000,
         0x011f_6000,
         0x0120_2000,
+        0x0102_9000,
     ] {
         e.map(page, 0x1000);
     }
@@ -193,7 +201,8 @@ fn stand_ins(e: &mut Engine) {
     macro_rules! slots {
         ($($s:literal)*) => { $( e.register(VT_FN + $s, slot::<$s>); )* };
     }
-    slots!(0x0 0x10 0x20 0x24 0x70 0xc8 0xd8 0x100 0x160 0x1d0 0x220 0x224 0x22c 0x25c 0x268 0x27c 0x280 0x2b0 0x2b8 0x2f8 0x348 0x350 0x360 0x434 0x5f8 0x5fc);
+    slots!(0x0 0x10 0x20 0x24 0x70 0xc8 0xd8 0x100 0x160 0x1d0 0x220 0x224 0x22c 0x25c 0x268 0x27c 0x280 0x28c 0x2b0 0x2b8 0x2d8 0x2f8 0x348 0x350 0x360 0x434 0x5f8 0x5fc
+        0x4 0xc 0x14 0x34 0x40 0x148 0x3d8 0x3dc 0x3e8 0x700);
     e.register(VT_FN + 0x2b4, slot_float::<0x2b4>);
     e.register(VT_FN + 0x4b0, slot_float::<0x4b0>);
     e.register(VT_FN + 0x610, slot::<0x610>);
@@ -291,9 +300,6 @@ fn stand_ins(e: &mut Engine) {
     e.register(0x0042_2720, logged::<0x02>);
     e.register(0x0040_4eb0, logged::<0x03>);
     e.register(0x0040_4ee0, logged::<0x04>);
-    e.register(0x0094_df60, logged::<0x0a>);
-    e.register(0x0088_b510, logged::<0x0b>);
-    e.register(0x0088_b5a0, logged::<0x0c>);
     // The passes AI threads 1 and 2 add: the tasklet switch's value, the scrap array (made with
     // an element block, pushed onto, destroyed), the task's build and run.
     e.register(0x0040_8d60, |e, a| {
@@ -326,7 +332,9 @@ fn stand_ins(e: &mut Engine) {
         ret(e.mem.u32(a[0]))
     });
     e.register(0x0055_2470, logged::<0x20>);
-    e.register(0x0093_3840, logged::<0x21>);
+    // The interface's dialogue test (`IsInDialoguewithPlayer`'s first question; the process's
+    // slot 0x2d8 its second).
+    e.register(0x0070_50d0, logged::<0x21>);
     e.register(0x0088_8970, logged::<0x22>);
     e.register(0x008f_f030, logged::<0x23>);
     e.register(0x0088_1680, logged::<0x24>);
@@ -376,12 +384,8 @@ fn stand_ins(e: &mut Engine) {
         log_words(e, 0x69, a);
         ret(a[0] + 4)
     });
-    // The actors close to the player: the character controller (the actor's word +0xfc), its
-    // distance (the controller's float), the compare of two actors' distances (+0xf0).
-    e.register(0x0093_06d0, |e, a| {
-        log_words(e, 0x6b, a);
-        ret(e.mem.u32(a[0] + 0xfc))
-    });
+    // The actors close to the player: the character controller's distance (the controller's
+    // float), the compare of two actors' distances (+0xf0).
     e.register(0x008a_3b50, |e, a| {
         log_words(e, 0x6c, a);
         Ret {
@@ -404,7 +408,17 @@ fn stand_ins(e: &mut Engine) {
     e.register(0x0052_4c90, logged::<0x37>);
     e.register(0x00b4_e030, logged::<0x38>);
     // The magic update; the leader (the actor's word +0xf8) and the follower added.
-    e.register(0x008c_3c40, logged::<0x3a>);
+    // `Actor::UpdateMagic` and the rest's regeneration (`008c3c40`, `0088b510`, `0088b5a0`, this
+    // family's) run on both sides: their callees by address log their words (0x400 on) and answer 0.
+    macro_rules! generic_at {
+        ($($i:literal => $a:literal),* $(,)?) => { $( e.register($a, generic::<$i>); )* };
+    }
+    generic_at!(
+        0x401 => 0x0086_7950, 0x402 => 0x0048_f7f0, 0x403 => 0x005f_2420, 0x404 => 0x008c_3790,
+        0x405 => 0x0081_8b10, 0x406 => 0x0082_3c40, 0x407 => 0x0088_b740, 0x408 => 0x0057_9670,
+        0x409 => 0x008b_e6d0, 0x40a => 0x0064_8b00, 0x40b => 0x008b_e7a0, 0x40c => 0x0064_8050,
+        0x40d => 0x0066_dda0, 0x40e => 0x005e_58f0,
+    );
     e.register(0x0088_1650, |e, a| {
         log_words(e, 0x6a, a);
         ret(e.mem.u32(a[0] + 0xf8))
@@ -452,6 +466,12 @@ fn package(e: &mut Engine, procedure: u32) -> u32 {
 /// a level (or none); with `followers`, a followers extra whose list holds them.
 fn actor(e: &mut Engine, r: &mut Rng, followers: &[u32]) -> u32 {
     let a = object(e, 0x120);
+    // The magic caster (+0x88), target (+0x94) and actor value owner (+0xa4), embedded objects: the
+    // actor's own vtable will do.
+    let vt = e.mem.u32(a);
+    for at in [0x88, 0x94, 0xa4] {
+        e.mem.set_u32(a + at, vt);
+    }
     let flags = r.pick(&[0, 0, 0, 0x20, 0x800, 0x0020_0000]);
     e.mem.set_u32(a + 8, flags);
     let character = r.pick(&[1, 1, 1, 0]);
@@ -470,7 +490,7 @@ fn actor(e: &mut Engine, r: &mut Rng, followers: &[u32]) -> u32 {
     e.mem.set_u8(a + 0xbc, r.pick(&[0, 1, 1]) as u8);
     let level = r.pick(&[0, 0, 0, 1, 0xffff_ffff]);
     if level != 0xffff_ffff {
-        let process = object(e, 0x300);
+        let process = object(e, 0x400);
         e.mem.set_u32(process + 0x28, level);
         e.mem.set_u32(a + 0x68, process);
     }
@@ -490,9 +510,13 @@ fn actor(e: &mut Engine, r: &mut Rng, followers: &[u32]) -> u32 {
 /// (procedure 1, 7 or another, or none).
 fn follower(e: &mut Engine, r: &mut Rng) -> u32 {
     let f = object(e, 0x100);
+    let vt = e.mem.u32(f);
+    for at in [0x88, 0x94, 0xa4] {
+        e.mem.set_u32(f + at, vt);
+    }
     let level = r.pick(&[0, 1, 2, 0xffff_ffff]);
     if level != 0xffff_ffff {
-        let process = object(e, 0x300);
+        let process = object(e, 0x400);
         e.mem.set_u32(process + 0x28, level);
         e.mem.set_u32(f + 0x68, process);
     }
@@ -511,8 +535,10 @@ fn follower(e: &mut Engine, r: &mut Rng) -> u32 {
 fn world(e: &mut Engine, seed: u32) -> u32 {
     stand_ins(e);
     let mut r = Rng(0x9e37_79b9_7f4a_7c15 ^ ((u64::from(seed) << 20) | u64::from(seed)));
-    let player = object(e, 0x100);
+    let player = object(e, 0x700);
     e.mem.set_u32(PLAYER, player);
+    // The player's sleep time (`0094df60`: sleeping or resting while above 0).
+    e.mem.set_u32(player + 0x654, u32::from(seed % 4 == 0));
     let mut level_0 = Vec::new();
     for i in 0..6 {
         if i == 4 && r.pick(&[0, 1]) == 1 {
@@ -557,6 +583,15 @@ fn world(e: &mut Engine, seed: u32) -> u32 {
 
 /// A float's bits from the seed's picks.
 const FLOATS: [u32; 5] = [0xbf80_0000, 0, 0x3f00_0000, 0x4120_0000, 0x7fc0_0000];
+/// The processes' slot 0x4b0 (the excess dead's key): three different negatives, so the smallest
+/// one's pick compares different values.
+const DEAD_KEYS: [u32; 5] = [
+    0xbf80_0000,
+    0xbf00_0000,
+    0x3f00_0000,
+    0xc000_0000,
+    0x7fc0_0000,
+];
 
 /// The fields the AI threads' other passes read, from a second word stream (so the first one's
 /// picks stay as they were): each actor's ragdoll controller (+0xac, its first word the test's
@@ -602,7 +637,12 @@ fn seed_passes(e: &mut Engine, seed: u32, actors: &[u32]) {
                 c
             }
         };
-        e.mem.set_u32(a + 0xfc, controller);
+        // The character controller: the process's slot 0x28c (`009306d0`).
+        let process = e.mem.u32(a + 0x68);
+        if process != 0 {
+            answer(e, process, 0x28c, controller);
+            answer(e, process, 0x2d8, 1);
+        }
         // The form's extra data (+0x20): its object at +0x30 answers slot 0x20.
         let form = e.mem.alloc(0xa0);
         let data = object(e, 0x10);
@@ -626,7 +666,7 @@ fn seed_passes(e: &mut Engine, seed: u32, actors: &[u32]) {
             };
             answer(e, process, 0x27c, p);
             answer(e, process, 0x610, r.pick(&[0, 0, 1]));
-            answer(e, process, 0x4b0, r.pick(&FLOATS));
+            answer(e, process, 0x4b0, r.pick(&DEAD_KEYS));
         }
     }
     e.mem.set_u8(TASKLET_BYTE, r.pick(&[0, 1]) as u8);
@@ -673,7 +713,40 @@ fn seed_passes(e: &mut Engine, seed: u32, actors: &[u32]) {
     let list = e.mem.alloc(8);
     e.mem.set_u32(ANSWERS + 4 * 0x3e, r.pick(&[0, 0, 0, list]));
     e.mem.set_u32(list, r.pick(&[0, 0x0bad_0000]));
+    // The exe's bodies in the character test and the excess dead's two process slots, for half
+    // the seeds (drawn last, so the picks above stay as they were).
+    if r.pick(&[0, 1]) == 1 {
+        for &a in actors.iter().filter(|&&a| a != 0) {
+            real_bodies(e, a);
+        }
+    }
 }
+
+/// The exe's bodies the typed passes answer in place: an actor's slot 0x100 (`Actor`'s `008d0360`
+/// for a character, a reference's `0047c850` otherwise) and its process's slots 0x4b0 and 0x610
+/// (`HighProcess`' `008d8f90` and `008d9610`, the words they read set to the stand-ins' answers).
+fn real_bodies(e: &mut Engine, a: u32) {
+    let vt = e.mem.u32(a);
+    let character = e.mem.u32(vt + VT_SLOTS + 0x100) != 0;
+    e.mem
+        .set_u32(vt + 0x100, if character { IS_ACTOR } else { IS_NOT_ACTOR });
+    let process = e.mem.u32(a + 0x68);
+    if process != 0 {
+        let pvt = e.mem.u32(process);
+        let key = e.mem.u32(pvt + VT_SLOTS + 0x4b0);
+        e.mem.set_u32(process + 0x330, key);
+        let word = e.mem.u32(pvt + VT_SLOTS + 0x610);
+        e.mem.set_u32(process + 0x3e8, word);
+        e.mem.set_u32(pvt + 0x4b0, DEAD_TIME);
+        e.mem.set_u32(pvt + 0x610, SLOT_610_BODY);
+    }
+}
+
+/// The bodies [`real_bodies`] puts in the slots.
+const IS_ACTOR: u32 = 0x008d_0360;
+const IS_NOT_ACTOR: u32 = 0x0047_c850;
+const DEAD_TIME: u32 = 0x008d_8f90;
+const SLOT_610_BODY: u32 = 0x008d_9610;
 
 /// The common part of every test here.
 trait Common {
@@ -685,6 +758,8 @@ impl Common for Diff {
         self.family(&AI)
             .family(&leaf::LEAVES)
             .goes_by_address(&[
+                0x0070_50d0,
+                0x0096_d490,
                 0x005d_e0f0,
                 0x005b_e5c0,
                 0x0096_8670,
@@ -694,47 +769,70 @@ impl Common for Diff {
                 0x0042_2720,
                 0x0069_3d50,
             ])
+            // The exe's bodies [`real_bodies`] puts in the slots, answered in place.
+            .ignore_calls(&[IS_ACTOR, IS_NOT_ACTOR, DEAD_TIME, SLOT_610_BODY])
             .max_calls(MAX_CALLS)
+    }
+}
+
+/// The level-0 update's comparisons.
+trait Level0 {
+    /// Over `seeds` and the three times (1.0, 0.0, a signalling NaN), at most `cases` of them.
+    fn level_0(self, seeds: &'static [u32], cases: usize) -> Diff;
+}
+
+impl Level0 for Diff {
+    fn level_0(self, seeds: &'static [u32], cases: usize) -> Diff {
+        self.common()
+            // The process level, the extra list, the package's procedure, the list's empty test,
+            // the list node's item and next, the frame time, the integer setting's value, the
+            // held-back byte and the words +0x108 and +0x28: one-load bodies done in place; the
+            // byte clear (`008c8bd0`) and the package step's byte (`008c8fd0`) done in place too.
+            .ignore_calls(&[
+                0x008c_8bd0,
+                0x008c_8fd0,
+                0x0043_d4d0,
+                0x0052_5420,
+                0x004f_8960,
+                0x0045_cd60,
+                0x0093_1850,
+                0x005d_43c0,
+                0x0041_ca90,
+                0x0082_56d0,
+                0x0068_15c0,
+                0x0072_6070,
+                0x0084_d030,
+            ])
+            // The profiling scope: its own word (the translation keeps the current actor beside it).
+            .local_at(0x0040_4eb0, 0, 4)
+            .local_at(0x0040_4ee0, 0, 4)
+            .inputs(&[Input::Of(seeds), Input::Of(&[0x3f80_0000, 0, 0x7f80_0001])])
+            .max_cases(cases)
+            .setup(|e, case| {
+                let lists = world(e, case.word(0));
+                vec![lists, case.word(1), 0x77]
+            })
     }
 }
 
 #[test]
 fn process_lists_update_high() {
+    // Each case runs the whole level-0 update (about 1.4 s in a debug build), so not all 768: with
+    // 256 asked, the 258 cases are every seed at 1.0 and the first seed at each time (the
+    // branches are the reach test's, on every seed). The time reaches only the actors' own update
+    // (slot 0x25c's word, quieted), so 16 seeds at each of the three times compare that too.
     Diff::new(entry!(
         0x0096_bcd0,
         process_lists::update_high(Ptr<_>, f32, u32)
     ))
-    .common()
-    // The process level, the extra list, the package's procedure, the list's empty test, the
-    // list node's item and next, the frame time, the integer setting's value, the held-back byte
-    // and the words +0x108 and +0x28: one-load bodies done in place; the byte clear (`008c8bd0`)
-    // and the package step's byte (`008c8fd0`) done in place too.
-    .ignore_calls(&[
-        0x008c_8bd0,
-        0x008c_8fd0,
-        0x0043_d4d0,
-        0x0052_5420,
-        0x004f_8960,
-        0x0045_cd60,
-        0x0093_1850,
-        0x005d_43c0,
-        0x0041_ca90,
-        0x0082_56d0,
-        0x0068_15c0,
-        0x0072_6070,
-        0x0084_d030,
-    ])
-    // The profiling scope: its own word (the translation keeps the current actor beside it).
-    .local_at(0x0040_4eb0, 0, 4)
-    .local_at(0x0040_4ee0, 0, 4)
-    // 256 of the 768 cases: each runs the whole level-0 update (about 1.4 s a run in a debug build);
-    // the branches are the reach test's.
-    .inputs(&[Input::Of(&SEEDS), Input::Of(&[0x3f80_0000, 0, 0x7f80_0001])])
-    .max_cases(256)
-    .setup(|e, case| {
-        let lists = world(e, case.word(0));
-        vec![lists, case.word(1), 0x77]
-    })
+    .level_0(&SEEDS, 256)
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x0096_bcd0,
+        process_lists::update_high(Ptr<_>, f32, u32)
+    ))
+    .level_0(&SEEDS[..16], 48)
     .run()
     .assert_same();
 }
@@ -792,6 +890,8 @@ fn process_lists_update_high_reaches_every_branch() {
         "the extra removed",
     ];
     let mut taken = [0u32; 8];
+    // The seeds of the second Diff (every time) that reach an actor's own update.
+    let mut own_in_first_16 = 0;
     for &seed in &SEEDS {
         let mut e = Engine::new_untyped_for_test();
         let lists = world(&mut e, seed);
@@ -799,13 +899,16 @@ fn process_lists_update_high_reaches_every_branch() {
         let hits = [
             count(&e, 0x8000 | 0x25c),
             count(&e, 0x8000 | 0x24),
-            count(&e, 0x0b),
+            count(&e, 0x409),
             count(&e, 0x35),
             count(&e, 0x5b),
             count(&e, 0x56),
             count(&e, 0x57),
             count(&e, 0x02),
         ];
+        if seed <= 16 && hits[0] > 0 {
+            own_in_first_16 += 1;
+        }
         for (t, h) in taken.iter_mut().zip(hits) {
             *t += u32::from(h > 0);
         }
@@ -813,6 +916,10 @@ fn process_lists_update_high_reaches_every_branch() {
     for (name, n) in branches.iter().zip(taken) {
         assert!(n > 0, "0096bcd0: no seed reaches \"{name}\": {taken:?}");
     }
+    assert!(
+        own_in_first_16 > 0,
+        "0096bcd0: no seed of 16 reaches an actor's own update"
+    );
 }
 
 /// The animation step's and `Actor::Update`'s calls, on the translations: some seed reaches each.
@@ -941,7 +1048,8 @@ fn process_lists_movement_pass() {
     ))
     .common()
     .goes_by_address(&[0x007d_f1f0])
-    .ignore_calls(&[0x0071_7e50])
+    // `008d8520` (the actor's process) is read in place.
+    .ignore_calls(&[0x0071_7e50, 0x008d_8520])
     .inputs(&[
         Input::Of(&SEEDS),
         Input::Of(&[0x3c88_8889, 0x7fc0_0000]),
@@ -992,7 +1100,7 @@ fn with_processes(e: &mut Engine, lists: u32) {
     for i in 0..8 {
         let a = e.mem.u32(elements + 4 * i);
         if a != 0 && e.mem.u32(a + 0x68) == 0 {
-            let process = object(e, 0x300);
+            let process = object(e, 0x400);
             e.mem.set_u32(a + 0x68, process);
         }
     }
@@ -1008,7 +1116,11 @@ fn process_lists_passes_reach_their_calls() {
         ("0096cb50: the ragdoll update", 0x0096_cb50, 0x22),
         ("0096cb50: the controller's byte", 0x0096_cb50, 0x0096_cc80),
         ("0096c330: the check started", 0x0096_c330, 0x8000 | 0x2b0),
-        ("0096c330: inserted near the player", 0x0096_c330, 0x6b),
+        (
+            "0096c330: inserted near the player",
+            0x0096_c330,
+            0x8000 | 0x28c,
+        ),
         ("0096c330: reported", 0x0096_c330, 0x32),
         ("0096c330: removed", 0x0096_c330, 0x33),
         ("0096c330: slot 0x2b8", 0x0096_c330, 0x8000 | 0x2b8),
@@ -1081,7 +1193,7 @@ fn process_lists_temp_list_reaches_its_calls() {
         let mut e = Engine::new_untyped_for_test();
         let lists = world(&mut e, seed);
         e.call(0x0097_84c0, &[lists]);
-        magic += u32::from(count(&e, 0x3a) > 0);
+        magic += u32::from(count(&e, 0x8000 | 0x34) > 0);
         let mut e = Engine::new_untyped_for_test();
         let lists = world(&mut e, seed);
         temp_list(&mut e, lists);
@@ -1110,7 +1222,7 @@ fn process_lists_level_0_callees() {
         let actor = e.mem.u32(e.mem.u32(lists + 8) + 4 * case.word(1));
         // The exe asks this only of an actor with a process.
         if e.mem.u32(actor + 0x68) == 0 {
-            let process = object(e, 0x300);
+            let process = object(e, 0x400);
             e.mem.set_u32(actor + 0x68, process);
         }
         vec![actor]
@@ -1229,10 +1341,11 @@ const EXCESS_DEAD_IN_PLACE: &[u32] = &[
     0x0072_6070,
 ];
 
-/// Every level-0 character collectable by the excess dead: a character (slot 0x100) without the
-/// form flag 0x200000, its +0x108 2 and its slot 0x160 0, a process (one given when it has none)
-/// at level 0 whose slots 0x610 and 0x4b0 answer 0 and -1.0; neither death test holds and no
-/// character has a list.
+/// Every level-0 character collectable by the excess dead: a character (slot 0x100, its real body
+/// a character's when it has one) without the form flag 0x200000, its +0x108 2 and its slot 0x160
+/// 0, a process (one given when it has none) at level 0 whose slot 0x610 answers 0 and whose slot
+/// 0x4b0 answers -1.0 less its index (each key different, the last the smallest; the words the
+/// real bodies read the same); neither death test holds and no character has a list.
 fn collectable(e: &mut Engine, lists: u32) {
     let elements = e.mem.u32(lists + 8);
     for i in 0..6 {
@@ -1241,18 +1354,25 @@ fn collectable(e: &mut Engine, lists: u32) {
             continue;
         }
         answer(e, a, 0x100, 1);
+        let vt = e.mem.u32(a);
+        if e.mem.u32(vt + 0x100) == IS_NOT_ACTOR {
+            e.mem.set_u32(vt + 0x100, IS_ACTOR);
+        }
         let flags = e.mem.u32(a + 8);
         e.mem.set_u32(a + 8, flags & !0x0020_0000);
         e.mem.set_u32(a + 0x108, 2);
         answer(e, a, 0x160, 0);
         let mut process = e.mem.u32(a + 0x68);
         if process == 0 {
-            process = object(e, 0x300);
+            process = object(e, 0x400);
             e.mem.set_u32(a + 0x68, process);
         }
         e.mem.set_u32(process + 0x28, 0);
         answer(e, process, 0x610, 0);
-        answer(e, process, 0x4b0, 0xbf80_0000);
+        e.mem.set_u32(process + 0x3e8, 0);
+        let key = (-1.0 - i as f32).to_bits();
+        answer(e, process, 0x4b0, key);
+        e.mem.set_u32(process + 0x330, key);
     }
     for tag in [0x3c, 0x3d, 0x3e] {
         e.mem.set_u32(ANSWERS + 4 * tag, 0);
@@ -1381,5 +1501,167 @@ fn no_nulls(e: &mut Engine, lists: u32) {
         if e.mem.u32(elements + 4 * i) == 0 {
             e.mem.set_u32(elements + 4 * i, first);
         }
+    }
+}
+
+/// Word `i` of the first call a stand-in logged under `tag`, if it was called.
+fn first_word(e: &Engine, tag: u32, i: u32) -> Option<u32> {
+    let n = e.mem.u32(LOG);
+    (0..n)
+        .find(|k| e.mem.u32(LOG + 4 + 8 * k) == (tag | (i << 16)))
+        .map(|k| e.mem.u32(LOG + 8 + 8 * k))
+}
+
+/// The answer an object's stand-in slot gives.
+fn slot_answer(e: &Engine, object: u32, slot: u32) -> u32 {
+    let vt = e.mem.u32(object);
+    e.mem.u32(vt + VT_SLOTS + slot)
+}
+
+/// The close-to-player array's entries (+0x88) and count (+0x150).
+fn close_entries(e: &Engine, lists: u32) -> Vec<u32> {
+    let n = e.mem.u32(lists + 0x150).min(50);
+    (0..n).map(|k| e.mem.u32(lists + 0x88 + 4 * k)).collect()
+}
+
+/// More branches, on the translations: the excess dead's smallest pick, the package check's test,
+/// the temporary change list's reasons, the movement pass's other objects and level-0 move, the
+/// actors close to the player's insert and sort, and the exe's bodies in the slots. Some seed
+/// reaches each.
+#[test]
+fn process_lists_more_branches_are_reached() {
+    let rows = [
+        "00977130: the smallest is not the first collected",
+        "008b0520: procedure 5 or 6 asks the process's slot 0x280",
+        "008b0520: the process's slot 0x5fc true calls its slot 0x5f8",
+        "008b0520: the node's test",
+        "0096e870: something not a character pushed",
+        "0096e870: pushed for its slot 0x22c",
+        "0096e870: pushed for its level",
+        "0096e870: pushed for its process's slot 0x360",
+        "0096e870: pushed for its form flag 0x20",
+        "0096e870: pushed while the player sleeps",
+        "0096e870: the byte +0x82 set",
+        "0096db30: an object's slot 0x224 move",
+        "0096db30: an object's slot 0x220 move",
+        "0096db30: the process's move at level 0",
+        "0096e3c0: an insertion before the last entry",
+        "0096e3c0: an insertion at the cap",
+        "0096e570: entries swapped",
+        "0096e570: the entries past the cap cleared",
+        "slot 0x100: Actor's body",
+        "slot 0x100: a reference's body",
+        "slots 0x4b0 and 0x610: HighProcess' bodies",
+    ];
+    let mut taken = [0u32; 21];
+    for &seed in &SEEDS {
+        let mut hit = [false; 21];
+        // Not held back, every character collected and both minimums 0: the one faded is the one
+        // with the smallest key, the last, not the first collected.
+        let mut e = Engine::new_untyped_for_test();
+        let lists = world(&mut e, seed);
+        collectable(&mut e, lists);
+        e.mem.set_u8(0x011d_ea2a, 0);
+        for at in [0x011d_0cdc, 0x011d_0968, 0x011d_09a4, 0x011d_08fc] {
+            e.mem.set_u32(at, 0);
+        }
+        e.call(0x0097_7130, &[lists, 0x3c88_8889]);
+        let elements = e.mem.u32(lists + 8);
+        let first = (0..6)
+            .map(|i| e.mem.u32(elements + 4 * i))
+            .find(|&a| a != 0);
+        hit[0] = first_word(&e, 0x3f, 1).is_some_and(|faded| Some(faded) != first);
+        for i in [0u32, 1, 2, 3, 5] {
+            // The package check's test of an actor with a process.
+            let mut e = Engine::new_untyped_for_test();
+            let lists = world(&mut e, seed);
+            let actor = e.mem.u32(e.mem.u32(lists + 8) + 4 * i);
+            if actor != 0 && e.mem.u32(actor + 0x68) != 0 {
+                e.call(0x008b_0520, &[actor]);
+                hit[1] |= count(&e, 0x8000 | 0x280) > 0;
+                hit[2] |= count(&e, 0x8000 | 0x5f8) > 0;
+                hit[3] |= count(&e, 0x38) > 0;
+            }
+            // The temporary change list: why each pushed actor was pushed (the first reason that
+            // holds, in the exe's order).
+            let mut e = Engine::new_untyped_for_test();
+            let lists = world(&mut e, seed);
+            let actor = e.mem.u32(e.mem.u32(lists + 8) + 4 * i);
+            if actor == 0 {
+                continue;
+            }
+            e.call(0x0096_e870, &[lists, actor]);
+            if count(&e, 0x5c) == 0 {
+                continue;
+            }
+            if slot_answer(&e, actor, 0x100) & 0xff == 0 {
+                hit[4] = true;
+                continue;
+            }
+            let process = e.mem.u32(actor + 0x68);
+            let reasons = [
+                slot_answer(&e, actor, 0x22c) & 0xff != 0,
+                e.mem.u32(process + 0x28) != e.mem.u32(ANSWERS + 4 * 0x36),
+                slot_answer(&e, process, 0x360) & 0xff != 0,
+                e.mem.u32(actor + 8) & 0x20 != 0,
+                e.mem.u32(ANSWERS + 4 * 0xa) & 0xff != 0,
+            ];
+            if let Some(k) = reasons.iter().position(|&r| r) {
+                hit[5 + k] = true;
+            }
+            hit[10] |= e.mem.u8(actor + 0x82) != 0;
+        }
+        for level in [0u32, 1] {
+            let mut e = Engine::new_untyped_for_test();
+            let lists = world_at_the_game_lists(&mut e, seed);
+            no_nulls(&mut e, lists);
+            with_processes(&mut e, lists);
+            e.call(0x0096_db30, &[0x55, 0x3c88_8889, 0, level]);
+            hit[11] |= count(&e, 0x27) > 0;
+            hit[12] |= count(&e, 0x28) > 0;
+            hit[13] |= level == 0 && count(&e, 0x26) > 0;
+        }
+        for i in [0u32, 1, 2, 3, 5] {
+            let mut e = Engine::new_untyped_for_test();
+            let lists = world(&mut e, seed);
+            close_actors(&mut e, lists, seed);
+            let actor = e.mem.u32(e.mem.u32(lists + 8) + 4 * i);
+            let before = close_entries(&e, lists);
+            if actor == 0 || before.contains(&actor) {
+                continue;
+            }
+            e.call(0x0096_e3c0, &[lists, actor]);
+            let after = close_entries(&e, lists);
+            let at = (0..50).find(|&k| e.mem.u32(lists + 0x88 + 4 * k) == actor);
+            if let Some(at) = at {
+                hit[14] |= (at as usize) < before.len();
+                hit[15] |= after.len() == before.len();
+            }
+        }
+        let mut e = Engine::new_untyped_for_test();
+        let lists = world(&mut e, seed);
+        close_actors(&mut e, lists, seed);
+        let before = close_entries(&e, lists);
+        e.call(0x0096_e570, &[lists]);
+        let after = close_entries(&e, lists);
+        hit[16] = after[..] != before[..after.len()];
+        hit[17] = after.len() < before.len();
+        // The excess dead with the crowd: the character test and the two process slots.
+        let mut e = Engine::new_untyped_for_test();
+        let lists = world(&mut e, seed);
+        crowd(&mut e, lists);
+        e.call_log = Some(Vec::new());
+        e.call(0x0097_7130, &[lists, 0x3c88_8889]);
+        let log = e.call_log.take().unwrap_or_default();
+        let called = |addr: u32| log.iter().any(|(a, _)| *a == addr);
+        hit[18] = called(IS_ACTOR);
+        hit[19] = called(IS_NOT_ACTOR);
+        hit[20] = called(DEAD_TIME) && called(SLOT_610_BODY);
+        for (t, h) in taken.iter_mut().zip(hit) {
+            *t += u32::from(h);
+        }
+    }
+    for (row, n) in rows.iter().zip(taken) {
+        assert!(n > 0, "{row}: no seed of 256");
     }
 }

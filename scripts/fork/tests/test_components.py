@@ -423,7 +423,7 @@ class Affected(unittest.TestCase):
     def test_a_core_change_reaches_the_slow_jobs(self):
         plan, got = self.reached(["crates/engine-core/src/mem.rs"])
         self.assertIn("integration", got)
-        self.assertEqual(sum(1 for e in plan["include"] if e["component"] == "integration"), 21)
+        self.assertEqual(sum(1 for e in plan["include"] if e["component"] == "integration"), 22)
 
     def test_a_fallout_change_reaches_every_component_whose_tests_link_it(self):
         _, got = self.reached(["crates/engine-fallout-cell/src/lib.rs"])
@@ -494,8 +494,12 @@ class RealMap(unittest.TestCase):
 
     def test_the_typed_jobs_build_the_harness_crates_at_opt_level_1_and_the_aggregator_does_not(self):
         got = {e["name"]: e["script"] for e in real_model().entries("integration", windows_full=False)}
-        typed = [v for k, v in got.items() if "typed" in k]
+        typed = [v for k, v in got.items() if "typed" in k and "Havok" not in k]
         self.assertEqual(len(typed), 20)
+        # typed_havok runs at opt-level 0 throughout, as upstream runs it (the Havok family's plain floats)
+        havok = [v for k, v in got.items() if "typed Havok" in k]
+        self.assertEqual(len(havok), 1)
+        self.assertNotIn("--config", havok[0])
         for script in typed:
             for crate in ("engine-core", "engine-typed", "engine"):
                 self.assertIn(f"--config profile.dev.package.{crate}.opt-level=1", script)
@@ -518,7 +522,7 @@ class RealMap(unittest.TestCase):
         m = real_model()
         agg = [e for e in m.entries("integration", windows_full=False) if "aggregator" in e["name"]]
         self.assertEqual([e["os"] for e in agg], ["windows-latest"])
-        self.assertEqual([e["os"] for e in m.entries("integration", windows=False)], ["ubuntu-latest"] * 20)
+        self.assertEqual([e["os"] for e in m.entries("integration", windows=False)], ["ubuntu-latest"] * 21)
 
     def test_a_job_that_names_os_windows_stays_on_windows_and_a_bad_windows_value_fails(self):
         meta = workspace({"a": []})
@@ -536,12 +540,38 @@ class RealMap(unittest.TestCase):
         self.assertTrue(all(n.startswith("Component: ") for n in names))
 
     def test_the_cli_prints_the_matrix_from_a_saved_graph(self):
-        out = subprocess.run([sys.executable, "-I", str(FORK / "components.py"), "matrix", "--event", "push", "--metadata", str(FIXTURE)],
+        out = subprocess.run([sys.executable, "-I", str(FORK / "components.py"), "matrix", "--event", "schedule", "--metadata", str(FIXTURE)],
                              capture_output=True, text=True, cwd=REPO, check=True).stdout
         data = json.loads(out)
         # the count follows .fork/linux-ok.txt (one Linux twin per fully covered component), so compare with the model instead of a constant
         self.assertEqual(len(data["include"]), len(real_model().plan()["include"]))
         self.assertEqual({"name", "component", "cache", "os", "informational", "shard", "workspaces", "timeout", "script", "archive"}, set(data["include"][0]))
+
+    def cli_matrix(self, event, *extra):
+        out = subprocess.run([sys.executable, "-I", str(FORK / "components.py"), "matrix", "--event", event, "--metadata", str(FIXTURE), *extra],
+                             capture_output=True, text=True, cwd=REPO, check=True).stdout
+        return json.loads(out)["include"]
+
+    def test_other_platforms_run_only_on_the_schedule_a_manual_run_or_the_label(self):
+        # nv-rs#1242: Linux is the gate; Windows and macOS only when asked for, whatever the change touches
+        for event in ("pull_request", "push"):
+            self.assertFalse(components.other_platforms(event, False), event)
+            self.assertTrue(components.other_platforms(event, True), event)
+        for event in ("schedule", "workflow_dispatch"):
+            self.assertTrue(components.other_platforms(event, False), event)
+
+    def test_a_push_or_pull_request_runs_linux_only_even_for_platform_code(self):
+        with tempfile.TemporaryDirectory() as d:
+            files = os.path.join(d, "files")
+            with open(files, "w", encoding="utf-8") as fh:
+                fh.write("crates/engine-platform/src/lib.rs\nCargo.lock\n")
+            for event in ("pull_request", "push"):
+                got = self.cli_matrix(event, "--files-from", files)
+                self.assertTrue(got, event)
+                self.assertEqual({e["os"] for e in got}, {"ubuntu-latest"}, event)
+            labelled = self.cli_matrix("pull_request", "--files-from", files, "--all-os")
+            self.assertIn("windows-latest", {e["os"] for e in labelled})
+        self.assertIn("windows-latest", {e["os"] for e in self.cli_matrix("schedule")})
 
     def test_the_cli_prints_what_a_file_list_reaches(self):
         files = Path(tempfile.mkdtemp()) / "files.txt"

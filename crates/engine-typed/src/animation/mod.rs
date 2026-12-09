@@ -24,16 +24,39 @@
 //! - [`blend_float`]: the float blend interpolator's update, single store and blend of several,
 //!   and the blend's highest weighted index;
 //! - [`sequence`]: the controller sequence's scaled time and its weights' and times' hand-out;
-//! - [`bhk_blend`]: the physics blend controller's update.
+//! - [`bhk_blend`]: the physics blend controller's update, and the ragdoll's relative rotation;
+//! - [`bspline`]: the compact B-spline interpolator's update, its curves' values (compact and
+//!   float), the degree-3 basis (`00a62660`, the exe's shared `this + 8` getter, which extra data,
+//!   the shader library and cloning call too) and the compacted values' expansion;
+//! - [`colors`]: the material color and alpha controllers, the point interpolator and the point
+//!   blend (update, single store, blend of several);
+//! - [`bools`]: the visibility controller, the bool and bool timeline interpolators and the bool
+//!   blend;
+//! - [`path`]: the path interpolator: its transform update, the segment searches (by key time, and at
+//!   constant speed by arc length), the point, the speed, the segment length and the total length.
+//! - [`bone`]: the bone's local translation and scale setters, a rotation matrix's column set and
+//!   the absolute value the scale setter takes;
+//! - [`transform`]: `NiQuatTransform`: the constructor, the translation's test, the rotation's
+//!   address, the scale, the all-unset test, the inverse, `HierInvert`, `HierApply` and the product;
+//! - [`accum`]: the accumulation root's blend (`NiBlendAccumTransformInterpolator`): its update,
+//!   single store and its step, each item's step and the blend of several.
+//! - [`sequence_update`]: the controller sequence's `Update` and `SetPhase`, the notes' listener and
+//!   the owner's active set.
+//!
+//! The scene's controller walks (`004eff50`, `00a5d7c0`) call this family's controllers' updates
+//! directly when a slot holds one ([`controllers`]), and the controllers and blends call a compact
+//! B-spline, point, float or bool interpolator's update directly when its slot holds it.
 //!
 //! What stays by address: `BSTransCon::UpdateAllButTarget`, `NiBlendTransformInterpolator::Update`,
 //! `NiBlendInterpolator::ComputeNormalizedWeights` and `NiTransformInterpolator::Update` where they
 //! are called (typed here, but kNVSE hooks them, so a built-in may replace them:
-//! `overridable.tsv`), an interpolator's own `Update` (slot +0x8c), the transform's getters and the
-//! bone's setters, the tread controller's update; `NiControllerSequence::Update` (kNVSE's) from the
-//! manager; the physics blend controller's still translated steps (its gains for a time, clearing
-//! its keys and force controller, restoring its gains). A `ComputeScaledTime` slot is done in place
-//! only when it holds the time controller's own body.
+//! `overridable.tsv`), an interpolator's own `Update` (slot +0x8c) but the compact B-spline
+//! one's, the tread controller's update;
+//! `NiControllerSequence::Update` (kNVSE's) from the manager; the physics blend controller's still
+//! translated steps (its gains for a time, clearing its keys and force controller, restoring its
+//! gains); `ComputeNormalizedWeights` from the point and bool blends (kNVSE's); an interpolator's
+//! slot +0xd4 test. A `ComputeScaledTime` slot is done in place only when it holds the time
+//! controller's own body.
 //!
 //! Stage 1: the objects stay in guest memory; each function stays registered at its exe address.
 //! **On by default** since 2026-11-11 (`NV_TYPED=animation:off` turns it off): on its differential
@@ -52,14 +75,22 @@ use engine_core::ptr::Ptr;
 use engine_core::typed::{Family, FamilyId, Threads};
 use engine_core::{entry, AbiFn};
 
+pub mod accum;
 pub mod bhk_blend;
 pub mod bip;
 pub mod blend;
 pub mod blend_float;
+pub mod bone;
+pub mod bools;
+pub mod bspline;
+pub mod colors;
 pub mod controllers;
 pub mod interp;
+pub mod path;
 pub mod queued;
 pub mod sequence;
+pub mod sequence_update;
+pub mod transform;
 pub mod weights;
 
 /// This family's bit: what each `typed_call!` of it names.
@@ -117,5 +148,61 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00a3_0970, sequence::compute_scaled_time(Ptr, f32, bool) -> f32),
         entry!(0x00a3_2290, sequence::set_interps_weight_and_time(Ptr, f32, f32, f32)),
         entry!(0x00c9_b090, bhk_blend::update(Ptr, Ptr)),
+        entry!(0x00c7_4ac0, bhk_blend::relative_rotation(Ptr, Ptr, Ptr)),
+        entry!(0x00a6_2660, bspline::degree3_basis(Ptr) -> Ptr),
+        entry!(0x00a5_1e80, bspline::basis_compute(Ptr, f32, Ptr, Ptr)),
+        entry!(0x00a8_9650, bspline::expand_compact(Ptr, u32, f32, f32, Ptr, u32)),
+        entry!(0x00a5_26b0, bspline::compacted_value_degree3(Ptr, f32, Ptr, u32, Ptr, u32, f32, f32)),
+        entry!(0x00a5_2550, bspline::value_degree3(Ptr, f32, Ptr, u32, Ptr, u32)),
+        entry!(0x00a5_0f60, bspline::comp_transform_update(Ptr, f32, u32, Ptr) -> bool),
+        entry!(0x00a4_b580, colors::material_color_update(Ptr, Ptr)),
+        entry!(0x00a5_6a00, colors::alpha_update(Ptr, Ptr)),
+        entry!(0x00a4_9870, colors::point3_update(Ptr, f32, u32, Ptr) -> bool),
+        entry!(0x00a5_5b90, colors::blend_point3_store_single(Ptr, f32, u32, Ptr) -> bool),
+        entry!(0x00a5_5c30, colors::blend_point3_blend_values(Ptr, f32, u32, Ptr) -> bool),
+        entry!(0x00a5_5e00, colors::blend_point3_update(Ptr, f32, u32, Ptr) -> bool),
+        entry!(0x00a5_33c0, bools::bool_update(Ptr, f32, u32, Ptr) -> bool),
+        entry!(0x00a5_30a0, bools::bool_channel_posed(Ptr, u32) -> bool),
+        entry!(0x00a5_2d20, bools::timeline_keys(Ptr, Ptr, Ptr, Ptr) -> u32),
+        entry!(0x00a5_2d80, bools::timeline_update(Ptr, f32, u32, Ptr) -> bool),
+        entry!(0x00a5_6620, bools::blend_bool_rtti() -> Ptr),
+        entry!(0x00a5_66a0, bools::blend_bool_store_single(Ptr, f32, u32, Ptr) -> bool),
+        entry!(0x00a5_6710, bools::blend_bool_blend_values(Ptr, f32, u32, Ptr) -> bool),
+        entry!(0x00a5_6880, bools::blend_bool_update(Ptr, f32, u32, Ptr) -> bool),
+        entry!(0x00a4_4e10, bools::vis_update(Ptr, Ptr)),
+        entry!(0x00a3_e5f0, path::speed(Ptr, u32, u32, f32) -> f32),
+        entry!(0x00a3_e680, path::length(Ptr, u32, u32, f32) -> f32),
+        entry!(0x00a3_ddf0, path::point(Ptr, Ptr, u32, u32, f32) -> Ptr),
+        entry!(0x00a3_e9a0, path::total_length(Ptr) -> f32),
+        entry!(0x00a3_ea60, path::constant_speed_segment(Ptr, f32, Ptr, Ptr, Ptr)),
+        entry!(0x00a3_ec30, path::segment(Ptr, f32, Ptr, Ptr, Ptr)),
+        entry!(0x00a3_f120, path::update(Ptr, f32, u32, Ptr) -> bool),
+        entry!(0x004b_4660, bone::set_column(Ptr, u32, f32, f32, f32)),
+        entry!(0x0044_0460, bone::set_translate(Ptr, Ptr)),
+        entry!(0x0040_8820, bone::abs_of(f32) -> f32),
+        entry!(0x0044_0490, bone::set_scale(Ptr, f32)),
+        entry!(0x0049_4260, transform::construct(Ptr) -> Ptr),
+        entry!(0x0049_42c0, transform::translate_valid(Ptr) -> bool),
+        entry!(0x0048_d150, transform::rotate_of(Ptr) -> Ptr),
+        entry!(0x0049_5460, transform::scale_of(Ptr) -> f32),
+        entry!(0x00a3_9180, transform::all_unset(Ptr) -> bool),
+        entry!(0x00a3_85d0, transform::inverse(Ptr, Ptr)),
+        entry!(0x00a3_86a0, transform::hier_invert(Ptr, Ptr)),
+        entry!(0x00a3_8830, transform::hier_apply(Ptr, Ptr, Ptr) -> Ptr),
+        entry!(0x00a3_8a00, transform::product(Ptr, Ptr, Ptr) -> Ptr),
+        entry!(0x00a3_9530, accum::single_step(Ptr, f32, Ptr)),
+        entry!(0x00a3_97b0, accum::store_single_value(Ptr, f32, Ptr, Ptr) -> bool),
+        entry!(0x00a3_9f60, accum::item_step(Ptr, u32, f32, Ptr)),
+        entry!(0x00a3_9960, accum::blend(Ptr, u32, u32, Ptr) -> bool),
+        entry!(0x00a3_a580, accum::update(Ptr, f32, Ptr, Ptr) -> bool),
+        entry!(0x0049_3880, queued::flag_set(Ptr, u8, u8)),
+        entry!(0x0049_39b0, queued::pending_set(Ptr, u8)),
+        entry!(0x0063_3c90, queued::pointer_init(Ptr, Ptr) -> Ptr),
+        entry!(0x0049_5d00, controllers::sequence_count(Ptr) -> u32),
+        entry!(0x00a3_6580, controllers::transform_controller_rtti() -> Ptr),
+        entry!(0x00a3_28b0, sequence_update::set_phase(Ptr, f32, u8)),
+        entry!(0x00a4_1410, sequence_update::notify(Ptr, Ptr)),
+        entry!(0x00e7_ec00, sequence_update::add_unique(Ptr, Ptr)),
+        entry!(0x00a3_4ba0, sequence_update::controller_sequence_update(Ptr, f32, u8)),
     ]
 }

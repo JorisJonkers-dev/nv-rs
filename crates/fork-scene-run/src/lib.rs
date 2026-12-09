@@ -256,6 +256,8 @@ pub struct Runner {
     away: u32,
     /// What a look is doing now (`turning`, `walking`), to log it when it changes.
     look_did: &'static str,
+    /// When the live file (`NV_SCENE_LIVE`) was last written.
+    live_at: Option<std::time::Instant>,
     tick: u64,
     hidden: u32,
 }
@@ -282,6 +284,7 @@ impl Runner {
             ms: Vec::new(),
             away: 0,
             look_did: "",
+            live_at: None,
             place_frames: 0,
             vanity_off: false,
             xp_off: false,
@@ -506,6 +509,13 @@ impl Runner {
                 self.steady = 0;
                 w.hold_world(false);
                 fork_log::info!(target: "scene", "scene: sending the player to {} from the {:?} screen", place.name, w.screen());
+                self.live_at = None;
+                if let Some(file) = &self.request.live {
+                    fork_scene::request::write_live(
+                        file,
+                        &fork_scene::request::live_line(&place.name, &[]),
+                    );
+                }
                 match w.go_to(place) {
                     Ok(t) => {
                         self.just_sent = true;
@@ -701,6 +711,18 @@ impl Runner {
                     }
                 }
                 self.ms.push((now - last) * 1000.0);
+                // `NV_SCENE_LIVE`: about once a second, the place and the frame rate of the last 60 frames.
+                if let Some(file) = &self.request.live {
+                    if self
+                        .live_at
+                        .is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(1))
+                    {
+                        self.live_at = Some(std::time::Instant::now());
+                        let from = self.ms.len().saturating_sub(60);
+                        let line = fork_scene::request::live_line(&place.name, &self.ms[from..]);
+                        fork_scene::request::write_live(file, &line);
+                    }
+                }
                 if left > 1 {
                     self.phase = Phase::Soaking {
                         since,
@@ -958,6 +980,7 @@ mod tests {
             capture_frames: None,
             menu: true,
             skip_intro: false,
+            live: None,
             hide_actors: false,
             soak_frames: None,
             soak_warmup: 0,
@@ -1291,6 +1314,39 @@ mod tests {
         assert_eq!(r.step(&mut w, 1.2), Step::Continue);
         assert_eq!(r.step(&mut w, 1.3), Step::Continue);
         assert!(matches!(r.step(&mut w, 1.4), Step::Reached { .. }));
+    }
+
+    #[test]
+    fn a_run_with_a_live_file_tells_the_place_when_sent_and_the_frame_rate_while_it_soaks() {
+        let dir = std::env::temp_dir().join(format!("nv-live-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("live.txt");
+        let mut req = request(60);
+        req.soak_frames = Some(3);
+        req.live = Some(file.clone());
+        let mut r = Runner::new(req);
+        let mut w = fake(Screen::Menu);
+        send(&mut r, &mut w, 0.0);
+        let sent = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            sent.starts_with("a\t0.0"),
+            "the place is told when it is sent: {sent:?}"
+        );
+        w.screen = Screen::Play;
+        w.standing = Some(Standing {
+            pos: [100.0, 100.0, 5.0],
+        });
+        r.step(&mut w, 1.0);
+        r.step(&mut w, 1.1);
+        r.step(&mut w, 1.2);
+        let soaking = std::fs::read_to_string(&file).unwrap();
+        let (place, fps) = soaking.trim().split_once('\t').unwrap();
+        assert_eq!(place, "a");
+        assert!(
+            fps.parse::<f64>().unwrap() > 0.0,
+            "the frame rate: {soaking:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

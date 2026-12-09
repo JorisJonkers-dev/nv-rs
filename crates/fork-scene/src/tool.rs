@@ -1758,6 +1758,73 @@ pub fn other_viewers() -> u32 {
         .count() as u32
 }
 
+/// How a bench's game window is: not there, an icon, or the whole screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BenchWindow {
+    /// No window: the game draws offscreen.
+    Headless,
+    /// A window that starts minimised, muted, ignoring input; it can be opened to watch (the default).
+    #[default]
+    Minimized,
+    /// A borderless window over the whole screen, with the frame rate counter on, ignoring input.
+    FullScreen,
+}
+
+impl BenchWindow {
+    /// The mode's word in a summary and on a command line: `headless`, `minimized`, `fullscreen`.
+    pub fn word(self) -> &'static str {
+        match self {
+            BenchWindow::Headless => "headless",
+            BenchWindow::Minimized => "minimized",
+            BenchWindow::FullScreen => "fullscreen",
+        }
+    }
+
+    /// The mode a word names (`full-screen` and `offscreen` too).
+    pub fn parse(word: &str) -> Option<BenchWindow> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "headless" | "offscreen" => Some(BenchWindow::Headless),
+            "minimized" | "minimised" => Some(BenchWindow::Minimized),
+            "fullscreen" | "full-screen" | "full_screen" => Some(BenchWindow::FullScreen),
+            _ => None,
+        }
+    }
+
+    /// What the summary calls the window.
+    fn summary_word(self) -> &'static str {
+        match self {
+            BenchWindow::Headless => "offscreen",
+            other => other.word(),
+        }
+    }
+
+    /// The environment of the game start for this mode. Every mode goes straight to the first place (no main menu, no
+    /// intro movie: the intro and the menu run at a locked 60 fps and measure nothing) and plays no sound (the sound
+    /// device is the null one); the windowed ones also ignore input, so a key or a click cannot disturb the run.
+    fn env(self) -> Vec<(&'static str, &'static str)> {
+        let mut env = vec![("NV_SCENE_MENU", "0"), ("NV_SCENE_INTRO", "0")];
+        match self {
+            BenchWindow::Headless => {}
+            BenchWindow::Minimized => env.extend([
+                // An empty `NV_D3D9_OFFSCREEN` is none: the game makes its window.
+                ("NV_D3D9_OFFSCREEN", ""),
+                ("NV_WINDOW_START", "minimized"),
+                ("NV_WINDOW_INPUT", "off"),
+                ("NV_WINDOW_UNPACED", "1"),
+                ("NV_BORDERLESS", "0"),
+                ("NV_SHOW_FPS", "0"),
+            ]),
+            BenchWindow::FullScreen => env.extend([
+                ("NV_D3D9_OFFSCREEN", ""),
+                ("NV_WINDOW_INPUT", "off"),
+                ("NV_BORDERLESS", "1"),
+                ("NV_SHOW_FPS", "1"),
+            ]),
+        }
+        env
+    }
+}
+
 /// `bench`: a soak on the real clock under the exclusive game lock, with the numbers written to `<out>/soak/bench.json`
 /// and, in the old harness's shape, `<out>/soak/summary.json`, `suite.md` and the suite files in the state folder.
 #[derive(Clone, Debug)]
@@ -1775,6 +1842,10 @@ pub struct BenchRequest {
     pub save_baseline: Option<String>,
     /// Show the change against the stored baseline of this name.
     pub baseline: Option<String>,
+    /// How the game's window is (default: minimised).
+    pub window: BenchWindow,
+    /// A file the run keeps overwriting with the place it is at and its frame rate now (`NV_SCENE_LIVE`).
+    pub live: Option<PathBuf>,
 }
 
 impl BenchRequest {
@@ -1790,6 +1861,8 @@ impl BenchRequest {
             state: None,
             save_baseline: None,
             baseline: None,
+            window: BenchWindow::default(),
+            live: None,
         }
     }
 }
@@ -1855,6 +1928,20 @@ pub fn bench(req: &BenchRequest, launcher: &dyn Launcher, say: Say) -> Result<Be
     soak_req.start.game_lock = Some(req.lock.clone());
     soak_req.exclusive = true;
     soak_req.realtime = true;
+    // The window's environment under what the caller set: the caller's own variables win.
+    for (k, v) in req.window.env() {
+        if !soak_req.start.env.iter().any(|(key, _)| key == k) {
+            soak_req.start.env.push((k.to_string(), v.to_string()));
+        }
+    }
+    if let Some(live) = &req.live {
+        put(
+            &mut soak_req.start.env,
+            "NV_SCENE_LIVE",
+            &live.display().to_string(),
+        );
+    }
+    let start_env = soak_req.start.env.clone();
     let out = soak_req.start.out.clone();
     let suite_name = req.suite.clone().unwrap_or_else(|| "places".into());
     if let Some(name) = &req.suite {
@@ -1880,7 +1967,16 @@ pub fn bench(req: &BenchRequest, launcher: &dyn Launcher, say: Say) -> Result<Be
         name: name.clone(),
         scenario: suite_name.clone(),
         resolution: "1280x720".into(),
-        limiters: crate::bench::limiters_in(|k| std::env::var(k).ok()),
+        // The limits of the game start's environment, then this process's (which the start inherits).
+        limiters: crate::bench::limiters_in(|k| {
+            start_env
+                .iter()
+                .rev()
+                .find(|(key, _)| key == k)
+                .map(|(_, v)| v.clone())
+                .or_else(|| std::env::var(k).ok())
+        }),
+        window: req.window.summary_word().to_string(),
         wall_s: r.seconds,
         noisy,
         exit_status: r.exit_status,
@@ -2059,6 +2155,55 @@ pub fn bench_compare(req: &BenchCompareRequest) -> Result<BenchCompareResult, St
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bench_window_mode_is_read_by_its_word_and_minimised_is_the_default() {
+        assert_eq!(
+            BenchRequest::new(
+                Start::new("v".into(), "g".into(), "p".into(), "o".into()),
+                "l".into()
+            )
+            .window,
+            BenchWindow::Minimized
+        );
+        for (word, mode) in [
+            ("headless", BenchWindow::Headless),
+            ("Offscreen", BenchWindow::Headless),
+            ("minimized", BenchWindow::Minimized),
+            ("minimised", BenchWindow::Minimized),
+            ("fullscreen", BenchWindow::FullScreen),
+            ("full-screen", BenchWindow::FullScreen),
+        ] {
+            assert_eq!(BenchWindow::parse(word), Some(mode), "{word}");
+        }
+        assert_eq!(BenchWindow::parse("windowed"), None);
+        assert_eq!(BenchWindow::FullScreen.word(), "fullscreen");
+    }
+
+    #[test]
+    fn every_bench_window_mode_skips_the_menu_and_the_intro_and_the_windowed_ones_ignore_input() {
+        let has = |m: BenchWindow, k: &str, v: &str| m.env().contains(&(k, v));
+        for m in [
+            BenchWindow::Headless,
+            BenchWindow::Minimized,
+            BenchWindow::FullScreen,
+        ] {
+            assert!(
+                has(m, "NV_SCENE_MENU", "0") && has(m, "NV_SCENE_INTRO", "0"),
+                "{m:?}"
+            );
+        }
+        assert!(!BenchWindow::Headless
+            .env()
+            .iter()
+            .any(|(k, _)| *k == "NV_D3D9_OFFSCREEN"));
+        let min = BenchWindow::Minimized;
+        assert!(has(min, "NV_D3D9_OFFSCREEN", "") && has(min, "NV_WINDOW_START", "minimized"));
+        assert!(has(min, "NV_WINDOW_INPUT", "off") && has(min, "NV_SHOW_FPS", "0"));
+        let full = BenchWindow::FullScreen;
+        assert!(has(full, "NV_BORDERLESS", "1") && has(full, "NV_SHOW_FPS", "1"));
+        assert!(has(full, "NV_WINDOW_INPUT", "off") && !has(full, "NV_WINDOW_START", "minimized"));
+    }
 
     /// A launcher that starts a shell script in place of the engine: what a caller's own start looks like.
     struct Script(&'static str);

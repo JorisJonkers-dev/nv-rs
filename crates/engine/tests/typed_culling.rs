@@ -18,6 +18,30 @@ use engine_core::typed::{MAIN_THREAD, OTHER_THREADS};
 use engine_typed::culling::{self, bound, compound, particles, planes, process, update, visible};
 use engine_typed::dispatch;
 
+/// The scene family's maths and shared helpers this file's code calls typed (scene lane batch 10): by
+/// address to their translations here (`typed_dispatch`'s `scene_helpers` Diffs run them).
+const SCENE_HELPERS: &[u32] = &[
+    0x004b_46a0,
+    0x004b_3ae0,
+    0x004b_3ab0,
+    0x0076_b610,
+    0x004f_9bf0,
+    0x0056_c7f0,
+    0x0055_9a40,
+    0x0066_b0d0,
+    0x00a7_b850,
+    0x0049_5d50,
+    0x00a8_9af0,
+    0x0076_1540,
+    0x0040_4eb0,
+    0x0040_4ee0,
+    0x0040_4f70,
+    0x004b_c320,
+    0x0056_f930,
+    0x00a5_bdd0,
+    0x00b0_8af0,
+];
+
 /// Where the test's virtual functions are registered: past `.text`, one per vtable slot.
 const VT_FN: u32 = 0x00ff_2000;
 /// The log the stand-ins write (a count, then `(tag, word)` pairs), at a fixed guest address.
@@ -476,6 +500,7 @@ trait Common {
 impl Common for Diff {
     fn common(self) -> Diff {
         self.family(&culling::CULLING)
+            .goes_by_address(crate::SCENE_HELPERS)
             .family(&leaf::LEAVES)
             // The transform product and the box's corners are the dispatch family's, the skinned
             // bound the scene family's (their own tests).
@@ -486,6 +511,7 @@ impl Common for Diff {
 
     fn with_dispatch(self) -> Diff {
         self.family(&culling::CULLING)
+            .goes_by_address(crate::SCENE_HELPERS)
             .family(&leaf::LEAVES)
             .family(&dispatch::DISPATCH)
             .goes_by_address(PATHING_CALLED)
@@ -1358,19 +1384,31 @@ fn within_frustum() {
 
 #[test]
 fn cull() {
-    // Flags: app-culled or not; the process: the real one, or a stand-in.
+    // Flags: app-culled or not; the process: a stand-in, the real one, or one whose `Process` slot
+    // (+0x44) holds `NiCullingProcess`'s (`00a69640`, called directly) with no active planes or all six.
     Diff::new(entry!(0x00a5_9e00, visible::cull(Ptr<_>, Ptr<_>)))
         .common()
-        .inputs(&[Input::Of(&[0, 1, 0x1001, 0x800]), Input::Flag])
+        .inputs(&[Input::Of(&[0, 1, 0x1001, 0x800]), Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
             let s = scene(e);
             e.mem.set_u32(s.geometry + 0x30, case.word(0));
-            let process = if case.word(1) != 0 {
-                s.process
-            } else {
-                let p = e.mem.alloc(0xc8);
-                e.mem.set_u32(p, s.stand_in_vt);
-                p
+            let process = match case.word(1) {
+                1 => s.process,
+                0 => {
+                    let p = e.mem.alloc(0xc8);
+                    e.mem.set_u32(p, s.stand_in_vt);
+                    p
+                }
+                planes => {
+                    let p = e.mem.alloc(0xc8);
+                    let vt = e.mem.alloc(0x100);
+                    let slots = e.mem.bytes(s.stand_in_vt, 0x100);
+                    e.mem.write(vt, &slots);
+                    e.mem.set_u32(vt + 0x44, 0x00a6_9640);
+                    e.mem.set_u32(p, vt);
+                    e.mem.set_u32(p + 0x8c, if planes == 3 { 0x3f } else { 0 });
+                    p
+                }
             };
             vec![s.geometry, process]
         })
@@ -2045,14 +2083,13 @@ fn walk_of_the_scene() {
     .run()
     .assert_same();
     // Under the main thread's, the floats in 2^-4 to 4 ([`unit`]): the planes as in
-    // `frustum_planes_set`; the walk's verdicts read them. Within 4 ulps, or 2^-12 in value.
+    // `frustum_planes_set`; the walk's verdicts read them. Bit for bit (0 ulps): the planes are exact on main.
     let report = Diff::new(entry!(
         0x00c4_f070,
         process::bs_process_scene(Ptr<_>, u32, Ptr<_>, u32)
     ))
     .common()
-    .main_thread(4)
-    .float_abs(2f32.powi(-12))
+    .main_thread(0)
     .ignore_calls(&[PLANE_THROUGH])
     .inputs(&[Input::F32, Input::Of(FEW_FLOATS)])
     .max_cases(64)
@@ -2121,17 +2158,16 @@ fn frustum_planes_set() {
     })
     .run()
     .assert_same();
-    // Under the main thread's, the floats in 2^-4 to 4 ([`unit`]): each plane's constant is a sum of
-    // three products the exe rounds at each step (the products below 160 with the normals and points
-    // these floats make), and an edge's length a `double` step rounded twice natively. Within 4 ulps,
-    // or 2^-12 in value.
+    // Under the main thread's, the floats in 2^-4 to 4 ([`unit`]), which keep every step normal: each
+    // plane's constant (a sum of three products) and each edge's length (a `double` step) round at each
+    // step as the exe's 24-bit code does (`planes::step`), so bit for bit (`sums_in_the_exe_order` pins
+    // a case where rounding once differs).
     let report = Diff::new(entry!(
         0x00a7_4e10,
         planes::frustum_planes_set(Ptr<_>, Ptr<_>, Ptr<_>)
     ))
     .common()
-    .main_thread(4)
-    .float_abs(2f32.powi(-12))
+    .main_thread(0)
     .ignore_calls(&[PLANE_THROUGH])
     .inputs(
         &[Input::Flag, Input::F32, Input::F32, Input::F32]
@@ -2357,6 +2393,70 @@ fn sums_in_the_exe_order() {
             );
         }
     }
+    // The near plane (near 0) of the first column (1 + 2^-23, 0, -1) through the translation
+    // (1 + 2^-22, 0, 1), and the same plane from its constructor: the product 1 + 2^-22 + 2^-23 + 2^-45
+    // rounds to 24 bits before the -1 under the main thread's word (0x34c00000), and only the sum
+    // rounds under the other threads' (0x34c00001). Rounding once natively gives the second on both.
+    let near_frustum = e.mem.alloc(0x1c);
+    for (i, w) in [ONE, ONE, ONE, ONE, 0, ONE].iter().enumerate() {
+        e.mem.set_u32(near_frustum + 4 * i as u32, *w);
+    }
+    let near_t = e.mem.alloc(0x34);
+    transform_at(
+        &mut e,
+        near_t,
+        [0x3f80_0001, 0, 0, 0, ONE, 0, 0xbf80_0000, 0, ONE],
+        [0x3f80_0002, 0, ONE],
+        ONE,
+    );
+    let near_normal = bound_of(&mut e, 0x3f80_0001, 0, 0xbf80_0000, 0);
+    let near_point = bound_of(&mut e, 0x3f80_0002, 0, ONE, 0);
+    for (word, want) in [(0x007f, 0x34c0_0000), (0x027f, 0x34c0_0001)] {
+        for typed in [false, true] {
+            let planes = e.mem.alloc(0x64);
+            let constant = under(&mut e, word, |e| {
+                if typed {
+                    planes::frustum_planes_set(
+                        e,
+                        Ptr::new(planes),
+                        Ptr::new(near_frustum),
+                        Ptr::new(near_t),
+                    );
+                } else {
+                    e.call(
+                        0x00a7_4e10,
+                        &engine_core::args![planes, near_frustum, near_t],
+                    );
+                }
+                e.mem.u32(planes + 0xc)
+            });
+            assert_eq!(
+                constant, want,
+                "frustum_planes_set's near plane, typed {typed}, control word {word:04x}"
+            );
+            let plane = bound_of(&mut e, 0, 0, 0, 0);
+            let constant = under(&mut e, word, |e| {
+                if typed {
+                    update::plane_through(
+                        e,
+                        Ptr::new(plane),
+                        Ptr::new(near_normal),
+                        Ptr::new(near_point),
+                    );
+                } else {
+                    e.call(
+                        PLANE_THROUGH,
+                        &engine_core::args![plane, near_normal, near_point],
+                    );
+                }
+                e.mem.u32(plane + 0xc)
+            });
+            assert_eq!(
+                constant, want,
+                "plane_through's near plane, typed {typed}, control word {word:04x}"
+            );
+        }
+    }
 }
 
 // ---- Around the shadow scene node's walk (`culling::shared`) ----
@@ -2451,53 +2551,6 @@ fn always_render_count() {
     .setup(|e, case| {
         stand_ins(e);
         vec![portal_graph(e, 2, case.word(0) as u16)]
-    })
-    .run()
-    .assert_same();
-}
-
-/// `NiBillboardNode::RotateToCamera`'s stand-in (`00a7de40`): logged.
-const ROTATE_TO_CAMERA: u32 = 0x00a7_de40;
-
-#[test]
-fn billboard_on_visible() {
-    // The node's bound: none or with a radius; the real process or a stand-in; a camera or none.
-    Diff::new(entry!(
-        0x00a7_e610,
-        culling::shared::billboard_on_visible(Ptr<_>, Ptr<_>)
-    ))
-    .common()
-    .inputs(&[
-        Input::Of(&[0, 1]),
-        Input::Of(FEW_FLOATS),
-        Input::Flag,
-        Input::Flag,
-    ])
-    .setup(|e, case| {
-        let s = scene(e);
-        e.register(ROTATE_TO_CAMERA, |e, a| {
-            log(e, 0xde40, a[0]);
-            log(e, 0xde41, a[1]);
-            ret(0)
-        });
-        let b = if case.word(0) != 0 {
-            bound_of(e, 0, 0, 0, case.word(1))
-        } else {
-            0
-        };
-        e.mem.set_u32(s.node + 0x20, b);
-        let process = if case.word(2) != 0 {
-            s.process
-        } else {
-            let p = e.mem.alloc(0xc8);
-            e.mem.set_u32(p, s.stand_in_vt);
-            p
-        };
-        if case.word(3) != 0 {
-            let cam = e.mem.alloc(0x120);
-            e.mem.set_u32(process + 0xc, cam);
-        }
-        vec![s.node, process]
     })
     .run()
     .assert_same();
@@ -2837,4 +2890,1692 @@ fn bound_equal() {
     })
     .run()
     .assert_same();
+}
+
+// ---- The billboard node turned to the camera, the camera's matrix, frustum and projection, the
+// frustum's and the plane's constructors (the scene lane's third batch) ----
+//
+// The arithmetic is written over `native::Real`: the exe's at either thread's precision. Their
+// translations (but the projection's) work with the x87 helpers, also the exe's on either word, so
+// these compare bit for bit (NaN payloads aside) under both control words, with the floats folded
+// into the range play has ([`unit`]): no product or sum overflows or leaves the normal range, where
+// the x87's wider exponent would part from a float. The dispatch, CRT and extra-data functions they
+// call go by address to their translations on both sides ([`BILLBOARD_CALLED`]): their own tests
+// compare them.
+
+/// The dispatch family's transform, matrix and point helpers, the CRT's square root and the
+/// extra-data family's rotation the billboard calls.
+const BILLBOARD_CALLED: &[u32] = &[
+    0x0062_c250,
+    0x0043_f8d0,
+    0x004a_0c10,
+    0x004b_4500,
+    0x0053_d280,
+    0x00a5_8510,
+    0x00a8_6bf0,
+    0x00ec_6040,
+    0x0041_68a0,
+];
+
+trait Billboard {
+    /// [`Common::common`] with [`BILLBOARD_CALLED`] by address and NaN payloads aside.
+    fn billboard(self) -> Diff;
+}
+
+impl Billboard for Diff {
+    fn billboard(self) -> Diff {
+        self.common()
+            .goes_by_address(BILLBOARD_CALLED)
+            .allow_nan_payloads()
+    }
+}
+
+/// The constants the billboard reads: the rotation it starts from (`011a9448`, a few degrees about
+/// z), the lengths it compares with (`010959f4`, `0109deb8`, `01017d00` floats; `0109deb0` a double),
+/// the clamped arc cosine's -1.0 and pi, `NiPoint3::ZERO`.
+fn billboard_constants(e: &mut Engine) {
+    // The children's `UpdateDownwardPass` (slot 0xa4): the child and the flags logged; the harness
+    // compares the update record's bytes.
+    e.register(VT_FN + 0xa4, |e, a| {
+        log(e, 0xa4, a[0]);
+        log(e, 0xa5, a[2]);
+        ret(0)
+    });
+    for page in [
+        0x0109_5000,
+        0x0109_d000,
+        0x0101_7000,
+        0x0101_a000,
+        0x0109_a000,
+    ] {
+        e.map(page, 0x1000);
+    }
+    for (i, w) in ROTATION.iter().enumerate() {
+        e.mem.set_u32(0x011a_9448 + 4 * i as u32, *w);
+    }
+    e.mem.set_u32(0x0109_59f4, 0x3a83_126f);
+    e.mem.set_u32(0x0109_deb8, 0x3a83_126f);
+    e.mem.set_u32(0x0101_7d00, 0x3c23_d70a);
+    e.mem.set_u64(0x0109_deb0, 0.5f64.to_bits());
+    e.mem.set_u64(0x0101_a6b0, (-1.0f64).to_bits());
+    e.mem.set_u32(0x0109_afc0, 0x4049_0fdb);
+    e.mem.set_u64(0x0101_7cf8, 1e-6f64.to_bits());
+    for k in 0..3 {
+        e.mem.set_u32(0x011f_426c + 4 * k, 0);
+    }
+}
+
+/// Camera rotations: [`ROTATION`], one about x, and the swept floats (folded into play's range).
+fn camera_rotation(case: &Case, choice: u32, at: usize) -> [u32; 9] {
+    match choice {
+        0 => ROTATION,
+        1 => [
+            ONE,
+            0,
+            0,
+            0,
+            0x3f7e_8a6e,
+            0xbdcc_6c67,
+            0,
+            0x3dcc_6c67,
+            0x3f7e_8a6e,
+        ],
+        _ => std::array::from_fn(|i| unit(bits(case, at + i))),
+    }
+}
+
+/// A camera (0x120 bytes): its world rotation from [`camera_rotation`], its translation the case's
+/// three floats from `at` (folded), or the node's own position when `near` (inside the near distance).
+fn billboard_camera(e: &mut Engine, rotation: [u32; 9], position: [u32; 3]) -> u32 {
+    let camera = e.mem.alloc(0x120);
+    transform_at(e, camera + 0x68, rotation, position, ONE);
+    camera
+}
+
+/// A billboard node (0xc0 bytes): its mode and bit 3 from `flags`, the time `time`, a parent with a
+/// world transform or none, the local transform the rotation and a move, two children (one slot
+/// empty) with stand-in vtables, a world bound or none.
+fn billboard_node(
+    e: &mut Engine,
+    flags: u32,
+    parent: bool,
+    position: [u32; 3],
+    bound: bool,
+) -> u32 {
+    let vt = vtable(e, &[]);
+    let b = if bound {
+        bound_of(e, ONE, TWO, HALF_F, TWO)
+    } else {
+        0
+    };
+    let n = object(e, 0xc0, vt, b, 0);
+    transform_at(e, n + 0x34, ROTATION, position, ONE);
+    if parent {
+        let p = object(e, 0xc0, vt, 0, 0);
+        transform_at(e, p + 0x68, ROTATION, [ONE, MINUS_TEN, HALF_F], TWO);
+        e.mem.set_u32(n + 0x18, p);
+    }
+    let slots = e.mem.alloc(0xc);
+    let first_bound = bound_of(e, ONE, 0, 0, ONE);
+    let first = object(e, 0xc0, vt, first_bound, 0);
+    let third_bound = bound_of(e, 0x41f0_0000, 0, 0, ONE);
+    let third = object(e, 0xc0, vt, third_bound, 0);
+    for (i, c) in [first, 0, third].iter().enumerate() {
+        e.mem.set_u32(slots + 4 * i as u32, *c);
+    }
+    e.mem.set_u32(n + 0xa0, slots);
+    e.mem.set_u16(n + 0xa4, 3);
+    e.mem.set_u16(n + 0xa6, 3);
+    e.mem.set_u16(n + 0xa8, 2);
+    e.mem.set_u16(n + 0xac, flags as u16);
+    e.mem.set_u32(n + 0xb0, 0x3dcc_cccd);
+    n
+}
+
+/// `RotateToCamera`'s inputs: the mode and bit 3; a parent; the camera's rotation (2: swept); the
+/// camera near the node or not; swept: the camera's position (3), the node's (3), the camera's
+/// rotation (9).
+fn rotate_inputs() -> Vec<Input> {
+    let mut v = vec![
+        Input::Of(&[0, 1, 2, 3, 4, 5, 6, 8, 0xb, 0xc, 0xd]),
+        Input::Flag,
+        Input::Of(&[0, 1, 2]),
+        Input::Flag,
+    ];
+    v.extend([TWO, MINUS_TEN, HALF_F, ONE, HALF_F, 0].map(Input::F32Swept));
+    v.extend(ROTATION.map(Input::F32Swept));
+    v
+}
+
+/// `RotateToCamera`'s world from [`rotate_inputs`]: the node and the camera.
+fn rotate_world(e: &mut Engine, case: &Case) -> (u32, u32) {
+    stand_ins(e);
+    billboard_constants(e);
+    let node_at = [7, 8, 9].map(|i| unit(bits(case, i)));
+    let n = billboard_node(e, case.word(0), case.word(1) != 0, node_at, true);
+    let rotation = camera_rotation(case, case.word(2), 10);
+    let camera_at = if case.word(3) != 0 {
+        node_at
+    } else {
+        [4, 5, 6].map(|i| unit(bits(case, i)))
+    };
+    // The camera relative to the node's world position, which the parent moves.
+    (n, billboard_camera(e, rotation, camera_at))
+}
+
+#[test]
+fn billboard_rotate_to_camera() {
+    Diff::new(entry!(
+        0x00a7_de40,
+        culling::billboard::rotate_to_camera(Ptr<_>, Ptr<_>)
+    ))
+    .billboard()
+    .inputs(&rotate_inputs())
+    .max_cases(600)
+    .setup(|e, case| {
+        let (n, camera) = rotate_world(e, case);
+        vec![n, camera]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn billboard_on_visible() {
+    // The node turned to the process's camera (the real process or a stand-in), then walked.
+    Diff::new(entry!(
+        0x00a7_e610,
+        culling::shared::billboard_on_visible(Ptr<_>, Ptr<_>)
+    ))
+    .billboard()
+    .inputs(&[Input::Of(&[0, 1, 4, 5]), Input::Flag])
+    .setup(|e, case| {
+        let s = scene(e);
+        billboard_constants(e);
+        let n = billboard_node(e, case.word(0), false, [ONE, TWO, HALF_F], true);
+        e.mem.set_u32(n, s.node_vt);
+        let process = if case.word(1) != 0 {
+            s.process
+        } else {
+            let p = e.mem.alloc(0xc8);
+            e.mem.set_u32(p, s.stand_in_vt);
+            p
+        };
+        let camera = billboard_camera(e, ROTATION, [MINUS_TEN, ONE, TWO]);
+        e.mem.set_u32(process + 0xc, camera);
+        vec![n, process]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn billboard_camera_frame() {
+    // The camera's rotation; near or not; the camera's and the position's floats (folded).
+    Diff::new(entry!(
+        0x00a7_dc40,
+        culling::billboard::camera_frame(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
+    ))
+    .billboard()
+    .inputs(&rotate_inputs()[2..])
+    .max_cases(300)
+    .setup(|e, case| {
+        stand_ins(e);
+        billboard_constants(e);
+        let position = [5, 6, 7].map(|i| unit(bits(case, i)));
+        let rotation = camera_rotation(case, case.word(0), 8);
+        let camera_at = if case.word(1) != 0 {
+            position
+        } else {
+            [2, 3, 4].map(|i| unit(bits(case, i)))
+        };
+        let camera = billboard_camera(e, rotation, camera_at);
+        let at = e.mem.alloc(0xc);
+        for (k, w) in (0u32..).zip(position) {
+            e.mem.set_u32(at + 4 * k, w);
+        }
+        let out = e.mem.alloc(0x24);
+        vec![camera, at, out, out + 0xc, out + 0x18]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn billboard_update_world_bound() {
+    // Children in use or none; a bound or none; the bound's and the translation's floats.
+    Diff::new(entry!(
+        0x00a7_e630,
+        culling::billboard::update_world_bound(Ptr<_>)
+    ))
+    .billboard()
+    .inputs(&[
+        Input::Of(&[0, 2]),
+        Input::Flag,
+        Input::F32,
+        Input::F32Swept(ONE),
+        Input::F32Swept(MINUS_TEN),
+        Input::F32Swept(TWO),
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        billboard_constants(e);
+        let position = [3, 4, 5].map(|i| unit(bits(case, i)));
+        let n = billboard_node(e, 0, false, position, case.word(1) != 0);
+        e.mem.set_u16(n + 0xa8, case.word(0) as u16);
+        transform_at(e, n + 0x68, ROTATION, position, ONE);
+        let b = e.mem.u32(n + 0x20);
+        if b != 0 {
+            e.mem.set_u32(b, unit(bits(case, 2)));
+        }
+        vec![n]
+    })
+    .run()
+    .assert_same();
+}
+
+/// A camera (0x114 bytes) with a world transform (the rotation from [`camera_rotation`]), a frustum
+/// (left, right, top, bottom, near, far from `frustum`), the ortho byte, the near-plane limits and a
+/// port.
+fn camera_object(
+    e: &mut Engine,
+    rotation: [u32; 9],
+    position: [u32; 3],
+    frustum: [u32; 6],
+    ortho: u32,
+) -> u32 {
+    let vt = vtable(e, &[]);
+    let c = object(e, 0x114, vt, 0, 0);
+    transform_at(e, c + 0x68, rotation, position, ONE);
+    for (k, w) in (0u32..).zip(frustum) {
+        e.mem.set_u32(c + 0xdc + 4 * k, w);
+    }
+    e.mem.set_u8(c + 0xf4, ortho as u8);
+    e.mem.set_u32(c + 0xf8, ONE);
+    e.mem.set_u32(c + 0xfc, 0x4680_0000);
+    for (k, w) in (0u32..).zip([0, ONE, ONE, 0]) {
+        e.mem.set_u32(c + 0x100 + 4 * k, w);
+    }
+    c
+}
+
+/// The frustums a camera has: a perspective one, a narrow one, one with a zero width, a NaN edge.
+const FRUSTUMS: [[u32; 6]; 4] = [
+    [
+        0xbf80_0000,
+        ONE,
+        0x3f40_0000,
+        0xbf40_0000,
+        0x40a0_0000,
+        0x4680_0000,
+    ],
+    [0xbe80_0000, 0x3e80_0000, ONE, 0xbf80_0000, ONE, 0x4120_0000],
+    [ONE, ONE, ONE, 0xbf80_0000, ONE, TWO],
+    [0x7fc0_0000, ONE, ONE, 0xbf80_0000, ONE, TWO],
+];
+
+/// The camera tests' constants: the doubles 0.5 and 2.0.
+fn camera_constants(e: &mut Engine) {
+    stand_ins(e);
+    e.mem.set_u64(0x0101_1590, 2.0f64.to_bits());
+}
+
+/// The matrix's inputs: the frustum (4: the swept floats); ortho; the rotation (2: swept); swept: the
+/// translation (3), the rotation (9), the frustum (6).
+fn matrix_inputs() -> Vec<Input> {
+    let mut v = vec![
+        Input::Of(&[0, 1, 2, 3, 4]),
+        Input::Flag,
+        Input::Of(&[0, 1, 2]),
+    ];
+    v.extend([ONE, TWO, MINUS_TEN].map(Input::F32Swept));
+    v.extend(ROTATION.map(Input::F32Swept));
+    v.extend(FRUSTUMS[0].map(Input::F32Swept));
+    v
+}
+
+/// A camera from [`matrix_inputs`].
+fn matrix_camera(e: &mut Engine, case: &Case) -> u32 {
+    camera_constants(e);
+    let rotation = camera_rotation(case, case.word(2), 6);
+    let position = [3, 4, 5].map(|i| unit(bits(case, i)));
+    let frustum = match case.word(0) {
+        4 => std::array::from_fn(|i| unit(bits(case, 15 + i))),
+        n => FRUSTUMS[n as usize],
+    };
+    camera_object(e, rotation, position, frustum, case.word(1))
+}
+
+#[test]
+fn camera_world_to_camera() {
+    Diff::new(entry!(
+        0x00a7_0ba0,
+        culling::camera::world_to_camera(Ptr<_>)
+    ))
+    .common()
+    .allow_nan_payloads()
+    .inputs(&matrix_inputs())
+    .max_cases(400)
+    .setup(|e, case| vec![matrix_camera(e, case)])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn camera_update_world_data() {
+    // `NiAVObject`'s update (the parent's world times the local transform), then the matrix.
+    Diff::new(entry!(
+        0x00a7_11b0,
+        culling::camera::update_world_data(Ptr<_>, u32)
+    ))
+    .common()
+    .allow_nan_payloads()
+    .inputs(&[Input::Of(&[0, 1, 2]), Input::Flag, Input::Flag])
+    .setup(|e, case| {
+        camera_constants(e);
+        let c = camera_object(
+            e,
+            ROTATION,
+            [ONE, TWO, HALF_F],
+            FRUSTUMS[case.word(0) as usize],
+            case.word(1),
+        );
+        if case.word(2) != 0 {
+            let vt = vtable(e, &[]);
+            let p = object(e, 0xc0, vt, 0, 0);
+            e.mem.set_u32(c + 0x18, p);
+        }
+        vec![c, 0]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn camera_update_world_bound() {
+    Diff::new(entry!(
+        0x00a7_0b40,
+        culling::camera::update_world_bound(Ptr<_>)
+    ))
+    .common()
+    .inputs(&[Input::Flag, Input::F32])
+    .setup(|e, case| {
+        camera_constants(e);
+        let c = camera_object(e, ROTATION, [bits(case, 1), TWO, HALF_F], FRUSTUMS[0], 0);
+        if case.word(0) != 0 {
+            let b = bound_of(e, ONE, ONE, ONE, TWO);
+            e.mem.set_u32(c + 0x20, b);
+        }
+        vec![c]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn camera_set_view_frustum() {
+    // The frustum's near and far planes, the camera's far-near ratio and least near plane: each case
+    // or swept, so every order of the two raises (and NaNs) is met.
+    Diff::new(entry!(
+        0x00a6_faf0,
+        culling::camera::set_view_frustum(Ptr<_>, Ptr<_>)
+    ))
+    .common()
+    .inputs(&[
+        Input::Of(&[ONE, 0x3dcc_cccd, 0x4120_0000, 0x7fc0_0000, 0]),
+        Input::Of(&[0x4680_0000, 0x447a_0000, 0x7fa0_0000, ONE]),
+        Input::Of(&[0x4680_0000, 0x42c8_0000, ONE, 0]),
+        Input::Of(&[ONE, 0x40a0_0000, 0x7fc0_0000, 0]),
+        Input::Flag,
+        Input::F32Swept(0xbf80_0000),
+    ])
+    .setup(|e, case| {
+        camera_constants(e);
+        let c = camera_object(e, ROTATION, [ONE, TWO, HALF_F], FRUSTUMS[1], 0);
+        e.mem.set_u32(c + 0xfc, case.word(2));
+        e.mem.set_u32(c + 0xf8, case.word(3));
+        let f = e.mem.alloc(0x1c);
+        let planes = [
+            bits(case, 5),
+            ONE,
+            ONE,
+            0x7fa0_0000,
+            case.word(0),
+            case.word(1),
+        ];
+        for (k, w) in (0u32..).zip(planes) {
+            e.mem.set_u32(f + 4 * k, w);
+        }
+        e.mem.set_u32(f + 0x18, case.word(4) | 0x5a00);
+        vec![c, f]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn camera_fit_aspect() {
+    // The frustum, the ratio, which way.
+    Diff::new(entry!(
+        0x00a6_fb90,
+        culling::camera::fit_aspect(Ptr<_>, f32, bool)
+    ))
+    .common()
+    .allow_nan_payloads()
+    .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::F32, Input::Flag])
+    .setup(|e, case| {
+        camera_constants(e);
+        let c = camera_object(
+            e,
+            ROTATION,
+            [ONE, TWO, HALF_F],
+            FRUSTUMS[case.word(0) as usize],
+            0,
+        );
+        vec![c, unit(bits(case, 1)), case.word(2)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The projection's world: a camera whose matrix holds the case's floats (folded), the point's floats,
+/// the port's, `min_w`.
+fn project_world(e: &mut Engine, case: &Case) -> Vec<u32> {
+    let c = matrix_camera(e, case);
+    for k in 0..16u32 {
+        let w = unit(bits(case, 3 + k as usize));
+        e.mem.set_u32(c + 0x9c + 4 * k, w);
+    }
+    let point = e.mem.alloc(0xc);
+    for (k, i) in (0u32..).zip([21, 22, 23]) {
+        e.mem.set_u32(point + 4 * k, unit(bits(case, i)));
+    }
+    for (k, i) in (0u32..).zip([24, 25, 26, 27]) {
+        e.mem.set_u32(c + 0x100 + 4 * k, unit(bits(case, i)));
+    }
+    let out = e.mem.alloc(0xc);
+    vec![c, point, out, out + 4, out + 8, case.word(28)]
+}
+
+fn project_inputs() -> Vec<Input> {
+    let mut v = matrix_inputs();
+    v.extend([ONE, MINUS_TEN, TWO, 0, ONE, ONE, 0].map(Input::F32Swept));
+    v.push(Input::Of(&[0, 0x3a83_126f, 0x7fc0_0000, 0x4120_0000]));
+    v
+}
+
+#[test]
+fn camera_project() {
+    // Under the other threads' control word bit for bit.
+    Diff::new(entry!(
+        0x00a6_fdb0,
+        culling::camera::project(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, f32) -> bool
+    ))
+    .common()
+    .inputs(&project_inputs())
+    .max_cases(300)
+    .setup(project_world)
+    .other_threads()
+    .run()
+    .assert_same();
+    // Under the main thread's, the translation sums in `f64` and rounds once where the exe and the
+    // native code round each step: within 4 ulps or 2^-12 in value (the port positions are below 16).
+    let report = Diff::new(entry!(
+        0x00a6_fdb0,
+        culling::camera::project(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, f32) -> bool
+    ))
+    .common()
+    .inputs(&project_inputs())
+    .max_cases(300)
+    .setup(project_world)
+    .main_thread(4)
+    .float_abs(2f32.powi(-12))
+    .run();
+    println!("camera_project on the main thread: {report}");
+    report.assert_same();
+}
+
+#[test]
+fn frustum_and_plane_constructors() {
+    // The floats as they come (a signalling NaN arrives quiet: compared bit for bit), the ortho
+    // word's low byte.
+    Diff::new(entry!(
+        0x00a7_1b70,
+        culling::camera::frustum_new(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .common()
+    .inputs(&[Input::Of(&[0, 1, 0x1234_5601])])
+    .setup(|e, case| {
+        stand_ins(e);
+        vec![e.mem.alloc(0x1c), case.word(0)]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00a7_1b80,
+        culling::camera::frustum_from_planes(Ptr<_>, f32, f32, f32, f32, f32, f32, u32) -> Ptr<_>
+    ))
+    .common()
+    .inputs(&[
+        Input::F32,
+        Input::F32Swept(ONE),
+        Input::F32Swept(0x7fa0_0000),
+        Input::F32Swept(MINUS_TEN),
+        Input::F32Swept(HALF_F),
+        Input::F32Swept(TWO),
+        Input::Of(&[0, 1, 0x1234_5601]),
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        let mut v = vec![e.mem.alloc(0x1c)];
+        v.extend((0..6).map(|i| bits(case, i)));
+        v.push(case.word(6));
+        v
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00a6_9940,
+        culling::camera::plane_new(Ptr<_>) -> Ptr<_>
+    ))
+    .common()
+    .inputs(&[Input::F32])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.mem.set_u32(0x011f_426c, bits(case, 0));
+        vec![e.mem.alloc(0x10)]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00a6_9970,
+        culling::camera::plane_from_normal(Ptr<_>, Ptr<_>, f32) -> Ptr<_>
+    ))
+    .common()
+    .inputs(&[Input::F32, Input::F32])
+    .setup(|e, case| {
+        stand_ins(e);
+        let normal = bound_of(e, bits(case, 0), ONE, 0x7fa0_0000, 0);
+        vec![e.mem.alloc(0x10), normal, bits(case, 1)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn plane_through_points() {
+    // Three points of the case's floats (folded), two of them the same when `case.word(9)`.
+    Diff::new(entry!(
+        0x00a6_99d0,
+        culling::camera::plane_through_points(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
+    ))
+    .billboard()
+    .inputs(&[
+        Input::F32,
+        Input::F32Swept(ONE),
+        Input::F32Swept(TWO),
+        Input::F32Swept(MINUS_TEN),
+        Input::F32Swept(HALF_F),
+        Input::F32Swept(ONE),
+        Input::F32Swept(0),
+        Input::F32Swept(TWO),
+        Input::F32Swept(ONE),
+        Input::Flag,
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        billboard_constants(e);
+        let point = |e: &mut Engine, at: usize| {
+            bound_of(
+                e,
+                unit(bits(case, at)),
+                unit(bits(case, at + 1)),
+                unit(bits(case, at + 2)),
+                0,
+            )
+        };
+        let p0 = point(e, 0);
+        let p1 = point(e, 3);
+        let p2 = if case.word(9) != 0 { p1 } else { point(e, 6) };
+        vec![e.mem.alloc(0x10), p0, p1, p2]
+    })
+    .run()
+    .assert_same();
+}
+
+// ---- The scene graph's camera (scene_graph.rs) ----------------------------------------------------
+
+/// The scene graph's stand-ins: a `GetFarDistance` other than the two the port types (answers the
+/// graph's float +0xc4), the update `00a59c60` (logs the object and the update data), the renderer's
+/// two counts (its words +0x10 and +0x14), its targets (+0x18 current, +0x1c default: slots 0xcc and
+/// 0xc8), a target's buffer (slot 0xb0: its word +0x18), a node's `AttachChild` (slot 0xdc), the
+/// terrain manager (`00586170`: the world space's +0x3c), a cell's distance (`00544bd0`: its float
+/// +0x20).
+const SG_FAR: u32 = 0x00ff_2800;
+
+fn scene_graph_constants(e: &mut Engine) {
+    stand_ins(e);
+    for page in [
+        0x0120_3000,
+        0x0108_3000,
+        0x0102_3000,
+        0x0101_d000,
+        0x0102_0000,
+        0x010c_2000,
+        0x011d_e000,
+    ] {
+        e.map(page, 0x1000);
+    }
+    e.mem.set_u32(0x0108_3c64, 20480f32.to_bits());
+    e.mem
+        .set_u64(0x0102_3128, f64::from(0.017_453_292_f32).to_bits());
+    e.mem.set_u64(0x0101_de30, 0.75f64.to_bits());
+    e.mem.set_u64(0x0102_0758, 10.0f64.to_bits());
+    e.mem.set_u32(0x010c_26d8, 353_840f32.to_bits());
+    // The C runtime's tangent (a double in two words): the host's, the same on both sides.
+    e.register(0x00ec_a590, |_, a| Ret {
+        st0: f64::from_bits(u64::from(a[0]) | u64::from(a[1]) << 32).tan(),
+        ..Ret::default()
+    });
+    e.register(SG_FAR, |e, a| {
+        log(e, 0x2800, a[0]);
+        Ret {
+            st0: f64::from(f32::from_bits(e.mem.u32(a[0] + 0xc4))),
+            ..Ret::default()
+        }
+    });
+    e.register(0x00a5_9c60, |e, a| {
+        log(e, 0x9c60, a[0]);
+        log(e, 0x9c61, e.mem.u32(a[1]));
+        log(e, 0x9c62, e.mem.u32(a[1] + 4));
+        log(e, 0x9c63, u32::from(e.mem.u8(a[1] + 8)));
+        ret(0)
+    });
+    e.register(0x004d_ee70, |e, a| {
+        log(e, 0xee70, a[0]);
+        ret(e.mem.u32(a[0] + 0x10))
+    });
+    e.register(0x004d_ee10, |e, a| {
+        log(e, 0xee10, a[0]);
+        ret(e.mem.u32(a[0] + 0x14))
+    });
+    e.register(VT_FN + 0xcc, |e, a| {
+        log(e, 0xcc, a[0]);
+        ret(e.mem.u32(a[0] + 0x18))
+    });
+    e.register(VT_FN + 0xc8, |e, a| {
+        log(e, 0xc8, a[0]);
+        ret(e.mem.u32(a[0] + 0x1c))
+    });
+    e.register(VT_FN + 0xb0, |e, a| {
+        log(e, 0xb0, a[1]);
+        ret(e.mem.u32(a[0] + 0x18))
+    });
+    e.register(VT_FN + 0xdc, |e, a| {
+        log(e, 0xdc, a[1]);
+        log(e, 0xdd, a[2]);
+        ret(0)
+    });
+    e.register(0x0058_6170, |e, a| {
+        log(e, 0x6170, a[0]);
+        ret(e.mem.u32(a[0] + 0x3c))
+    });
+    e.register(0x0054_4bd0, |e, a| {
+        log(e, 0x4bd0, a[0]);
+        Ret {
+            st0: f64::from(f32::from_bits(e.mem.u32(a[0] + 0x20))),
+            ..Ret::default()
+        }
+    });
+}
+
+/// A scene graph (0xd0 bytes): its `GetFarDistance` slot (`far`: 0 `BSSceneGraph`'s, 1 a stand-in, 2
+/// `SceneGraph`'s), its own camera, the menu byte, the current field of view, the stand-in's answer.
+fn scene_graph(e: &mut Engine, far: u32, menu: u32, current: u32, answer: u32) -> u32 {
+    let vt = vtable(e, &[]);
+    let graph_vt = e.mem.alloc(0x110);
+    for slot in (0..0x100).step_by(4) {
+        let w = e.mem.u32(vt + slot);
+        e.mem.set_u32(graph_vt + slot, w);
+    }
+    let slot = [0x00c5_2450, SG_FAR, 0x0087_86b0][far as usize % 3];
+    e.mem.set_u32(graph_vt + 0x100, slot);
+    let g = object(e, 0xd0, graph_vt, 0, 0);
+    let camera = camera_object(e, ROTATION, [ONE, TWO, HALF_F], FRUSTUMS[1], 0);
+    e.mem.set_u32(g + 0xac, camera);
+    e.mem.set_u8(g + 0xb8, menu as u8);
+    e.mem.set_u32(g + 0xbc, current);
+    e.mem.set_u32(g + 0xc4, answer);
+    g
+}
+
+/// The renderer (`011f4748`) for mode 0 (none), 1 (no current target), 2 (the current target the
+/// default one), 3 (another target, its buffer 0 sized `width` by `height`), with `rows` and `columns`
+/// as its counts.
+fn renderer(e: &mut Engine, mode: u32, rows: u32, columns: u32, width: u32, height: u32) {
+    if mode == 0 {
+        e.mem.set_u32(0x011f_4748, 0);
+        return;
+    }
+    let vt = vtable(e, &[]);
+    let r = e.mem.alloc(0x40);
+    e.mem.set_u32(r, vt);
+    e.mem.set_u32(r + 0x10, rows);
+    e.mem.set_u32(r + 0x14, columns);
+    let buffer = e.mem.alloc(0x10);
+    e.mem.set_u32(buffer + 8, width);
+    e.mem.set_u32(buffer + 0xc, height);
+    let target = e.mem.alloc(0x40);
+    e.mem.set_u32(target, vt);
+    e.mem.set_u32(target + 0x18, buffer);
+    let default = e.mem.alloc(0x40);
+    e.mem.set_u32(default, vt);
+    let current = match mode {
+        1 => 0,
+        2 => default,
+        _ => target,
+    };
+    e.mem.set_u32(r + 0x18, current);
+    e.mem.set_u32(r + 0x1c, default);
+    e.mem.set_u32(0x011f_4748, r);
+}
+
+/// `SetCameraFOV`'s inputs: a given camera, force, the field of view equal to the current one, the LOD
+/// adjustment, the renderer's mode, the far slot, the menu byte, the renderer's counts and the
+/// buffer's size; swept: the field of view, the port (4), the near distance, the default field of
+/// view, the far settings (min, max, pct), the stand-in's far distance.
+fn camera_fov_inputs() -> Vec<Input> {
+    let mut v = vec![
+        Input::Flag,
+        Input::Flag,
+        Input::Flag,
+        Input::Flag,
+        Input::Of(&[0, 1, 2, 3]),
+        Input::Of(&[0, 1, 2]),
+        Input::Flag,
+        Input::Of(&[600, 0, 0x8000_0001]),
+        Input::Of(&[800, 0, 3]),
+        Input::Of(&[512, 0, 0xffff_ffff]),
+        Input::Of(&[256, 7, 0]),
+    ];
+    v.extend(
+        [
+            0x4296_0000,
+            0,
+            ONE,
+            ONE,
+            0,
+            0x40a0_0000,
+            0x4296_0000,
+            0x44fa_0000,
+            0x4680_0000,
+            HALF_F,
+            0x4580_0000,
+        ]
+        .map(Input::F32Swept),
+    );
+    v
+}
+
+/// The sweep's signalling NaN (`F32_VALUES`).
+const SIGNALLING_NAN: u32 = 0x7f80_0001;
+
+/// A field of view as play has one: its magnitude in 4 to 256 degrees (sign and mantissa kept), an
+/// infinity 75 degrees, a NaN quiet; but the sweep's signalling NaN passes as it is, so the quieting
+/// store of `fCurrentFOV` meets one ([`scene_graph_set_camera_fov`]'s exact case).
+fn degrees(bits: u32) -> u32 {
+    if bits == SIGNALLING_NAN {
+        return bits;
+    }
+    if bits & 0x7fff_ffff == 0x7f80_0000 {
+        return 0x4296_0000;
+    }
+    fold(bits, 129, 6)
+}
+
+/// The scene graph and camera from [`camera_fov_inputs`]: answers the call's words.
+fn camera_fov_world(e: &mut Engine, case: &Case) -> Vec<u32> {
+    scene_graph_constants(e);
+    let f = |i: usize| bits(case, 11 + i);
+    let fov = degrees(f(0));
+    let current = if case.word(2) != 0 { fov } else { fov ^ 1 };
+    let g = scene_graph(e, case.word(5), case.word(6), current, unit(f(10)));
+    let own = e.mem.u32(g + 0xac);
+    let camera = if case.word(0) != 0 {
+        camera_object(e, ROTATION, [TWO, ONE, HALF_F], FRUSTUMS[0], 0)
+    } else {
+        own
+    };
+    for (k, i) in (0u32..).zip(1..5) {
+        e.mem.set_u32(camera + 0x100 + 4 * k, unit(f(i)));
+    }
+    e.mem.set_u32(0x0120_3148, unit(f(5)));
+    e.mem.set_u32(0x0120_3154, f(6));
+    e.mem.set_u32(0x0120_3124, f(7));
+    e.mem.set_u32(0x0120_3130, f(8));
+    e.mem.set_u32(0x0120_313c, unit(f(9)));
+    e.mem.set_u32(0x011d_ea10, 0);
+    renderer(
+        e,
+        case.word(4),
+        case.word(7),
+        case.word(8),
+        case.word(9),
+        case.word(10),
+    );
+    let given = if case.word(0) != 0 { camera } else { 0 };
+    vec![g, fov, case.word(1), given, case.word(3)]
+}
+
+/// What the scene graph's Diffs add: the culling family, the update by address to its stand-in.
+trait SceneGraph {
+    fn scene_graph(self) -> Diff;
+}
+
+impl SceneGraph for Diff {
+    fn scene_graph(self) -> Diff {
+        self.common().goes_by_address(&[0x00a5_9c60])
+    }
+}
+
+#[test]
+fn scene_graph_set_camera_fov() {
+    // Under the other threads' word bit for bit with the translation; under the main thread's the
+    // native code rounds each step to a float as the exe does where the translation keeps doubles.
+    Diff::new(entry!(
+        0x00c5_2020,
+        culling::scene_graph::set_camera_fov(Ptr<_>, f32, bool, Ptr<_>, bool)
+    ))
+    .scene_graph()
+    .other_threads()
+    .inputs(&camera_fov_inputs())
+    .max_cases(700)
+    .setup(camera_fov_world)
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00c5_2020,
+        culling::scene_graph::set_camera_fov(Ptr<_>, f32, bool, Ptr<_>, bool)
+    ))
+    .scene_graph()
+    .main_thread(16)
+    .inputs(&camera_fov_inputs())
+    .max_cases(700)
+    .setup(camera_fov_world)
+    .run()
+    .assert_same();
+    // A signalling NaN field of view, forced, under the other threads' word with NaN payloads
+    // compared exactly: `fCurrentFOV` (+0xbc) is stored quiet, as the exe's `FLD`/`FSTP` stores it.
+    // The world's other floats are kept finite so no second NaN meets the field of view's.
+    Diff::new(entry!(
+        0x00c5_2020,
+        culling::scene_graph::set_camera_fov(Ptr<_>, f32, bool, Ptr<_>, bool)
+    ))
+    .scene_graph()
+    .control_words(&[OTHER_THREADS])
+    .inputs(&camera_fov_inputs())
+    .max_cases(64)
+    .setup(|e, case| {
+        let finite = folded(case, |b| if (b >> 23) & 0xff == 0xff { ONE } else { b });
+        let mut words = camera_fov_world(e, &finite);
+        words[1] = SIGNALLING_NAN;
+        words[2] = 1;
+        words
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn scene_graph_reset_port() {
+    // The port reset and the forced field of view on the own camera, in each world of SetCameraFOV.
+    Diff::new(entry!(
+        0x00c5_2520,
+        culling::scene_graph::reset_port(Ptr<_>)
+    ))
+    .scene_graph()
+    .other_threads()
+    .inputs(&camera_fov_inputs())
+    .setup(|e, case| vec![camera_fov_world(e, case)[0]])
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00c5_2520,
+        culling::scene_graph::reset_port(Ptr<_>)
+    ))
+    .scene_graph()
+    .main_thread(16)
+    .inputs(&camera_fov_inputs())
+    .setup(|e, case| vec![camera_fov_world(e, case)[0]])
+    .run()
+    .assert_same();
+}
+
+/// `BSSceneGraph::GetFarDistance`'s inputs: the menu byte; swept: min, max, pct.
+fn far_distance_inputs() -> Vec<Input> {
+    vec![
+        Input::Flag,
+        Input::F32Swept(0x44fa_0000),
+        Input::F32Swept(0x4680_0000),
+        Input::F32Swept(HALF_F),
+    ]
+}
+
+fn far_distance_world(e: &mut Engine, case: &Case) -> Vec<u32> {
+    scene_graph_constants(e);
+    let g = scene_graph(e, 0, case.word(0), 0, 0);
+    e.mem.set_u32(0x0120_3124, bits(case, 1));
+    e.mem.set_u32(0x0120_3130, bits(case, 2));
+    e.mem.set_u32(0x0120_313c, bits(case, 3));
+    vec![g]
+}
+
+#[test]
+fn scene_graph_far_distance() {
+    Diff::new(entry!(
+        0x00c5_2450,
+        culling::scene_graph::far_distance(Ptr<_>) -> f32
+    ))
+    .scene_graph()
+    .other_threads()
+    .inputs(&far_distance_inputs())
+    .setup(far_distance_world)
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00c5_2450,
+        culling::scene_graph::far_distance(Ptr<_>) -> f32
+    ))
+    .scene_graph()
+    .main_thread(4)
+    .inputs(&far_distance_inputs())
+    .setup(far_distance_world)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn scene_graph_game_far_distance() {
+    // The menu byte; the TES (0 none, 1 no world space, 2 a terrain manager whose word +4 is set, 3
+    // clear); the interior cell (0 none, 1 with the patched test 1, 2 with it 0); swept: the cell's
+    // distance, the far settings (min, max, pct). The getters read in place are left out.
+    Diff::new(entry!(
+        0x0087_86b0,
+        culling::scene_graph::game_far_distance(Ptr<_>) -> f32
+    ))
+    .scene_graph()
+    .ignore_calls(&[
+        0x004f_d3e0,
+        0x0045_4b70,
+        0x005f_36f0,
+        0x008d_8520,
+        0x0040_3e20,
+    ])
+    .inputs(&[
+        Input::Flag,
+        Input::Of(&[0, 1, 2, 3]),
+        Input::Of(&[0, 1, 2]),
+        Input::F32Swept(0x4500_0000),
+        Input::F32Swept(0x44fa_0000),
+        Input::F32Swept(0x4680_0000),
+        Input::F32Swept(HALF_F),
+    ])
+    .setup(|e, case| {
+        scene_graph_constants(e);
+        let g = scene_graph(e, 2, case.word(0), 0, 0);
+        e.mem.set_u32(0x0120_3124, bits(case, 4));
+        e.mem.set_u32(0x0120_3130, bits(case, 5));
+        e.mem.set_u32(0x0120_313c, bits(case, 6));
+        let tes = if case.word(1) == 0 {
+            0
+        } else {
+            e.mem.alloc(0x100)
+        };
+        e.mem.set_u32(0x011d_ea10, tes);
+        if case.word(1) >= 2 {
+            let world_space = e.mem.alloc(0x40);
+            let terrain = e.mem.alloc(0x10);
+            e.mem
+                .set_u32(terrain + 4, u32::from(case.word(1) == 2) * 0x55);
+            e.mem.set_u32(world_space + 0x3c, terrain);
+            e.mem.set_u32(tes + 0x88, world_space);
+        }
+        if tes != 0 && case.word(2) != 0 {
+            let cell = e.mem.alloc(0x40);
+            e.mem.set_u32(cell + 0x20, bits(case, 3));
+            e.mem.set_u32(tes + 0x34, cell);
+            let object = e.mem.alloc(0x100);
+            e.mem.set_u32(object + 0xf8, u32::from(case.word(2) == 1));
+            e.mem.set_u32(tes + 0x68, object);
+        }
+        vec![g]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn scene_graph_camera_under_first_child() {
+    // The children in use (0, 1, 2), the camera's parent (0 none, 1 the first child, 2 another node).
+    Diff::new(entry!(
+        0x00c5_1f20,
+        culling::scene_graph::camera_under_first_child(Ptr<_>)
+    ))
+    .scene_graph()
+    // No children but a parent: the first child is null, and its `AttachChild` stops both.
+    .expect_stops(|c| c.word(0) == 0 && c.word(1) != 0)
+    .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 1, 2])])
+    .setup(|e, case| {
+        scene_graph_constants(e);
+        let g = scene_graph(e, 0, 0, 0, 0);
+        let vt = vtable(e, &[]);
+        let first = object(e, 0xc0, vt, 0, 0);
+        let other = object(e, 0xc0, vt, 0, 0);
+        let slots = e.mem.alloc(8);
+        e.mem.set_u32(slots, first);
+        e.mem.set_u32(slots + 4, other);
+        e.mem.set_u32(g + 0xa0, slots);
+        e.mem.set_u16(g + 0xa6, case.word(0) as u16);
+        let camera = e.mem.u32(g + 0xac);
+        let parent = [0, first, other][case.word(1) as usize];
+        e.mem.set_u32(camera + 0x18, parent);
+        vec![g]
+    })
+    .run()
+    .assert_same();
+}
+
+/// `SetViewDistanceBasedOnFrameRate`'s inputs: the setting on, the guard set, the frame time (a
+/// [`FRAME_TIMES`] entry, 5 the swept float), the low and high rates, the least distance, the far
+/// slot, the held far distance the least distance; swept: the frame time, the held distance, the
+/// stand-in's far distance.
+fn view_distance_inputs() -> Vec<Input> {
+    vec![
+        Input::Flag,
+        Input::Flag,
+        Input::Of(&[0, 1, 2, 3, 4, 5]),
+        Input::Of(&[20, 0, 0xffff_fffd]),
+        Input::Of(&[40, 0, 25]),
+        Input::Of(&[2000, 0, 0xffff_fffb]),
+        Input::Of(&[1, 0, 2]),
+        Input::Flag,
+        Input::F32Swept(0x3c88_8889),
+        Input::F32Swept(0x4500_0000),
+        Input::F32Swept(0x4580_0000),
+    ]
+}
+
+/// Frame times that reach each branch with the rates 20 and 40: 0.01 (above 1: the far distance),
+/// 0.02 (between), 0.03 (neither test passes), 0.1 (at most 0: the least distance), a NaN.
+const FRAME_TIMES: [u32; 5] = [
+    0x3c23_d70a,
+    0x3ca3_d70a,
+    0x3cf5_c28f,
+    0x3dcc_cccd,
+    0x7fc0_0000,
+];
+
+fn view_distance_world(e: &mut Engine, case: &Case) -> Vec<u32> {
+    scene_graph_constants(e);
+    let g = scene_graph(e, case.word(6), 0, 0, bits(case, 10));
+    e.mem.set_u8(0x0120_318c, case.word(0) as u8);
+    e.mem.set_u32(0x0120_311c, case.word(1) | 0x40);
+    e.mem.set_u32(0x0120_3198, case.word(3));
+    e.mem.set_u32(0x0120_31a4, case.word(4));
+    e.mem.set_u32(0x0120_31b0, case.word(5));
+    let held = if case.word(7) != 0 {
+        (case.word(5) as i32 as f32).to_bits()
+    } else {
+        bits(case, 9)
+    };
+    e.mem.set_u32(0x0120_3118, held);
+    e.mem.set_u32(0x0120_3124, 0x44fa_0000);
+    e.mem.set_u32(0x0120_3130, 0x4680_0000);
+    e.mem.set_u32(0x0120_313c, HALF_F);
+    let time = match case.word(2) {
+        5 => bits(case, 8),
+        k => FRAME_TIMES[k as usize],
+    };
+    vec![g, time]
+}
+
+#[test]
+fn scene_graph_view_distance_by_frame_rate() {
+    Diff::new(entry!(
+        0x00c5_2590,
+        culling::scene_graph::view_distance_by_frame_rate(Ptr<_>, f32)
+    ))
+    .scene_graph()
+    .other_threads()
+    .ignore_calls(&[0x00ec_6cde])
+    .inputs(&view_distance_inputs())
+    .max_cases(600)
+    .setup(view_distance_world)
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00c5_2590,
+        culling::scene_graph::view_distance_by_frame_rate(Ptr<_>, f32)
+    ))
+    .scene_graph()
+    .main_thread(16)
+    .ignore_calls(&[0x00ec_6cde])
+    .inputs(&view_distance_inputs())
+    .max_cases(600)
+    .setup(view_distance_world)
+    .run()
+    .assert_same();
+}
+
+// ---- The compound frustum's life and its arrays (compound_arrays.rs) -----------------------------
+
+/// The arrays' vtables (plane sets, operations) and the stand-in memory slots of a vtable that holds
+/// other functions: allocate `count` items of 0x10 bytes, free, reallocate (logged).
+const PLANES_VT: u32 = 0x010c_1e88;
+const OPS_VT: u32 = 0x010c_1e9c;
+const ARRAY_ALLOCATE: u32 = 0x00ff_2a04;
+const ARRAY_FREE: u32 = 0x00ff_2a08;
+const ARRAY_REALLOCATE: u32 = 0x00ff_2a0c;
+/// The memory manager's free and reallocate, and the shared move of operations.
+const MEMORY_FREE: u32 = 0x00aa_4060;
+const MEMORY_REALLOCATE: u32 = 0x00aa_4150;
+
+/// The arrays' constants and stand-ins; `real` puts the exe's slot functions in the two vtables,
+/// otherwise the stand-ins.
+fn array_constants(e: &mut Engine, real: bool) {
+    stand_ins(e);
+    e.map(0x010c_1000, 0x1000);
+    if real {
+        e.put_vtable(
+            PLANES_VT,
+            &[0x00c4_a960, 0x00c4_a860, 0x00c4_a890, 0x00c4_a8b0],
+        );
+        e.put_vtable(
+            OPS_VT,
+            &[0x00c4_a990, 0x00c4_a900, 0x00c4_a890, 0x00c4_a930],
+        );
+    } else {
+        for vt in [PLANES_VT, OPS_VT] {
+            e.put_vtable(vt, &[0, ARRAY_ALLOCATE, ARRAY_FREE, ARRAY_REALLOCATE]);
+        }
+    }
+    e.register(ARRAY_ALLOCATE, |e, a| {
+        log(e, 0x2a04, a[1]);
+        ret(e.mem.alloc(a[1].min(0x40) * 0x64 + 0x10))
+    });
+    e.register(ARRAY_FREE, |e, a| {
+        log(e, 0x2a08, a[1]);
+        ret(0)
+    });
+    e.register(ARRAY_REALLOCATE, |e, a| {
+        log(e, 0x2a0c, a[1]);
+        log(e, 0x2a0d, a[2]);
+        ret(e.mem.alloc(a[2].min(0x40) * 0x64 + 0x10))
+    });
+    e.register(MEMORY_FREE, |e, a| {
+        log(e, 0x4060, a[1]);
+        ret(0)
+    });
+    e.register(MEMORY_REALLOCATE, |e, a| {
+        log(e, 0x4150, a[1]);
+        log(e, 0x4151, a[2]);
+        let new = e.mem.alloc(a[2].max(4));
+        let kept = e.mem.block_size(a[1]).unwrap_or(0).min(a[2]);
+        let bytes = e.mem.bytes(a[1], kept);
+        e.mem.write(new, &bytes);
+        ret(new)
+    });
+    // The camera position the frustum starts from.
+    for (k, w) in (0u32..).zip([ONE, MINUS_TEN, HALF_F]) {
+        e.mem.set_u32(0x011f_426c + 4 * k, w);
+    }
+}
+
+/// An array at `at`: vtable `vt`, a buffer of `reserved` items of `item` bytes (each word its own
+/// address's low bits) or none, `size` in use.
+fn array_at(e: &mut Engine, at: u32, vt: u32, reserved: u32, size: u32, item: u32) {
+    e.mem.set_u32(at, vt);
+    let buffer = if reserved == 0 {
+        0
+    } else {
+        let b = e.mem.alloc(reserved * item);
+        for k in 0..reserved * item / 4 {
+            e.mem.set_u32(b + 4 * k, 0x5a00_0000 | k);
+        }
+        b
+    };
+    e.mem.set_u32(at + 4, buffer);
+    e.mem.set_u32(at + 8, size);
+    e.mem.set_u32(at + 0xc, reserved);
+}
+
+/// A compound frustum (0xa4 bytes, its words patterned): its plane-set array of `planes` (reserved,
+/// in use) and operation array of `ops`, the counters and the view frustum and position.
+fn compound_of(e: &mut Engine, planes: (u32, u32), ops: (u32, u32)) -> u32 {
+    let f = e.mem.alloc(0xa4);
+    for k in 0..0xa4 / 4 {
+        e.mem.set_u32(f + 4 * k, 0x3c00_0000 | k);
+    }
+    array_at(e, f + 4, PLANES_VT, planes.0, planes.1, 0x64);
+    array_at(e, f + 0x14, OPS_VT, ops.0, ops.1, 0xc);
+    e.mem.set_u8(f, 1);
+    f
+}
+
+/// The array tests' common part: the culling family, the memory slots' functions by address where a
+/// stand-in replaces them, the `memmove` the plane move does in place.
+trait Arrays {
+    fn arrays(self) -> Diff;
+}
+
+impl Arrays for Diff {
+    fn arrays(self) -> Diff {
+        self.common().ignore_calls(&[0x00ec_7230])
+    }
+}
+
+#[test]
+fn compound_new_and_destroy() {
+    // The exe's slot functions or stand-ins; the frustum's memory as the allocator left it.
+    Diff::new(entry!(
+        0x00c4_7660,
+        culling::compound_arrays::new(Ptr<_>) -> Ptr<_>
+    ))
+    .arrays()
+    .inputs(&[Input::Flag])
+    .setup(|e, case| {
+        array_constants(e, case.word(0) != 0);
+        vec![compound_of(e, (0, 0), (0, 0))]
+    })
+    .run()
+    .assert_same();
+    // Each array with no buffer, an empty one or one in use.
+    Diff::new(entry!(
+        0x00c4_7770,
+        culling::compound_arrays::destroy(Ptr<_>)
+    ))
+    .arrays()
+    .inputs(&[Input::Flag, Input::Of(&[0, 1, 2]), Input::Of(&[0, 1, 2])])
+    .setup(|e, case| {
+        array_constants(e, case.word(0) != 0);
+        let shape = |k: u32| [(0, 0), (4, 0), (6, 3)][k as usize];
+        vec![compound_of(e, shape(case.word(1)), shape(case.word(2)))]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn compound_copy_members() {
+    // The source's and the target's capacities: none, fewer, the same, more (both arrays).
+    let shapes: [(u32, u32); 4] = [(0, 0), (2, 1), (4, 4), (9, 5)];
+    Diff::new(entry!(
+        0x00c4_77f0,
+        culling::compound_arrays::copy_members(Ptr<_>, Ptr<_>)
+    ))
+    .arrays()
+    .inputs(&[
+        Input::Flag,
+        Input::Of(&[0, 1, 2, 3]),
+        Input::Of(&[0, 1, 2, 3]),
+        Input::Of(&[0, 1, 2, 3]),
+        Input::Of(&[0, 1, 2, 3]),
+    ])
+    .setup(move |e, case| {
+        array_constants(e, case.word(0) != 0);
+        let s = |i: usize| shapes[case.word(i) as usize];
+        let from = compound_of(e, s(1), s(2));
+        let to = compound_of(e, s(3), s(4));
+        vec![from, to]
+    })
+    .run()
+    .assert_same();
+}
+
+/// `SetSize`'s inputs: the slot functions real; the array's reserved and in-use counts; the count
+/// asked; shrink.
+fn set_size_inputs() -> Vec<Input> {
+    vec![
+        Input::Flag,
+        Input::Of(&[0, 1, 2, 3, 4]),
+        Input::Of(&[0, 3, 5, 8, 0x8000_0002]),
+        Input::Flag,
+    ]
+}
+
+/// The array of [`set_size_inputs`]: (reserved, in use) of none, (8, 8), (8, 2), (8, 5), (4, 4).
+fn set_size_world(e: &mut Engine, case: &Case, vt: u32, item: u32) -> Vec<u32> {
+    array_constants(e, case.word(0) != 0);
+    let (reserved, size) = [(0, 0), (8, 8), (8, 2), (8, 5), (4, 4)][case.word(1) as usize];
+    let a = e.mem.alloc(0x10);
+    array_at(e, a, vt, reserved, size, item);
+    let count = case.word(2).min(0x40);
+    vec![a, count, case.word(3)]
+}
+
+#[test]
+fn array_set_size() {
+    Diff::new(entry!(
+        0x00c4_a070,
+        culling::compound_arrays::planes_set_size(Ptr<_>, u32, bool)
+    ))
+    .arrays()
+    .inputs(&set_size_inputs())
+    .setup(|e, case| set_size_world(e, case, PLANES_VT, 0x64))
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00c4_a1e0,
+        culling::compound_arrays::ops_set_size(Ptr<_>, u32, bool)
+    ))
+    .arrays()
+    .inputs(&set_size_inputs())
+    .setup(|e, case| set_size_world(e, case, OPS_VT, 0xc))
+    .run()
+    .assert_same();
+}
+
+/// `_ReallocateBuffer`'s inputs: the slot functions real; the array (none, (8, 8), (8, 2)); the new
+/// count; the old count (the in-use count, the capacity, another).
+fn reallocate_inputs() -> Vec<Input> {
+    vec![
+        Input::Flag,
+        Input::Of(&[0, 1, 2]),
+        Input::Of(&[12, 2, 0]),
+        Input::Of(&[0, 1, 2]),
+    ]
+}
+
+fn reallocate_world(e: &mut Engine, case: &Case, vt: u32, item: u32) -> Vec<u32> {
+    array_constants(e, case.word(0) != 0);
+    let (reserved, size) = [(0, 0), (8, 8), (8, 2)][case.word(1) as usize];
+    let a = e.mem.alloc(0x10);
+    array_at(e, a, vt, reserved, size, item);
+    let old = [size, reserved, 3][case.word(3) as usize];
+    vec![a, case.word(2), old]
+}
+
+#[test]
+fn array_reallocate_buffer() {
+    Diff::new(entry!(
+        0x00c4_a420,
+        culling::compound_arrays::planes_reallocate_buffer(Ptr<_>, u32, u32)
+    ))
+    .arrays()
+    .inputs(&reallocate_inputs())
+    .setup(|e, case| reallocate_world(e, case, PLANES_VT, 0x64))
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00c4_a4e0,
+        culling::compound_arrays::ops_reallocate_buffer(Ptr<_>, u32, u32)
+    ))
+    .arrays()
+    .inputs(&reallocate_inputs())
+    .setup(|e, case| reallocate_world(e, case, OPS_VT, 0xc))
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn array_items() {
+    // Constructed plane sets: at a block or from address 0 (the null item skipped), 0 to 3 of them.
+    Diff::new(entry!(
+        0x00c4_a360,
+        culling::compound_arrays::planes_construct_items(Ptr<_>, u32, u32)
+    ))
+    .arrays()
+    .inputs(&[Input::Flag, Input::Of(&[0, 1, 3])])
+    .setup(|e, case| {
+        array_constants(e, true);
+        let a = e.mem.alloc(0x10);
+        let first = if case.word(0) != 0 {
+            e.mem.alloc(0x64 * 3)
+        } else {
+            0
+        };
+        // From address 0 only the null item (more would write at 0x64).
+        let count = if first == 0 {
+            case.word(1).min(1)
+        } else {
+            case.word(1)
+        };
+        vec![a, first, count]
+    })
+    .run()
+    .assert_same();
+    // Moved plane sets: the target below, above or at the source (overlapping by one set), 0 to 3.
+    Diff::new(entry!(
+        0x00c4_a640,
+        culling::compound_arrays::planes_move_items(Ptr<_>, u32, u32, u32)
+    ))
+    .arrays()
+    .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1, 3])])
+    .setup(|e, case| {
+        array_constants(e, true);
+        let a = e.mem.alloc(0x10);
+        let block = e.mem.alloc(0x64 * 8);
+        for k in 0..0x64 * 8 / 4 {
+            e.mem.set_u32(block + 4 * k, 0x7700_0000 | k);
+        }
+        let (target, source) = match case.word(0) {
+            0 => (block, block + 0x64 * 4),
+            1 => (block + 0x64 * 4, block),
+            2 => (block + 0x64, block),
+            _ => (block, block),
+        };
+        vec![a, target, source, case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn array_construct_init_and_clear() {
+    let fresh = |e: &mut Engine, case: &Case| {
+        array_constants(e, case.word(0) != 0);
+        let a = e.mem.alloc(0x10);
+        for k in 0..4 {
+            e.mem.set_u32(a + 4 * k, 0x1234_0000 | k);
+        }
+        a
+    };
+    Diff::new(entry!(
+        0x00c4_9fe0,
+        culling::compound_arrays::planes_array_new(Ptr<_>) -> Ptr<_>
+    ))
+    .arrays()
+    .inputs(&[Input::Flag])
+    .setup(move |e, case| vec![fresh(e, case)])
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00c4_a1b0,
+        culling::compound_arrays::ops_array_new(Ptr<_>) -> Ptr<_>
+    ))
+    .arrays()
+    .inputs(&[Input::Flag])
+    .setup(move |e, case| vec![fresh(e, case)])
+    .run()
+    .assert_same();
+    // The capacity and the size: either larger, equal, zero.
+    Diff::new(entry!(
+        0x00c4_a5a0,
+        culling::compound_arrays::ops_init(Ptr<_>, u32, u32)
+    ))
+    .arrays()
+    .inputs(&[Input::Flag, Input::Of(&[0, 2, 5]), Input::Of(&[0, 2, 7])])
+    .setup(move |e, case| {
+        let a = fresh(e, case);
+        e.mem.set_u32(a, OPS_VT);
+        vec![a, case.word(1), case.word(2)]
+    })
+    .run()
+    .assert_same();
+    // A buffer or none, freed or kept, with each vtable's slots.
+    Diff::new(entry!(
+        0x00c4_a9c0,
+        culling::compound_arrays::clear(Ptr<_>, bool)
+    ))
+    .arrays()
+    .inputs(&[Input::Flag, Input::Of(&[0, 1, 2]), Input::Flag])
+    .setup(|e, case| {
+        array_constants(e, case.word(0) != 0);
+        let a = e.mem.alloc(0x10);
+        match case.word(1) {
+            0 => array_at(e, a, PLANES_VT, 0, 3, 0x64),
+            1 => array_at(e, a, PLANES_VT, 4, 2, 0x64),
+            _ => array_at(e, a, OPS_VT, 6, 6, 0xc),
+        }
+        vec![a, case.word(2)]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00c4_a840,
+        culling::compound_arrays::planes_array_destroy(Ptr<_>)
+    ))
+    .arrays()
+    .inputs(&[Input::Flag, Input::Flag])
+    .setup(|e, case| {
+        array_constants(e, case.word(0) != 0);
+        let a = e.mem.alloc(0x10);
+        array_at(e, a, OPS_VT, 4 * case.word(1), 1, 0x64);
+        vec![a]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00c4_a8e0,
+        culling::compound_arrays::ops_array_destroy(Ptr<_>)
+    ))
+    .arrays()
+    .inputs(&[Input::Flag, Input::Flag])
+    .setup(|e, case| {
+        array_constants(e, case.word(0) != 0);
+        let a = e.mem.alloc(0x10);
+        array_at(e, a, PLANES_VT, 4 * case.word(1), 1, 0xc);
+        vec![a]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn array_memory_slots() {
+    // The slot functions on their own: counts and blocks as words.
+    let words = [Input::Of(&[0, 1, 7, 3])];
+    let world = |e: &mut Engine, case: &Case| {
+        array_constants(e, true);
+        let a = e.mem.alloc(0x10);
+        let block = e.mem.alloc(0x40);
+        vec![a, block, case.word(0)]
+    };
+    Diff::new(entry!(
+        0x00c4_a860,
+        culling::compound_arrays::planes_allocate(Ptr<_>, u32) -> u32
+    ))
+    .arrays()
+    .inputs(&words)
+    .setup(move |e, case| {
+        let w = world(e, case);
+        vec![w[0], w[2]]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00c4_a900,
+        culling::compound_arrays::ops_allocate(Ptr<_>, u32) -> u32
+    ))
+    .arrays()
+    .inputs(&words)
+    .setup(move |e, case| {
+        let w = world(e, case);
+        vec![w[0], w[2]]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00c4_a890,
+        culling::compound_arrays::array_free(Ptr<_>, u32)
+    ))
+    .arrays()
+    .inputs(&words)
+    .setup(move |e, case| {
+        let w = world(e, case);
+        vec![w[0], w[1]]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00c4_a8b0,
+        culling::compound_arrays::planes_reallocate(Ptr<_>, u32, u32) -> u32
+    ))
+    .arrays()
+    .inputs(&words)
+    .setup(move |e, case| {
+        let w = world(e, case);
+        vec![w[0], w[1], w[2] & 0xff]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00c4_a930,
+        culling::compound_arrays::ops_reallocate(Ptr<_>, u32, u32) -> u32
+    ))
+    .arrays()
+    .inputs(&words)
+    .setup(move |e, case| {
+        let w = world(e, case);
+        vec![w[0], w[1], w[2] & 0xff]
+    })
+    .run()
+    .assert_same();
+}
+
+// ---- What is answered in place ----
+
+/// The scene lane's bodies the culling and shader families answer in place or call directly
+/// because a slot or a table word holds them, each with its last byte in the exe: the scene
+/// graphs' `GetFarDistance` (`BSSceneGraph`'s and `SceneGraph`'s, slot 0x100), the compound
+/// frustum's arrays' allocate, free and reallocate slots, and the render mode's register function
+/// in the table at `011f9f80` (Ghidra made no function there; the next starts at `00b65ae0`).
+const ANSWERED_IN_PLACE: [(u32, u32); 8] = [
+    (0x00c5_2450, 0x00c5_251f),
+    (0x0087_86b0, 0x0087_885c),
+    (0x00c4_a860, 0x00c4_a885),
+    (0x00c4_a900, 0x00c4_a925),
+    (0x00c4_a890, 0x00c4_a8aa),
+    (0x00c4_a8b0, 0x00c4_a8d1),
+    (0x00c4_a930, 0x00c4_a951),
+    (0x00b6_5a90, 0x00b6_5adf),
+];
+
+/// None of those bodies is one an extender wraps (`WRAPS`, the game patches' `PATCH_WRAPS`: JIP LN
+/// models its vtable hooks as wraps, so the slot still holds the plain body), holds an extender's
+/// patch site (`all_sites`: the main table and the game patches' `PATCH_SITES`), or is one a
+/// fix or plugin registers over (`overridable.tsv`): an answer in place would skip what the game
+/// expects to run.
+#[test]
+fn scene_slot_answers_are_not_wrapped() {
+    use engine_core::extend::{all_sites, all_wraps};
+    let wrapped: Vec<u32> = all_wraps().map(|w| w.addr).collect();
+    let overridable: Vec<u32> = include_str!("../../engine-core/data/overridable.tsv")
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.is_empty())
+        .filter_map(|l| u32::from_str_radix(l.split('\t').next().unwrap_or_default(), 16).ok())
+        .collect();
+    for (start, last) in ANSWERED_IN_PLACE {
+        let inside = |a: u32| (start..=last).contains(&a);
+        assert!(
+            !wrapped.iter().any(|&a| inside(a)),
+            "{start:08x} is wrapped"
+        );
+        assert!(
+            !overridable.iter().any(|&a| inside(a)),
+            "{start:08x} is overridable"
+        );
+        let site = all_sites().find(|s| inside(s.addr));
+        assert!(site.is_none(), "{start:08x} holds a site: {site:x?}");
+    }
 }

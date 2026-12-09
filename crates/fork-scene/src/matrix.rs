@@ -593,6 +593,7 @@ mod tests {
             low1_fps: low,
             low01_fps: low,
             capped: None,
+            window: "offscreen".into(),
             wall_s: 1.0,
             verdict: "ok",
             checks_ok: true,
