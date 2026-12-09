@@ -12,6 +12,13 @@
 # reference exists, is persistent (loaded at any time), sits in a world players reach, and stands on the ground (a marker
 # beside the people placed there, a door's arrival beside its door).
 # Big MT is Old World Blues's: a load order without it skips that place (logged) instead of failing the run.
+#
+# Each place has a route (the `[[route]]` tables at the end): the walk a player makes there, planned with the game's own
+# pathing on the navmesh (the search NPCs travel with) and walked at a fixed speed in every timed run instead of the turn
+# and steps (Raul's Toolbox #1006). The tables name where the walk goes; `nv-rs-scene route-bake --suite route` plans them
+# and writes the points and the load order's hash in. A run whose load order hashes differently (or a route without
+# points) plans the route at the place before it walks it; a route the pathing finds no path for skips its place (logged
+# `no path`). The editor ids are checked against the game's data by the same test as the places.
 version = 1
 
 # Goodsprings: the marker where people arrive in town (GoodspringsArrivalMarker, east end of the street by the saloon),
@@ -46,3 +53,40 @@ door = "FreesideGateToStripREF"
 name = "big-mt"
 door = "NVDLC03SinkToBigEmptyDoorREF"
 plugin = "OldWorldBlues.esm"
+
+# Goodsprings: west along the main street, past the saloon and the settlers' positions (TrudyPositionMarker) to Ringo's
+# place by the gas station at the west end (RingoPositionMarker).
+[[route]]
+name = "goodsprings"
+world = "WastelandNV"
+via = ["TrudyPositionMarker"]
+to = "RingoPositionMarker"
+
+# Hoover Dam: west along the top of the dam on the NCR patrol's way (its markers 02a and 02f).
+[[route]]
+name = "hoover-dam"
+world = "WastelandNV"
+via = ["VHDPreBattlePatrol02aMarkerREF"]
+to = "VHDPreBattlePatrol02fMarkerREF"
+
+# Freeside: west down the main street on the Kings' patrol (VFSKingsPatrol06Marker) to the Atomic Wrangler
+# (VFSWranglerDestinationMarkerREF).
+[[route]]
+name = "freeside"
+world = "FreesideWorld"
+via = ["VFSKingsPatrol06Marker"]
+to = "VFSWranglerDestinationMarkerREF"
+
+# The Strip: from the north gate down the street on the Securitrons' route (VStripFluff38Route3a) toward the Lucky 38's
+# entrance (Lucky38EntranceDoorActor).
+[[route]]
+name = "strip"
+world = "TheStripWorldNew"
+via = ["VStripFluff38Route3a"]
+to = "Lucky38EntranceDoorActor"
+
+# Big MT: from the Think Tank's door south across the plaza (NVDLC03RoboscorpionSpawnREF).
+[[route]]
+name = "big-mt"
+world = "NVDLC03BigMT"
+to = "NVDLC03RoboscorpionSpawnREF"

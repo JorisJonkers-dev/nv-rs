@@ -63,8 +63,11 @@
 //! ```toml
 //! plugin = "OldWorldBlues.esm"
 //! ```
+//! A bench place may have a route: a walk planned with the game's own pathing, in a `[[route]]` table of the same name
+//! (see [`crate::routes`]).
+//!
 //! Supported: `#` comments, `key = value` with a quoted string, a number, true or false, or an array of
-//! numbers or of arrays of numbers on one line; `[[place]]` tables; the top-level `version`.
+//! numbers, strings or arrays of numbers on one line; `[[place]]` and `[[route]]` tables; the top-level `version`.
 
 /// The newest format version this build reads.
 pub const VERSION: u32 = 1;
@@ -137,6 +140,8 @@ pub struct Place {
     /// The plugin the place's world or cell comes from (`plugin = "OldWorldBlues.esm"`): a run whose load order does
     /// not have it skips the place, with a log line. `None`: the base game's, always there.
     pub plugin: Option<String>,
+    /// The place's route (a `[[route]]` table with its name): in a soak the player walks it instead of the look.
+    pub route: Option<crate::routes::Route>,
 }
 
 /// Where the free camera is.
@@ -288,24 +293,27 @@ enum Value {
     List(Vec<Value>),
 }
 
+/// One table of the file as read: whether it is a `[[route]]`, its line and its keys.
+type Table = (bool, usize, Vec<(String, Value)>);
+
 impl PlaceFile {
     /// Parses `text`; every error names its line.
     pub fn parse(text: &str) -> Result<PlaceFile, String> {
         let mut version = None;
-        let mut tables: Vec<(usize, Vec<(String, Value)>)> = Vec::new();
+        let mut tables: Vec<Table> = Vec::new();
         for (i, raw) in text.lines().enumerate() {
             let n = i + 1;
             let line = strip_comment(raw).trim();
             if line.is_empty() {
                 continue;
             }
-            if line == "[[place]]" {
-                tables.push((n, Vec::new()));
+            if line == "[[place]]" || line == "[[route]]" {
+                tables.push((line == "[[route]]", n, Vec::new()));
                 continue;
             }
             if line.starts_with('[') {
                 return Err(format!(
-                    "line {n}: only [[place]] tables are known, found {line}"
+                    "line {n}: only [[place]] and [[route]] tables are known, found {line}"
                 ));
             }
             let (key, value) = line
@@ -314,9 +322,9 @@ impl PlaceFile {
             let key = key.trim().to_string();
             let value = parse_value(value.trim()).map_err(|e| format!("line {n}: {e}"))?;
             match tables.last_mut() {
-                Some((_, t)) => {
+                Some((_, _, t)) => {
                     if t.iter().any(|(k, _)| *k == key) {
-                        return Err(format!("line {n}: `{key}` is given twice in this place"));
+                        return Err(format!("line {n}: `{key}` is given twice in this table"));
                     }
                     t.push((key, value));
                 }
@@ -334,7 +342,12 @@ impl PlaceFile {
             ));
         }
         let mut places = Vec::new();
-        for (n, t) in tables {
+        let mut routes = Vec::new();
+        for (is_route, n, t) in tables {
+            if is_route {
+                routes.push((n, route_of(n, &t)?));
+                continue;
+            }
             let p = place_of(n, &t)?;
             if places.iter().any(|q: &Place| q.name == p.name) {
                 return Err(format!(
@@ -346,6 +359,27 @@ impl PlaceFile {
         }
         if places.is_empty() {
             return Err("the file has no [[place]]".into());
+        }
+        for (n, r) in routes {
+            let Some(p) = places.iter_mut().find(|p| p.name == r.name) else {
+                return Err(format!(
+                    "line {n}: the route `{}` names no place (a route has its place's name)",
+                    r.name
+                ));
+            };
+            if p.route.is_some() {
+                return Err(format!(
+                    "line {n}: the place `{}` has a route already",
+                    r.name
+                ));
+            }
+            if p.camera.is_some() || !p.path.is_empty() {
+                return Err(format!(
+                    "line {n}: the place `{}` has a free camera or a path: a route is walked with the player's eyes",
+                    r.name
+                ));
+            }
+            p.route = Some(r);
         }
         Ok(PlaceFile { version, places })
     }
@@ -653,6 +687,114 @@ fn place_of(n: usize, t: &[(String, Value)]) -> Result<Place, String> {
         hour,
         weather,
         plugin,
+        route: None,
+    })
+}
+
+/// One point `[x, y, z]` of a value.
+fn point_of(n: usize, k: &str, v: &Value) -> Result<[f64; 3], String> {
+    match v {
+        Value::List(c) if c.len() == 3 => {
+            let mut a = [0.0; 3];
+            for (i, x) in c.iter().enumerate() {
+                match x {
+                    Value::Num(x) => a[i] = *x,
+                    _ => {
+                        return Err(format!(
+                            "line {n}: a point of `{k}` is three numbers [x, y, z]"
+                        ))
+                    }
+                }
+            }
+            Ok(a)
+        }
+        _ => Err(format!(
+            "line {n}: a point of `{k}` is three numbers [x, y, z]"
+        )),
+    }
+}
+
+/// A `[[route]]` table (see [`crate::routes`]).
+fn route_of(n: usize, t: &[(String, Value)]) -> Result<crate::routes::Route, String> {
+    use crate::routes::{Route, RouteEnd};
+    let get = |k: &str| t.iter().find(|(key, _)| key == k).map(|(_, v)| v);
+    for (k, _) in t {
+        if ![
+            "name",
+            "world",
+            "from",
+            "from_door",
+            "via",
+            "to",
+            "to_door",
+            "speed",
+            "points",
+            "plugin_hash",
+        ]
+        .contains(&k.as_str())
+        {
+            return Err(format!("line {n}: unknown key `{k}` in a route"));
+        }
+    }
+    let string = |k: &str| match get(k) {
+        None => Ok(None),
+        Some(Value::Str(s)) if !s.is_empty() => Ok(Some(s.clone())),
+        Some(_) => Err(format!("line {n}: `{k}` is a non-empty string")),
+    };
+    let name = string("name")?
+        .ok_or_else(|| format!("line {n}: the route has no `name` (its place's)"))?;
+    let world = string("world")?.ok_or_else(|| format!("line {n}: the route has no `world`"))?;
+    let end = |k: &str| -> Result<Option<RouteEnd>, String> {
+        let door = string(&format!("{k}_door"))?;
+        match (get(k), door) {
+            (Some(_), Some(_)) => Err(format!(
+                "line {n}: `{k}` and `{k}_door` are two ways to say where the route goes"
+            )),
+            (None, Some(d)) => Ok(Some(RouteEnd::Door(d))),
+            (None, None) => Ok(None),
+            (Some(Value::Str(s)), None) if !s.is_empty() => Ok(Some(RouteEnd::Ref(s.clone()))),
+            (Some(v), None) => point_of(n, k, v).map(|p| Some(RouteEnd::Point(p))),
+        }
+    };
+    let from = end("from")?;
+    let to = end("to")?.ok_or_else(|| format!("line {n}: the route has no `to` (or `to_door`)"))?;
+    let via = match get("via") {
+        None => Vec::new(),
+        Some(Value::List(items)) => items
+            .iter()
+            .map(|v| match v {
+                Value::Str(s) if !s.is_empty() => Ok(RouteEnd::Ref(s.clone())),
+                v => point_of(n, "via", v).map(RouteEnd::Point),
+            })
+            .collect::<Result<_, _>>()?,
+        Some(_) => {
+            return Err(format!(
+                "line {n}: `via` is a list of references (\"EditorId\") and points ([x, y, z])"
+            ))
+        }
+    };
+    let speed = match get("speed") {
+        None => crate::routes::DEFAULT_ROUTE_SPEED,
+        Some(Value::Num(v)) if *v > 0.0 => *v,
+        Some(_) => return Err(format!("line {n}: `speed` is units a frame, above 0")),
+    };
+    let points = match get("points") {
+        None => Vec::new(),
+        Some(Value::List(items)) => items
+            .iter()
+            .map(|v| point_of(n, "points", v))
+            .collect::<Result<_, _>>()?,
+        Some(_) => return Err(format!("line {n}: `points` is a list of [x, y, z] points")),
+    };
+    Ok(Route {
+        name,
+        world,
+        from,
+        via,
+        to,
+        speed,
+        points,
+        plugin_hash: string("plugin_hash")?,
     })
 }
 
@@ -754,6 +896,70 @@ path = [[0, 0, 0], [10.5, 0, 0]]
         assert_eq!(f.places[0].heading, 60.0);
         assert_eq!(f.places[1].pitch, 0.0);
         assert_eq!(f.places[1].path, vec![[0.0; 3], [10.5, 0.0, 0.0]]);
+    }
+
+    #[test]
+    fn a_route_belongs_to_its_place_and_names_its_ends_by_reference_door_or_point() {
+        use crate::routes::RouteEnd;
+        let f = PlaceFile::parse(
+            "version = 1\n[[place]]\nname = \"a\"\nref = \"R\"\n[[place]]\nname = \"b\"\ndoor = \"D\"\n\
+             [[route]]\nname = \"b\"\nworld = \"W\"\nfrom_door = \"E\"\nvia = [\"V1\", [1, 2, 3]]\nto = [4, 5, 6]\nspeed = 2\n\
+             plugin_hash = \"abc\"\npoints = [[0, 0, 0], [1, 1, 1]]\n\
+             [[route]]\nname = \"a\"\nworld = \"W\"\nto_door = \"T\"\n",
+        )
+        .unwrap();
+        let a = f.places[0].route.as_ref().unwrap();
+        assert_eq!(
+            (&a.from, &a.via, &a.to, a.speed),
+            (
+                &None,
+                &vec![],
+                &RouteEnd::Door("T".into()),
+                crate::routes::DEFAULT_ROUTE_SPEED
+            )
+        );
+        assert!(a.points.is_empty() && a.plugin_hash.is_none());
+        let b = f.places[1].route.as_ref().unwrap();
+        assert_eq!(b.world, "W");
+        assert_eq!(b.from, Some(RouteEnd::Door("E".into())));
+        assert_eq!(
+            b.via,
+            vec![RouteEnd::Ref("V1".into()), RouteEnd::Point([1.0, 2.0, 3.0])]
+        );
+        assert_eq!(b.to, RouteEnd::Point([4.0, 5.0, 6.0]));
+        assert_eq!(b.speed, 2.0);
+        assert!(b.baked_for("abc"));
+        // A place without a route has none.
+        assert!(PlaceFile::parse(GOOD).unwrap().places[0].route.is_none());
+    }
+
+    #[test]
+    fn a_route_is_refused_with_its_line_when_it_does_not_fit() {
+        let base = "version = 1\n[[place]]\nname = \"a\"\nref = \"R\"\n[[route]]\n";
+        for (route, want) in [
+            ("name = \"x\"\nworld = \"W\"\nto = \"T\"\n", "names no place"),
+            ("name = \"a\"\nto = \"T\"\n", "no `world`"),
+            ("name = \"a\"\nworld = \"W\"\n", "no `to`"),
+            ("name = \"a\"\nworld = \"W\"\nto = \"T\"\nto_door = \"D\"\n", "two ways"),
+            ("name = \"a\"\nworld = \"W\"\nto = [1, 2]\n", "three numbers"),
+            ("name = \"a\"\nworld = \"W\"\nto = \"T\"\nspeed = 0\n", "above 0"),
+            ("name = \"a\"\nworld = \"W\"\nto = \"T\"\nvia = 3\n", "`via` is a list"),
+            ("name = \"a\"\nworld = \"W\"\nto = \"T\"\nlook = 1\n", "unknown key `look` in a route"),
+            (
+                "name = \"a\"\nworld = \"W\"\nto = \"T\"\n[[route]]\nname = \"a\"\nworld = \"W\"\nto = \"U\"\n",
+                "has a route already",
+            ),
+        ] {
+            let e = PlaceFile::parse(&format!("{base}{route}")).unwrap_err();
+            assert!(e.contains(want), "{route}: {e}");
+            assert!(e.starts_with("line "), "{e}");
+        }
+        let e = PlaceFile::parse(
+            "version = 1\n[[place]]\nname = \"a\"\nworld = \"W\"\nx = 0\ny = 0\nz = 0\ncamera_dz = 10\n\
+             [[route]]\nname = \"a\"\nworld = \"W\"\nto = \"T\"\n",
+        )
+        .unwrap_err();
+        assert!(e.contains("free camera"), "{e}");
     }
 
     #[test]

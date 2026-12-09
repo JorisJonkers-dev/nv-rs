@@ -12,9 +12,11 @@ pub mod places;
 pub mod png;
 pub mod replay;
 pub mod request;
+pub mod routes;
 pub mod smoke;
 pub mod stage;
 pub mod tool;
 
 pub use places::{aim, cell_of, look_pass_pose, look_pose, path_point, Camera, Place, PlaceFile};
 pub use request::Request;
+pub use routes::{Route, RouteEnd};

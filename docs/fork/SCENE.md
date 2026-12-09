@@ -76,7 +76,8 @@ sequence (`MoviePlayer::StartSequence`; `sIntroSequence` is empty in the game's 
 `011d8907` is set. A bench keeps the people and creatures (`NV_SCENE_ACTORS=1`) with their AI running
 (`NV_SCENE_AI=1`: processed as well as drawn; the hour, the weather and the interface stay frozen) and walks a look at each place
 (`NV_SCENE_LOOK=pass`: the warm-up stands, then each timed pass turns the player once around and walks a few steps out
-and back, the same in every pass, so passes and runs time the same path). `--window headless|minimized|fullscreen`
+and back, the same in every pass, so passes and runs time the same path; a place with a route walks the route instead,
+see "Routes" under "Bench"). `--window headless|minimized|fullscreen`
 (default `minimized`) says how the game's window is, and every mode sets every window setting (a caller's own variable
 wins over each): `headless` makes no window (`NV_D3D9_OFFSCREEN=1`); `minimized` makes the real window, framed and not
 taking the focus, and minimises it at once (`NV_WINDOW_START=minimized`; a full screen window is never minimised by
@@ -822,6 +823,38 @@ position setters, `path_speed` units a frame (the loop again at its end), and th
 `scenes/bench-walk.toml` has one. Checked: 600 frames in the Goodsprings valley, the player at -70160..-69000, 2560..3799,
 height within 3 units; the frame times show the streaming (average 13.4 ms against 7 standing, 99th percentile 47 ms,
 largest 104 ms; a soak, so not a valid timing).
+
+### Routes: a walk planned with the game's own pathing
+
+A place may have a route, a `[[route]]` table with the place's name (`fork_scene::routes`; the bench route's five places
+all have one): `world`, the end `to = "RefEditorId"` (or `to_door = "Door"`, where a door leads, or `to = [x, y, z]`),
+optionally `from` / `from_door` (default: where the place stands) and `via = ["Ref", [x, y, z], ...]`, `speed` (units a
+frame, default 1.5: 90 units a second at 60 frames a second, a chosen pace), and what the bake writes: `points` (the
+path's nodes) and `plugin_hash` (FNV-1a 64 of the load order's plugin names, lower case, in order).
+
+- **Planning (the bake).** The engine asks for each leg (from the start through each `via` to `to`) the way an NPC's travel
+  does: a `PathingRequest` (`006e2420`) filled for the player by `009dbc90` (what `Actor::BuildRequest`, `008b3880`, calls;
+  a later leg's origin is set to its waypoint with `PathingLocation` `006dcee0` / `006dcce0`), solved in place by
+  `006d0900`, the solver `PathManager::BuildPath` (`006eb9d0`) runs when it does not queue the request. The points are the
+  solution's `CurrentPathingNodes` (each `PathingNode`'s location). A leg whose path runs past the loaded navmesh
+  (`bIncompletePath`, or virtual nodes not loaded) is asked again every 10 frames, 12 times; then, or when the solver finds
+  nothing, the place is skipped with `scene: place NAME skipped: no path (...)` (counted as skipped, not missing) and the
+  run goes on. `nv-rs-scene route-bake --viewer BIN --game DIR (--suite route | --places FILE) --out DIR [--draw]` plans
+  every route on the engine's fixed step (`NV_SCENE_ROUTE_BAKE=1`, no soak) and writes `OUT/NAME-baked.toml`: the place
+  file with each planned route's `points` and `plugin_hash` lines put in, every other line kept.
+- **Walking.** In a soak a place whose route has points for this load order walks them instead of the look: the warm-up
+  stands at the route's start facing along it, then the timed frames walk it once, one way, `speed` units a frame,
+  facing along the chord over 200 units of route around the player (a corner turns the view over 200 units), and stand
+  at its end once it is walked. A route without points, or with points for another load order, is planned at the place
+  first (the same request, on whatever clock the run has: the solver runs in the call, so the clock does not change it).
+- **The routes file.** `NV_SCENE_ROUTES=FILE` (a soak or a bench sets `OUT/soak/routes.json`): every route walked, with
+  its points, length, world and whether it was planned in this run, and every `no path`; Raul's Toolbox draws it as a map
+  of each place's walk.
+- **Drawing.** `NV_SCENE_ROUTE_DRAW=1` (`route-bake --draw`) shows the navmesh (`ToggleNavMesh 2`, the transparent
+  overlay) and draws the route as temporary debug lines (`004b3890` with `CalcLowPathToPoint`'s colour, through
+  `TES::AddTempDebugObject`, 600 s), 16 units above the path. A debug aid only: a run on the real clock (a bench's timed
+  run) does not draw. Whether the debug lines show in the release build is not checked (`CalcLowPathToPoint`'s own line
+  is not either).
 
 ## Where the seconds go, and the speed options
 

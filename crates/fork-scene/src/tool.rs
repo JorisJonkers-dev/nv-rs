@@ -1351,6 +1351,17 @@ fn soak_observed(
     if req.look {
         put(&mut env, "NV_SCENE_LOOK", "1");
     }
+    // The routes the places walk, for a map of each walk (Raul's Toolbox draws it on the run's card).
+    put(
+        &mut env,
+        crate::request::ROUTES,
+        &req.start
+            .out
+            .join("soak")
+            .join("routes.json")
+            .display()
+            .to_string(),
+    );
     let mut all_env = env.clone();
     all_env.extend(req.start.env.iter().cloned());
     let opts = Opts {
@@ -1434,6 +1445,149 @@ fn soak_observed(
         exclusive: req.exclusive,
         realtime: req.realtime,
         scan,
+    })
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// route-bake
+
+/// `route-bake`: one engine start visits every place of the file and plans each place's route again with the game's own
+/// pathing (`NV_SCENE_ROUTE_BAKE=1`, on the engine's fixed step), without soaking. The place file is written again with
+/// the new points and the load order's hash, as `<out>/<name>-baked.toml`; the routes as the engine found them are in
+/// `<out>/route/routes.json`. A place whose route has no path is skipped, logged and kept as it was.
+#[derive(Clone, Debug)]
+pub struct RouteBakeRequest {
+    pub start: Start,
+    /// A built-in suite (`route`, ...) instead of `start.places`.
+    pub suite: Option<String>,
+    /// Show the navmesh and draw each route as it is planned (`NV_SCENE_ROUTE_DRAW=1`, a debug aid).
+    pub draw: bool,
+}
+
+/// The result of [`route_bake`].
+#[derive(Clone, Debug)]
+pub struct RouteBakeResult {
+    /// The engine ended with status 0 and every route was planned.
+    pub ok: bool,
+    pub exit_status: i32,
+    /// What the engine did with each route.
+    pub rows: Vec<crate::routes::RouteRow>,
+    /// The place file with the planned points.
+    pub baked: PathBuf,
+}
+
+impl RouteBakeResult {
+    pub fn summary(&self) -> String {
+        let mut out = String::new();
+        for row in &self.rows {
+            match row {
+                crate::routes::RouteRow::Walked { place, points, .. } => out.push_str(&format!(
+                    "{place}: {} points, {:.0} units\n",
+                    points.len(),
+                    crate::routes::route_length(points)
+                )),
+                crate::routes::RouteRow::NoPath { place, why } => {
+                    out.push_str(&format!("{place}: no path ({why})\n"))
+                }
+            }
+        }
+        out.push_str(&format!(
+            "baked place file: {} (exit status {})\n",
+            self.baked.display(),
+            self.exit_status
+        ));
+        out
+    }
+}
+
+/// Runs the bake and writes the baked place file.
+pub fn route_bake(
+    req: &RouteBakeRequest,
+    launcher: &dyn Launcher,
+    say: Say,
+) -> Result<RouteBakeResult, String> {
+    let mut start = req.start.clone();
+    let out = start.out.clone();
+    std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let (name, text) = match &req.suite {
+        Some(name) => {
+            let (_, text) = SUITES.iter().find(|(n, _)| n == name).ok_or_else(|| {
+                let known: Vec<&str> = SUITES.iter().map(|(n, _)| *n).collect();
+                format!(
+                    "no suite `{name}` (the built-in ones: {})",
+                    known.join(", ")
+                )
+            })?;
+            let file = out.join(format!("suite-{name}.toml"));
+            std::fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))?;
+            start.places = file;
+            (name.clone(), (*text).to_string())
+        }
+        None => {
+            let text = std::fs::read_to_string(&start.places)
+                .map_err(|e| format!("{}: {e}", start.places.display()))?;
+            let name = start
+                .places
+                .file_stem()
+                .map_or("places".into(), |s| s.to_string_lossy().into_owned());
+            (name, text)
+        }
+    };
+    crate::PlaceFile::parse(&text).map_err(|e| format!("{}: {e}", start.places.display()))?;
+    let routes = out.join("route").join("routes.json");
+    let _ = std::fs::remove_file(&routes);
+    let mut env = vec![
+        (crate::request::ROUTE_BAKE.to_string(), "1".to_string()),
+        (
+            crate::request::ROUTES.to_string(),
+            routes.display().to_string(),
+        ),
+    ];
+    if req.draw {
+        put(&mut env, crate::request::ROUTE_DRAW, "1");
+    }
+    let opts = Opts {
+        kind: "route",
+        concurrent: 1,
+        start: &start,
+        settle: 60,
+        resolution: "1280x720",
+        env,
+        stall_s: 0,
+        progress: None,
+        on_place: None,
+        pictures: false,
+        lock: start.game_lock.clone().map(|path| GameLock {
+            path,
+            exclusive: false,
+        }),
+    };
+    say(&launcher.describe(opts.concurrent));
+    let end = start_one("route", &[], &[], &opts, launcher, say)?;
+    let exit_status = match end {
+        StartEnd::Exit(c) => c,
+        StartEnd::Hung => HUNG,
+        StartEnd::Stopped(_) => GUARD_STOPPED,
+    };
+    let rows = match std::fs::read_to_string(&routes) {
+        Ok(t) => crate::routes::read_routes_json(&t)?,
+        Err(_) => Vec::new(),
+    };
+    let baked = out.join(format!("{name}-baked.toml"));
+    let filled = crate::routes::fill_routes(&text, &rows);
+    std::fs::write(&baked, &filled).map_err(|e| format!("{}: {e}", baked.display()))?;
+    let wanted = crate::PlaceFile::parse(&text)
+        .map(|f| f.places.iter().filter(|p| p.route.is_some()).count())
+        .unwrap_or(0);
+    let planned = rows
+        .iter()
+        .filter(|r| matches!(r, crate::routes::RouteRow::Walked { .. }))
+        .count();
+    Ok(RouteBakeResult {
+        ok: exit_status == 0 && planned == wanted,
+        exit_status,
+        rows,
+        baked,
     })
 }
 
@@ -2308,11 +2462,33 @@ mod tests {
         };
         assert_eq!(plugin("big-mt").as_deref(), Some("OldWorldBlues.esm"));
         assert_eq!(plugin("strip"), None, "the Strip is the base game's");
-        // Each place walks the bench's look (no path or camera of its own).
+        // Each place walks a route planned with the game's pathing (no path or camera of its own), named by references
+        // in the place's own world.
         assert!(f
             .places
             .iter()
             .all(|p| p.path.is_empty() && p.camera.is_none()));
+        let worlds = [
+            ("goodsprings", "WastelandNV"),
+            ("hoover-dam", "WastelandNV"),
+            ("freeside", "FreesideWorld"),
+            ("strip", "TheStripWorldNew"),
+            ("big-mt", "NVDLC03BigMT"),
+        ];
+        for (name, world) in worlds {
+            let p = f.places.iter().find(|p| p.name == name).unwrap();
+            let r = p
+                .route
+                .as_ref()
+                .unwrap_or_else(|| panic!("{name} has a route"));
+            assert_eq!(r.world, world, "{name}");
+            assert!(r.from.is_none(), "{name}: it starts where the place stands");
+            assert!(
+                matches!(r.to, crate::RouteEnd::Ref(_)),
+                "{name}: it ends at a reference"
+            );
+            assert_eq!(r.speed, crate::routes::DEFAULT_ROUTE_SPEED, "{name}");
+        }
     }
 
     /// A launcher that starts a shell script in place of the engine: what a caller's own start looks like.
@@ -2384,6 +2560,61 @@ done"#;
         assert!((r.timings[0].avg_ms - 5.0).abs() < 1e-9);
         assert_eq!(lines.lock().unwrap()[0], "no cap (a test)");
         assert!(r.dir.join("bench.json").exists());
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+
+    #[test]
+    fn a_soak_asks_the_engine_for_the_routes_file_in_its_folder() {
+        let (t, mut start) = setup("soakroutes", &["a"]);
+        start.only = vec!["a".into()];
+        let req = SoakRequest::new(start);
+        let script = r#"echo "$NV_SCENE_ROUTES" > "$NV_SCENE_ROUTES.where""#;
+        let r = soak(&req, &Script(script), &|_| {}).unwrap();
+        let file = r.dir.join("routes.json");
+        assert_eq!(
+            std::fs::read_to_string(file.with_extension("json.where"))
+                .unwrap()
+                .trim(),
+            file.display().to_string()
+        );
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+
+    #[test]
+    fn a_route_bake_writes_the_place_file_again_with_the_planned_points() {
+        let (t, mut start) = setup("bake", &[]);
+        std::fs::write(
+            &start.places,
+            "version = 1\n[[place]]\nname = \"a\"\nref = \"R\"\n[[place]]\nname = \"b\"\nref = \"S\"\n\
+             [[route]]\nname = \"a\"\nworld = \"W\"\nto = \"T\"\n\
+             [[route]]\nname = \"b\"\nworld = \"W\"\nto = \"U\"\n",
+        )
+        .unwrap();
+        start.out = t.join("bakeout");
+        // The engine: asked to bake, it writes the routes file (one planned, one without a path).
+        let script = r#"[ "$NV_SCENE_ROUTE_BAKE" = 1 ] || exit 3
+mkdir -p "$(dirname "$NV_SCENE_ROUTES")"
+printf '%s\n' '{"schema":"nv-rs-scene-routes/1","routes":[' '{"place":"a","world":"W","baked":true,"plugin_hash":"h1","length":10.0,"points":[[0.0,0.0,0.0],[10.0,0.0,0.0]]},' '{"place":"b","no_path":"none"}' ']}' > "$NV_SCENE_ROUTES""#;
+        let req = RouteBakeRequest {
+            start,
+            suite: None,
+            draw: false,
+        };
+        let r = route_bake(&req, &Script(script), &|_| {}).unwrap();
+        assert_eq!(r.exit_status, 0);
+        assert!(!r.ok, "one route had no path");
+        assert_eq!(r.rows.len(), 2);
+        assert_eq!(r.baked, t.join("bakeout/places-baked.toml"));
+        let baked = crate::PlaceFile::parse(&std::fs::read_to_string(&r.baked).unwrap()).unwrap();
+        assert!(baked.places[0].route.as_ref().unwrap().baked_for("h1"));
+        assert!(baked.places[1].route.as_ref().unwrap().points.is_empty());
+        assert!(r.summary().contains("b: no path (none)"));
+        // A suite that does not exist is refused before any start.
+        let mut bad = req.clone();
+        bad.suite = Some("nowhere".into());
+        assert!(route_bake(&bad, &Script("exit 0"), &|_| {})
+            .unwrap_err()
+            .contains("no suite"));
         std::fs::remove_dir_all(&t).unwrap();
     }
 
