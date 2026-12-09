@@ -281,6 +281,7 @@ pub mod actor_update;
 pub mod base_process;
 pub mod character;
 pub mod combat_threat_map;
+pub mod combat_utilities;
 pub mod low_process;
 pub mod middle_low_process;
 pub mod mobile_object;
@@ -351,7 +352,7 @@ pub static AI: Family = Family {
 /// The family's functions, by exe address.
 #[rustfmt::skip]
 fn funcs() -> Vec<(u32, AbiFn)> {
-    vec![
+    let mut all = vec![
         entry!(0x0040_1280, base_process::empty_name(Ptr) -> u32),
         entry!(0x0086_7d60, middle_low_process::calendar_day(Ptr) -> u32),
         entry!(0x008c_51f0, run_008c51f0::dispel_summon_effects(Ptr) -> bool),
@@ -2479,5 +2480,7 @@ fn funcs() -> Vec<(u32, AbiFn)> {
             combat_threat_map::ni_tmap_base_scalar_destruct(Ptr<combat_threat_map::NiTMap>, u32)
                 -> Ptr<combat_threat_map::NiTMap>
         ),
-    ]
+    ];
+    all.extend(combat_utilities::funcs());
+    all
 }
