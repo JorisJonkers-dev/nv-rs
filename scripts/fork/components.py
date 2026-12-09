@@ -421,8 +421,10 @@ class Model:
         return None if c["runs_on"] == "windows" else "ubuntu-latest"
 
     def impact_jobs(self):
-        """What the nightly measures: one entry per job (a shard is not a job), the test commands without the
-        compile settings, on the OS of the required job. Jobs that need the Nix shell or a display are not measured."""
+        """What the nightly measures: one entry per shard of a job (a sharded job is measured shard by shard, as
+        run-component.sh runs it, and the shards' files merge back into one entry of the map, so the keys stay the
+        job keys), the test commands without the compile settings, on the OS of the required job. Jobs that need the
+        Nix shell or a display are not measured."""
         out = []
         for name, c in self.comps.items():
             if name in IMPACT_SKIP:
@@ -441,9 +443,16 @@ class Model:
                 if osn is None or (job or {}).get("os") == "windows":
                     continue
                 key = self.job_key(name, job)
-                out.append({"key": key, "component": name, "os": osn, "cache": name,
-                            "name": f"Impact: {key}",
-                            "workspaces": self.workspaces(cmds), "runs": cmds})
+                # A sharded job is measured once per shard, with the same shard count the component job runs with;
+                # the entries share the key, so the merge sees one job and the map's keys do not change.
+                shards = int((job or {}).get("shards") or 1)
+                for i in range(1, shards + 1):
+                    entry = {"key": key, "component": name, "os": osn, "cache": name,
+                             "name": f"Impact: {key}", "workspaces": self.workspaces(cmds), "runs": cmds}
+                    if shards > 1:
+                        entry["name"] += f" ({i}/{shards})"
+                        entry["shard"] = f"{i}/{shards}"
+                    out.append(entry)
         return out
 
     # ---- jobs -------------------------------------------------------------------------------------------------

@@ -3,14 +3,17 @@
 """The test-impact map: which source files each CI job's tests execute (docs/fork/CI.md, "Test impact").
 
   test_impact.py collect --job JOB.json --out DIR [--root DIR]
-      Runs one job of `components.py impact-plan` under cargo-llvm-cov, one test binary at a time, and writes
-      DIR/<job>.json: the source files each binary executed (a line with a hit count above zero). Used by
+      Runs one job (or one shard of it, when the plan entry has a "shard": run-component.sh's SHARD) of
+      `components.py impact-plan` under cargo-llvm-cov, one test binary at a time, and writes DIR/<job>[-i-n].json:
+      the source files each binary executed (a line with a hit count above zero). Used by
       .github/workflows/fork-test-impact.yml on the nightly schedule.
   test_impact.py merge --dir DIR --commit SHA --out test-impact.json
       Merges the per-job files into the map the plan step reads: {"version", "commit", "generated", "cargo_lock_sha256",
       "components_toml_sha256", "known": [every tracked .rs file at the commit], "jobs": {key: {"files": [...],
-      "binaries": {binary: [...]}}}, "skipped": {key: why}}. A job with a binary that failed or produced no coverage is
-      left out ("skipped"): the plan selects it by crate, as without a map.
+      "binaries": {binary: [...]}}}, "skipped": {key: why}}. The shard files of a sharded job (one per shard, each with
+      its "shard") merge into one entry, so the map's keys stay the job keys. A job with a binary that failed or produced
+      no coverage, with a shard missing, or with no test binary is left out ("skipped"): the plan selects it by crate,
+      as without a map.
   test_impact.py replay --map FILE [--prs N] [--prs-json FILE] [--slots 16] [--timings FILE]
       Replays the last N merged pull requests (their changed files) through the selection by crate and the selection by
       the map and prints the jobs, the peak of concurrent jobs and the modelled wall time of each.
@@ -103,14 +106,29 @@ def run(cmd, **kw):
 
 
 def linux_skips(path=".fork/linux-skip.txt"):
-    """`-- --skip NAME ...` for the tests that only pass on Windows (run-component.sh skips the same on Linux)."""
+    """`--skip NAME ...` for the tests that only pass on Windows (run-component.sh skips the same on Linux); the
+    caller puts them after the `--` that separates the test binary's arguments."""
     try:
         with open(path, encoding="utf-8") as fh:
             names = [ln.split("#")[0].strip() for ln in fh]
     except OSError:
         return []
     names = [n for n in names if n]
-    return ["--"] + [x for n in names for x in ("--skip", n)] if names else []
+    return [x for n in names for x in ("--skip", n)]
+
+
+def shard_picks(names, shard):
+    """Every n-th of the sorted names (run-component.sh, SHARD=i/n): the tests shard i/n of n runs."""
+    i, _, n = shard.partition("/")
+    return [name for at, name in enumerate(sorted(names)) if at % int(n) == int(i) - 1]
+
+
+def listed(cargo_args):
+    """The test names a `cargo test` command's test binary lists under cargo-llvm-cov, or None when the listing fails."""
+    got = run(["cargo", "llvm-cov", "--no-report"] + cargo_args + ["--", "--list"], capture_output=True, text=True)
+    if got.returncode != 0:
+        return None
+    return re.findall(r"^(.*): test$", got.stdout, re.M)
 
 
 def collect(args):
@@ -118,14 +136,35 @@ def collect(args):
         job = json.load(fh)
     root = os.path.abspath(args.root)
     os.makedirs(args.out, exist_ok=True)
+    shard = job.get("shard")
     result = {"key": job["key"], "os": job["os"], "binaries": {}}
+    if shard:
+        result["shard"] = shard
     lcov = os.path.join(args.out, "tmp.lcov")
     for cmd in job["runs"]:
         for label, cargo_args in binaries(cmd):
             # Profile data of an earlier binary is gone, so the report is this binary's alone.
             run(["cargo", "llvm-cov", "clean", "--profraw-only"])
             skips = linux_skips() if sys.platform.startswith("linux") else []
-            status = run(["cargo", "llvm-cov", "--no-report", "--no-fail-fast"] + cargo_args + skips).returncode
+            picks = None
+            if shard:
+                # The shard runs its every n-th of the binary's sorted tests (run-component.sh, SHARD). A listing
+                # that fails or comes back empty is recorded as no coverage, so the merge leaves the job out.
+                names = listed(cargo_args)
+                if not names:
+                    result["binaries"][label] = {"status": "no coverage", "files": []}
+                    print(f"{label}: shard {shard}: no test list", flush=True)
+                    continue
+                picks = shard_picks(names, shard)
+                if not picks:
+                    # Every name of this binary went to the other shards; there is nothing for this shard here.
+                    continue
+            if shard:
+                # The exact names of the shard, then the Linux skips, after the -- that ends cargo's arguments.
+                tail = ["--", "--exact"] + picks + skips
+            else:
+                tail = ["--"] + skips if skips else []
+            status = run(["cargo", "llvm-cov", "--no-report", "--no-fail-fast"] + cargo_args + tail).returncode
             rep = run(["cargo", "llvm-cov", "report", "--lcov", "--output-path", lcov])
             files = None
             if rep.returncode == 0 and os.path.isfile(lcov):
@@ -135,7 +174,8 @@ def collect(args):
             ok = files is not None and status == 0
             result["binaries"][label] = {"status": "ok" if ok else "tests failed" if files else "no coverage", "files": files or []}
             print(f"{label}: {len(files or [])} files, {result['binaries'][label]['status']}", flush=True)
-    with open(os.path.join(args.out, slug(job["key"]) + ".json"), "w", encoding="utf-8") as fh:
+    name = slug(job["key"]) + (f"-{shard.replace('/', '-')}" if shard else "")
+    with open(os.path.join(args.out, name + ".json"), "w", encoding="utf-8") as fh:
         json.dump(result, fh, indent=1)
     # A binary that failed is in the file as such; the merge leaves the job out of the map. Not an error of this step.
     return 0
@@ -151,6 +191,7 @@ def sha256(path):
 
 def merge(args):
     jobs, skipped = {}, {}
+    shards = {}  # key -> (n, {i: file}): the shard files of the sharded jobs, by shard index
     for name in sorted(os.listdir(args.dir)):
         if not name.endswith(".json"):
             continue
@@ -160,8 +201,28 @@ def merge(args):
         if bad or not got["binaries"]:
             skipped[got["key"]] = "; ".join(bad) or "no test binary"
             continue
-        jobs[got["key"]] = {"os": got["os"], "files": sorted({f for v in got["binaries"].values() for f in v["files"]}),
-                            "binaries": {b: v["files"] for b, v in got["binaries"].items()}}
+        if not got.get("shard"):
+            jobs[got["key"]] = {"os": got["os"], "files": sorted({f for v in got["binaries"].values() for f in v["files"]}),
+                                "binaries": {b: v["files"] for b, v in got["binaries"].items()}}
+            continue
+        i, _, n = got["shard"].partition("/")
+        slots = shards.setdefault(got["key"], (int(n), {}))
+        slots[1][int(i)] = got
+    # The shard files of one job merge into one entry, so the map's keys stay the job keys: per binary, the union of
+    # what its runs executed. One shard missing or failed leaves the job out: a partial map would silently miss files.
+    for key, (n, got_by_i) in shards.items():
+        if key in skipped:
+            continue  # a shard of this job already failed; its reason is recorded above
+        missing = [f"{i}/{n}" for i in range(1, n + 1) if i not in got_by_i]
+        if missing:
+            skipped[key] = "; ".join(f"shard {m} is missing" for m in missing)
+            continue
+        binaries = {}
+        for i in range(1, n + 1):
+            for b, v in got_by_i[i]["binaries"].items():
+                binaries.setdefault(b, set()).update(v["files"])
+        jobs[key] = {"os": got_by_i[1]["os"], "files": sorted({f for v in binaries.values() for f in v}),
+                     "binaries": {b: sorted(v) for b, v in binaries.items()}}
     known = subprocess.run(["git", "ls-files", "*.rs"], capture_output=True, text=True, check=True).stdout.split("\n")
     out = {"version": VERSION, "commit": args.commit, "generated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
            "cargo_lock_sha256": sha256("Cargo.lock"), "components_toml_sha256": sha256(".fork/components.toml"),

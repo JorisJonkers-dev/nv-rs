@@ -156,12 +156,12 @@ components that stay `windows = "required"` (`components.py windows-crates`), an
 runs a job only when a changed file is one of them.
 
 - **The map** (`.github/workflows/fork-test-impact.yml`, 04:37 UTC, also a manual run and a pull request that changes the
-  collector): `components.py impact-plan` lists one job per component job (shards are one job, the aggregator and the jobs
+  collector): `components.py impact-plan` lists one job per component job (a sharded job is one entry per shard, whose files merge unions back into one entry for the job; the aggregator and the jobs
   that need the Nix shell, a display or a sound server are not measured). Each runs on Linux under `cargo llvm-cov`, one test
   binary at a time (`scripts/fork/test_impact.py collect`, with the Linux skips of `.fork/linux-skip.txt`), and keeps the
   repository files with a line hit. `merge` writes `test-impact.json` (the artifact `test-impact`): the files each job and
   binary execute, every tracked `.rs` file (`known`), the hashes of `Cargo.lock` and `components.toml`, and the jobs it left out
-  (a binary failed or gave no coverage): those are selected by crate, as before.
+  (a binary failed or gave no coverage, or a shard of the job is missing): those are selected by crate, as before.
 - **Using it:** the `Plan components` step downloads the map of the last successful run on `fork`
   (`actions: read`; `gh run download`) and passes `--impact` to `components.py matrix`. A changed `.rs` file the map knows
   selects the jobs whose set holds it; the rest of the changed files select by crate as before.

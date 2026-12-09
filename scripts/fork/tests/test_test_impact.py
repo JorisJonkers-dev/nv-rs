@@ -110,6 +110,17 @@ class Selection(unittest.TestCase):
         self.assertEqual([j["key"] for j in jobs], ["ca", "cb"])
         self.assertTrue(all(j["os"] == "ubuntu-latest" and j["runs"][0].startswith("cargo test") for j in jobs))
 
+    def test_a_sharded_job_is_one_impact_entry_per_shard(self):
+        (self.tmp / "crates" / "a" / "tests").mkdir()
+        (self.tmp / "crates" / "a" / "tests" / "one.rs").write_text("#[test]\nfn t() {}\n")
+        m = model([comp("ca", ["a"], runs_on="both", job=[{"name": "typed", "args": ["-p a --test one"], "shards": 3}])],
+                  workspace({"a": []}), root=str(self.tmp), linux_ok=["a"])
+        jobs = m.impact_jobs()
+        self.assertEqual([j["name"] for j in jobs], [f"Impact: ca / typed ({i}/3)" for i in (1, 2, 3)])
+        self.assertEqual([j["shard"] for j in jobs], ["1/3", "2/3", "3/3"])
+        self.assertEqual({j["key"] for j in jobs}, {"ca / typed"})  # the map's keys stay the job keys
+        self.assertEqual(len({j["runs"][0] for j in jobs}), 1)  # every shard measures the same commands
+
 
 class Collector(unittest.TestCase):
     def test_executed_files_are_those_with_a_hit_in_the_repository(self):
@@ -121,6 +132,65 @@ class Collector(unittest.TestCase):
         self.assertEqual([label for label, _ in got], ["-p engine --test one", "-p engine --test two"])
         self.assertEqual(test_impact.binaries("cargo test --locked -p engine --doc"), [])
         self.assertEqual([a for _, a in test_impact.binaries("cargo test --locked -p a --lib --test t")][0], ["--locked", "-p", "a", "--lib"])
+
+    def test_linux_skips_are_the_skip_pairs_that_the_run_puts_after_the_dash_dash(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / "linux-skip.txt").write_text("# only on Windows\n\nwin_only  # a reason\nother\n")
+        self.assertEqual(test_impact.linux_skips(str(tmp / "linux-skip.txt")), ["--skip", "win_only", "--skip", "other"])
+        self.assertEqual(test_impact.linux_skips(str(tmp / "absent.txt")), [])
+
+    def test_shard_picks_split_the_sorted_names_every_nth(self):
+        names = ["one", "two", "three", "four", "five"]
+        picks = [test_impact.shard_picks(names, f"{i}/3") for i in (1, 2, 3)]
+        self.assertEqual(picks, [["five", "three"], ["four", "two"], ["one"]])  # of five, four, one, three, two
+        self.assertEqual(sorted(picks[0] + picks[1] + picks[2]), sorted(names))  # the shards together run everything
+
+    def merged(self, parts):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        for name, part in parts.items():
+            (tmp / name).write_text(json.dumps(part))
+        class A:  # noqa: N801
+            dir, commit, out = str(tmp), "abc123", str(tmp / "map" / "m.json")
+        os.makedirs(tmp / "map")
+        cwd = os.getcwd()
+        os.chdir(Path(__file__).resolve().parents[3])
+        try:
+            test_impact.merge(A)
+        finally:
+            os.chdir(cwd)
+        return json.loads((tmp / "map" / "m.json").read_text())
+
+    def test_the_shards_of_a_job_merge_into_one_map_entry(self):
+        def shard(i, files, extra=None):
+            binaries = {"-p a --test one": {"status": "ok", "files": files}}
+            if extra:
+                binaries.update(extra)
+            return {"key": "ca / typed", "os": "ubuntu-latest", "shard": f"{i}/3", "binaries": binaries}
+        got = self.merged({
+            "typed-interface-1-3.json": shard(1, ["crates/a/src/x.rs", "crates/a/src/shared.rs"]),
+            "typed-interface-2-3.json": shard(2, ["crates/a/src/y.rs", "crates/a/src/shared.rs"]),
+            "typed-interface-3-3.json": shard(3, ["crates/a/src/z.rs"], {"-p a --lib": {"status": "ok", "files": ["crates/a/src/w.rs"]}}),
+        })
+        self.assertEqual(sorted(got["jobs"]), ["ca / typed"])  # one entry per job, however many shards
+        self.assertEqual(got["jobs"]["ca / typed"]["files"], ["crates/a/src/shared.rs", "crates/a/src/w.rs", "crates/a/src/x.rs", "crates/a/src/y.rs", "crates/a/src/z.rs"])
+        self.assertEqual(got["jobs"]["ca / typed"]["binaries"],
+                         {"-p a --test one": ["crates/a/src/shared.rs", "crates/a/src/x.rs", "crates/a/src/y.rs", "crates/a/src/z.rs"],
+                          "-p a --lib": ["crates/a/src/w.rs"]})
+        self.assertNotIn("ca / typed", got["skipped"])
+
+    def test_a_missing_or_failed_shard_leaves_the_job_out(self):
+        got = self.merged({
+            "gone-1-3.json": {"key": "gone", "os": "ubuntu-latest", "shard": "1/3", "binaries": {"-p a --test one": {"status": "ok", "files": ["crates/a/src/x.rs"]}}},
+            "gone-3-3.json": {"key": "gone", "os": "ubuntu-latest", "shard": "3/3", "binaries": {"-p a --test one": {"status": "ok", "files": ["crates/a/src/y.rs"]}}},
+            "bad-1-3.json": {"key": "bad", "os": "ubuntu-latest", "shard": "1/3", "binaries": {"-p a --test one": {"status": "ok", "files": ["crates/a/src/x.rs"]}}},
+            "bad-2-3.json": {"key": "bad", "os": "ubuntu-latest", "shard": "2/3", "binaries": {"-p a --test one": {"status": "tests failed", "files": []}}},
+            "bad-3-3.json": {"key": "bad", "os": "ubuntu-latest", "shard": "3/3", "binaries": {"-p a --test one": {"status": "ok", "files": ["crates/a/src/y.rs"]}}},
+        })
+        self.assertEqual(sorted(got["jobs"]), [])
+        self.assertEqual(got["skipped"]["gone"], "shard 2/3 is missing")
+        self.assertEqual(got["skipped"]["bad"], "-p a --test one: tests failed")
 
     def test_merge_leaves_a_job_with_a_failed_binary_out_and_keeps_the_rest(self):
         tmp = Path(tempfile.mkdtemp())
