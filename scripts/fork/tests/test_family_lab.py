@@ -44,7 +44,7 @@ class FamilyLab(unittest.TestCase):
         all_parts = [p.name for p in (REPO / "crates").glob("engine-*") if p.is_dir()]
         expected = {
             "anim_keys": ["engine-gamebryo"],
-            "crt": ["engine-fallout-unplaced-b"],
+            "crt": ["engine-fallout-magic", "engine-fallout-unplaced-b"],
             "fade": [
                 "engine-bs",
                 "engine-fallout-cell",
@@ -209,7 +209,11 @@ class FamilyLab(unittest.TestCase):
         registered = set()
         for source in REPO.glob("crates/**/*.rs"):
             text = source.read_text(encoding="utf-8", errors="replace")
-            marked.update(a.lower() for a in re.findall(r"// Typed from ([0-9a-fA-F]{8})", text))
+            # A marker is a comment line of its own, not one quoted in a test fixture
+            # (nvinspect/src/native_batches.rs).
+            marked.update(
+                a.lower() for a in re.findall(r"(?m)^\s*// Typed from ([0-9a-fA-F]{8})", text)
+            )
             for match in CASES.finditer(text):
                 address = match.group(1) or match.group(2)
                 registered.add(address.replace("_", "").lower())

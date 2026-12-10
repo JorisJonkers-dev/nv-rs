@@ -85,12 +85,9 @@
 00e54110 crates/engine-havok/src/units/havok_sdk/run_00e53090.rs eax
 00e66950 crates/engine-havok/src/units/havok_sdk/hkpmoppmodifyvirtualmachine.rs eax
 00e7a200 crates/engine-gamebryo/src/units/nixenonrenderer/nid3dshaderdeclaration.rs eax
-00ec605d crates/engine-core/src/units/crt.rs registers
 00ec7b08 crates/engine-fallout-unplaced-b/src/units/unplaced/run_00ec7ad2.rs registers
 00ecf335 crates/engine-core/src/units/crt/misc3.rs registers
 00ed159c crates/engine-core/src/units/crt.rs registers
-00ed282b crates/engine-core/src/units/crt/trig.rs registers
-00ed2869 crates/engine-core/src/units/crt/math.rs registers
 00ed5a9a crates/engine-core/src/units/crt/misc2.rs registers
 00ed5aaa crates/engine-core/src/units/crt/misc2.rs registers
 00ed5ae4 crates/engine-core/src/units/crt/math.rs registers
