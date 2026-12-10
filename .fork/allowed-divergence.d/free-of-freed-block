@@ -1,1 +1,2 @@
 crates/engine-core/src/units/platform.rs  # the game's Deallocate (00aa4060) ignores a block that is not live instead of stopping: the exe's allocator does not look (nv-rs#487)
+crates/engine/tests/typed_speedtree_00b23f10.rs  # guide_word_arguments_with_invalid_proxies expects no stop: freeing an invalid proxy goes on, on both sides (sync to 0b057a66)
