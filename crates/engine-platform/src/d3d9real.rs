@@ -136,10 +136,12 @@ fn window_closed() -> ! {
     }
     // The log lines still on their way written first, so this line ends the log.
     crate::run_end_hooks();
-    fork_log::info!(target: "d3d9",
+    let line = format!(
         "NV_D3D9={}: the game's window was closed: the run ends",
         tag()
     );
+    fork_log::info!(target: "d3d9", "{line}");
+    crate::end_line(&line);
     crate::run_exit_hooks();
     crate::end_process(0)
 }

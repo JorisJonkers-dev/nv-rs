@@ -1450,6 +1450,7 @@ impl PlayerMovement {
                     fork_log::fatal_raw("stop", format_args!("{line}"));
                     fork_log::report_stop(&why);
                 }
+                engine_platform::end_line(&line);
                 self.main_stop = Some(line);
                 self.main_end = Some(end);
                 self.main_stage = Stage::Failed(why);
