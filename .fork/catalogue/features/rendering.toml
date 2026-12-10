@@ -6,3 +6,15 @@ origin = "original"
 items_from = "ref/features_rendering.tsv"
 items_from_status = "missing"
 notes = "Engine features built from the exe's compile units (features.tsv, units.tsv; docs/fork/ENGINE-FEATURES.md). Implemented only when every function is native typed code; until then the evidence says the feature works through the translation of the game's own code, with its native share."
+
+[[item]]
+id = "trees"
+title = "SpeedTree trees"
+status = "implemented"
+notes = "every function of the feature's units is native typed code since the sync to upstream 0b057a66 (upstream's SpeedTree and tree natives, slaterain/nv-rs#1456)"
+
+[[item]]
+id = "lod_terrain"
+title = "LOD drawing: terrain"
+status = "implemented"
+notes = "every function of the feature's units is native typed code since the sync to upstream 0b057a66 (upstream's distant terrain natives, slaterain/nv-rs#1456)"

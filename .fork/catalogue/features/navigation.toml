@@ -6,3 +6,21 @@ origin = "original"
 items_from = "ref/features_navigation.tsv"
 items_from_status = "missing"
 notes = "Engine features built from the exe's compile units (features.tsv, units.tsv; docs/fork/ENGINE-FEATURES.md). Implemented only when every function is native typed code; until then the evidence says the feature works through the translation of the game's own code, with its native share."
+
+[[item]]
+id = "path_requests"
+title = "Path requests (cover, flee, hide, line of sight)"
+status = "implemented"
+notes = "every function of the feature's units is native typed code since the sync to upstream 0b057a66 (upstream's pathfinding family, slaterain/nv-rs#1407)"
+
+[[item]]
+id = "line_of_sight"
+title = "Line-of-sight maps"
+status = "implemented"
+notes = "every function of the feature's units is native typed code since the sync to upstream 0b057a66 (upstream's pathfinding family, slaterain/nv-rs#1407)"
+
+[[item]]
+id = "door_paths"
+title = "Paths through doors"
+status = "implemented"
+notes = "every function of the feature's units is native typed code since the sync to upstream 0b057a66 (upstream's pathfinding family, slaterain/nv-rs#1407)"
