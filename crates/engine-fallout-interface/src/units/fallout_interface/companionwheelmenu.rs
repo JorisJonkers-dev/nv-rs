@@ -185,6 +185,8 @@ const ACTOR_MAGIC_CASTER: u32 = 0x88;
 const CASTER_SET_CURRENT_SPELL: u32 = 0x40;
 const ALCHEMY_MAGIC_ITEM: u32 = 0x30;
 const CASTER_RELEASE_CAST_00815870: u32 = 0x0081_5870;
+/// `CompanionWheelMenu::Do_UseStim` (`00756490`, `thiscall`): the stimpak button's use.
+const DO_USE_STIM: u32 = 0x0075_6490;
 
 /// Row S0199.08's step, as Tweaks' `OnCompanionUseStimpak`: with a potion, the companion's caster
 /// takes the potion's magic item as its spell and releases the cast (with no form); nothing is removed.
@@ -684,7 +686,8 @@ pub fn companion_wheel_menu_do_click(
             true
         }
         1 => {
-            companion_wheel_menu_do_use_stim(e, this);
+            // By address: the crash and leak fixes' wheel stimpak part replaces it.
+            e.call(DO_USE_STIM, &args![this]);
             true
         }
         2 => {
