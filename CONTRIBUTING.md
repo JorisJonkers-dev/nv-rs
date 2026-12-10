@@ -91,6 +91,60 @@ constants, "feels better" camera or AI changes, procedural effects the
 game doesn't have) can't be merged, however good it looks. Leave it out, and say in
 the pull request which parts are traced.
 
+## Reporting bugs
+
+Use the launcher to collect a report. Download the package for your system and follow
+[Get it](README.md#get-it). On Windows, extract the ZIP and run `Play.exe`. On Linux,
+extract the archive in your home folder and run `./nv-rs`. On macOS, run
+`xattr -dr com.apple.quarantine "<extracted folder>"` once, then run `./nv-rs` from that
+folder. Linux and macOS builds have had little playtesting. Include your OS version if a step fails.
+
+For a source build, see [Building locally](docs/fork/LOCAL.md) for the build command, Windows machine
+tables and Unix `play.sh` invocation. The launcher and `play.sh` set `NV_REPORT_DIR` and
+`NV_REPORT_LOG`. Starting the Windows viewer directly leaves F12
+reporting disabled and the game output in the terminal.
+
+Press F12 when you see the problem. Look for a numbered folder under `reports`
+(`userdata\reports` in the Windows package). On Windows, saving the report also sounds a beep.
+Depending on the run, the folder can contain `picture.bmp`, `log.txt`, `log-start.txt`,
+`place.txt`, `hitches.txt` and `note.txt`. Write what happened just before the problem in
+`note.txt`. If the launcher saved a crash report, look beside the numbered folders for
+`crash-<UTC time>` with `report.txt` and `log.txt`. On Windows, look in `userdata\logs`
+for `launcher.log` and the newest `game-*.log`.
+
+Try the same steps after a restart. If a launcher setting changes the result, include its
+name and value, for example “One at a time (slower)” under Game threads, “Main thread (slower)”
+under Drawing thread, or “Direct3D 9 (the original's)” under Renderer on Windows.
+
+Use the [bug report form](https://github.com/JorisJonkers-dev/nv-rs/issues/new?template=bug_report.yml).
+Include enough detail for someone else to repeat the run.
+
+```text
+Version and profile: from the package's BUILD.txt, or git rev-parse HEAD and your build profile
+Game: game version, store, mods
+Where: place or quest, fresh start or loaded save
+Steps: what you did from that starting point
+Original game: what happened when you tried the same steps
+nv-rs: what you saw or heard
+Log: last lines, including any stop line and its executable addresses
+Optional backtrace: RUST_BACKTRACE=1 output if nv-rs itself panicked
+System: OS version, processor, graphics card and driver
+```
+
+Most game-code stops produce a stop line without a backtrace. Copy the full line, including
+the addresses. If the log says `panicked at`, rerun with `RUST_BACKTRACE=1` to capture a
+Rust backtrace. A successful comparison can be one line, for example “Commit abc1234,
+Goodsprings opening quest, matched the original.”
+
+Before posting, check the screenshot, notes and logs for personal information. Replace user
+names and identifying paths. Keep game files, saves, recordings and executable data out of
+public reports. If AI helped write the report or interpret a log, say what it did and verify
+the account against your run.
+
+The packaged launcher's crash-report choices are “Send them automatically”, “Ask me each time”
+and “Never send them”. Change your choice under Settings, Crash reports. Builds from source
+never send crash reports. Anything you attach to a public issue is visible to everyone.
+
 ## Claiming a task
 
 There is no open task list right now. To work on something, open an
