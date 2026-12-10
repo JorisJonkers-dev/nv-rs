@@ -792,12 +792,13 @@ impl Diff {
         };
         let swept = swept_cases(&self.inputs, self.float_sweep, u64::from(self.addr));
         let may_skip = !self.all_words && !self.sets_control_word && self.control_words.is_none();
+        let watched = self.watched();
         for case in cases(&self.inputs, self.max_cases).into_iter().chain(swept) {
             let words = report.control_words.clone();
             for (i, word) in words.iter().enumerate() {
                 let (before, found) = (report.tally(), report.found);
                 report.runs += 1;
-                let touched = self.run_case(&case, *word, &mut report);
+                let touched = self.run_case(&case, *word, &watched, &mut report);
                 // Neither side read or loaded the word and nothing differed: the other words would run
                 // the same code on the same bytes. They count as run, with what this run counted.
                 if i == 0 && may_skip && !touched && report.found == found {
@@ -812,10 +813,19 @@ impl Diff {
         report
     }
 
+    /// What a setup can't replace: see `translation_calls_plainly` and `family`.
+    fn watched(&self) -> Vec<u32> {
+        let mut watched = self.plain_callees.clone();
+        for family in &self.families {
+            watched.extend((family.funcs)().iter().map(|(addr, _)| *addr));
+        }
+        watched
+    }
+
     /// Whether the code it ran read or loaded the control word.
-    fn run_case(&self, case: &Case, word: u16, report: &mut Report) -> bool {
-        let translation = self.side(case, word, Branch::Translation);
-        let typed = self.side(case, word, Branch::ByAddress);
+    fn run_case(&self, case: &Case, word: u16, watched: &[u32], report: &mut Report) -> bool {
+        let translation = self.side(case, word, watched, Branch::Translation);
+        let typed = self.side(case, word, watched, Branch::ByAddress);
         assert_eq!(
             translation.words, typed.words,
             "the setup gave the two engines different call words: it must do the same on both"
@@ -872,11 +882,13 @@ impl Diff {
         // assertions make the macro note its calls, so the logs can match.
         if cfg!(debug_assertions) {
             report.direct_runs += 1;
-            if !typed.engine.typed.asked_direct.get() {
-                report.direct_skipped += 1;
-                return;
-            }
-            let direct = self.side(case, word, Branch::Direct);
+        }
+        // Where the by-address run never asked whether a typed call goes direct, the direct run
+        // would be that run again: it is counted and not made (the reference peer below still runs).
+        if cfg!(debug_assertions) && !typed.engine.typed.asked_direct.get() {
+            report.direct_skipped += 1;
+        } else if cfg!(debug_assertions) {
+            let direct = self.side(case, word, watched, Branch::Direct);
             same_registered(&translation, &direct);
             report.direct_calls += direct.calls.iter().filter(|c| c.direct).count();
             for addr in direct.engine.typed.unnamed.take() {
@@ -901,7 +913,7 @@ impl Diff {
         // the typed version left outside the stack for locals.
         if self.reference_peer.is_some() {
             report.reference_runs += 1;
-            let reference = self.side(case, word, Branch::Reference);
+            let reference = self.side(case, word, watched, Branch::Reference);
             assert_eq!(
                 translation.words, reference.words,
                 "the setup gave the reference peer different call words: it must do the same on both"
@@ -995,8 +1007,8 @@ impl Diff {
         report.largest_abs = report.largest_abs.max(tally.largest_abs);
     }
 
-    /// One engine's run of the case.
-    fn side(&self, case: &Case, word: u16, branch: Branch) -> Side {
+    /// One engine's run of the case; `watched` is [`Diff::watched`].
+    fn side(&self, case: &Case, word: u16, watched: &[u32], branch: Branch) -> Side {
         let mut e = Engine::new_untyped_from_kept_table();
         // Made first on every side, so an engine's first local or TLS read doesn't move the heap
         // blocks after it: a typed version with native locals may never make them.
@@ -1008,11 +1020,6 @@ impl Diff {
         crate::units::crt::set_x87_control_word(&mut e, word);
         // What the setup and the call read of the word from here on ([`Diff::all_words`]).
         x87::watch::reset_reads();
-        // What a setup can't replace: see `translation_calls_plainly` and `family`.
-        let mut watched = self.plain_callees.clone();
-        for family in &self.families {
-            watched.extend((family.funcs)().iter().map(|(addr, _)| *addr));
-        }
         let before: Vec<_> = watched.iter().map(|a| e.registered_identity(*a)).collect();
         let words = match &self.setup {
             Some(setup) => setup(&mut e, case),
@@ -1262,27 +1269,101 @@ struct Recording {
     harness_panicked: bool,
 }
 
-/// The page hashes [`memory_hash_cached`] took on this thread, by page address, lowest first (the
-/// order of [`Mem::mapped_pages`](crate::mem::Mem), so one pass walks both). Each page keeps its
-/// last [`PAGE_CONTENTS`] contents: both sides of a case, and the next cases, which build the same
-/// world, find most of their pages hashed.
+/// The page hashes [`memory_hash_cached`] and [`memory_floats`] took on this thread, by page
+/// address, lowest first (the order of [`Mem::mapped_pages`](crate::mem::Mem), so one pass walks
+/// both). Each page keeps its last [`PAGE_CONTENTS`] contents: the calls of a side, both sides of a
+/// case, and the next cases, which build the same world, find most of their pages hashed.
 #[derive(Default)]
 struct PageHashes {
     pages: Vec<(u32, Vec<SeenPage>)>,
+    /// The tables of mapped pages [`memory_floats`] has met (each as
+    /// [`Mem::mapped_pages`](crate::mem::Mem) gives it), latest first, with the number a
+    /// [`PageKey`] names it by.
+    mappings: Vec<(u64, Vec<u32>)>,
+    /// The number given to the latest table in `mappings`.
+    last_mapping: u64,
 }
 
-/// A page's bytes and the stack range and switches they were hashed under (with the page's
-/// address, everything [`comparable_page`] reads), and the hash they gave.
+/// What a page is hashed under besides its address and bytes: the stack range and the two
+/// switches (everything else [`comparable_page`] reads), and under a float tolerance the number of
+/// the table of mapped pages ([`PageHashes::mappings`]), which says which words read as floats
+/// ([`reads_as_float`]).
+type PageKey = (Option<(u32, u32)>, bool, bool, Option<u64>);
+
+/// A page's bytes, what they were hashed under, and what they gave: all of it a function of the
+/// page's address, bytes and key alone, so any side of any case may take it.
 struct SeenPage {
-    key: (Option<(u32, u32)>, bool, bool),
+    key: PageKey,
     bytes: Vec<u8>,
     hash: u64,
+    /// Under a float tolerance: the `f32` words of the page as it compares, as (offset, value),
+    /// which `hash` took as [`FLOAT_WORD`].
+    floats: Vec<(u32, u32)>,
+    /// Under a float tolerance: the page as it compares, where that is not `bytes`.
+    compared: Option<Vec<u8>>,
 }
 
 /// The contents [`PageHashes`] keeps of a page, and the most pages it holds before it starts
 /// afresh.
 const PAGE_CONTENTS: usize = 4;
 const CACHED_PAGES: usize = 1 << 12;
+/// The tables of mapped pages [`PageHashes`] keeps.
+const MAPPINGS: usize = 8;
+
+impl PageHashes {
+    /// The number of the table of mapped pages `mapped`: the one it had when met before.
+    fn mapping(&mut self, mapped: &[u32]) -> u64 {
+        if let Some((n, _)) = self.mappings.iter().find(|(_, m)| m == mapped) {
+            return *n;
+        }
+        self.last_mapping += 1;
+        self.mappings.truncate(MAPPINGS - 1);
+        self.mappings
+            .insert(0, (self.last_mapping, mapped.to_vec()));
+        self.last_mapping
+    }
+
+    /// `each` of the pages of `mapped` (lowest first) but those wholly on `stack`, with what this
+    /// holds for its bytes in `e` under `key`, or else what `make` gives from the page, the key and
+    /// the bytes, kept from then on.
+    fn each_page(
+        &mut self,
+        e: &Engine,
+        mapped: Vec<u32>,
+        stack: Option<(u32, u32)>,
+        key: PageKey,
+        make: impl Fn(u32, PageKey, Vec<u8>) -> SeenPage,
+        mut each: impl FnMut(u32, &SeenPage),
+    ) {
+        if self.pages.len() > CACHED_PAGES {
+            self.pages.clear();
+        }
+        let on_stack = |a: u32| stack.is_some_and(|(lo, hi)| (lo..hi).contains(&a));
+        let mut at = 0;
+        for page in mapped {
+            if on_stack(page) && on_stack(page + 0xfff) {
+                continue;
+            }
+            while at < self.pages.len() && self.pages[at].0 < page {
+                at += 1;
+            }
+            if at == self.pages.len() || self.pages[at].0 != page {
+                self.pages.insert(at, (page, Vec::new()));
+            }
+            let seen = &mut self.pages[at].1;
+            let raw = e.mem.page_bytes(page);
+            let found = match seen.iter().position(|s| s.key == key && s.bytes == raw) {
+                Some(found) => found,
+                None => {
+                    seen.truncate(PAGE_CONTENTS - 1);
+                    seen.insert(0, make(page, key, raw));
+                    0
+                }
+            };
+            each(page, &seen[found]);
+        }
+    }
+}
 
 thread_local! {
     static PAGE_HASHES: RefCell<PageHashes> = RefCell::new(PageHashes::default());
@@ -1559,16 +1640,17 @@ fn seen_call(e: &Engine, addr: u32, words: &[u32], recording: &mut Recording) ->
         seen_words.push(seen);
         float_words.extend(floats.into_iter().map(|(offset, value)| (i, offset, value)));
     }
-    let (memory, floats) = if tolerant {
-        memory_floats(e, stack, loose, &mut recording.first)
-    } else {
-        (
-            PAGE_HASHES.with(|c| {
-                memory_hash_cached(e, stack, recording.nan_payloads, loose, &mut c.borrow_mut())
-            }),
-            Vec::new(),
-        )
-    };
+    let (memory, floats) = PAGE_HASHES.with(|c| {
+        let cache = &mut c.borrow_mut();
+        if tolerant {
+            memory_floats(e, stack, loose, &mut recording.first, cache)
+        } else {
+            (
+                memory_hash_cached(e, stack, recording.nan_payloads, loose, cache),
+                Vec::new(),
+            )
+        }
+    });
     Seen {
         addr,
         words: seen_words,
@@ -1669,37 +1751,54 @@ fn take_floats(e: &Engine, bytes: &mut [u8]) -> Vec<(u32, u32)> {
 
 /// Memory at a call under [`Diff::float_ulps`]: the hash of every word but the `f32` ones, and the
 /// `f32` words that differ from the side's first call, as (address, value). The first call keeps
-/// its pages in `first`.
+/// its pages in `first`. Each page's hash and `f32` words come from `cache` as in
+/// [`memory_hash_cached`], under the table of mapped pages too; which of the words differ is told
+/// here, against this side's `first`.
 fn memory_floats(
     e: &Engine,
     stack: Option<(u32, u32)>,
     loose: bool,
     first: &mut Option<Vec<(u32, Vec<u8>)>>,
+    cache: &mut PageHashes,
 ) -> (u64, Vec<(u32, u32)>) {
-    let on_stack = |a: u32| stack.is_some_and(|(lo, hi)| (lo..hi).contains(&a));
-    let mut hash = 0;
+    let mapped = e.mem.mapped_pages();
+    let key = (stack, false, loose, Some(cache.mapping(&mapped)));
+    let mut hash = 0u64;
     let mut floats = Vec::new();
     let mut pages = Vec::new();
-    for page in e.mem.mapped_pages() {
-        if on_stack(page) && on_stack(page + 0xfff) {
-            continue;
+    let make = |page: u32, key: PageKey, raw: Vec<u8>| {
+        let compared = comparable_page(page, &raw, stack, false, loose);
+        let mut masked = compared.clone();
+        let floats = take_floats(e, &mut masked);
+        SeenPage {
+            key,
+            hash: hash_page(page, &masked),
+            floats,
+            compared: (compared != raw).then_some(compared),
+            bytes: raw,
         }
-        let bytes = comparable_page(page, &e.mem.page_bytes(page), stack, false, loose);
-        let mut masked = bytes.clone();
-        for (offset, value) in take_floats(e, &mut masked) {
+    };
+    cache.each_page(e, mapped, stack, key, make, |page, seen| {
+        let compared = seen.compared.as_deref().unwrap_or(&seen.bytes);
+        match first.as_deref() {
+            None => pages.push((page, compared.to_vec())),
             // The first call's own floats are the setup's, alike on both sides by construction.
-            if let Some(first) = first.as_deref() {
-                let addr = page + offset;
-                if first_word(first, addr) != value {
-                    floats.push((addr, value));
+            Some(first) => {
+                let first = first
+                    .binary_search_by_key(&page, |(p, _)| *p)
+                    .map_or(&first[..0], |at| &first[at..=at]);
+                if first.first().map(|(_, bytes)| bytes.as_slice()) != Some(compared) {
+                    floats.extend(
+                        seen.floats
+                            .iter()
+                            .map(|&(offset, value)| (page + offset, value))
+                            .filter(|&(addr, value)| first_word(first, addr) != value),
+                    );
                 }
             }
         }
-        hash = hash_bytes(hash ^ u64::from(page), &masked);
-        if first.is_none() {
-            pages.push((page, bytes));
-        }
-    }
+        hash = fold_page(hash, seen.hash);
+    });
     if first.is_none() {
         *first = Some(pages);
     }
@@ -1757,24 +1856,18 @@ pub fn memory_differences_beside_stack(a: &Engine, b: &Engine, limit: usize) -> 
     pages.extend(b.mem.mapped_pages());
     pages.sort_unstable();
     pages.dedup();
-    let side = |e: &Engine, page: u32| {
-        e.mem.is_mapped(page).then(|| {
-            comparable_page(
-                page,
-                &e.mem.page_bytes(page),
-                e.guest_stack_region(),
-                false,
-                true,
-            )
-        })
-    };
+    let (stack_a, stack_b) = (a.guest_stack_region(), b.guest_stack_region());
+    let raw = |e: &Engine, page: u32| e.mem.is_mapped(page).then(|| e.mem.page_bytes(page));
     let mut out = Vec::new();
     for page in pages {
         if out.len() >= limit {
             break;
         }
-        match (side(a, page), side(b, page)) {
+        match (raw(a, page), raw(b, page)) {
+            (Some(x), Some(y)) if x == y && stack_a == stack_b => {}
             (Some(x), Some(y)) => {
+                let x = comparable_page(page, &x, stack_a, false, true);
+                let y = comparable_page(page, &y, stack_b, false, true);
                 for (i, (p, q)) in x.iter().zip(&y).enumerate() {
                     if p != q && out.len() < limit {
                         out.push(page + i as u32);
@@ -1829,44 +1922,21 @@ fn memory_hash_cached(
     loose: bool,
     cache: &mut PageHashes,
 ) -> u64 {
-    if cache.pages.len() > CACHED_PAGES {
-        cache.pages.clear();
-    }
-    let key = (stack, nan_payloads, loose);
+    let key = (stack, nan_payloads, loose, None);
     let mut hash = 0u64;
-    let on_stack = |a: u32| stack.is_some_and(|(lo, hi)| (lo..hi).contains(&a));
-    let mut at = 0;
-    for page in e.mem.mapped_pages() {
-        if on_stack(page) && on_stack(page + 0xfff) {
-            continue;
-        }
-        while at < cache.pages.len() && cache.pages[at].0 < page {
-            at += 1;
-        }
-        if at == cache.pages.len() || cache.pages[at].0 != page {
-            cache.pages.insert(at, (page, Vec::new()));
-        }
-        let seen = &mut cache.pages[at].1;
-        let raw = e.mem.page_bytes(page);
-        let page_hash = match seen.iter().find(|s| s.key == key && s.bytes == raw) {
-            Some(s) => s.hash,
-            None => {
-                let bytes = comparable_page(page, &raw, stack, nan_payloads, loose);
-                let h = hash_page(page, &bytes);
-                seen.truncate(PAGE_CONTENTS - 1);
-                seen.insert(
-                    0,
-                    SeenPage {
-                        key,
-                        bytes: raw,
-                        hash: h,
-                    },
-                );
-                h
-            }
-        };
-        hash = fold_page(hash, page_hash);
-    }
+    let make = |page: u32, key: PageKey, raw: Vec<u8>| SeenPage {
+        key,
+        hash: hash_page(
+            page,
+            &comparable_page(page, &raw, stack, nan_payloads, loose),
+        ),
+        bytes: raw,
+        floats: Vec::new(),
+        compared: None,
+    };
+    cache.each_page(e, e.mem.mapped_pages(), stack, key, make, |_, seen| {
+        hash = fold_page(hash, seen.hash);
+    });
     hash
 }
 
@@ -4044,8 +4114,9 @@ mod tests {
     }
 
     /// A page's number is a step of its own in its hash: a page that starts with its own address
-    /// hashes apart from such a page at another address, with the cache and without. A hash that
-    /// only began from the number would cancel it against the first word.
+    /// hashes apart from such a page at another address, with the cache and without, and under a
+    /// float tolerance (the address reads as no float, so it stays in the hash). A hash that only
+    /// began from the number would cancel it against the first word.
     #[test]
     fn a_page_starting_with_its_own_address_keeps_its_number() {
         let hashes = |page: u32| {
@@ -4056,11 +4127,74 @@ mod tests {
             (
                 memory_hash(&e, None, false, false),
                 memory_hash_cached(&e, None, false, false, &mut cache),
+                memory_floats(&e, None, false, &mut None, &mut cache).0,
             )
         };
         let (a, b) = (hashes(0x0300_0000), hashes(0x0310_0000));
         assert_ne!(a.0, b.0);
         assert_ne!(a.1, b.1);
+        assert_ne!(a.2, b.2);
+    }
+
+    /// Under a float tolerance the page cache gives what a fresh one gives, whichever side filled
+    /// it. A float that differs from the side's first call is named though another side, whose
+    /// first call held that value, cached the page as it now is; a changed integer changes the
+    /// hash, a changed float doesn't; and mapping the page a word points at makes the word an
+    /// integer.
+    #[test]
+    fn the_float_page_cache_finds_what_a_fresh_one_finds() {
+        const FLOAT: u32 = 0x0200_0010;
+        const INTEGER: u32 = 0x0200_0020;
+        const POINTER: u32 = 0x0200_0030;
+        const POINTED: u32 = 0x2000_0000;
+        let stack = Some((0x0200_0800, 0x0200_1000));
+        let mut cache = PageHashes::default();
+        let mut floats = |e: &Engine, first: &mut Option<Vec<(u32, Vec<u8>)>>| {
+            let mut fresh_first = first.clone();
+            let fresh = memory_floats(
+                e,
+                stack,
+                false,
+                &mut fresh_first,
+                &mut PageHashes::default(),
+            );
+            let cached = memory_floats(e, stack, false, first, &mut cache);
+            assert_eq!(cached, fresh);
+            assert_eq!(*first, fresh_first);
+            cached
+        };
+        let side = |float: u32| {
+            let mut e = Engine::new();
+            e.map(0x0200_0000, 0x1000);
+            e.mem.set_u32(0x0200_0900, 7);
+            e.mem.set_u32(FLOAT, float);
+            e.mem.set_u32(INTEGER, 5);
+            e
+        };
+        let (mut a, b) = (side(0x3f80_0000), side(0x4000_0000));
+        assert_eq!(a.mem.mapped_pages(), b.mem.mapped_pages());
+        assert!(!a.mem.is_mapped(POINTED));
+        let (mut first_a, mut first_b) = (None, None);
+        let (start, named) = floats(&a, &mut first_a);
+        assert!(named.is_empty());
+        assert_eq!(floats(&a, &mut first_a), (start, vec![]));
+        assert!(floats(&b, &mut first_b).1.is_empty());
+        b.mem.set_u32(FLOAT, 0x3f80_0000);
+        assert_eq!(floats(&b, &mut first_b).1, [(FLOAT, 0x3f80_0000)]);
+        a.mem.set_u32(INTEGER, 6);
+        assert_ne!(floats(&a, &mut first_a).0, start);
+        a.mem.set_u32(INTEGER, 5);
+        assert_eq!(floats(&a, &mut first_a), (start, vec![]));
+        a.mem.set_u32(FLOAT, 0x3f90_0000);
+        assert_eq!(
+            floats(&a, &mut first_a),
+            (start, vec![(FLOAT, 0x3f90_0000)])
+        );
+        a.mem.set_u32(FLOAT, 0x3f80_0000);
+        a.mem.set_u32(POINTER, POINTED);
+        assert_eq!(floats(&a, &mut first_a).1, [(POINTER, POINTED)]);
+        a.map(POINTED, 0x1000);
+        assert!(floats(&a, &mut first_a).1.is_empty());
     }
 
     /// NaN payloads differ by default, and may be let through where the float rule accepts it:
