@@ -54,7 +54,12 @@ fn only_havok_and_bhk_access_havok_fields() {
     let mut offenders = Vec::new();
     for path in files {
         let text = path.to_string_lossy().replace('\\', "/");
-        if text.contains("/engine-havok/") || text.ends_with("/bhk.rs") {
+        // Havok's own code: its translations, and its typed family (upstream's `havok`, whose
+        // methods read their own object's fields, as `hkDataObjectDict`'s do).
+        if text.contains("/engine-havok/")
+            || text.contains("/engine-typed/src/havok/")
+            || text.ends_with("/bhk.rs")
+        {
             continue;
         }
         let src = fs::read_to_string(&path).expect("a Rust source file");
