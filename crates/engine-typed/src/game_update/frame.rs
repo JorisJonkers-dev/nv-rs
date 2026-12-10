@@ -150,7 +150,7 @@ pub fn update_player(e: &mut Engine, this: u32) {
         let step = multiplier * seconds;
         let player = e.mem.u32(PLAYER);
         if crate::slot_target(e, player, SLOT_PLAYER_UPDATE) == PLAYER_UPDATE_BODY {
-            typed_call!(FAMILY, 0x0093_e860, super::player::update(e, player, step));
+            e.call(0x0093_e860, &engine_core::args![player, step]);
         } else {
             e.vcall(player, SLOT_PLAYER_UPDATE, &args![step]);
         }

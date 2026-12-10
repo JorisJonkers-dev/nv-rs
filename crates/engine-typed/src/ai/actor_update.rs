@@ -1050,7 +1050,7 @@ pub fn update_magic(e: &mut Engine, this: Ptr, use_game_time: bool, use_fixed_st
         if e.vcall(actor, 0x22c, &args![0u32]).u8() == 0 {
             if e.vcall(actor, 0x360, &[]).u8() != 0 {
                 let amount = f32::from_bits(step);
-                typed_call!(FAMILY, 0x0088_b660, restore_action_points(e, this, amount));
+                e.call(0x0088_b660, &engine_core::args![this, amount]);
             }
             if process_of(e, actor) != 0
                 && typed_call!(

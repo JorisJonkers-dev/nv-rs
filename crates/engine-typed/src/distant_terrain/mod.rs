@@ -30,7 +30,8 @@ pub static DISTANT_TERRAIN: Family = Family {
     past_gate: true,
     threads: Threads::Both,
     stage2: false,
-    funcs,
+    // Fork: without the functions kept on the fork's translations.
+    funcs: || crate::kept::registered(funcs()),
 };
 
 fn funcs() -> Vec<(u32, AbiFn)> {

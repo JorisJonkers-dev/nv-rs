@@ -435,11 +435,7 @@ pub fn exterior_local_map_texture(e: &mut Engine, this: u32, out: u32) {
         pointer_init(e, texture, 0);
         if !is_interior(e, this) {
             pointer_init(e, picture, 0);
-            typed_call!(
-                FAMILY,
-                0x0054_ee80,
-                take_exterior_local_map_picture(e, this, picture)
-            );
+            e.call(0x0054_ee80, &engine_core::args![this, picture]);
             keep_texture(e, texture, picture);
         }
         pointer_copy(e, out, texture);

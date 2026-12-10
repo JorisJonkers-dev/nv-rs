@@ -302,10 +302,9 @@ fn follow_path(e: &mut Engine, actor: u32, player: u32, delta: f32) {
             );
             e.call(0x0057_5830, &args![actor, at]);
         } else if slot_target(e, actor, 0x250) == ACTOR_MOVE {
-            typed_call!(
-                FAMILY,
+            e.call(
                 0x008a_62b0,
-                movement::actor_move(e, Ptr::new(actor), quiet(delta), vector, mode)
+                &engine_core::args![actor, quiet(delta), vector, mode],
             );
         } else {
             e.vcall(actor, 0x250, &args![quiet(delta), vector, mode]);

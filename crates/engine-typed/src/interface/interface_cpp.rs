@@ -2176,11 +2176,7 @@ pub fn fn_00704bc0(e: &mut Engine) {
 /// `StatsMenu::Create` when the manager is ready, else 0.
 pub fn fn_00704be0(e: &mut Engine) -> u32 {
     match ready_manager(e) {
-        Some(_) => typed_call!(
-            super::FAMILY,
-            0x007d_a2c0,
-            super::stats_menu::stats_menu_create(e)
-        ),
+        Some(_) => e.call(0x007d_a2c0, &engine_core::args![]).u32(),
         None => 0,
     }
 }
