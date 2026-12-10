@@ -537,44 +537,6 @@ fn manager_lock() {
         })
         .run()
         .assert_same();
-    Diff::new(entry!(0x0065_2140, manager::lock()))
-        .family(&facegen::FACEGEN)
-        .goes_by_address(MATRIX_VECTOR)
-        .inputs(&[Input::Of(&[0, 1, 0xffff_ffff])])
-        .setup(|e, case: &Case| {
-            world(e);
-            e.mem.set_u32(LOCK_DEPTH, case.word(0));
-            vec![]
-        })
-        .run()
-        .assert_same();
-    Diff::new(entry!(0x0065_2160, manager::try_lock() -> u8))
-        .family(&facegen::FACEGEN)
-        .goes_by_address(MATRIX_VECTOR)
-        .inputs(&[
-            Input::Of(&[0, 1, 0xffff_ffff]),
-            // Taken, not taken, a byte above 1, a word whose low byte is 1.
-            Input::Of(&[1, 0, 2, 0x101, 0x100]),
-        ])
-        .setup(|e, case: &Case| {
-            world(e);
-            e.mem.set_u32(LOCK_DEPTH, case.word(0));
-            e.mem.set_u32(TRY, case.word(1));
-            vec![]
-        })
-        .run()
-        .assert_same();
-    Diff::new(entry!(0x0065_2190, manager::unlock()))
-        .family(&facegen::FACEGEN)
-        .goes_by_address(MATRIX_VECTOR)
-        .inputs(&[Input::Of(&[1, 0, 0xffff_ffff])])
-        .setup(|e, case: &Case| {
-            world(e);
-            e.mem.set_u32(LOCK_DEPTH, case.word(0));
-            vec![]
-        })
-        .run()
-        .assert_same();
 }
 
 /// The keys the hash and compare tests use: plain, upper case, a byte above 0x7f, empty.

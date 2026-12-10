@@ -40,14 +40,8 @@ const MANAGER_BUILT: u32 = 0x011d_59e0;
 /// The manager's model map (+0x1194).
 const MODEL_MAP: u32 = 0x1194;
 
-/// The face generation lock (`011d5a9c`): its take (`004538e0`, `thiscall`, one word), try
-/// (`0044b130`, `thiscall`; answers a byte) and release (`0082f1f0`, `thiscall`); its depth
-/// counter (`011d59dc`).
-const LOCK: u32 = 0x011d_5a9c;
+/// The face generation lock's depth counter (`011d59dc`).
 const LOCK_DEPTH: u32 = 0x011d_59dc;
-const LOCK_TAKE: u32 = 0x0045_38e0;
-const LOCK_TRY: u32 = 0x0044_b130;
-const LOCK_RELEASE: u32 = 0x0082_f1f0;
 
 /// `tolower` and the `__stricmp` wrapper (cdecl).
 const TOLOWER: u32 = 0x00ec_67aa;
@@ -199,35 +193,6 @@ const CLOSE_HANDLE: u32 = 0x00fd_f07c;
 /// The face generation lock's depth counter (`011d59dc`). No arguments.
 pub fn lock_depth(e: &mut Engine) -> u32 {
     e.mem.u32(LOCK_DEPTH)
-}
-
-// Typed from 00652140
-/// Takes the face generation lock (`004538e0` on `011d5a9c` with 0), then counts the depth up.
-/// No arguments.
-pub fn lock(e: &mut Engine) {
-    e.call(LOCK_TAKE, &args![LOCK, 0u32]);
-    let depth = e.mem.u32(LOCK_DEPTH);
-    e.mem.set_u32(LOCK_DEPTH, depth.wrapping_add(1));
-}
-
-// Typed from 00652160
-/// Tries the face generation lock (`0044b130`); the depth counts up when that answers exactly 1.
-/// Answers what the try answered. No arguments.
-pub fn try_lock(e: &mut Engine) -> u8 {
-    let taken = e.call(LOCK_TRY, &args![LOCK]).u8();
-    if taken == 1 {
-        let depth = e.mem.u32(LOCK_DEPTH);
-        e.mem.set_u32(LOCK_DEPTH, depth.wrapping_add(1));
-    }
-    taken
-}
-
-// Typed from 00652190
-/// Releases the face generation lock (`0082f1f0`), then counts the depth down. No arguments.
-pub fn unlock(e: &mut Engine) {
-    e.call(LOCK_RELEASE, &args![LOCK]);
-    let depth = e.mem.u32(LOCK_DEPTH);
-    e.mem.set_u32(LOCK_DEPTH, depth.wrapping_sub(1));
 }
 
 // ---- The case-insensitive string map's hash and compare ---------------------------------------
@@ -410,11 +375,11 @@ pub fn output_model_map_contents(e: &mut Engine, this: Ptr, output: u32) {
 /// (`00658950`, an `NiPointer` copy by value) and is touched.
 pub fn set_model(e: &mut Engine, this: Ptr, key: u32, model: u32) {
     let base = this.addr();
-    typed_call!(super::FAMILY, 0x0065_2140, lock(e));
+    e.call(0x0065_2140, &args![]);
     with_pointer(e, |e, entry| {
         if model == 0 {
             e.call(MAP_REMOVE_AT, &args![base.wrapping_add(4), key]);
-            typed_call!(super::FAMILY, 0x0065_2190, unlock(e));
+            e.call(0x0065_2190, &args![]);
             return;
         }
         let block = e.call(ALLOCATE, &args![0x10u32]).u32();
@@ -442,7 +407,7 @@ pub fn set_model(e: &mut Engine, this: Ptr, key: u32, model: u32) {
         );
         let held = pointer_get(e, entry);
         e.call(MODEL_MAP_TOUCH, &args![this, held]);
-        typed_call!(super::FAMILY, 0x0065_2190, unlock(e));
+        e.call(0x0065_2190, &args![]);
     });
 }
 
@@ -484,7 +449,7 @@ pub fn entry_destruct(e: &mut Engine, this: Ptr) {
 /// Answers whether it was found.
 pub fn find_model(e: &mut Engine, this: Ptr, key: u32, model: u32) -> bool {
     let base = this.addr();
-    typed_call!(super::FAMILY, 0x0065_2140, lock(e));
+    e.call(0x0065_2140, &args![]);
     with_pointer(e, |e, entry| {
         let mut found = false;
         if e.call(MAP_LOOKUP, &args![base.wrapping_add(4), key, entry])
@@ -504,7 +469,7 @@ pub fn find_model(e: &mut Engine, this: Ptr, key: u32, model: u32) -> bool {
             e.mem.set_u8(base.wrapping_add(0x20), 1);
             found = true;
         }
-        typed_call!(super::FAMILY, 0x0065_2190, unlock(e));
+        e.call(0x0065_2190, &args![]);
         found
     })
 }
@@ -532,7 +497,7 @@ fn touch_named(
             return false;
         }
         let mut found = false;
-        typed_call!(super::FAMILY, 0x0065_2140, lock(e));
+        e.call(0x0065_2140, &args![]);
         let name = e.call(first, &args![source]).u32();
         let mut hit = e
             .call(MAP_LOOKUP, &args![base.wrapping_add(4), name, entry])
@@ -555,7 +520,7 @@ fn touch_named(
             e.mem.set_u8(base.wrapping_add(0x20), 1);
             found = true;
         }
-        typed_call!(super::FAMILY, 0x0065_2190, unlock(e));
+        e.call(0x0065_2190, &args![]);
         found
     })
 }
@@ -593,7 +558,7 @@ pub fn set_limit(e: &mut Engine, this: Ptr, index: u32, value: u32) {
 /// `NiPointer` made and destroyed per entry, and an entry's model gets `0065c3a0`.
 pub fn walk_model_map(e: &mut Engine, this: Ptr) {
     let base = this.addr();
-    typed_call!(super::FAMILY, 0x0065_2140, lock(e));
+    e.call(0x0065_2140, &args![]);
     let first = e
         .call(MAP_FIRST_POSITION, &args![base.wrapping_add(4)])
         .u32();
@@ -618,7 +583,7 @@ pub fn walk_model_map(e: &mut Engine, this: Ptr) {
             });
         }
     });
-    typed_call!(super::FAMILY, 0x0065_2190, unlock(e));
+    e.call(0x0065_2190, &args![]);
 }
 
 // ---- The manager -------------------------------------------------------------------------------
@@ -1618,9 +1583,8 @@ pub fn semaphore_close(e: &mut Engine, this: Ptr) -> u32 {
 pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
         entry!(0x0065_2130, lock_depth() -> u32),
-        entry!(0x0065_2140, lock()),
-        entry!(0x0065_2160, try_lock() -> u8),
-        entry!(0x0065_2190, unlock()),
+        // 00652140, 00652160 and 00652190 (the lock's take, try and release) are the fork's thread
+        // races fix's (overridable.tsv): this family calls them by address.
         entry!(0x0048_6b50, is_keys_equal(Ptr, u32, u32) -> bool),
         entry!(0x0060_0b20, key_to_hash_index(Ptr, u32) -> u32),
         entry!(0x0065_9210, hash_step(Ptr, u8, u32) -> u32),
