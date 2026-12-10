@@ -259,6 +259,9 @@ pub struct Engine {
     /// The test doubles registered ([`Engine::register_double`]), by the address `funcs` marks
     /// [`Callable::Double`].
     doubles: AddrMap<u32, Double>,
+    /// Fork: the calls of test doubles so far. A Diff run that called one runs under every control
+    /// word: the double may count its calls (`typed::diff`'s skip of the other words).
+    pub(crate) double_calls: u64,
     /// A two-way set-associative cache in front of `funcs` for plain functions (doubles never
     /// enter it): (address, function) in the [`cache_set`] of the address, [`Cached::empty`]
     /// when empty. [`Engine::register`] and [`Engine::register_double`] empty the entry of the
@@ -586,6 +589,7 @@ impl Engine {
             engine_id: NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             funcs,
             doubles: AddrMap::default(),
+            double_calls: 0,
             call_cache: empty_call_cache(),
             diag: 0,
             count_calls: crate::call_count::on(),
@@ -1040,6 +1044,7 @@ impl Engine {
                 .map(|(&a, f)| (a, *f))
                 .collect(),
             doubles: AddrMap::default(),
+            double_calls: 0,
             call_cache: empty_call_cache(),
             diag: 0,
             count_calls: self.count_calls,
@@ -1409,7 +1414,10 @@ impl Engine {
                 self.cache(addr, plain);
                 Ok(plain)
             }
-            Callable::Double => Err(Rc::clone(&self.doubles[&addr])),
+            Callable::Double => {
+                self.double_calls += 1;
+                Err(Rc::clone(&self.doubles[&addr]))
+            }
         };
         self.run(addr, args, f)
     }
