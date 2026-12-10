@@ -4,3 +4,6 @@ crates/engine-fallout-pathfinding/src/units/fallout_shared_pathfinding/navmeshin
 docs/ENGINE_CRATE.md  # the forms family's stage-2 array (nv-rs#951)
 crates/engine-typed/src/lib.rs  # the formarray family is listed (nv-rs#951)
 crates/engine-typed/src/forms/mod.rs  # the array module (nv-rs#951)
+crates/engine-typed/src/scene/mod.rs  # 00470110, 00470140 and 00486b80 stay with the formarray family, not upstream's scene family (sync to 0b057a66)
+crates/engine-typed/src/scene/containers.rs  # the large-array deleting destructor calls 00470110 by address, for the formarray family's version (sync to 0b057a66)
+crates/engine/tests/typed_scene_containers.rs  # the scene's copy of 00470110 and its Diff are gone; typed_form_array tests the family's (sync to 0b057a66)
