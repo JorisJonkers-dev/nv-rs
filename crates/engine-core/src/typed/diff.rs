@@ -644,8 +644,8 @@ impl Diff {
     /// Runs every case under every control word, whether or not the first run read it.
     ///
     /// By default a case runs under its other control words only when the code it ran (both sides, all
-    /// three runs, and the setup) read the word (every x87 helper does, as `FSTCW` does) or loaded one
-    /// (`FLDCW`): code that never looks at the word gives the same result under any, so the second
+    /// three runs, and the setup) read the word (every x87 helper does, as `FSTCW` does), loaded one
+    /// (`FLDCW`) or called a test double (which may count its calls): code that never looks at the word gives the same result under any, so the second
     /// run would compare the same bytes again ([`Report::skipped_runs`] counts those, and
     /// [`Report::runs`] counts them as run). A test that names its words ([`Diff::control_words`]) and
     /// one that [`Diff::sets_control_word`] always run them all. The environment variable
@@ -1148,6 +1148,7 @@ impl Diff {
         x87::set_control_word(word);
         // Loads from here on are the code under test's own.
         x87::watch::reset_writes();
+        let doubles_before = e.double_calls;
         let result = catch_unwind(AssertUnwindSafe(|| match branch {
             Branch::Reference => self
                 .reference_peer
@@ -1156,7 +1157,8 @@ impl Diff {
                 .run(&mut e, self.addr, &words),
             _ => e.call(self.addr, &words),
         }));
-        let touched = x87::watch::touched();
+        // A double the run called may count its calls, so the other words run too (fork).
+        let touched = x87::watch::touched() || e.double_calls != doubles_before;
         let control_word = x87::control_word();
         x87::set_control_word(x87::DEFAULT_CONTROL_WORD);
         e.set_call_hook(None);
