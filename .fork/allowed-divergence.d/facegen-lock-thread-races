@@ -1,0 +1,2 @@
+crates/engine-typed/src/facegen/manager.rs  # the face generation lock (00652140, 00652160, 00652190) stays the thread races fix's: the family calls it by address and holds no body for it (nv-rs#414)
+crates/engine/tests/typed_facegen_manager.rs  # the Diffs of the three lock bodies go with them (nv-rs#414)
