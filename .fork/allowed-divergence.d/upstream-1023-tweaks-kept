@@ -141,3 +141,4 @@ crates/uio/src/lib.rs  # lStewieAl's Tweaks built in, kept: upstream took it out
 distribution/DEPENDENCY-LOCK.sha256  # lStewieAl's Tweaks built in, kept: upstream took it out (slaterain/nv-rs#1023, #1032), the fork keeps the crate, its rows and their seams
 distribution/notices.txt  # lStewieAl's Tweaks built in, kept: upstream took it out (slaterain/nv-rs#1023, #1032), the fork keeps the crate, its rows and their seams
 distribution/nv-rs-sections.ini  # lStewieAl's Tweaks built in, kept: upstream took it out (slaterain/nv-rs#1023, #1032), the fork keeps the crate, its rows and their seams
+crates/engine-typed/src/game_update/controls.rs  # lStewieAl's Tweaks built in, kept: the typed GetControlState (00a24660) answers the fixed keys from the keyboard with FIXED_KEYS_WITH_PAD, as its translation (sync to 0b057a66)
