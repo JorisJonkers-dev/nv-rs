@@ -42,6 +42,7 @@ pub mod kept;
 pub mod lights;
 pub mod lockfree;
 pub mod magic;
+pub mod misc;
 pub mod multibound;
 pub(crate) mod native;
 pub mod navmesh_edges;
@@ -121,7 +122,7 @@ macro_rules! image {
 /// its tests read (a family left out here is never registered; the repository hygiene test
 /// `every_declared_family_is_provided` finds a `pub static .. : Family` of any crate that no list
 /// or `provide` call names).
-pub static FAMILIES: [&engine_core::typed::Family; 46] = [
+pub static FAMILIES: [&engine_core::typed::Family; 47] = [
     &crate::lockfree::LOCKFREE,
     &crate::culling::CULLING,
     &crate::pathing::PATHING,
@@ -168,6 +169,7 @@ pub static FAMILIES: [&engine_core::typed::Family; 46] = [
     &crate::magic::MAGIC,
     &crate::distant_terrain::DISTANT_TERRAIN,
     &crate::nimain::NIMAIN,
+    &crate::misc::MISC,
 ];
 
 /// This crate's part in `Engine::new`, as the `engine` facade takes each engine crate's: it
@@ -193,7 +195,7 @@ mod tests {
     use engine_core::typed::{parse_switch, Family, Mode};
 
     /// This crate's families, in the order `units::funcs` provides them.
-    fn families() -> [&'static Family; 46] {
+    fn families() -> [&'static Family; 47] {
         crate::FAMILIES
     }
 
@@ -207,7 +209,7 @@ mod tests {
     /// forms, extra_data and scene_node on their tests (2026-11-25), game_update on its tests
     /// (2026-11-28), havok on its tests (2026-11-30), speedtree on its tests (2026-12-01),
     /// magic on its tests (2026-12-05), distant_terrain on its tests (2026-12-06), nimain on
-    /// its tests (2026-12-09);
+    /// its tests (2026-12-09), misc on its tests (2026-12-10);
     /// `NV_TYPED=off` or `<family>:off` turns one off.
     #[test]
     fn families_past_their_gate_are_on_by_default() {
@@ -260,7 +262,8 @@ mod tests {
                 "speedtree",
                 "magic",
                 "distant_terrain",
-                "nimain"
+                "nimain",
+                "misc"
             ]
         );
         let defaults = parse_switch(None, &families).unwrap();
