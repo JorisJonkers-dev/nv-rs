@@ -356,6 +356,7 @@ fn hash_key(e: &Engine, at: u32) -> u64 {
 /// and file hashes are what `00afd270` makes of each path (run here as the lookups run it), in
 /// hash order; it takes any type, has no last indices, keeps its file names in a table (names
 /// after each path's last `\`) and has one reference.
+#[allow(clippy::type_complexity)] // fork: clippy -D warnings on tests (upstream-test-lints)
 fn archive_list(e: &mut Engine, present: bool) {
     e.mem.set_u32(ARCHIVE_LIST, 0);
     if !present {
