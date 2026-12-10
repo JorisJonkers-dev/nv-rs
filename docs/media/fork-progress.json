@@ -75,9 +75,9 @@
     "features.declared": 5,
     "features.done": 5,
     "features.reference": 92,
-    "native.families": 45,
+    "native.families": 47,
     "native.stage2_families": 3,
-    "native.typed": 5116
+    "native.typed": 11101
   },
   "engine_port": {
     "game_functions": 69459,
@@ -90,7 +90,7 @@
     "library": 16
   },
   "native_64bit": {
-    "typed": 5116,
+    "typed": 11101,
     "translated_by_hand": 47733,
     "families": [
       "ai",
@@ -103,6 +103,7 @@
       "crt",
       "culling",
       "dispatch",
+      "distant_terrain",
       "draw",
       "draw_f",
       "extra_data",
@@ -120,6 +121,7 @@
       "leaves",
       "lights",
       "lockfree",
+      "magic",
       "multibound",
       "navmesh_edges",
       "particles",
