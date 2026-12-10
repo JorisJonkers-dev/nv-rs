@@ -362,10 +362,10 @@ mod tests {
         let all = real_gaps();
         let some = registerable();
         assert!(some.len() < all.len() && some.len() > 40);
-        // x87 helpers (EDX, ST0, status words).
-        for x87 in [0x00ed_6af6, 0x00ed_282b, 0x00ec_605d] {
-            assert!(all.contains(&x87) && !some.contains(&x87), "{x87:08x}");
-        }
+        // An x87 helper (EDX, ST0). The status-word gaps 00ed282b and 00ec605d closed when upstream
+        // modelled the precision flag (sync to 0b057a66).
+        let x87 = 0x00ed_6af6;
+        assert!(all.contains(&x87) && !some.contains(&x87), "{x87:08x}");
         // Register-only entries and register or XMM state, outside units/crt: hkpWorld's outlined
         // fragments, the stale ECX of 00d68030, the stale XMM lane of 00e27c90.
         for outside in [
