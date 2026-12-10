@@ -12,7 +12,7 @@ use super::tree_model::{
     TREE_TEST_REFERENCE,
 };
 use super::trees::pointer;
-use super::{helpers, maths, tree_init, tree_model, tree_wind, trees, FAMILY};
+use super::{helpers, tree_init, tree_model, tree_wind, trees, FAMILY};
 use crate::{
     ai_queries, crt, dispatch, game_update, image, lockfree, multibound, pathing, save, speedtree,
 };
@@ -496,7 +496,7 @@ fn model_map(e: &mut Engine) -> Ptr {
 
 fn first_item(e: &mut Engine) -> u32 {
     let map = model_map(e);
-    typed_call!(FAMILY, 0x004b_9ba0, maths::map_first(e, map))
+    e.call(0x004b_9ba0, &engine_core::args![map]).u32()
 }
 
 fn delete_array(e: &mut Engine, array: u32) {

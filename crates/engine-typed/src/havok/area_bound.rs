@@ -182,11 +182,7 @@ fn collidable(e: &mut Engine, object: u32) -> Ptr {
 }
 
 fn map_first(e: &mut Engine, map: u32) -> u32 {
-    typed_call!(
-        scene::FAMILY,
-        0x004b_9ba0,
-        scene::maths::map_first(e, Ptr::new(map))
-    )
+    e.call(0x004b_9ba0, &engine_core::args![map]).u32()
 }
 
 /// [`update`]'s locals that callees get by address, as offsets into its frame.

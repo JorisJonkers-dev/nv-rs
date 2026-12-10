@@ -285,11 +285,7 @@ const NON_PLAYER_STEP: u32 = 0x0088_7b90;
 
 /// One actor of [`ragdoll_step`].
 fn actor_step(e: &mut Engine, actor: u32, delta: f32) {
-    typed_call!(
-        ai::FAMILY,
-        0x008b_a600,
-        ai::actor_step::pending_actions(e, Ptr::new(actor))
-    );
+    e.call(0x008b_a600, &engine_core::args![actor]);
     let process = process_of(e, actor);
     match slot_target(e, process, 0x104) {
         EXPIRED_DETECTION_EVENT => typed_call!(
