@@ -797,6 +797,11 @@ mod references_map_tests {
                 .family(&engine_typed::game_update::GAME_UPDATE)
                 .family(&engine_typed::interface::INTERFACE)
                 .family(&engine_typed::scene::SCENE)
+                // Fork: extra_data also holds the fork's array node bodies. Their scalar deleting
+                // destructor (004389d0) typed-calls the destructor 00438690, which stays on its
+                // translation (typed_extra_nodes runs it) and which the translation calls plainly.
+                .translation_calls_plainly(&[0x0043_8690])
+                .goes_by_address(&[0x0043_8690])
                 .ignore_calls(&IN_PLACE)
         }
 
