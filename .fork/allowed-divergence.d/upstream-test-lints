@@ -1,2 +1,1 @@
-crates/engine/tests/typed_pathing.rs  # dead_code allow on a test helper nothing calls (upstream defines it and does not use it either)
-crates/engine/tests/typed_archives_finder.rs  # type_complexity allow on archive_list's directory list (slaterain/nv-rs#1486, sync to 0b057a66)
+crates/engine/tests/typed_archives_finder.rs  # archive_list names its directory list's types (HeldFile, Directory) for clippy::type_complexity, which fails upstream's own CI at 0b057a66 too
