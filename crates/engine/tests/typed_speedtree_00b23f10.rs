@@ -2215,7 +2215,8 @@ fn guide_word_arguments_with_invalid_proxies() {
         native::push_heap(u32, i32, i32, native::GuideArgument, u8)
     ))
     .frond()
-    .expect_stops(|case| case.word(0) != 0)
+    // Fork: the game's Deallocate leaves a block that is not live alone, as the exe's allocator
+    // does (free-of-freed-block), so freeing an invalid proxy does not stop either side.
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, c| {
         world(e);
