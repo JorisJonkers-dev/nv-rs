@@ -24862,6 +24862,10 @@ fn sol_zero_block() {
 }
 
 #[test]
+#[cfg_attr(
+    not(windows),
+    ignore = "the typed side and the translation pick different NaNs off Windows, upstream too (fork: upstream-windows-only-diffs)"
+)]
 fn sol_set_parameter() {
     Diff::new(entry!(0x006e_7c20, solution::set_parameter(Ptr<_>, f32)))
         .common()
@@ -24880,6 +24884,10 @@ fn sol_set_parameter() {
 }
 
 #[test]
+#[cfg_attr(
+    not(windows),
+    ignore = "the typed side and the translation pick different NaNs off Windows, upstream too (fork: upstream-windows-only-diffs)"
+)]
 fn sol_set_weights() {
     Diff::new(entry!(0x006e_7c40, solution::set_weights(Ptr<_>, f32)))
         .common()
@@ -53960,6 +53968,10 @@ fn pov29_link_to_goal() {
 /// the tangents exist and 006b1c4a's water arm runs; word 10 makes the water height a NaN. A
 /// stand-in's float reaches both sides through `ST0`, so a signalling NaN arrives quiet on both.
 #[test]
+#[cfg_attr(
+    not(windows),
+    ignore = "the typed side and the translation pick different NaNs off Windows, upstream too (fork: upstream-windows-only-diffs)"
+)]
 fn pov29_link_to_goal_under_water() {
     Diff::new(entry!(0x006b_1970, smoother_pov::link_to_goal(Ptr) -> bool))
         .common()
