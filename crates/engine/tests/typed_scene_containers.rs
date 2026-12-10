@@ -296,17 +296,6 @@ fn addon_node_array_destruct() {
 }
 
 #[test]
-fn form_large_array_destruct() {
-    Diff::new(entry!(
-        0x0047_0110,
-        containers::form_large_array_destruct(Ptr)
-    ))
-    .destructor()
-    .run()
-    .assert_same();
-}
-
-#[test]
 fn cell_array_delete() {
     Diff::new(entry!(0x0047_0320, containers::cell_array_delete(Ptr, u32) -> Ptr))
         .deleting()

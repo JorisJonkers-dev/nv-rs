@@ -29,7 +29,6 @@ const CELL_PRIMITIVE_ARRAY_VTABLE: u32 = 0x0101_9a1c;
 const CELL_ARRAY_VTABLE: u32 = 0x0101_9a14;
 const ADDON_NODE_ARRAY_VTABLE: u32 = 0x0101_9a24;
 const ADDON_NODE_PRIMITIVE_ARRAY_VTABLE: u32 = 0x0101_9a2c;
-const FORM_LARGE_ARRAY_VTABLE: u32 = 0x0101_9a34;
 const OBJECT_ARRAY_VTABLE: u32 = 0x0101_fbcc;
 /// `BSSimpleArray<NiPoint3,1024>`'s vtable (RTTI).
 const POINT_ARRAY_VTABLE: u32 = 0x0101_e114;
@@ -170,12 +169,6 @@ pub fn addon_node_array_destruct(e: &mut Engine, this: Ptr) {
     release_block(e, this, ADDON_NODE_ARRAY_VTABLE);
 }
 
-// Typed from 00470110
-/// `NiTLargeArray<TESForm*,NiTMallocInterface>`'s destructor body (`thiscall`).
-pub fn form_large_array_destruct(e: &mut Engine, this: Ptr) {
-    release_block(e, this, FORM_LARGE_ARRAY_VTABLE);
-}
-
 // Typed from 00470320
 /// Scalar deleting destructor (`thiscall(flags)`, `RET 4`) over `0046ffd0`.
 pub fn cell_array_delete(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
@@ -207,7 +200,8 @@ pub fn addon_node_primitive_array_delete(e: &mut Engine, this: Ptr, flags: u32) 
 // Typed from 004703e0
 /// Scalar deleting destructor (`thiscall(flags)`, `RET 4`) over `00470110`.
 pub fn form_large_array_delete(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    typed_call!(FAMILY, 0x0047_0110, form_large_array_destruct(e, this));
+    // By address: the fork's formarray family holds 00470110, for the arrays it moves to host memory.
+    e.call(0x0047_0110, &args![this]);
     delete_if_flagged(e, this, flags)
 }
 

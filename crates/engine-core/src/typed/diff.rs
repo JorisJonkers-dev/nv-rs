@@ -859,7 +859,11 @@ impl Diff {
                 report.stopped += 1;
                 let garbage = self.garbage_stops.is_some()
                     && (!a.starts_with("open function") || a.starts_with("open function 00000000"));
-                if (!expected || a.starts_with("open function") || a.starts_with("call budget spent")) && !garbage {
+                if (!expected
+                    || a.starts_with("open function")
+                    || a.starts_with("call budget spent"))
+                    && !garbage
+                {
                     report.note(
                         case,
                         word,

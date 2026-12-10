@@ -572,11 +572,8 @@ pub fn remove_from_data_structures(e: &mut Engine, this: u32) {
         e.call(MAP_REMOVE_AT, &args![map, id]);
     }
     if let Some((list, index)) = find_in_form_list(e, this) {
-        typed_call!(
-            scene::FAMILY,
-            0x0048_6b80,
-            scene::containers::words_remove_at(e, Ptr::new(list), index)
-        );
+        // By address: 00486b80 is the fork's formarray family's.
+        e.call(0x0048_6b80, &args![list, index]);
     }
     let handler = e.mem.u32(DATA_HANDLER);
     if handler != 0 {
@@ -722,22 +719,16 @@ pub fn set_listed_flag(e: &mut Engine, this: u32, on: bool) {
             && find_in_form_list(e, this).is_none()
         {
             with_item(e, this, |e, slot| {
-                typed_call!(
-                    scene::FAMILY,
-                    0x0047_0140,
-                    scene::containers::words_add(e, Ptr::new(list), Ptr::new(slot))
-                );
+                // By address: 00470140 is the fork's formarray family's.
+                e.call(0x0047_0140, &args![list, slot]);
             });
         }
         set_form_flag(e, this, 2, true);
     } else {
         if has_flag_2(e, this) {
             if let Some((list, index)) = find_in_form_list(e, this) {
-                typed_call!(
-                    scene::FAMILY,
-                    0x0048_6b80,
-                    scene::containers::words_remove_at(e, Ptr::new(list), index)
-                );
+                // By address: 00486b80 is the fork's formarray family's.
+                e.call(0x0048_6b80, &args![list, index]);
             }
         }
         set_form_flag(e, this, 2, false);

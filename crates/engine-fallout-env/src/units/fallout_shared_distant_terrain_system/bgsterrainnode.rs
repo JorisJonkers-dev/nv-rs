@@ -1423,7 +1423,7 @@ pub fn bgs_terrain_node_update_block_visibility(
         let block = e.get(this, BGSTerrainNode::pBlock);
         for shape in later_block_shapes(e, block, object) {
             if bgs_terrain_node_check_intersects_loaded_range(e, this) {
-                update_segments(e, this, shape, world, true);
+                update_segments(e, this, shape, world, Some(CELL_ALL_3D_FADING_IN));
             } else {
                 e.call(SHAPE_ENABLE_ALL_SEGMENTS, &args![shape]);
             }
