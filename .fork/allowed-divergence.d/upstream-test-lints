@@ -1,1 +1,2 @@
 crates/engine/tests/typed_pathing.rs  # dead_code allow on a test helper nothing calls (upstream defines it and does not use it either)
+crates/engine/tests/typed_archives_finder.rs  # type_complexity allow on archive_list's directory list (slaterain/nv-rs#1486, sync to 0b057a66)
