@@ -412,7 +412,9 @@ pub fn clear_passes(e: &mut Engine, this: Ptr) {
 /// summed. The exe adds them two at a time from a signed count of at least 2, then the odd one; a
 /// count that is negative as a signed word gives renderer 0's alone.
 pub fn group_items(e: &mut Engine, this: Ptr) -> u32 {
-    engine_core::draw_thread::finish_at(e, 0x00b6_3a90);
+    // Fork: no join of a posted world draw (nv-rs#1068): group 6's holder, list and renderers
+    // stay in guest memory (`detach::MAIN_ONLY_GROUPS`) and the posted draw never reads or
+    // empties them, so the count is read where main left it.
     let t = this.addr();
     let count = word(e, t + BATCH_COUNT);
     let group_count = |e: &Engine, i: u32| {
