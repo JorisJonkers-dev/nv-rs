@@ -1397,8 +1397,9 @@ pub fn map_step(e: &mut Engine, this: Ptr, iterator: Ptr, key: Ptr, value: Ptr) 
             e.mem.set_u32(iterator.addr(), 0);
             return;
         }
-        let buckets = e.mem.u32(this.addr().wrapping_add(8));
-        let first = e.mem.u32(buckets.wrapping_add(index.wrapping_mul(4)));
+        // Fork: the bucket heads go through `form_map::bucket`, which finds the table of a map
+        // the forms family moved (nv-rs#951), as the translation does.
+        let first = engine_core::typed::form_map::bucket(e, this.addr(), index);
         if first != 0 {
             e.mem.set_u32(iterator.addr(), first);
             return;

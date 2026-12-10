@@ -8,3 +8,4 @@ crates/engine-fallout-pathfinding/src/units/fallout_shared_pathfinding/navmeshin
 crates/jip/src/cosave.rs  # the id map walk reads a bucket's head through form_map::bucket (nv-rs#951)
 crates/jip/src/commands/ln_fn_game_data.rs  # the walk of every form reads a bucket's head through form_map::bucket (nv-rs#951)
 docs/ENGINE_CRATE.md  # the forms family's stage-2 form map (nv-rs#951)
+crates/engine-typed/src/pathing/navmesh_info_map.rs  # the typed map step (006b7f20) reads its bucket heads through form_map::bucket, as its translation does (sync to 0b057a66)
