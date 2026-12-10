@@ -24861,11 +24861,25 @@ fn sol_zero_block() {
         .assert_same();
 }
 
+/// Fork: off Windows the typed side and the translation of a few pathing functions store NaNs of
+/// different signs for an infinite or NaN parameter, in upstream's own tree too; upstream runs these
+/// Diffs on Windows only. There NaN payloads compare exactly; elsewhere they may differ, and every
+/// other byte still compares exactly (`.fork/allowed-divergence.d/upstream-windows-only-diffs`).
+trait NanPayloadsOffWindows {
+    fn nan_payloads_off_windows(self) -> Self;
+}
+
+impl NanPayloadsOffWindows for Diff {
+    fn nan_payloads_off_windows(self) -> Diff {
+        if cfg!(windows) {
+            self
+        } else {
+            self.allow_nan_payloads()
+        }
+    }
+}
+
 #[test]
-#[cfg_attr(
-    not(windows),
-    ignore = "the typed side and the translation pick different NaNs off Windows, upstream too (fork: upstream-windows-only-diffs)"
-)]
 fn sol_set_parameter() {
     Diff::new(entry!(0x006e_7c20, solution::set_parameter(Ptr<_>, f32)))
         .common()
@@ -24879,15 +24893,12 @@ fn sol_set_parameter() {
             let seg = e.mem.alloc(0x44);
             vec![seg, bits(case, 0)]
         })
+        .nan_payloads_off_windows()
         .run()
         .assert_same();
 }
 
 #[test]
-#[cfg_attr(
-    not(windows),
-    ignore = "the typed side and the translation pick different NaNs off Windows, upstream too (fork: upstream-windows-only-diffs)"
-)]
 fn sol_set_weights() {
     Diff::new(entry!(0x006e_7c40, solution::set_weights(Ptr<_>, f32)))
         .common()
@@ -24900,6 +24911,7 @@ fn sol_set_weights() {
             let seg = e.mem.alloc(0x44);
             vec![seg, bits(case, 0)]
         })
+        .nan_payloads_off_windows()
         .run()
         .assert_same();
 }
@@ -53968,10 +53980,6 @@ fn pov29_link_to_goal() {
 /// the tangents exist and 006b1c4a's water arm runs; word 10 makes the water height a NaN. A
 /// stand-in's float reaches both sides through `ST0`, so a signalling NaN arrives quiet on both.
 #[test]
-#[cfg_attr(
-    not(windows),
-    ignore = "the typed side and the translation pick different NaNs off Windows, upstream too (fork: upstream-windows-only-diffs)"
-)]
 fn pov29_link_to_goal_under_water() {
     Diff::new(entry!(0x006b_1970, smoother_pov::link_to_goal(Ptr) -> bool))
         .common()
@@ -54008,6 +54016,7 @@ fn pov29_link_to_goal_under_water() {
             }
             vec![s]
         })
+        .nan_payloads_off_windows()
         .run()
         .assert_same();
 }
