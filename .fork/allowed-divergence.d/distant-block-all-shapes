@@ -1,2 +1,5 @@
 crates/engine-fallout-env/src/units/fallout_shared_distant_terrain_system/bgsdistantobjectblock.rs  # the block's prepare reaches every child of the file's root node, not only the first (xLODGen far-object files hold one shape per atlas; the exe leaves the later shapes without a shader so they are not drawn)
 crates/engine-fallout-env/src/units/fallout_shared_distant_terrain_system/bgsterrainnode.rs  # the block visibility update sets the segments of every shape of a far-object block, not only the first (a segmented shape loads with all segments off and draws nothing until they are set)
+crates/engine-typed/src/distant_terrain/terrain_node.rs  # the typed UpdateBlockVisibility (006fee90) sets the segments of every shape of the block too (later_block_shapes; sync to 0b057a66)
+crates/engine-typed/src/distant_terrain/object_block.rs  # the block's prepare (006f66e0) stays on the fork's translation, called by address: it prepares every shape and the far lights (sync to 0b057a66)
+crates/engine/tests/typed_distant_terrain/object_block.rs  # upstream's Diff of the typed prepare goes with it (sync to 0b057a66)

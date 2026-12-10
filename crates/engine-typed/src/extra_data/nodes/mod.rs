@@ -28,6 +28,7 @@ pub(crate) fn store(e: &Engine) -> Store {
 /// other callees of the other units' extra data functions. A differential case may not double a
 /// function the family registers (the double would run on one side only), so these stay on their
 /// translations until those worlds build real nodes (a follow-up in `docs/fork/EXTRA-DATA-MOVE.md`).
+/// Upstream's distant terrain tree block Diffs double `00438220` (the property kind) the same way.
 /// Their typed bodies keep their own cases in `typed_extra_nodes`.
 pub const LEFT_ON_TRANSLATIONS: &[u32] = &[
     0x0043_08c0,
@@ -128,6 +129,7 @@ pub const LEFT_ON_TRANSLATIONS: &[u32] = &[
     0x0043_7970,
     0x0043_79a0,
     0x0043_7c10,
+    0x0043_8220,
     0x0043_8260,
     0x0043_8280,
     0x0043_8570,
