@@ -352,11 +352,15 @@ fn hash_key(e: &Engine, at: u32) -> u64 {
     (u64::from(e.mem.u32(at + 4)) << 32) | u64::from(e.mem.u32(at))
 }
 
+/// A file's hash and its name (after the path's last `\`).
+type HeldFile = (u64, Vec<u8>);
+/// A directory's hash and the files under it, in hash order.
+type Directory = (u64, Vec<HeldFile>);
+
 /// The archive manager's list: empty, or one archive whose tables hold [`HELD`]. Its directory
 /// and file hashes are what `00afd270` makes of each path (run here as the lookups run it), in
 /// hash order; it takes any type, has no last indices, keeps its file names in a table (names
 /// after each path's last `\`) and has one reference.
-#[allow(clippy::type_complexity)] // fork: clippy -D warnings on tests (upstream-test-lints)
 fn archive_list(e: &mut Engine, present: bool) {
     e.mem.set_u32(ARCHIVE_LIST, 0);
     if !present {
@@ -372,7 +376,7 @@ fn archive_list(e: &mut Engine, present: bool) {
     }
     files.sort();
     files.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
-    let mut directories: Vec<(u64, Vec<(u64, Vec<u8>)>)> = Vec::new();
+    let mut directories: Vec<Directory> = Vec::new();
     for (directory, file, name) in files {
         match directories.last_mut() {
             Some((last, held)) if *last == directory => held.push((file, name)),
