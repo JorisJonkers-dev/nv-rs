@@ -74,7 +74,7 @@
 00652190	0	nv-rs thread races
 0066e010	0	nv-rs causes keep no witness lists
 0066e440	0	nv-rs causes keep no witness lists
-0068f320	1	ITR
+0068f320	0	ITR
 007006c0	1	nv-rs screen fades cover wide screens
 007052f0	0	xNVSE
 0071d0a0	1	nv-rs thread races
