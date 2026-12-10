@@ -105,7 +105,9 @@ fn press(e: &mut Engine, address: u32) {
 pub fn control_state(e: &mut Engine, this: u32, control: i32, mode: u32) -> i32 {
     let gamepad = gamepad_active(e);
     if control >= 0x1c {
-        if gamepad {
+        // Fork: with lStewieAl's fixed keys with a pad on, the fixed keys answer from the
+        // keyboard as without one (`FIXED_KEYS_WITH_PAD`, as the translation).
+        if gamepad && !e.stewie(engine_core::extend::stewie::FIXED_KEYS_WITH_PAD) {
             return i32::from(
                 control == 0x1c && typed_call!(FAMILY, 0x00a2_3e10, gamepad_state(e, this, 6, 1)),
             );
