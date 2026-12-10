@@ -10,11 +10,10 @@ use super::calls::{
     GEOMETRY_DATA_SET_BYTE_38, GEOMETRY_DATA_SET_BYTE_39, GEOMETRY_GET_DATA,
     GEOMETRY_SET_CONSISTENCY, LIST_APPEND, LIST_REMOVE_ITEM, LOD_OBJECTS_OBJECT,
     LOD_PATH_HOOK_SITE, NI_ALPHA_PROPERTY_CONSTRUCT, NI_AV_OBJECT_ATTACH_PROPERTY,
-    NI_AV_OBJECT_REMOVE_PROPERTY, NI_POINTER_DIFFERS, PRINT_WARNING, QUEUED_FILE_CANCEL,
-    QUEUED_FILE_ENTRY_CONSTRUCT, QUEUED_FILE_ENTRY_DESTRUCT, QUEUED_FILE_ENTRY_FIND_FILE_ENTRY,
-    QUEUED_FILE_ENTRY_GET_FILE, QUEUED_FILE_ENTRY_SET_FILE_NAME, RENDERER, RENDERER_AFTER_QUEUE,
-    SHADER_ID, SHADER_PROPERTY_TYPE, SPRINTF_S, STREAM_CONSTRUCT, TASK_MANAGER_CANCEL_TASK,
-    WORLD_GET_CELL_FROM_WORLD_COORD,
+    NI_AV_OBJECT_REMOVE_PROPERTY, PRINT_WARNING, QUEUED_FILE_CANCEL, QUEUED_FILE_ENTRY_CONSTRUCT,
+    QUEUED_FILE_ENTRY_DESTRUCT, QUEUED_FILE_ENTRY_FIND_FILE_ENTRY, QUEUED_FILE_ENTRY_GET_FILE,
+    QUEUED_FILE_ENTRY_SET_FILE_NAME, RENDERER, SHADER_ID, SHADER_PROPERTY_TYPE, SPRINTF_S,
+    STREAM_CONSTRUCT, TASK_MANAGER_CANCEL_TASK, WORLD_GET_CELL_FROM_WORLD_COORD,
 };
 use super::layout::*;
 use super::{call_loaded_list, init_update_data, world_names};
@@ -1071,7 +1070,8 @@ pub fn attach(e: &mut Engine, this: Ptr<BGSDistantObjectBlock>) {
         let count: u32 = e.global(new_count);
         e.set_global(new_count, count.wrapping_add(1));
     }
-    typed_call!(FAMILY, 0x006f_66e0, prepare(e, this));
+    // By address: the fork's translation prepares every shape and the far lights.
+    e.call(0x006f_66e0, &args![this]);
     if (held(e, Ptr::new(mesh)) != 0 || held(e, Ptr::new(stinger)) != 0)
         && !typed_call!(FAMILY, 0x006f_6100, is_block_listed(e, this))
     {
@@ -1080,41 +1080,6 @@ pub fn attach(e: &mut Engine, this: Ptr<BGSDistantObjectBlock>) {
     assign_scene_pointer(e, Ptr::new(old_mesh), 0);
     assign_scene_pointer(e, Ptr::new(old_stinger), 0);
     e.set(this, Block::attached, 1);
-}
-
-fn needs_prepare(e: &mut Engine, this: Ptr<BGSDistantObjectBlock>, current: u32, old: u32) -> bool {
-    if e.get(this, BGSDistantObjectBlock::prepared) == 0 {
-        return true;
-    }
-    held(e, Ptr::new(current)) != 0
-        && held(e, Ptr::new(old)) != 0
-        && e.call(NI_POINTER_DIFFERS, &args![current, old]).bool()
-}
-
-// Typed from 006f66e0
-pub fn prepare(e: &mut Engine, this: Ptr<BGSDistantObjectBlock>) {
-    type Block = BGSDistantObjectBlock;
-    let mesh = this.addr() + Block::mesh.off;
-    let stinger = this.addr() + Block::stinger.off;
-    let prepare_mesh = needs_prepare(e, this, mesh, this.addr() + Block::old_mesh.off);
-    let prepare_stinger = needs_prepare(e, this, stinger, this.addr() + Block::old_stinger.off);
-
-    if prepare_mesh && held(e, Ptr::new(mesh)) != 0 {
-        prepare_regular_geometry(e, this, mesh);
-        flush_renderer(e);
-        e.set(this, Block::prepared, 1);
-    }
-    if prepare_stinger && held(e, Ptr::new(stinger)) != 0 {
-        let node = held(e, Ptr::new(stinger));
-        typed_call!(FAMILY, 0x006f_6a90, prepare_stinger_subtree(e, this, node));
-        flush_renderer(e);
-        e.set(this, Block::prepared, 1);
-    }
-}
-
-fn flush_renderer(e: &mut Engine) {
-    let renderer = e.call(RENDERER, &args![]).u32();
-    e.call(RENDERER_AFTER_QUEUE, &args![renderer]);
 }
 
 fn create_lod_property(e: &mut Engine) -> u32 {
@@ -1137,37 +1102,6 @@ fn create_lod_property(e: &mut Engine) -> u32 {
         &args![property, LOD_ALPHA_TEST_FUNCTION],
     );
     property
-}
-
-fn prepare_regular_geometry(e: &mut Engine, block: Ptr<BGSDistantObjectBlock>, mesh: u32) {
-    let kind = e.call(ALPHA_PROPERTY_TYPE, &args![]).u32();
-    let target = held(e, Ptr::new(mesh));
-    e.call(NI_AV_OBJECT_REMOVE_PROPERTY, &args![target, kind]);
-    let property = create_lod_property(e);
-    let target = held(e, Ptr::new(mesh));
-    e.call(NI_AV_OBJECT_ATTACH_PROPERTY, &args![target, property]);
-    let kind = e.call(SHADER_PROPERTY_TYPE, &args![]).i32();
-    let target = held(e, Ptr::new(mesh));
-    let shader_property = typed_call!(
-        cell_refs::FAMILY,
-        0x00a5_9d30,
-        cell_refs::scenegraph::get_property(e, target, kind)
-    );
-    e.call(
-        BS_SHADER_PROPERTY_SET_FLAG,
-        &args![shader_property, SHADER_FLAG_22, 1u32],
-    );
-    e.call(
-        BS_SHADER_PROPERTY_SET_FLAG,
-        &args![shader_property, SHADER_FLAG_21, 0u32],
-    );
-    e.call(
-        BS_SHADER_PROPERTY_SET_FLAG,
-        &args![shader_property, 0u32, 0u32],
-    );
-    let target = |e: &mut Engine| held(e, Ptr::new(mesh));
-    let shader_property = clone_shader_property(e, &target, shader_property);
-    prepare_geometry_for_renderer(e, block, target, shader_property);
 }
 
 // Typed from 006f6a90
@@ -1372,7 +1306,8 @@ pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
             0x006f_6540,
             reload_high_priority(Ptr<BGSDistantObjectBlock>, u32, u32, u32, u32)
         ),
-        entry!(0x006f_66e0, prepare(Ptr<BGSDistantObjectBlock>)),
+        // 006f66e0 (the block's prepare) stays on the fork's translation: it prepares every shape of
+        // the block and the far lights (.fork/allowed-divergence.d/distant-block-all-shapes).
         entry!(
             0x006f_6a90,
             prepare_stinger_subtree(Ptr<BGSDistantObjectBlock>, u32)

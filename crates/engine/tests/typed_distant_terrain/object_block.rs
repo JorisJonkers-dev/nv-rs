@@ -21,14 +21,13 @@ use crate::world::{
     SLOT_APPLY_PROPERTIES, SLOT_DELETE_THIS, SLOT_PROPERTY_KIND, SLOT_UPDATE_DOWNWARD,
 };
 use engine_typed::distant_terrain::calls::{
-    ALPHA_PROPERTY_TYPE, BS_SHADER_MANAGER_GET_SHADER, BS_STREAM_DESTRUCT, BS_STREAM_LOAD,
-    BYTE_AT_24, FILE_EXISTS, LOD_OBJECTS_OBJECT, MODEL_LOADER_QUEUE_TEXTURE,
-    NI_ALPHA_PROPERTY_CONSTRUCT, NI_AV_OBJECT_ATTACH_PROPERTY, NI_AV_OBJECT_REMOVE_PROPERTY,
-    NI_POINTER_DIFFERS, PRINT_WARNING, QUEUED_FILE_CANCEL, QUEUED_FILE_ENTRY_CONSTRUCT,
-    QUEUED_FILE_ENTRY_DESTRUCT, QUEUED_FILE_ENTRY_FIND_FILE_ENTRY, QUEUED_FILE_ENTRY_GET_FILE,
-    QUEUED_FILE_ENTRY_SET_FILE_NAME, RENDERER_AFTER_QUEUE, SHADER_PROPERTY_TYPE, SPRINTF_S,
-    STREAM_CONSTRUCT, STREAM_ROOT, TASK_MANAGER_CANCEL_TASK, TASK_PRIORITY,
-    WORLD_GET_CELL_FROM_WORLD_COORD,
+    BS_SHADER_MANAGER_GET_SHADER, BS_STREAM_DESTRUCT, BS_STREAM_LOAD, BYTE_AT_24, FILE_EXISTS,
+    LOD_OBJECTS_OBJECT, MODEL_LOADER_QUEUE_TEXTURE, NI_ALPHA_PROPERTY_CONSTRUCT,
+    NI_AV_OBJECT_ATTACH_PROPERTY, NI_AV_OBJECT_REMOVE_PROPERTY, NI_POINTER_DIFFERS, PRINT_WARNING,
+    QUEUED_FILE_CANCEL, QUEUED_FILE_ENTRY_CONSTRUCT, QUEUED_FILE_ENTRY_DESTRUCT,
+    QUEUED_FILE_ENTRY_FIND_FILE_ENTRY, QUEUED_FILE_ENTRY_GET_FILE, QUEUED_FILE_ENTRY_SET_FILE_NAME,
+    RENDERER_AFTER_QUEUE, SPRINTF_S, STREAM_CONSTRUCT, STREAM_ROOT, TASK_MANAGER_CANCEL_TASK,
+    TASK_PRIORITY, WORLD_GET_CELL_FROM_WORLD_COORD,
 };
 use engine_typed::distant_terrain::layout::{
     SLOT_AS_SEGMENTED_TRI_SHAPE, SLOT_ATTACH_CHILD, SLOT_CLONE_PROPERTY, SLOT_DETACH_CHILD,
@@ -1784,135 +1783,6 @@ fn install_prepare_services(e: &mut Engine, rendered: Rc<Cell<usize>>) {
             .set_u32(a[0] + 0xc, e.mem.u32(a[0] + 0xc).wrapping_add(1));
         Ret::default()
     });
-}
-
-#[test]
-fn prepares_regular_and_stinger_geometry_when_needed() {
-    let rendered = Rc::new(Cell::new(0));
-    let seen = rendered.clone();
-    let owner_swaps = Rc::new(Cell::new(0));
-    let clone_swaps = Rc::new(Cell::new(0));
-    let saw_owner = owner_swaps.clone();
-    let saw_clone = clone_swaps.clone();
-    let report = Diff::new(entry!(
-        0x006f_66e0,
-        object_block::prepare(Ptr<BGSDistantObjectBlock>)
-    ))
-    .family(&DISTANT_TERRAIN)
-    .family(&leaf::LEAVES)
-    .family(&cell_refs::CELL_REFS)
-    .family(&dispatch::DISPATCH)
-    .family(&game_update::GAME_UPDATE)
-    .family(&magic::MAGIC)
-    .family(&multibound::MULTIBOUND)
-    .family(&scene::SCENE)
-    .family(&setup::SETUP)
-    .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6])])
-    .setup(move |e, case| {
-        let world = World::new(e);
-        let block = world.blocks[0];
-        let node = e.get(block, BGSDistantObjectBlock::node);
-        e.set(node, BGSTerrainNode::object_block, Ptr::NULL);
-        install_prepare_services(e, seen.clone());
-        let seed = case.word(0);
-        if seed == 6 {
-            ni_allocator(e, |_, _| 0);
-        }
-        let mesh = if seed == 1 {
-            Ptr::NULL
-        } else {
-            fixture_geometry(e, seed == 2)
-        };
-        let stinger = if seed == 2 {
-            Ptr::NULL
-        } else {
-            fixture_geometry(e, seed == 1)
-        };
-        let old = shape(e);
-        e.set(block, BGSDistantObjectBlock::mesh, mesh);
-        e.set(block, BGSDistantObjectBlock::stinger, stinger);
-        if seed == 0 {
-            let [without_property, with_lod_property, with_shader, precached] =
-                std::array::from_fn(|_| fixture_geometry(e, false));
-            let field = BGSDistantObjectBlock::mesh;
-            e.register_double(ALPHA_PROPERTY_TYPE, move |e, _| {
-                if e.get(block, field) == mesh {
-                    e.set(block, field, without_property);
-                }
-                0u32.into_ret()
-            });
-            ni_allocator(e, move |e, size| {
-                if size == 0x1c && e.get(block, field) == without_property {
-                    e.set(block, field, with_lod_property);
-                }
-                storage(e, size)
-            });
-            e.register_double(SHADER_PROPERTY_TYPE, move |e, _| {
-                if e.get(block, field) == with_lod_property {
-                    e.set(block, field, with_shader);
-                }
-                3u32.into_ret()
-            });
-            let saw_owner = saw_owner.clone();
-            e.register_double(SHADER_OWNER_DATA, move |e, a| {
-                let result = shader_owner_data(e, a);
-                if a[1] == with_shader.addr() {
-                    let from = e.mem.u32(a[1] + GEOMETRY_DATA);
-                    let to = e.mem.u32(precached.addr() + GEOMETRY_DATA);
-                    let data = e.mem.bytes(from, GEOMETRY_DATA_SIZE);
-                    e.mem.write(to, &data);
-                    let updated = e.mem.u32(a[1] + GEOMETRY_UPDATE_MARKER);
-                    e.mem
-                        .set_u32(precached.addr() + GEOMETRY_UPDATE_MARKER, updated);
-                    e.set(block, field, precached);
-                    saw_owner.set(saw_owner.get() + 1);
-                }
-                result
-            });
-        }
-        if seed == 2 {
-            let replacement = fixture_geometry(e, false);
-            let saw_clone = saw_clone.clone();
-            e.register_double(CLONE_PROPERTY, move |e, a| {
-                let result = clone_fixture_property(e, a);
-                assert_eq!(a[1], mesh.addr());
-                e.set(block, BGSDistantObjectBlock::mesh, replacement);
-                saw_clone.set(saw_clone.get() + 1);
-                result
-            });
-        }
-        e.set(
-            block,
-            BGSDistantObjectBlock::prepared,
-            u8::from((3..=5).contains(&seed)),
-        );
-        e.set(
-            block,
-            BGSDistantObjectBlock::old_mesh,
-            match seed {
-                3 => mesh,
-                4 => old,
-                _ => Ptr::NULL,
-            },
-        );
-        e.set(
-            block,
-            BGSDistantObjectBlock::old_stinger,
-            match seed {
-                3 => stinger,
-                4 => old,
-                _ => Ptr::NULL,
-            },
-        );
-        vec![block.addr()]
-    })
-    .expect_stops(|case| case.word(0) == 6)
-    .goes_by_address(&[0x00aa_13e0])
-    .run();
-    report.assert_same();
-    assert_eq!(rendered.get(), 18 * report.control_words.len());
-    assert!(owner_swaps.get() > 0);
-    assert!(clone_swaps.get() > 0);
 }
 
 #[test]

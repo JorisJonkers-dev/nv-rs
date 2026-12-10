@@ -1355,6 +1355,39 @@ fn update_segments(
     );
 }
 
+/// `NiNode` child count and child at an index.
+const NODE_CHILD_COUNT: u32 = 0x0045_3470;
+const NODE_CHILD_AT: u32 = 0x0045_bc00;
+
+/// Fork (`.fork/allowed-divergence.d/distant-block-all-shapes`): the segmented shapes of a
+/// far-object block after its first one, the other leaf children of the block's node (`+8`) that
+/// answer a segmented shape (slot `+0x28`). The exe updates the segments of the block's mesh only
+/// (its first child); a block file made by xLODGen or lodwright has one shape per atlas texture,
+/// and a segmented shape whose segments are never updated stays as loaded, every segment off, so
+/// it draws nothing. As the translation's `later_block_shapes` (bgsterrainnode.rs).
+fn later_block_shapes(e: &mut Engine, block: u32, first: u32) -> Vec<Ptr> {
+    let mut out = vec![];
+    if block == 0 {
+        return out;
+    }
+    let node = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, block + 8));
+    if node == 0 || node == first {
+        return out;
+    }
+    let count = e.call(NODE_CHILD_COUNT, &args![node]).u32();
+    for index in 0..count {
+        let child = e.call(NODE_CHILD_AT, &args![node, index]).u32();
+        if child == 0 || child == first || e.vcall(child, 0xc, &args![]).u32() != 0 {
+            continue;
+        }
+        let shape: Ptr = e.vcall(child, SLOT_AS_SEGMENTED_TRI_SHAPE, &args![]).ptr();
+        if !shape.is_null() && !out.contains(&shape) {
+            out.push(shape);
+        }
+    }
+    out
+}
+
 // Typed from 006fee90
 /// BGSTerrainNode::UpdateBlockVisibility (Xbox PDB).
 pub fn update_block_visibility(e: &mut Engine, this: Ptr<BGSTerrainNode>, _unused_1: u32) {
@@ -1375,6 +1408,15 @@ pub fn update_block_visibility(e: &mut Engine, this: Ptr<BGSTerrainNode>, _unuse
             }
         } else if !shape.is_null() {
             e.call(SHAPE_ENABLE_ALL_SEGMENTS, &args![shape]);
+        }
+        // Fork: every later segmented shape of the block too (`later_block_shapes`).
+        let block = e.get(this, BGSTerrainNode::object_block);
+        for shape in later_block_shapes(e, block.addr(), object) {
+            if typed_call!(FAMILY, 0x006f_ede0, intersects_loaded_grid(e, this)) {
+                update_segments(e, this, shape, world, Some(CELL_ALL_3D_FADING_IN));
+            } else {
+                e.call(SHAPE_ENABLE_ALL_SEGMENTS, &args![shape]);
+            }
         }
     }
     let block = e.get(this, BGSTerrainNode::object_block);
