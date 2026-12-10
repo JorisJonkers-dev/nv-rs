@@ -83,7 +83,8 @@ pub static INTERFACE: Family = Family {
     past_gate: true,
     threads: Threads::Main,
     stage2: false,
-    funcs,
+    // Fork: without the functions kept on the fork's translations.
+    funcs: || crate::kept::registered(funcs()),
 };
 
 /// The family's functions, by exe address: each file's list.

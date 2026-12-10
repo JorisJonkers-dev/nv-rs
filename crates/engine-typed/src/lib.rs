@@ -38,6 +38,7 @@ pub mod geometry;
 pub mod havok;
 pub mod hud;
 pub mod interface;
+pub mod kept;
 pub mod lights;
 pub mod lockfree;
 pub mod magic;

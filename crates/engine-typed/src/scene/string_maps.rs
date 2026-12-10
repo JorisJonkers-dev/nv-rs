@@ -158,7 +158,7 @@ pub fn string_map_destruct(e: &mut Engine, this: Ptr) {
 pub fn form_map_destruct(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), FORM_MAP_VTABLE);
     e.call(REMOVE_ALL, &args![this]);
-    typed_call!(FAMILY, 0x0048_6dc0, form_map_base_destruct(e, this));
+    e.call(0x0048_6dc0, &engine_core::args![this]);
 }
 
 // Typed from 00486dc0

@@ -1,0 +1,7 @@
+### Typed bodies that would bypass the fork's translations
+- Files: `crates/engine-typed/src/kept.rs` (`KEPT_ON_TRANSLATIONS`, `registered`), the `funcs` of the families `extra_data`, `scene`, `cell_refs`, `pathing`, `distant_terrain`, `interface`, `ai` and `game_update`, and the thirteen callers listed in `.fork/allowed-divergence.d/typed-bypass-kept`
+- Upstream approach: upstream types these functions in families on by default (since the sync to `0b057a66`), so their typed bodies run in the game in place of the translations
+- Fork approach: the fork's translations of these functions carry changes the typed bodies lack: lStewieAl's Tweaks built in (which upstream took out, slaterain/nv-rs#1023), reads of form maps and arrays the forms family moved (nv-rs#951) and the havok setters. The families register their entries without these addresses, so the game runs the translations, and the families' own calls of them go by address. Each typed body stays, with its differential case against the translation
+- Decision: keep until each typed body carries the fork's change; then the address leaves the list
+- Reason: with the typed bodies registered, the tweaks did nothing in the game and the moved maps and arrays were read from the wrong tables, with no test failing (the tweaks are off in the differential cases)
+- Evidence: a per-function comparison of the fork's translations with upstream's for every address upstream types in a family on by default; each address in the list names the change its translation carries

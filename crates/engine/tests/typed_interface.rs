@@ -1429,6 +1429,8 @@ fn fn_00704bc0_diff() {
 #[test]
 fn fn_00704be0_diff() {
     Diff::new(engine_core::entry!(0x0070_4be0, interface::interface_cpp::fn_00704be0() -> u32))
+        // Fork: the stats and map menus' kept translations (engine_typed::kept) reach the leaves.
+        .family(&engine_core::typed::leaf::LEAVES)
         .in_arena(&[], CALLEES, &[])
         .run()
         .assert_same();
@@ -3868,6 +3870,8 @@ fn fn_00720a70_diff() {
 #[test]
 fn menu_manager_reload_menu_diff() {
     Diff::new(engine_core::entry!(0x0072_0aa0, interface::menu_manager::menu_manager_reload_menu(Ptr, u32) -> u32))
+        // Fork: the stats and map menus' kept translations (engine_typed::kept) reach the leaves.
+        .family(&engine_core::typed::leaf::LEAVES)
     .in_arena_and(
         &[Arg::Ptr, Arg::Class],
         CALLEES,
@@ -6708,10 +6712,6 @@ fn no_member_of_a_family_on_by_default_holds_a_seam() {
         (0x006f_6df1, "distant_terrain"),
         (0x0055_18a5, "game_update"),
         (0x0086_fe75, "game_update"),
-        (0x0094_0998, "game_update"),
-        (0x0094_3279, "game_update"),
-        (0x0094_3748, "game_update"),
-        (0x0094_38f6, "game_update"),
         (0x0096_4675, "game_update"),
         (0x0041_1978, "extra_data"),
         (0x0041_2675, "extra_data"),
@@ -6734,7 +6734,6 @@ fn no_member_of_a_family_on_by_default_holds_a_seam() {
         (0x0077_951e, "hud"),
         (0x0077_955d, "hud"),
         (0x0079_d330, "interface"),
-        (0x007e_0c1f, "interface"),
         (0x0040_6720, "magic"),
         (0x0040_686d, "magic"),
         (0x0040_69d4, "magic"),
@@ -8782,6 +8781,9 @@ fn stats_menu_create_diff() {
         0x007d_a2c0,
         interface::stats_menu::stats_menu_create() -> u32
     ))
+    // Fork: kept on its translation (engine_typed::kept), so no family gives the main thread's
+    // control word, which the game runs it under.
+    .control_words(&[engine_core::typed::MAIN_THREAD])
     .in_stats_third(&[], 6000)
     .run()
     .assert_same();
@@ -9126,6 +9128,9 @@ fn stats_menu_create_depth_diff() {
         0x007d_a2c0,
         interface::stats_menu::stats_menu_create() -> u32
     ))
+    // Fork: kept on its translation (engine_typed::kept), so no family gives the main thread's
+    // control word, which the game runs it under.
+    .control_words(&[engine_core::typed::MAIN_THREAD])
     .in_arena_without_and(
         &[],
         CALLEES,
@@ -10669,6 +10674,8 @@ fn map_menu_update_current_page_diff() {
         0x0079_af30,
         interface::map_menu_p2::map_menu_update_current_page(Ptr)
     ))
+    // Fork: the stats and map menus' kept translations (engine_typed::kept) reach the leaves.
+    .family(&engine_core::typed::leaf::LEAVES)
     .in_map_menu(&[Arg::MapMenu], &MAP_VARIANTS, 4000)
     .goes_by_address(NATIVES_BY_ADDRESS)
     .run()

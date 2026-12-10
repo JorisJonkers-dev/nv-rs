@@ -25,9 +25,7 @@ use super::{
     form_type, frame, node_is_end, node_item, node_next, readers, ref_3d, CELL_LOADED_DATA,
     CELL_STATE, FAMILY, REFERENCE_EXTRA_LIST,
 };
-use crate::{
-    ai, animation, cell_refs, dispatch, draw, extra_data, forms, multibound, pathing, scene,
-};
+use crate::{ai, animation, cell_refs, dispatch, draw, extra_data, forms, multibound, pathing};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::x87::{
@@ -301,11 +299,7 @@ fn for_each_entry(
         let key = position + 4;
         let value = position + 8;
         let map = loaded_data(e, cell).wrapping_add(offset);
-        let first = typed_call!(
-            scene::FAMILY,
-            0x004b_9ba0,
-            scene::maths::map_first(e, Ptr::new(map))
-        );
+        let first = e.call(0x004b_9ba0, &engine_core::args![map]).u32();
         e.mem.set_u32(position, first);
         while e.mem.u32(position) != 0 {
             e.mem.set_u32(key, 0);

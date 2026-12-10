@@ -885,15 +885,7 @@ pub fn build_menu_string(e: &mut Engine, this: Ptr<EffectItemList>, text: u32, s
                 } else {
                     let item = node_item(e, node);
                     jip_menu_list(e, this.addr());
-                    typed_call!(
-                        interface::FAMILY,
-                        0x007e_0b20,
-                        interface::stats_menu::stats_menu_status_data_list_register(
-                            e,
-                            Ptr::new(status_list),
-                            item
-                        )
-                    );
+                    e.call(0x007e_0b20, &engine_core::args![status_list, item]);
                 }
             }
             node = next_node(e, node);

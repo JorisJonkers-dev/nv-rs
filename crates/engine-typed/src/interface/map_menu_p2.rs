@@ -1364,11 +1364,7 @@ pub fn map_menu_update_current_page(e: &mut Engine, this: Ptr) {
         }
         2 => {
             let menu = singleton(e);
-            typed_call!(
-                super::FAMILY,
-                0x0079_b8e0,
-                map_menu_update_quests(e, Ptr::new(menu))
-            );
+            e.call(0x0079_b8e0, &engine_core::args![menu]);
         }
         3 => {
             let tile = map_tile(e, singleton(e), 18);

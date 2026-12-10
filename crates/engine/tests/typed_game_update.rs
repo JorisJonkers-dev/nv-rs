@@ -1256,11 +1256,12 @@ fn game_update_quadrant_marking() {
 #[test]
 fn game_update_registrations() {
     let funcs = (game_update::GAME_UPDATE.funcs)();
-    assert_eq!(funcs.len(), 267);
+    // Fork: 267 less PlayerCharacter::Update (0093e860), kept on its translation (engine_typed::kept).
+    assert_eq!(funcs.len(), 266);
     let mut addrs: Vec<u32> = funcs.iter().map(|(a, _)| *a).collect();
     addrs.sort_unstable();
     addrs.dedup();
-    assert_eq!(addrs.len(), 267);
+    assert_eq!(addrs.len(), 266);
     // The script pass (`00455490`) is in `overridable.tsv` (a script or frame function may replace
     // it): every caller goes by address and no family registers it.
     assert!(!addrs.contains(&0x0045_5490));
@@ -4513,6 +4514,9 @@ fn game_update_player_update_through_its_slot() {
             player_world(e, case.word(0));
             pw_slots!(e, 0x1d0 P);
             e.mem.set_u32(PW_VT + 0x2f8, 0x0093_e860);
+            // Fork: the update is kept on its translation (engine_typed::kept), so both sides call
+            // it by address; it stands in here, as this case is about the words it is called with.
+            e.register(0x0093_e860, |_, _| Ret::default());
             e.mem.set_u32(KNOB_VATS, case.word(1));
             e.mem.set_u32(0x011f_6394 + 0xc, 0x3d08_8889);
             // An interior: the cell test ends the step after the update.
