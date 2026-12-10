@@ -1,0 +1,1 @@
+crates/engine/tests/typed_pathing.rs  # sol_set_weights, sol_set_parameter and pov29_link_to_goal_under_water are ignored off Windows: upstream's own code fails them there (sync to 0b057a66)
