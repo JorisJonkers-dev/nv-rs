@@ -6909,6 +6909,7 @@ fn no_member_of_a_family_on_by_default_holds_a_seam() {
         (0x0070_52b8, "interface"),
         (0x0079_8bb1, "interface"),
         (0x0079_d330, "interface"),
+        (0x00a7_d7c3, "nimain"),
         (0x0040_6720, "magic"),
         (0x0040_686d, "magic"),
         (0x0040_69d4, "magic"),
