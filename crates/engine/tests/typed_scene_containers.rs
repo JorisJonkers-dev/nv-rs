@@ -414,22 +414,6 @@ fn words(e: &mut Engine, seed: u32) -> u32 {
     array
 }
 
-#[test]
-fn words_add() {
-    Diff::new(entry!(0x0047_0140, containers::words_add(Ptr, Ptr) -> u32))
-        .families()
-        .inputs(&[Input::Of(SEEDS), Input::Of(&[0, 0x7500_0001])])
-        .setup(|e, case| {
-            let array = words(e, case.word(0));
-            let item = patterned(e, 4);
-            e.mem.set_u32(item, case.word(1));
-            stand_ins(e);
-            vec![array, item]
-        })
-        .run()
-        .assert_same();
-}
-
 /// The seeds reach each way out of `00470140`: a null word, the first empty slot (each of the
 /// three, so the loop runs one to three times) and the grow with a full or empty array.
 #[test]
@@ -453,20 +437,6 @@ fn words_add_reaches_every_way_out() {
         assert_eq!(grows, usize::from(seed == 0 || seed == 3), "seed {seed}");
     }
     assert_eq!(answers, [3 ^ 0x5000, 0, 1, 0x5000]);
-}
-
-#[test]
-fn words_remove_at() {
-    // Indexes: each slot, the last (size - 1), the size and past it, and -1.
-    Diff::new(entry!(0x0048_6b80, containers::words_remove_at(Ptr, u32) -> u32))
-        .families()
-        .inputs(&[Input::Of(SEEDS), Input::Of(&[0, 1, 2, 3, 4, u32::MAX])])
-        .setup(|e, case| {
-            stand_ins(e);
-            vec![words(e, case.word(0)), case.word(1)]
-        })
-        .run()
-        .assert_same();
 }
 
 /// A list whose allocator sits at +8, [`FILL`] around it.

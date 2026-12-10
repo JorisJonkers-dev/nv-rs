@@ -2032,7 +2032,7 @@ mod forms {
     const ALLOCATE: u32 = 0x00aa_3e40;
     const DEALLOCATE: u32 = 0x00aa_4060;
     std::thread_local! {
-        /// The address of each step of the time slice, in order ([`Run::new`]).
+        /// The address of each step of the time slice, in order ([`Run::start`]).
         static STEPS: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
     }
     /// The map's moved fields (`LockFreeMap`'s K1 stub).
@@ -2163,7 +2163,7 @@ mod forms {
         poison_held: bool,
         dual: Option<(u64, u64)>,
         slab_after: Vec<(u8, u16, u64, u64)>,
-        /// The steps of the thread host's time slice the life took ([`Run::new`] counts them).
+        /// The steps of the thread host's time slice the life took ([`Run::start`] counts them).
         steps: Vec<u32>,
     }
 
@@ -2643,7 +2643,7 @@ mod forms {
     #[test]
     fn the_bytes_untyped_code_reads_stay_as_stage_1_has_them() {
         let snapshot = |spec: &str| {
-            let mut r = Run::new(spec);
+            let mut r = Run::start(spec);
             let map = r.map;
             let mut looks: Vec<Vec<u32>> = Vec::new();
             let mut look = |r: &Run| {

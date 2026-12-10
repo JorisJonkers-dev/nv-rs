@@ -37,13 +37,6 @@ const POINT_ARRAY_VTABLE: u32 = 0x0101_e114;
 const MALLOC_ALLOCATE: u32 = 0x0096_afc0;
 const NEW_ALLOCATE: u32 = 0x005e_0ba0;
 const MALLOC_DEALLOCATE: u32 = 0x004e_de70;
-/// `NiTLargeArray::SetAtGrow` (`thiscall(index, item address)`).
-const LARGE_ARRAY_SET_AT_GROW: u32 = 0x0086_4240;
-/// The large array of words: its block (+4), its size (+0xc) and its count of non-null words
-/// (+0x10).
-const WORDS_BLOCK: u32 = 0x4;
-const WORDS_SIZE: u32 = 0xc;
-const WORDS_COUNT: u32 = 0x10;
 /// The list's head insert (`thiscall(node)`).
 const ADD_NODE_HEAD: u32 = 0x0049_fa20;
 /// The list's node allocator, at +8 of the list.
@@ -281,59 +274,6 @@ pub fn addon_node_primitive_array_new(
     e.mem
         .set_u32(this.addr(), ADDON_NODE_PRIMITIVE_ARRAY_VTABLE);
     this
-}
-
-// Typed from 00470140
-/// Puts the word at `item` in the large array's first empty slot (`thiscall(item)`, `RET 4`) and
-/// answers its index; -1 for a null word; with no empty slot, `SetAtGrow(size, item)`'s answer.
-pub fn words_add(e: &mut Engine, this: Ptr, item: Ptr) -> u32 {
-    let at = this.addr();
-    if e.mem.u32(item.addr()) == 0 {
-        return u32::MAX;
-    }
-    let mut index = 0u32;
-    while index < e.mem.u32(at + WORDS_SIZE) {
-        let slot = e
-            .mem
-            .u32(at + WORDS_BLOCK)
-            .wrapping_add(index.wrapping_mul(4));
-        if e.mem.u32(slot) == 0 {
-            let value = e.mem.u32(item.addr());
-            e.mem.set_u32(slot, value);
-            let count = e.mem.u32(at + WORDS_COUNT).wrapping_add(1);
-            e.mem.set_u32(at + WORDS_COUNT, count);
-            return index;
-        }
-        index += 1;
-    }
-    let size = e.mem.u32(at + WORDS_SIZE);
-    e.call(LARGE_ARRAY_SET_AT_GROW, &args![this, size, item])
-        .u32()
-}
-
-// Typed from 00486b80
-/// Takes the word at `index` out of the large array (`thiscall(index)`, `RET 4`) and answers it;
-/// 0 at or past the size. The size shrinks by one when the index was the last.
-pub fn words_remove_at(e: &mut Engine, this: Ptr, index: u32) -> u32 {
-    let at = this.addr();
-    if index >= e.mem.u32(at + WORDS_SIZE) {
-        return 0;
-    }
-    let slot = e
-        .mem
-        .u32(at + WORDS_BLOCK)
-        .wrapping_add(index.wrapping_mul(4));
-    let word = e.mem.u32(slot);
-    e.mem.set_u32(slot, 0);
-    if word != 0 {
-        let count = e.mem.u32(at + WORDS_COUNT).wrapping_sub(1);
-        e.mem.set_u32(at + WORDS_COUNT, count);
-    }
-    let size = e.mem.u32(at + WORDS_SIZE);
-    if index == size.wrapping_sub(1) {
-        e.mem.set_u32(at + WORDS_SIZE, size.wrapping_sub(1));
-    }
-    word
 }
 
 // Typed from 004705c0
