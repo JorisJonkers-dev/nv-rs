@@ -389,9 +389,9 @@ class Realistic(unittest.TestCase):
     def test_a_typed_test_file_reaches_only_its_job_and_the_typed_crates_reach_every_typed_job(self):
         m = real_model()
         got = lambda files: {e["name"] for e in m.plan(False, files)["include"] if e["component"] == "integration"}
-        one = got(["crates/engine/tests/typed_pathing.rs"])
+        one = got(["crates/engine/tests/typed_geometry.rs"])
         self.assertEqual(one, {"Component: integration / typed geometry, pathing and animation (Linux)"})
-        self.assertFalse(m.platform_relevant(["crates/engine/tests/typed_pathing.rs"]))
+        self.assertFalse(m.platform_relevant(["crates/engine/tests/typed_geometry.rs"]))
         every = got(["crates/engine-typed/src/lib.rs"])
         self.assertTrue(one < every and len(every) == 10, every)  # 9 Linux jobs plus the Windows aggregator
 
