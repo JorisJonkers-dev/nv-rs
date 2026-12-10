@@ -115,7 +115,8 @@ On Windows, saving the F12 report also sounds a beep. Depending on the run, a nu
 can contain `picture.bmp`, `log.txt`, `log-start.txt`,
 `place.txt`, `hitches.txt` and `note.txt`. Write what happened just before the problem in
 `note.txt`. If the launcher saved a crash report, look beside the numbered folders for
-`crash-<UTC time>` with `report.txt` and `log.txt`. On Windows, `logs` also contains `launcher.log`.
+`crash-<UTC time>` with `report.txt` and `log.txt`. If you started from the launcher, `logs` also
+contains `launcher.log`.
 
 Try the same steps after a restart. If a launcher setting changes the result, include its
 name and value, for example “One at a time (slower)” under Game threads, “Main thread (slower)”
