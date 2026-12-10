@@ -525,7 +525,8 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x0047_0440, containers::node_new(Ptr, Ptr) -> Ptr),
         entry!(0x0046_ffd0, containers::cell_array_destruct(Ptr)),
         entry!(0x0047_0070, containers::addon_node_array_destruct(Ptr)),
-        entry!(0x0047_0110, containers::form_large_array_destruct(Ptr)),
+        // 00470110 (NiTLargeArray<TESForm*>'s destructor) is the fork's formarray family's, which also
+        // releases an array moved to host memory.
         entry!(0x0047_0320, containers::cell_array_delete(Ptr, u32) -> Ptr),
         entry!(0x0047_0350, containers::cell_primitive_array_delete(Ptr, u32) -> Ptr),
         entry!(0x0047_0380, containers::addon_node_array_delete(Ptr, u32) -> Ptr),
@@ -537,8 +538,6 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x004b_0260, containers::object_array_new(Ptr, u16, u16) -> Ptr),
         entry!(0x0047_0040, containers::cell_primitive_array_new(Ptr, u16, u16) -> Ptr),
         entry!(0x0047_00a0, containers::addon_node_primitive_array_new(Ptr, u16, u16) -> Ptr),
-        entry!(0x0047_0140, containers::words_add(Ptr, Ptr) -> u32),
-        entry!(0x0048_6b80, containers::words_remove_at(Ptr, u32) -> u32),
         entry!(0x0047_05c0, containers::list_new_node(Ptr) -> u32),
         entry!(0x0047_00d0, containers::list_add_head(Ptr, Ptr)),
         entry!(0x0049_f1c0, containers::point_array_new(Ptr) -> Ptr),

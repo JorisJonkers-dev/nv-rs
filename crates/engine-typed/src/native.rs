@@ -129,6 +129,60 @@ precision!(Single, f32, |nan: f64| f32::from_bits(
 ));
 precision!(Double, f64, |nan: f64| nan);
 
+/// Upstream's own precisions, for the native code replayed from upstream that still computes in
+/// `f32` and `f64`: its operators keep the first operand's NaN, not the x87's, so a NaN payload can
+/// differ from the exe's at an optimisation level other than upstream's. Code the fork owns computes
+/// in [`Single`] and [`Double`]; the replayed code moves to them in its own change.
+impl Real for f32 {
+    const ZERO: f32 = 0.0;
+    const ONE: f32 = 1.0;
+    #[inline]
+    fn load(bits: u32) -> f32 {
+        f32::from_bits(bits)
+    }
+    #[inline]
+    fn store(self) -> u32 {
+        self.to_bits()
+    }
+    #[inline]
+    fn sqrt(self) -> f32 {
+        f32::sqrt(self)
+    }
+    #[inline]
+    fn wide(self) -> f64 {
+        f64::from(self)
+    }
+    #[inline]
+    fn narrow(value: f64) -> f32 {
+        to_float(value)
+    }
+}
+
+impl Real for f64 {
+    const ZERO: f64 = 0.0;
+    const ONE: f64 = 1.0;
+    #[inline]
+    fn load(bits: u32) -> f64 {
+        f64::from(f32::from_bits(bits))
+    }
+    #[inline]
+    fn store(self) -> u32 {
+        to_float(self).to_bits()
+    }
+    #[inline]
+    fn sqrt(self) -> f64 {
+        f64::sqrt(self)
+    }
+    #[inline]
+    fn wide(self) -> f64 {
+        self
+    }
+    #[inline]
+    fn narrow(value: f64) -> f64 {
+        value
+    }
+}
+
 impl Real for Single {
     const ZERO: Single = Single(0.0);
     const ONE: Single = Single(1.0);
