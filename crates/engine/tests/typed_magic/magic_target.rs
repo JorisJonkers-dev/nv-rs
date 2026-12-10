@@ -786,7 +786,7 @@ impl TargetFamilies for Diff {
             .family(&FORK_PROCESS)
             .goes_by_address(FORK_STOOD_IN)
             // The allocator and the form lookup: their families' own tests run them.
-            .goes_by_address(&[0x0040_1000, 0x0040_1030, 0x0048_39c0])
+            .goes_by_address(&[0x0040_1000, 0x0040_1030, 0x0048_39c0, 0x004f_5d90])
     }
 
     fn target(self) -> Diff {
