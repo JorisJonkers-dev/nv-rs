@@ -18,6 +18,11 @@ title = "Night and emitted light"
 status = "implemented"
 
 [[item]]
+id = "point_lights"
+title = "More lights per surface"
+status = "implemented"
+
+[[item]]
 id = "shadows"
 title = "Sun shadows"
 status = "implemented"
