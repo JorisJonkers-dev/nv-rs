@@ -89,3 +89,72 @@ pub fn set_script_ref(e: &mut Engine, index: u16, form: u32) {
     }
     e.mem.set_u32(node, ref_var);
 }
+
+/// The bump heap the game's allocator stands in on: `ALLOCATE` answers zeroed blocks from
+/// [`HEAP`] on, `FREE` records the block freed at [`FREED`] (the last one) and counts them.
+pub const HEAP: u32 = 0x0304_0000;
+pub const FREED: u32 = 0x0303_fff0;
+
+pub fn eax(v: u32) -> Ret {
+    Ret {
+        eax: v,
+        ..Ret::default()
+    }
+}
+
+/// [`engine`] with the game's heap answered by a bump allocator, the console's page mapped (the
+/// console closed) and the data handler's and menus' pages mapped (empty).
+pub fn engine_with_heap() -> Engine {
+    let mut e = engine();
+    e.map(0x0303_0000, 0x20000);
+    e.map(0x011c_3000, 0x1000);
+    e.map(0x011d_9000, 0x1000);
+    e.map(0x011d_d000, 0x2000);
+    e.register(crate::support::ALLOCATE, |e, a| {
+        let at = e.mem.u32(HEAP).max(HEAP + 0x10);
+        e.mem.set_u32(HEAP, at + a[0].next_multiple_of(0x10));
+        for i in 0..a[0] {
+            e.mem.set_u8(at + i, 0);
+        }
+        eax(at)
+    });
+    e.register(crate::support::FREE, |e, a| {
+        e.mem.set_u32(FREED, a[0]);
+        let n = e.mem.u32(FREED + 4);
+        e.mem.set_u32(FREED + 4, n + 1);
+        eax(0)
+    });
+    e
+}
+
+/// A form at `at` with the vtable `vtable`, the type byte `kind` and the id `id`.
+pub fn form(e: &mut Engine, at: u32, vtable: u32, kind: u8, id: u32) {
+    e.mem.set_u32(at, vtable);
+    e.mem.set_u8(at + 4, kind);
+    e.mem.set_u32(at + 0xc, id);
+}
+
+/// A list node at `at` holding `item`, followed by `next`.
+pub fn node(e: &mut Engine, at: u32, item: u32, next: u32) {
+    e.mem.set_u32(at, item);
+    e.mem.set_u32(at + 4, next);
+}
+
+/// The text of the string variable a string command's result names.
+pub fn string_result(e: &Engine, id: f64) -> String {
+    String::from_utf8(nvse::vars::string(e, id as u32).expect("a string")).unwrap()
+}
+
+/// The elements of the array a command's result names, in key order.
+pub fn array_result(e: &mut Engine, id: f64) -> Vec<nvse::vars::Data> {
+    let id = id as u32;
+    let keys = nvse::vars::array(e, id).expect("an array").keys();
+    keys.iter()
+        .map(|k| nvse::vars::get_element(e, id, k).unwrap().data)
+        .collect()
+}
+
+/// The form id in a form result's low word.
+pub fn form_result(v: f64) -> u32 {
+    v.to_bits() as u32
+}

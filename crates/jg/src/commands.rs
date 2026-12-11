@@ -129,6 +129,10 @@ pub fn all() -> impl Iterator<Item = &'static Cmd> {
         .chain(crate::body_parts::COMMANDS.iter())
         .chain(crate::cell_visits::COMMANDS.iter())
         .chain(crate::anim_sequences::COMMANDS.iter())
+        .chain(crate::books::COMMANDS.iter())
+        .chain(crate::regions::COMMANDS.iter())
+        .chain(crate::terminals::COMMANDS.iter())
+        .chain(crate::notes::COMMANDS.iter())
 }
 
 /// A parameter list in the built-ins' data (12 bytes a parameter: name, type, optional).
