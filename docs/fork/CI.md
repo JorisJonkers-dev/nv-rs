@@ -213,8 +213,8 @@ stale before the change lands. The pipeline handles the two reports alike:
 
 Measured (read from logs and the API): upstream's single job, 147 minutes, of which 117 minutes are the engine
 crate's tests (upstream run 43417602878, warm cache); the fork's old cold jobs (every job except `engine` 1 to 10
-minutes); the engine closure compiles in 495 s cold; per test binary seconds in [`.fork/test-timings.json`](../../.fork/test-timings.json)
-(upstream's runner, warm).
+minutes); the engine closure compiles in 495 s cold; per test binary seconds and test counts in [`.fork/test-timings.json`](../../.fork/test-timings.json)
+(the fork's nightly run 48858624853 on Linux, read as TEST-REDESIGN.md section 10 says).
 
 Estimated, labelled as such wherever it appears: the compile seconds of `graph` (a model: about 4.6 s per 100 k lines of
 library, 18 s per 100 k lines under test, fitted to the cold runs), the critical path before a run has measured it, and
