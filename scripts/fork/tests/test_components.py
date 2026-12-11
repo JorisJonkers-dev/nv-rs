@@ -342,6 +342,26 @@ class Grouping(unittest.TestCase):
         win = m.plan(False, ["crates/b/src/lib.rs"])["include"]
         self.assertEqual([e["script"] for e in win], ["cargo test --locked -p b"])
 
+    def test_components_of_a_linux_group_share_one_required_linux_job(self):
+        cfg = [comp("x", ["a"], runs_on="both", linux_group="parts"), comp("y", ["b"], runs_on="both", linux_group="parts"),
+               comp("z", ["c"], runs_on="both")]
+        m = model(cfg, self.META, linux_ok=["a", "b", "c"])
+        inc = m.plan()["include"]
+        self.assertEqual(sorted(e["name"] for e in inc), ["Component: parts (Linux)", "Component: z (Linux)"])
+        parts = next(e for e in inc if e["component"] == "parts")
+        self.assertEqual(parts["script"], "cargo test --locked -p a\ncargo test --locked -p b")
+        self.assertEqual(parts["cache"], "group-parts")
+        self.assertFalse(parts["informational"])
+        # Only the members the change reaches.
+        inc = m.plan(False, ["crates/b/src/lib.rs"])["include"]
+        self.assertEqual([(e["name"], e["script"]) for e in inc], [("Component: parts (Linux)", "cargo test --locked -p b")])
+
+    def test_an_informational_linux_twin_stays_out_of_its_linux_group(self):
+        cfg = [comp("x", ["a"], runs_on="both", linux_group="parts"), comp("y", ["b"], runs_on="both", linux_group="parts")]
+        m = model(cfg, self.META, linux_ok=["a"])
+        names = sorted(e["name"] for e in m.plan()["include"] if e["os"] == "ubuntu-latest")
+        self.assertEqual(names, ["Component: parts (Linux)", "Component: y (Linux, informational)"])
+
 
 class Realistic(unittest.TestCase):
     def test_no_component_archives_unless_it_asks(self):

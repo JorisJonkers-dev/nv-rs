@@ -637,23 +637,28 @@ class Model:
 
     def grouped(self, include):
         """Components that name a `group` share one Windows job per group (checkout, toolchain and cache restore cost about
-        50 s a job, more than the tests of a small crate): their commands run one after the other in it. Linux jobs stay one per
-        component (they start in 20 s) and a split job (`job`) stays as it is."""
+        50 s a job, more than the tests of a small crate): their commands run one after the other in it. Components that name
+        a `linux_group` share one required Linux job in the same way: they test crates of one closure, so the commands after
+        the first reuse its compile (one compile of the closure instead of one per component). Only the members a change
+        reaches are in the job. A split job (`job`), a shard and an informational twin stay as they are."""
         out, groups = [], {}
         for e in include:
-            g = self.comps[e["component"]].get("group")
-            if not g or e["os"] != "windows-latest" or e["informational"] or e["shard"] or "Windows" not in e["name"] or " / " in e["name"]:
-                out.append(e)
-            elif g not in groups:
-                groups[g] = dict(e, name=f"Component: {g} (Windows)", component=g, cache=f"group-{g}")
-                out.append(groups[g])
+            c = self.comps[e["component"]]
+            if e["os"] == "windows-latest":
+                g, label = c.get("group"), "Windows"
             else:
-                m = groups[g]
+                g, label = c.get("linux_group"), "Linux"
+            if not g or e["informational"] or e["shard"] or label not in e["name"] or " / " in e["name"]:
+                out.append(e)
+            elif (g, e["os"]) not in groups:
+                groups[(g, e["os"])] = dict(e, name=f"Component: {g} ({label})", component=g, cache=f"group-{g}")
+                out.append(groups[(g, e["os"])])
+            else:
+                m = groups[(g, e["os"])]
                 m["script"] += "\n" + e["script"]
                 m["timeout"] = max(m["timeout"], e["timeout"])
                 m["workspaces"] = "\n".join(dict.fromkeys(m["workspaces"].split("\n") + e["workspaces"].split("\n")))
         return out
-
 
 def other_platforms(event, label):
     """Whether a run tests on Windows (and macOS, fork-ci.yml's own check of the same rule) as well as on Linux: the

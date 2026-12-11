@@ -51,6 +51,7 @@ purpose = "The middleware the game is built on, translated: Gamebryo (scene grap
 crates = ["engine-gamebryo", "engine-speedtree", "engine-havok", "engine-bs"]
 requires = ["core"]
 runs_on = "both"
+linux_group = "engine parts"
 
 [[component]]
 name = "fallout-world"
@@ -58,6 +59,7 @@ purpose = "Fallout's world data: forms and the data handler, references and cell
 crates = ["engine-fallout-facegen", "engine-fallout-cell", "engine-fallout-forms", "engine-fallout-env"]
 requires = ["core", "engine-base"]
 runs_on = "both"
+linux_group = "engine parts"
 
 [[component]]
 name = "fallout-gameplay"
@@ -65,6 +67,7 @@ purpose = "Fallout's rule systems: scripts, conditions and quests, magic and eff
 crates = ["engine-fallout-script", "engine-fallout-magic", "engine-fallout-pathfinding", "engine-fallout-ai"]
 requires = ["core", "engine-base", "fallout-world"]
 runs_on = "both"
+linux_group = "engine parts"
 
 [[component]]
 name = "fallout-front"
@@ -72,6 +75,7 @@ purpose = "Fallout's front end and the rest: menus and dialogue, the main loop, 
 crates = ["engine-fallout-interface", "engine-fallout-misc", "engine-fallout-unplaced-a", "engine-fallout-unplaced-b"]
 requires = ["core", "engine-base", "fallout-world", "fallout-gameplay"]
 runs_on = "both"
+linux_group = "engine parts"
 
 [[component]]
 name = "scripting"
@@ -185,6 +189,7 @@ purpose = "The typed in-process facade a program that links the engine (the Tool
 crates = ["fork-api"]
 requires = ["formats", "game-profile", "game-folders", "integration"]
 runs_on = "both"
+linux_group = "engine programs"
 # The installation check behind the feature `engine` (it builds the whole engine closure).
 extra = [
   "cargo test --locked -p fork-api --features engine",
@@ -197,6 +202,7 @@ purpose = "The play-mode entry point of the engine for a program that links it (
 crates = ["fork-play"]
 requires = ["integration", "core", "rendering", "platform", "presence", "memlog", "log", "hitch", "game-folders", "mod-chooser", "mod-install"]
 runs_on = "both"
+linux_group = "engine programs"
 
 [[component]]
 name = "fomod"
@@ -363,6 +369,7 @@ purpose = "Saving on Linux end to end without game data: the game's save calls t
 crates = []
 requires = ["core", "formats", "engine-base", "fallout-world", "fallout-gameplay", "fallout-front", "scripting", "rendering", "platform", "presence", "memlog", "hitch"]
 runs_on = "both"
+linux_group = "engine programs"
 linux = "required"
 pr = "affected"
 paths = ["crates/host/tests/linux_saves.rs", "crates/host/src/save_out.rs", "crates/engine-platform/src/files.rs"]

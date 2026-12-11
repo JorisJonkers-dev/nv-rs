@@ -113,6 +113,12 @@ dependencies (the check says exactly which are missing). A crate in two componen
 - **Small components share a Windows job:** a component with `group = "..."` in `.fork/components.toml` runs in the group's one
   Windows job (`Component: small crates (Windows)`, `Component: medium crates (Windows)`), only the members the change reaches,
   one after the other: a Windows job costs about 50 s before its first test. Linux jobs stay one per component.
+- **Components of one closure share a Linux job:** a component with `linux_group = "..."` runs in its group's one required
+  Linux job, only the members the change reaches, one after the other, so the members after the first reuse the first
+  one's compile instead of compiling the same closure in a job of their own. `engine parts` holds `engine-base` and the
+  three `fallout-*` components (the fallout crates dev-depend on each other, so each compiled the same 18 crates for
+  about 200 s before 47 to 56 s of tests); `engine programs` holds `facade`, `play` and `native-saves` (each compiled
+  the engine and `host` for 159 to 167 s). An informational twin, a split job and a shard keep their own job.
 - **Slots and wall time:** the component matrix runs at most 16 jobs of a run at a time (`max-parallel`), the coverage matrix 3, and the
   long typed jobs start first. A new commit on a pull request cancels the run still going (`concurrency` of `fork-ci.yml`), which
   frees its runners. `typed interface` is two shards of its one test binary, so it is no longer the tail of the run.
