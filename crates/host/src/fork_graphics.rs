@@ -127,6 +127,8 @@ pub struct Levels {
     pub placed_reflections: engine::placed_reflections::Level,
     /// `textures.precise_targets` (set at the start only: the game makes its targets then).
     pub precise_targets: bool,
+    /// `textures.precise_depth` (set at the start only: the game makes its depth surfaces then).
+    pub precise_depth: bool,
     /// `textures.dither` (set at the start only: the game makes its back buffers then).
     pub dither: bool,
 }
@@ -268,6 +270,10 @@ pub fn apply(mut choice: Choice, r: &Resolved) -> (Choice, Levels) {
                 .module("textures")
                 .expect("built in")
                 .toggle("precise_targets"),
+            precise_depth: r
+                .module("textures")
+                .expect("built in")
+                .toggle("precise_depth"),
             dither: r.module("textures").expect("built in").toggle("dither"),
         },
     )
@@ -339,6 +345,7 @@ pub fn start(
     engine::far_lights::set(levels.far_lights);
     engine::placed_reflections::set(levels.placed_reflections);
     d3d9_wgpu::format::precise_targets::set(levels.precise_targets);
+    d3d9_wgpu::format::precise_depth::set(levels.precise_depth);
     d3d9_wgpu::format::dither::set(levels.dither);
     if !r.is_original() {
         lines.push(format!(
@@ -430,6 +437,7 @@ mod tests {
             far_lights: false,
             placed_reflections: engine::placed_reflections::Level::Game,
             precise_targets: false,
+            precise_depth: false,
             dither: false,
         }
     }
@@ -668,6 +676,18 @@ mod tests {
         assert!(!on(&[]), "the game's formats by default");
         assert!(!on(&[("NV_GFX_PRESET", "original")]));
         assert!(on(&[("NV_GFX", "textures.precise_targets=true")]));
+    }
+
+    #[test]
+    fn depth_is_made_float_only_when_chosen() {
+        let on = |pairs: &[(&str, &str)]| {
+            let r = resolve_at(&read(env(pairs), None).unwrap(), &Place::default());
+            apply(Choice::vanilla(), &r).1.precise_depth
+        };
+        assert!(!on(&[]), "the game's depth formats by default");
+        assert!(!on(&[("NV_GFX_PRESET", "original")]));
+        assert!(!on(&[("NV_GFX_PRESET", "modern")]));
+        assert!(on(&[("NV_GFX", "textures.precise_depth=true")]));
     }
 
     #[test]
