@@ -7,17 +7,29 @@ hygiene_allowlist_regex="${HYGIENE_ALLOWLIST_REGEX:-}"
 status=0
 zero_sha="0000000000000000000000000000000000000000"
 
-while IFS= read -r _local_ref local_sha remote_ref _remote_sha; do
+# Git hands the hook one line per ref: local ref, local sha, remote ref, remote sha, split on spaces.
+while read -r _local_ref local_sha remote_ref remote_sha; do
   if [[ "$remote_ref" =~ $protected_regex && "$allow" != "true" ]]; then
     echo "Direct push to ${remote_ref} is blocked. Open a PR or set ALLOW_PROTECTED_BRANCH_PUSH=true for break-glass." >&2
     status=1
   fi
 
   if [[ "$local_sha" != "$zero_sha" ]]; then
+    # The lines the push adds: the commits no remote-tracking branch holds yet (a new branch, or a remote tip this
+    # clone has not fetched), else the commits after the remote tip. The tree as a whole is not searched: the
+    # repository names ExtraToast on purpose (CODEOWNERS, issue assignees), and that content is already published.
+    if [[ "$remote_sha" == "$zero_sha" ]] || ! git cat-file -e "${remote_sha}^{commit}" 2>/dev/null; then
+      range=("$local_sha" --not --remotes)
+    else
+      range=("${remote_sha}..${local_sha}" --not --remotes)
+    fi
     tmp_file="$(mktemp "${TMPDIR:-/tmp}/legacy-refs.XXXXXX")"
-    if git grep -n -E 'ExtraToast|@extratoast|dev\.extratoast|ghcr\.io/extratoast' "$local_sha" -- . \
+    git log -p --no-color --format= "${range[@]}" -- . \
       ':(exclude)CHANGELOG.md' ':(exclude)specs/**' \
-      ':(exclude)templates/push-protection/hooks/pre-push' >"$tmp_file" 2>/dev/null; then
+      ':(exclude)templates/push-protection/hooks/pre-push' ':(exclude)scripts/fork/hooks/pre-push' \
+      | grep -E '^\+' | grep -v -E '^\+\+\+ ' \
+      | grep -E 'ExtraToast|@extratoast|dev\.extratoast|ghcr\.io/extratoast' >"$tmp_file" || true
+    if [[ -s "$tmp_file" ]]; then
       cat "$tmp_file" >&2
       echo "Legacy ExtraToast coordinate found in pushed content." >&2
       status=1
