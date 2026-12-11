@@ -266,6 +266,32 @@ Lake Mead on the plain game (`nv-rs-scene bench`, 1280x720 offscreen, five passe
 and `high` gave 203 and 139 against 230 and 191 average fps: the spread between runs of one setting is larger than any
 difference, so the cost is not resolved by that bench.
 
+### Picture (`post`)
+
+Steps on the finished frame at the present (`crates/d3d9-wgpu/src/present_fx.rs`), before the dithered last step
+(`textures.dither`) and before the port's own overlays (F10, F11). Not in the original game. With every value at 0 the
+step is left out and the frame is the game's, byte for byte; nothing is drawn. The game draws its HUD and menus into the
+same frame, so the steps reach them too: there is no point yet between the game's image-space passes and its interface
+(nv-rs#609). What the game reads back of its back buffer is its own frame; the window, `NV_SHOT` and the scene tool's
+pictures take the stepped one. Every wgpu backend (Vulkan, Direct3D 12, Metal).
+
+| Setting | Values | Original | Applies |
+| --- | --- | --- | --- |
+| `sharpen` | 0 to 1 | 0 (every preset) | live |
+
+`sharpen` (nv-rs#643): contrast-adaptive sharpening adapted from AMD FidelityFX CAS 1.0 (`ffx_cas.h`, the path without
+scaling; MIT, AMD's notice in the source file). Per colour channel, the pixel is pushed away from its four direct
+neighbours, `(sum of the four * w + pixel) / (1 + 4 w)`, with `w = -sqrt(amp) / mix(8, 5, s)` and `amp` the room the
+3x3 neighbourhood leaves to black and white (`min(min, 2 - max) / max` over the cross plus the whole 3x3): soft detail
+gains, a neighbourhood that already spans black to white is left as it is. The setting `s` is both CAS's sharpness and
+the share of the result over the game's pixel, so the change grows from nothing at 0. Alpha is the game's.
+
+Tests (`present_fx.rs`): the maths in Rust (a flat patch stays flat, a soft step gets steeper and stays in 0..1, a
+neighbourhood spanning black to white is unchanged, 0 is the game's pixel), and the shader on the machine's GPU against
+that maths on a synthetic picture (within one 8-bit step at 0.3 and 1, byte-identical at 0, alpha untouched).
+Cost: one full-screen pass of nine texel reads per pixel while `sharpen` is above 0; not yet measured with
+`nv-rs-scene bench` (the pull request says why).
+
 ## Scripted runs
 
 - `NV_GFX_PRESET=modern`: a preset for the run (wins over the file's).

@@ -309,9 +309,25 @@ pub static WATER: ModuleSpec = ModuleSpec {
     cost: "docs/fork/GRAPHICS.md, water",
 };
 
+/// The port's picture steps on the finished frame (`d3d9_wgpu::present_fx`), at the present.
+pub static POST: ModuleSpec = ModuleSpec {
+    id: "post",
+    label: "Picture",
+    help: "Steps on the finished frame before it is shown. Not in the original game; every one at 0 shows the game's frame exactly. They reach the HUD and the menus too.",
+    settings: &[Setting {
+        key: "sharpen",
+        label: "Sharpening",
+        help: "Contrast-adaptive sharpening (AMD's CAS): soft detail gains, hard edges do not ring. 0 is the game's picture; 0.3 to 0.5 restores what anti-aliasing and the game's blur take; 1 is the most.",
+        applies: Applies::Live,
+        kind: Kind::Slider { min: 0.0, max: 1.0, step: 0.05, default: 0.0 },
+    }],
+    owns: &[Owns::Pass { name: "sharpening", at: Insertion::AtPresent }],
+    cost: "docs/fork/GRAPHICS.md, picture",
+};
+
 /// The engine's modules, in the order the overlay shows them.
 pub fn specs() -> Vec<&'static ModuleSpec> {
-    vec![&AO, &SHADOWS, &LIGHT, &WATER, &TEXTURES]
+    vec![&AO, &SHADOWS, &LIGHT, &WATER, &TEXTURES, &POST]
 }
 
 /// The built-in presets' files: id, label, text.
@@ -420,6 +436,37 @@ mod tests {
         assert!(distance("modern") * game_start >= loaded_reach, "modern");
         assert_eq!(distance("original"), 1.0);
         assert_eq!(distance("performance"), 1.0);
+    }
+
+    /// `post.sharpen` (nv-rs#643): 0 draws the game's frame and is every preset's; a value set on
+    /// top of a preset is taken.
+    #[test]
+    fn sharpening_is_the_game_s_picture_unless_chosen() {
+        fork_catalogue::covers(&[fork_catalogue::ids::gfx::features::SHARPEN]);
+        let specs = specs();
+        let presets = presets();
+        let at = |id: &str, overrides: Option<&SettingsFile>| {
+            resolve(
+                &Inputs {
+                    specs: &specs,
+                    presets: &presets,
+                    file: None,
+                    override_preset: Some(id),
+                    overrides,
+                },
+                &Place::default(),
+            )
+            .module("post")
+            .unwrap()
+            .slider("sharpen")
+        };
+        for id in ["original", "modern", "performance"] {
+            assert_eq!(at(id, None), 0.0, "{id}");
+        }
+        let set = SettingsFile::parse_overrides("post.sharpen=0.4").unwrap();
+        assert_eq!(at("modern", Some(&set)), 0.4);
+        let over = SettingsFile::parse_overrides("post.sharpen=3").unwrap();
+        assert_eq!(at("original", Some(&over)), 1.0, "clamped to the range");
     }
 
     #[test]

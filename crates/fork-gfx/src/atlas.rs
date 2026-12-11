@@ -13,6 +13,7 @@ pub static ATLAS: &[(&str, &[&str])] = &[
     ("light.lamp_distance", &["night-light"]),
     ("water.placed_reflections", &["reflections"]),
     ("textures.anisotropy", &["aniso"]),
+    ("post.sharpen", &["sharpen"]),
 ];
 
 #[cfg(test)]

@@ -129,6 +129,8 @@ pub struct Levels {
     pub precise_targets: bool,
     /// `textures.dither` (set at the start only: the game makes its back buffers then).
     pub dither: bool,
+    /// The `post` module's picture steps at the present (set while the game runs too).
+    pub present_fx: d3d9_wgpu::present_fx::Params,
 }
 
 /// The light balance's shares as `f32` bits (the original's), read by the sky's sun light once a
@@ -269,8 +271,16 @@ pub fn apply(mut choice: Choice, r: &Resolved) -> (Choice, Levels) {
                 .expect("built in")
                 .toggle("precise_targets"),
             dither: r.module("textures").expect("built in").toggle("dither"),
+            present_fx: present_fx(r.module("post").expect("built in")),
         },
     )
+}
+
+/// The `post` module's values as the picture steps take them.
+fn present_fx(m: &fork_gfx::ModuleSettings) -> d3d9_wgpu::present_fx::Params {
+    d3d9_wgpu::present_fx::Params {
+        sharpen: m.slider("sharpen") as f32,
+    }
 }
 
 /// `water.placed_reflections`' choice as the engine's level.
@@ -340,6 +350,7 @@ pub fn start(
     engine::placed_reflections::set(levels.placed_reflections);
     d3d9_wgpu::format::precise_targets::set(levels.precise_targets);
     d3d9_wgpu::format::dither::set(levels.dither);
+    d3d9_wgpu::present_fx::set(levels.present_fx);
     if !r.is_original() {
         lines.push(format!(
             "nv-rs: graphics: ambient occlusion {} ({:?}, strength {}), sun shadows {} (maps {}), fill light outdoors {} indoors {}",
@@ -401,6 +412,7 @@ pub fn session(
             engine::land_lights::set(l.land_lights);
             engine::far_lights::set(l.far_lights);
             engine::placed_reflections::set(l.placed_reflections);
+            d3d9_wgpu::present_fx::set(l.present_fx);
         }),
     )
 }
@@ -431,6 +443,7 @@ mod tests {
             placed_reflections: engine::placed_reflections::Level::Game,
             precise_targets: false,
             dither: false,
+            present_fx: d3d9_wgpu::present_fx::Params::ORIGINAL,
         }
     }
 
@@ -690,9 +703,24 @@ mod tests {
     }
 
     #[test]
+    fn sharpening_reaches_the_picture_steps_only_when_chosen() {
+        let sharpen = |pairs: &[(&str, &str)]| {
+            let r = resolve_at(&read(env(pairs), None).unwrap(), &Place::default());
+            apply(Choice::vanilla(), &r).1.present_fx
+        };
+        assert!(sharpen(&[]).is_original(), "the game's frame by default");
+        assert!(sharpen(&[("NV_GFX_PRESET", "modern")]).is_original());
+        assert_eq!(
+            sharpen(&[("NV_GFX", "post.sharpen=0.35")]).sharpen,
+            0.35,
+            "post.sharpen"
+        );
+    }
+
+    #[test]
     fn every_built_in_module_is_applied() {
         // A module added to fork_gfx::builtin needs its switches here: this list is the check.
         let ids: Vec<&str> = builtin::specs().iter().map(|s| s.id).collect();
-        assert_eq!(ids, ["ao", "shadows", "light", "water", "textures"]);
+        assert_eq!(ids, ["ao", "shadows", "light", "water", "textures", "post"]);
     }
 }
