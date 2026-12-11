@@ -280,6 +280,10 @@ pub fn apply(mut choice: Choice, r: &Resolved) -> (Choice, Levels) {
 fn present_fx(m: &fork_gfx::ModuleSettings) -> d3d9_wgpu::present_fx::Params {
     d3d9_wgpu::present_fx::Params {
         sharpen: m.slider("sharpen") as f32,
+        exposure: m.slider("exposure") as f32,
+        warmth: m.slider("warmth") as f32,
+        saturation: m.slider("saturation") as f32,
+        contrast: m.slider("contrast") as f32,
     }
 }
 
@@ -714,6 +718,24 @@ mod tests {
             sharpen(&[("NV_GFX", "post.sharpen=0.35")]).sharpen,
             0.35,
             "post.sharpen"
+        );
+    }
+
+    #[test]
+    fn the_colour_grade_reaches_the_picture_steps_only_when_chosen() {
+        let fx = |pairs: &[(&str, &str)]| {
+            let r = resolve_at(&read(env(pairs), None).unwrap(), &Place::default());
+            apply(Choice::vanilla(), &r).1.present_fx
+        };
+        assert!(!fx(&[]).grades(), "the game's colours by default");
+        assert!(!fx(&[("NV_GFX_PRESET", "modern")]).grades());
+        let p = fx(&[(
+            "NV_GFX",
+            "post.exposure=0.5,post.warmth=-0.25,post.saturation=1.25,post.contrast=0.75",
+        )]);
+        assert_eq!(
+            (p.exposure, p.warmth, p.saturation, p.contrast),
+            (0.5, -0.25, 1.25, 0.75)
         );
     }
 

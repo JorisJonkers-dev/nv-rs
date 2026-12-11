@@ -36,3 +36,8 @@ status = "implemented"
 id = "sharpen"
 title = "Sharpening"
 status = "implemented"
+
+[[item]]
+id = "color_grade"
+title = "Colour grading"
+status = "implemented"

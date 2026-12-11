@@ -320,8 +320,35 @@ pub static POST: ModuleSpec = ModuleSpec {
         help: "Contrast-adaptive sharpening (AMD's CAS): soft detail gains, hard edges do not ring. 0 is the game's picture; 0.3 to 0.5 restores what anti-aliasing and the game's blur take; 1 is the most.",
         applies: Applies::Live,
         kind: Kind::Slider { min: 0.0, max: 1.0, step: 0.05, default: 0.0 },
+    }, Setting {
+        key: "exposure",
+        label: "Exposure",
+        help: "Brighter or darker, in stops of light: +1 doubles the light of every pixel, -1 halves it. 0 is the game's.",
+        applies: Applies::Live,
+        kind: Kind::Slider { min: -2.0, max: 2.0, step: 0.1, default: 0.0 },
+    }, Setting {
+        key: "warmth",
+        label: "Warmth",
+        help: "Tilts the colours toward orange (above 0) or blue (below 0), up to a tenth more red and a tenth less blue. 0 is the game's.",
+        applies: Applies::Live,
+        kind: Kind::Slider { min: -1.0, max: 1.0, step: 0.05, default: 0.0 },
+    }, Setting {
+        key: "saturation",
+        label: "Saturation",
+        help: "How colourful the picture is: 0 is grey, 2 twice the game's colour. Brightness stays. 1 is the game's.",
+        applies: Applies::Live,
+        kind: Kind::Slider { min: 0.0, max: 2.0, step: 0.05, default: 1.0 },
+    }, Setting {
+        key: "contrast",
+        label: "Contrast",
+        help: "Spreads the tones away from middle grey (above 1) or toward it (below 1). 1 is the game's.",
+        applies: Applies::Live,
+        kind: Kind::Slider { min: 0.5, max: 1.5, step: 0.05, default: 1.0 },
     }],
-    owns: &[Owns::Pass { name: "sharpening", at: Insertion::AtPresent }],
+    owns: &[
+        Owns::Pass { name: "sharpening", at: Insertion::AtPresent },
+        Owns::Pass { name: "colour grading", at: Insertion::AtPresent },
+    ],
     cost: "docs/fork/GRAPHICS.md, picture",
 };
 
@@ -467,6 +494,36 @@ mod tests {
         assert_eq!(at("modern", Some(&set)), 0.4);
         let over = SettingsFile::parse_overrides("post.sharpen=3").unwrap();
         assert_eq!(at("original", Some(&over)), 1.0, "clamped to the range");
+    }
+
+    /// The colour grade (nv-rs#665): every preset keeps the game's colours; values set are taken.
+    #[test]
+    fn the_colour_grade_is_the_game_s_unless_chosen() {
+        fork_catalogue::covers(&[fork_catalogue::ids::gfx::features::COLOR_GRADE]);
+        let specs = specs();
+        let presets = presets();
+        let at = |id: &str, overrides: Option<&SettingsFile>| {
+            let r = resolve(
+                &Inputs {
+                    specs: &specs,
+                    presets: &presets,
+                    file: None,
+                    override_preset: Some(id),
+                    overrides,
+                },
+                &Place::default(),
+            );
+            let m = r.module("post").unwrap();
+            ["exposure", "warmth", "saturation", "contrast"].map(|k| m.slider(k))
+        };
+        for id in ["original", "modern", "performance"] {
+            assert_eq!(at(id, None), [0.0, 0.0, 1.0, 1.0], "{id}");
+        }
+        let set = SettingsFile::parse_overrides(
+            "post.exposure=0.5,post.warmth=-0.2,post.saturation=1.2,post.contrast=0.9",
+        )
+        .unwrap();
+        assert_eq!(at("modern", Some(&set)), [0.5, -0.2, 1.2, 0.9]);
     }
 
     #[test]

@@ -278,6 +278,10 @@ pictures take the stepped one. Every wgpu backend (Vulkan, Direct3D 12, Metal).
 | Setting | Values | Original | Applies |
 | --- | --- | --- | --- |
 | `sharpen` | 0 to 1 | 0 (every preset) | live |
+| `exposure` | -2 to 2 stops | 0 (every preset) | live |
+| `warmth` | -1 (cooler) to 1 (warmer) | 0 (every preset) | live |
+| `saturation` | 0 (grey) to 2 | 1 (every preset) | live |
+| `contrast` | 0.5 to 1.5 | 1 (every preset) | live |
 
 `sharpen` (nv-rs#643): contrast-adaptive sharpening adapted from AMD FidelityFX CAS 1.0 (`ffx_cas.h`, the path without
 scaling; MIT, AMD's notice in the source file). Per colour channel, the pixel is pushed away from its four direct
@@ -285,6 +289,15 @@ neighbours, `(sum of the four * w + pixel) / (1 + 4 w)`, with `w = -sqrt(amp) / 
 3x3 neighbourhood leaves to black and white (`min(min, 2 - max) / max` over the cross plus the whole 3x3): soft detail
 gains, a neighbourhood that already spans black to white is left as it is. The setting `s` is both CAS's sharpness and
 the share of the result over the game's pixel, so the change grows from nothing at 0. Alpha is the game's.
+
+The colour grade (`exposure`, `warmth`, `saturation`, `contrast`; nv-rs#665) comes after sharpening, per pixel. The frame
+holds the game's display values (sRGB-encoded), so the first three work on linear light (the sRGB curve, IEC 61966-2-1)
+and go back through it: exposure is a gain of `2^stops`; warmth a gain of `1 + 0.1 w` on red and `1 - 0.1 w` on blue (a
+plain white-balance tilt, not a colour temperature model); saturation moves each channel from the pixel's Rec. 709
+luminance by its factor, so the brightness stays. Contrast then works on the display value, `(v - 0.5) * k + 0.5`. Each
+result is clamped to 0..1. With all four at their original values the grade is left out (the bytes are the game's);
+tests: the grade's maths, and the shader against it on a synthetic picture, within one 8-bit step, alone and after
+sharpening.
 
 Tests (`present_fx.rs`): the maths in Rust (a flat patch stays flat, a soft step gets steeper and stays in 0..1, a
 neighbourhood spanning black to white is unchanged, 0 is the game's pixel), and the shader on the machine's GPU against

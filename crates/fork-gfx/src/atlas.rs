@@ -14,6 +14,7 @@ pub static ATLAS: &[(&str, &[&str])] = &[
     ("water.placed_reflections", &["reflections"]),
     ("textures.anisotropy", &["aniso"]),
     ("post.sharpen", &["sharpen"]),
+    ("post.saturation", &["color-grade"]),
 ];
 
 #[cfg(test)]

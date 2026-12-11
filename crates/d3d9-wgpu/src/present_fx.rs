@@ -18,6 +18,16 @@
 //! ring ([`cas`]). The setting `s` in `0..=1` is both CAS's sharpness and the share of the result
 //! mixed over the game's pixel, so the step grows from the game's picture at 0.
 //!
+//! **Colour grading** (`post.exposure`, `post.warmth`, `post.saturation`, `post.contrast`,
+//! nv-rs#665): after sharpening, per pixel ([`grade`]). The frame holds display values (the game's
+//! sRGB-encoded bytes), so exposure, warmth and saturation work on their linear light (the sRGB
+//! curve, IEC 61966-2-1) and go back through it; contrast works on the display value around
+//! middle grey. Exposure is a gain of `2^stops`; warmth a gain of `1 + 0.1 w` on red and
+//! `1 - 0.1 w` on blue (a plain white-balance tilt, not a colour temperature model); saturation
+//! moves each channel from the pixel's Rec. 709 luminance by its factor; contrast is
+//! `(v - 0.5) * k + 0.5`. All four at their original values leave the grade out, so the bytes are
+//! the game's.
+//!
 //! ```text
 //! Copyright (c) 2019 Advanced Micro Devices, Inc. All rights reserved.
 //!
@@ -40,60 +50,140 @@
 //! THE SOFTWARE.
 //! ```
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Mutex;
 
 /// The step's values, set by the host at start and by the F10 panel (live).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Params {
     /// `post.sharpen`: 0 (the game's picture) to 1.
     pub sharpen: f32,
+    /// `post.exposure`: stops, -2 to 2; 0 is the game's.
+    pub exposure: f32,
+    /// `post.warmth`: -1 (cooler) to 1 (warmer); 0 is the game's.
+    pub warmth: f32,
+    /// `post.saturation`: 0 (grey) to 2; 1 is the game's.
+    pub saturation: f32,
+    /// `post.contrast`: 0.5 to 1.5; 1 is the game's.
+    pub contrast: f32,
 }
 
 impl Params {
     /// Every value its original: the step is left out.
-    pub const ORIGINAL: Params = Params { sharpen: 0.0 };
+    pub const ORIGINAL: Params = Params {
+        sharpen: 0.0,
+        exposure: 0.0,
+        warmth: 0.0,
+        saturation: 1.0,
+        contrast: 1.0,
+    };
 
     /// Whether the frame is shown as the game drew it (no step drawn).
     pub fn is_original(&self) -> bool {
-        self.sharpen.is_nan() || self.sharpen <= 0.0
+        !self.sharpens() && !self.grades()
+    }
+
+    /// Whether sharpening is drawn.
+    fn sharpens(&self) -> bool {
+        self.sharpen > 0.0
+    }
+
+    /// Whether any part of the colour grade is drawn.
+    pub fn grades(&self) -> bool {
+        let o = Params::ORIGINAL;
+        self.exposure != o.exposure
+            || self.warmth != o.warmth
+            || self.saturation != o.saturation
+            || self.contrast != o.contrast
     }
 
     /// The values clamped to their ranges (a non-finite value is the original's).
     pub fn clamped(self) -> Params {
-        let unit = |v: f32| {
+        let o = Params::ORIGINAL;
+        let at = |v: f32, lo: f32, hi: f32, orig: f32| {
             if v.is_finite() {
-                v.clamp(0.0, 1.0)
+                v.clamp(lo, hi)
             } else {
-                0.0
+                orig
             }
         };
         Params {
-            sharpen: unit(self.sharpen),
+            sharpen: at(self.sharpen, 0.0, 1.0, o.sharpen),
+            exposure: at(self.exposure, -2.0, 2.0, o.exposure),
+            warmth: at(self.warmth, -1.0, 1.0, o.warmth),
+            saturation: at(self.saturation, 0.0, 2.0, o.saturation),
+            contrast: at(self.contrast, 0.5, 1.5, o.contrast),
         }
     }
 
-    /// The shader's uniform block (16 bytes).
-    fn uniform(&self) -> [u8; 16] {
-        let mut b = [0u8; 16];
-        b[..4].copy_from_slice(&self.sharpen.to_le_bytes());
+    /// The shader's uniform block (32 bytes): sharpen, whether to grade, the exposure gain,
+    /// contrast; saturation, the red and blue gains of warmth, unused.
+    fn uniform(&self) -> [u8; 32] {
+        let words = [
+            self.sharpen,
+            if self.grades() { 1.0 } else { 0.0 },
+            self.exposure.exp2(),
+            self.contrast,
+            self.saturation,
+            1.0 + WARMTH * self.warmth,
+            1.0 - WARMTH * self.warmth,
+            0.0,
+        ];
+        let mut b = [0u8; 32];
+        for (i, w) in words.iter().enumerate() {
+            b[i * 4..i * 4 + 4].copy_from_slice(&w.to_le_bytes());
+        }
         b
     }
 }
 
-/// `sharpen` as `f32` bits.
-static SHARPEN: AtomicU32 = AtomicU32::new(0);
+/// The red and blue gain of warmth at its ends (`1 +- 0.1`).
+const WARMTH: f32 = 0.1;
+
+/// The values now (read once a present).
+static PARAMS: Mutex<Params> = Mutex::new(Params::ORIGINAL);
 
 /// Sets the values the next frames are shown with.
 pub fn set(p: Params) {
-    let p = p.clamped();
-    SHARPEN.store(p.sharpen.to_bits(), Ordering::Relaxed);
+    *PARAMS.lock().unwrap_or_else(|e| e.into_inner()) = p.clamped();
 }
 
 /// The values now.
 pub fn get() -> Params {
-    Params {
-        sharpen: f32::from_bits(SHARPEN.load(Ordering::Relaxed)),
+    *PARAMS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// An sRGB-encoded value as linear light (IEC 61966-2-1).
+fn to_linear(v: f32) -> f32 {
+    if v <= 0.04045 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
     }
+}
+
+/// Linear light as an sRGB-encoded value.
+fn to_display(v: f32) -> f32 {
+    if v <= 0.003_130_8 {
+        v * 12.92
+    } else {
+        1.055 * v.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+/// The colour grade of one pixel's display values `rgb` (`0..=1`) with `p`; `rgb` as it is when
+/// `p` grades nothing. The shader does the same.
+pub fn grade(rgb: [f32; 3], p: &Params) -> [f32; 3] {
+    if !p.grades() {
+        return rgb;
+    }
+    let gain = p.exposure.exp2();
+    let tilt = [1.0 + WARMTH * p.warmth, 1.0, 1.0 - WARMTH * p.warmth];
+    let lin = [0, 1, 2].map(|c| to_linear(rgb[c].clamp(0.0, 1.0)) * gain * tilt[c]);
+    let luma = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+    lin.map(|v| {
+        let v = (luma + (v - luma) * p.saturation).clamp(0.0, 1.0);
+        ((to_display(v) - 0.5) * p.contrast + 0.5).clamp(0.0, 1.0)
+    })
 }
 
 /// CAS's weight of the four direct neighbours for one channel: `mn` and `mx` are the channel's
@@ -126,12 +216,18 @@ pub fn cas(n: [f32; 9], s: f32) -> f32 {
 /// The step: one texel read of the 3x3 neighbourhood per pixel (same size, edges clamped), CAS
 /// per colour channel ([`cas`]); alpha is the game's.
 pub(crate) const SHADER: &str = "
-struct P { sharpen: f32, pad0: f32, pad1: f32, pad2: f32 }
+struct P { sharpen: f32, grade: f32, gain: f32, contrast: f32, saturation: f32, warm_r: f32, warm_b: f32, pad: f32 }
 @group(0) @binding(0) var t: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> p: P;
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     let c = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
     return vec4<f32>(c.x * 2.0 - 1.0, 1.0 - c.y * 2.0, 0.0, 1.0);
+}
+fn to_linear(v: vec3<f32>) -> vec3<f32> {
+    return select(pow((v + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4)), v / 12.92, v <= vec3<f32>(0.04045));
+}
+fn to_display(v: vec3<f32>) -> vec3<f32> {
+    return select(1.055 * pow(v, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055), v * 12.92, v <= vec3<f32>(0.0031308));
 }
 fn at(q: vec2<i32>, m: vec2<i32>) -> vec3<f32> {
     return saturate(textureLoad(t, clamp(q, vec2<i32>(0), m), 0).rgb);
@@ -162,6 +258,12 @@ fn at(q: vec2<i32>, m: vec2<i32>) -> vec3<f32> {
         let w = select(vec3<f32>(0.0), amp * peak, mx > vec3<f32>(0.0));
         let sharp = saturate(((b + d + f + h) * w + e) / (vec3<f32>(1.0) + 4.0 * w));
         rgb = e + (sharp - e) * s;
+    }
+    if (p.grade > 0.5) {
+        let lin = to_linear(saturate(rgb)) * p.gain * vec3<f32>(p.warm_r, 1.0, p.warm_b);
+        let luma = dot(lin, vec3<f32>(0.2126, 0.7152, 0.0722));
+        let sat = saturate(vec3<f32>(luma) + (lin - vec3<f32>(luma)) * p.saturation);
+        rgb = saturate((to_display(sat) - vec3<f32>(0.5)) * p.contrast + vec3<f32>(0.5));
     }
     return vec4<f32>(rgb, mid.a);
 }
@@ -380,16 +482,47 @@ mod tests {
     #[test]
     fn the_original_values_leave_the_step_out() {
         assert!(Params::ORIGINAL.is_original());
-        assert!(Params { sharpen: f32::NAN }.clamped().is_original());
-        assert!(Params { sharpen: -1.0 }.clamped().is_original());
-        assert!(!Params { sharpen: 0.05 }.is_original());
-        assert_eq!(Params { sharpen: 3.0 }.clamped().sharpen, 1.0);
+        assert!(Params {
+            sharpen: f32::NAN,
+            ..Params::ORIGINAL
+        }
+        .clamped()
+        .is_original());
+        assert!(Params {
+            sharpen: -1.0,
+            ..Params::ORIGINAL
+        }
+        .clamped()
+        .is_original());
+        assert!(!Params {
+            sharpen: 0.05,
+            ..Params::ORIGINAL
+        }
+        .is_original());
+        assert_eq!(
+            Params {
+                sharpen: 3.0,
+                ..Params::ORIGINAL
+            }
+            .clamped()
+            .sharpen,
+            1.0
+        );
     }
 
     #[test]
     fn the_values_set_are_the_values_read() {
-        set(Params { sharpen: 0.4 });
-        assert_eq!(get(), Params { sharpen: 0.4 });
+        set(Params {
+            sharpen: 0.4,
+            ..Params::ORIGINAL
+        });
+        assert_eq!(
+            get(),
+            Params {
+                sharpen: 0.4,
+                ..Params::ORIGINAL
+            }
+        );
         set(Params::ORIGINAL);
         assert!(get().is_original());
     }
@@ -517,7 +650,7 @@ mod tests {
 
     /// Runs the step over [`picture`] in `format` (a B8G8R8A8 frame, as the device's) at `s` and
     /// returns the frame as R, G, B, A bytes.
-    fn run(device: &wgpu::Device, queue: &wgpu::Queue, w: u32, h: u32, s: f32) -> Vec<[u8; 4]> {
+    fn run(device: &wgpu::Device, queue: &wgpu::Queue, w: u32, h: u32, p: Params) -> Vec<[u8; 4]> {
         let pic = picture(w, h);
         let format = wgpu::TextureFormat::Bgra8Unorm;
         let size = wgpu::Extent3d {
@@ -554,7 +687,7 @@ mod tests {
             &source.create_view(&Default::default()),
             (w, h),
             format,
-            Params { sharpen: s },
+            p,
         );
         let row = (w * 4).div_ceil(256) * 256;
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -600,7 +733,16 @@ mod tests {
         let (w, h) = (48u32, 16u32);
         let pic = picture(w, h);
         for s in [0.0f32, 0.3, 1.0] {
-            let got = run(&device, &queue, w, h, s);
+            let got = run(
+                &device,
+                &queue,
+                w,
+                h,
+                Params {
+                    sharpen: s,
+                    ..Params::ORIGINAL
+                },
+            );
             let mut changed = 0;
             for y in 0..h {
                 for x in 0..w {
@@ -623,6 +765,171 @@ mod tests {
             }
             if s > 0.0 {
                 assert!(changed > 100, "{s}: only {changed} channels changed");
+            }
+        }
+    }
+
+    fn graded(p: Params) -> Params {
+        Params { sharpen: 0.0, ..p }
+    }
+
+    #[test]
+    fn the_original_grade_is_the_game_s_pixel() {
+        let o = Params::ORIGINAL;
+        assert!(!o.grades());
+        for v in [[0.0, 0.5, 1.0], [0.2, 0.3, 0.9]] {
+            assert_eq!(grade(v, &o), v);
+        }
+        // Each value away from its original grades.
+        for p in [
+            Params { exposure: 0.5, ..o },
+            Params { warmth: -0.2, ..o },
+            Params {
+                saturation: 1.2,
+                ..o
+            },
+            Params { contrast: 0.9, ..o },
+        ] {
+            assert!(p.grades() && !p.is_original(), "{p:?}");
+        }
+    }
+
+    #[test]
+    fn the_srgb_curve_goes_there_and_back() {
+        for i in 0..=255 {
+            let v = i as f32 / 255.0;
+            assert!((to_display(to_linear(v)) - v).abs() < 1e-5, "{i}");
+        }
+        // Middle grey's display value is about 0.21 of linear light.
+        assert!((to_linear(0.5) - 0.214).abs() < 0.001);
+    }
+
+    #[test]
+    fn exposure_doubles_the_light_per_stop() {
+        let p = graded(Params {
+            exposure: 1.0,
+            ..Params::ORIGINAL
+        });
+        let [r, ..] = grade([0.3, 0.3, 0.3], &p);
+        assert!((to_linear(r) - 2.0 * to_linear(0.3)).abs() < 1e-4);
+        // Clipped at white.
+        assert!(grade([0.9, 0.9, 0.9], &p)
+            .iter()
+            .all(|v| (v - 1.0).abs() < 1e-6));
+    }
+
+    #[test]
+    fn saturation_zero_is_grey_and_keeps_the_luminance() {
+        let p = graded(Params {
+            saturation: 0.0,
+            ..Params::ORIGINAL
+        });
+        let [r, g, b] = grade([0.8, 0.4, 0.1], &p);
+        assert!((r - g).abs() < 1e-6 && (g - b).abs() < 1e-6);
+        let luma = 0.2126 * to_linear(0.8) + 0.7152 * to_linear(0.4) + 0.0722 * to_linear(0.1);
+        assert!((to_linear(r) - luma).abs() < 1e-5);
+        // A grey pixel keeps its value at any saturation.
+        let more = graded(Params {
+            saturation: 2.0,
+            ..Params::ORIGINAL
+        });
+        let [r, g, b] = grade([0.4, 0.4, 0.4], &more);
+        assert!((r - 0.4).abs() < 1e-5 && (g - 0.4).abs() < 1e-5 && (b - 0.4).abs() < 1e-5);
+    }
+
+    #[test]
+    fn warmth_tilts_red_against_blue() {
+        let warm = graded(Params {
+            warmth: 1.0,
+            ..Params::ORIGINAL
+        });
+        let [r, g, b] = grade([0.5, 0.5, 0.5], &warm);
+        assert!(r > 0.5 && b < 0.5 && (g - 0.5).abs() < 1e-5, "{r} {g} {b}");
+        let cool = graded(Params {
+            warmth: -1.0,
+            ..Params::ORIGINAL
+        });
+        let [r, _, b] = grade([0.5, 0.5, 0.5], &cool);
+        assert!(r < 0.5 && b > 0.5);
+    }
+
+    #[test]
+    fn contrast_turns_about_middle_grey() {
+        let p = graded(Params {
+            contrast: 1.5,
+            ..Params::ORIGINAL
+        });
+        assert!((grade([0.5; 3], &p)[0] - 0.5).abs() < 1e-5);
+        assert!((grade([0.7; 3], &p)[0] - 0.8).abs() < 1e-5);
+        assert!((grade([0.3; 3], &p)[0] - 0.2).abs() < 1e-5);
+        let flat = graded(Params {
+            contrast: 0.5,
+            ..Params::ORIGINAL
+        });
+        assert!((grade([1.0; 3], &flat)[0] - 0.75).abs() < 1e-5);
+    }
+
+    #[test]
+    fn the_grade_values_clamp_to_their_ranges() {
+        let p = Params {
+            exposure: 9.0,
+            warmth: -9.0,
+            saturation: f32::NAN,
+            contrast: 0.0,
+            ..Params::ORIGINAL
+        }
+        .clamped();
+        assert_eq!(
+            (p.exposure, p.warmth, p.saturation, p.contrast),
+            (2.0, -1.0, 1.0, 0.5)
+        );
+    }
+
+    #[test]
+    fn the_shader_grades_as_this_module_works_out() {
+        let Some((device, queue)) = device() else {
+            eprintln!("no adapter: skipped");
+            return;
+        };
+        let (w, h) = (48u32, 16u32);
+        let pic = picture(w, h);
+        for p in [
+            Params {
+                exposure: 0.7,
+                warmth: 0.4,
+                saturation: 1.4,
+                contrast: 1.2,
+                ..Params::ORIGINAL
+            },
+            Params {
+                exposure: -1.0,
+                warmth: -0.8,
+                saturation: 0.3,
+                contrast: 0.7,
+                ..Params::ORIGINAL
+            },
+            Params {
+                sharpen: 0.5,
+                saturation: 1.3,
+                ..Params::ORIGINAL
+            },
+        ] {
+            let got = run(&device, &queue, w, h, p);
+            for y in 0..h {
+                for x in 0..w {
+                    let i = (y * w + x) as usize;
+                    assert_eq!(got[i][3], pic[i][3], "alpha at ({x}, {y})");
+                    let sharp = [0, 1, 2].map(|c| reference(&pic, w, h, x, y, c, p.sharpen));
+                    let want = grade(sharp, &p);
+                    for c in 0..3 {
+                        let g = f32::from(got[i][c]);
+                        assert!(
+                            (g - want[c] * 255.0).abs() <= 1.0,
+                            "({x}, {y}) channel {c} with {p:?}: {g} against {}",
+                            want[c] * 255.0
+                        );
+                    }
+                }
             }
         }
     }
