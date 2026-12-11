@@ -280,6 +280,7 @@ its own check uses the live metadata, so a stale fixture cannot hide a new crate
 Finish "Phase B" (drop the fallout crates' dev-dependencies on each other: smaller closures); one `#[cfg(windows)]` at
 `engine-platform/src/lib.rs:214` (the engine then builds on Linux); split `crates/engine/tests/typed_shader.rs` along
 `engine-typed/src/shader/*` (removes the 41-minute floor); move each `typed_*` test next to its family.
+[`CRATE-LAYOUT.md`](CRATE-LAYOUT.md) measures what each crate move would save in rebuilds and jobs, and what it costs in the replay.
 
 ## Upstream offers (the fork's changes to upstream's files)
 
