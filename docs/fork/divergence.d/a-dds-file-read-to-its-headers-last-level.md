@@ -1,0 +1,7 @@
+### A DDS file read to its header's last level
+- Files: `crates/d3dx-tex/src/dds.rs` (`byte_len`, `DDS_HEADER_LEN`, `parse_within`), `crates/d3dx-tex/src/lib.rs`, `crates/engine-platform/src/d3dx.rs` (`file_bytes`, its use in `get_image_info_from_file_in_memory`, `create_from_file` and `prepare_texture`)
+- Upstream approach: upstream main reads the `size` bytes the exe passes to `D3DXCreateTextureFromFileInMemory`; with `iTexMipMapSkip > 0` the level drop of `fn_00e68a80` (`00e68a80`) hands over a shrunken buffer with the file's old size, so the read runs past the buffer. The fix is slaterain/nv-rs#1514 (LuMarans30), open and not merged upstream
+- Fork approach: slaterain/nv-rs#1514 taken unchanged; in addition `prepare_texture` reads the same bytes as the create call, so a file with bytes past its last level still finds its translation worked out ahead
+- Decision: drop the #1514 part when upstream merges slaterain/nv-rs#1514 (its replay then applies as an empty change); keep the `prepare_texture` line until upstream reads the same bytes there
+- Reason: a stop (`read of unmapped memory`) when the shrunken buffer is the heap's last block, and stray heap bytes in the texture key otherwise
+- Evidence: LuMarans30/nv-rs#2 (the stop at `26ed2000` on a loading thread); `d3dx::tests::a_dds_is_read_to_what_its_header_describes_and_no_further`, `reading_the_size_passed_on_past_the_buffer_stops_the_run`, `a_texture_translated_ahead_is_kept_for_the_bytes_the_create_call_reads`, `dds::tests::a_header_says_the_bytes_the_file_takes`

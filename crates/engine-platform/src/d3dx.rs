@@ -1327,7 +1327,9 @@ pub fn prepare_texture(e: &mut Engine, buffer: u32, size: u32, device: u32) {
         },
         Err(_) => return,
     };
-    let bytes = e.mem.bytes(buffer, size);
+    // The bytes the create call reads ([`file_bytes`]): a file with bytes past its header's last level is
+    // translated from, and matched on, the same bytes there.
+    let bytes = file_bytes(e, buffer, size);
     let made = translated_texture(&bytes, false, precision, &caps);
     PREPARED.with(|p| {
         *p.borrow_mut() = Some(Prepared {
@@ -2626,6 +2628,43 @@ mod tests {
         prepare_texture(&mut e, data, size, device);
         prepare_texture(&mut e, 0, 0, 0);
         assert!(PREPARED.with(|p| p.borrow().is_none()));
+    }
+
+    /// A file with bytes past its header's last level is prepared from the bytes the create call reads
+    /// ([`file_bytes`]), so the create call finds the answer worked out ahead and does not translate the file again.
+    #[test]
+    fn a_texture_translated_ahead_is_kept_for_the_bytes_the_create_call_reads() {
+        let mut e = Engine::new();
+        engine_core::units::crt::set_x87_control_word(&mut e, 0x027f);
+        let (device, _texture, _levels) = texture_doubles(&mut e);
+        // 8x4 DXT1, 4 levels (40 bytes), then 8 bytes no level holds.
+        let mut file = dxt1(8, 4, 4, 48);
+        file[168..].copy_from_slice(&[0x5a; 8]);
+        let data = e.mem.alloc(file.len() as u32);
+        e.mem.write(data, &file);
+        let size = file.len() as u32;
+        // The device's formats become known with a first create call.
+        let out = e.mem.alloc(4);
+        let hr = create_texture_from_file_in_memory(
+            &mut e,
+            Ptr::new(device),
+            Ptr::new(data),
+            size,
+            Ptr::new(out),
+        );
+        assert_eq!(hr, 0);
+        prepare_texture(&mut e, data, size, device);
+        let kept = PREPARED.with(|p| p.borrow().as_ref().map(|p| p.bytes.clone()));
+        assert_eq!(
+            kept,
+            Some(file_bytes(&e, data, size)),
+            "the create call's bytes"
+        );
+        assert_eq!(
+            kept.map(|b| b.len()),
+            Some(168),
+            "no further than the header describes"
+        );
     }
 
     /// The precision comes from the calling game thread's own control word: 24 bits at 0x007f
