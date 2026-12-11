@@ -575,6 +575,8 @@ pub fn run() {
         }
         // An F12 report waiting for where it was taken (`place.txt`).
         host::report_place::note(&mut game.engine);
+        // The graphics settings' layers by place follow the player (fork: docs/fork/GRAPHICS.md).
+        host::fork_graphics::note_place(&mut game.engine);
         if !status_every.is_zero() && last.map_or(true, |at| at.elapsed() >= status_every) {
             last = Some(Instant::now());
             if fork_log::live_status_on() {
