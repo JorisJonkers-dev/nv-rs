@@ -31,3 +31,9 @@ Left open by the pages, decided here:
   - the pad string is empty.
 - A target length past the longest string xNVSE keeps (0x3FFF bytes) is cut to that length, so a script
   cannot make the engine build a string of gigabytes.
+
+Checked against the plugin's source (2026-12-12, `NOTICE`): `GetQuestCompletedAlt` is
+`DEFINE_CMD_ALT_COND_PLUGIN(GetQuestCompletedAlt, GetQuestSucceeded, ...)` answering
+`TESQuest::IsQuestSuccessful`, and `Sv_PadStart` builds the same text. The source copies its
+strings through 128-byte buffers (`char[0x80]`) that a longer text overruns; the port keeps the
+whole text up to the cap above, for `Sv_PadEnd` too.
