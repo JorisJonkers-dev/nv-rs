@@ -78,6 +78,30 @@ fn x87_nan(a: f64, b: f64) -> Option<f64> {
     (a.is_nan() || b.is_nan()).then(|| engine_core::x87::x87_add(a, b))
 }
 
+/// `result`, an operation's result on operands that were not NaNs, with the NaN of an invalid
+/// operation (`inf - inf`, `0 * inf`, `0 / 0`, `inf / inf`, the root of a negative number) made the
+/// x86's real indefinite: negative, quiet, no payload (`0xffc00000` as a float). An x86 processor
+/// already gives it; an ARM processor gives a positive NaN, whose sign the exe's code would then
+/// store and compare differently (`engine_core::x87` does the same for the x87 helpers).
+#[inline(always)]
+fn indefinite_f32(result: f32) -> f32 {
+    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+    if result.is_nan() {
+        return f32::from_bits(0xffc0_0000);
+    }
+    result
+}
+
+/// [`indefinite_f32`] for a double: the indefinite is `0xfff8000000000000`.
+#[inline(always)]
+fn indefinite_f64(result: f64) -> f64 {
+    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+    if result.is_nan() {
+        return f64::from_bits(engine_core::x87::X87_INDEFINITE64);
+    }
+    result
+}
+
 /// Main's precision: every operation rounds to a float.
 #[derive(Clone, Copy, PartialEq, PartialOrd, Debug)]
 pub(crate) struct Single(pub(crate) f32);
@@ -99,14 +123,15 @@ macro_rules! operator {
 }
 
 macro_rules! precision {
-    ($ty:ident, $inner:ty, $from_wide:expr) => {
+    ($ty:ident, $inner:ty, $from_wide:expr, $indefinite:expr) => {
         impl $ty {
-            /// `f(a, b)`, or the x87's NaN when an operand is one.
+            /// `f(a, b)`, or the x87's NaN when an operand is one, or the indefinite when the
+            /// operation is invalid.
             #[inline]
             fn with_x87_nan(a: $inner, b: $inner, f: impl FnOnce($inner, $inner) -> $inner) -> $ty {
                 match x87_nan(f64::from(a), f64::from(b)) {
                     Some(nan) => $ty($from_wide(nan)),
-                    None => $ty(f(a, b)),
+                    None => $ty($indefinite(f(a, b))),
                 }
             }
         }
@@ -124,10 +149,13 @@ macro_rules! precision {
     };
 }
 
-precision!(Single, f32, |nan: f64| f32::from_bits(
-    engine_core::x87::x87_store32(nan)
-));
-precision!(Double, f64, |nan: f64| nan);
+precision!(
+    Single,
+    f32,
+    |nan: f64| f32::from_bits(engine_core::x87::x87_store32(nan)),
+    indefinite_f32
+);
+precision!(Double, f64, |nan: f64| nan, indefinite_f64);
 
 /// Upstream's own precisions, for the native code replayed from upstream that still computes in
 /// `f32` and `f64`: its operators keep the first operand's NaN, not the x87's, so a NaN payload can
@@ -196,7 +224,10 @@ impl Real for Single {
     }
     #[inline]
     fn sqrt(self) -> Single {
-        Single(f32::sqrt(self.0))
+        if self.0.is_nan() {
+            return Single(f32::from_bits(self.0.to_bits() | 0x0040_0000));
+        }
+        Single(indefinite_f32(f32::sqrt(self.0)))
     }
     #[inline]
     fn wide(self) -> f64 {
@@ -221,7 +252,10 @@ impl Real for Double {
     }
     #[inline]
     fn sqrt(self) -> Double {
-        Double(f64::sqrt(self.0))
+        if self.0.is_nan() {
+            return Double(f64::from_bits(self.0.to_bits() | 0x0008_0000_0000_0000));
+        }
+        Double(indefinite_f64(f64::sqrt(self.0)))
     }
     #[inline]
     fn wide(self) -> f64 {
@@ -230,5 +264,46 @@ impl Real for Double {
     #[inline]
     fn narrow(value: f64) -> Double {
         Double(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Double, Real, Single};
+
+    /// An invalid operation gives the x86's real indefinite on every processor (an ARM processor's
+    /// own answer is `0x7fc00000`), as the exe's x87 and SSE code and `engine_core::x87` give it.
+    #[test]
+    fn an_invalid_operation_gives_the_indefinite() {
+        let (inf, zero) = (f32::INFINITY, 0.0f32);
+        for value in [
+            Single(inf) - Single(inf),
+            Single(zero) * Single(inf),
+            Single(zero) / Single(zero),
+            Single(inf) / Single(-inf),
+            Single(-1.0).sqrt(),
+        ] {
+            assert_eq!(value.store(), 0xffc0_0000);
+        }
+        let (inf, zero) = (f64::INFINITY, 0.0f64);
+        for value in [
+            Double(inf) + Double(-inf),
+            Double(inf) * Double(zero),
+            Double(zero) / Double(zero),
+            Double(-1.0).sqrt(),
+        ] {
+            assert_eq!(value.0.to_bits(), 0xfff8_0000_0000_0000);
+        }
+    }
+
+    /// A NaN operand keeps its own NaN, quieted, and a number its result.
+    #[test]
+    fn a_nan_operand_and_a_number_keep_their_results() {
+        let payload = f32::from_bits(0x7f81_2345);
+        assert_eq!((Single(payload) + Single(1.0)).store(), 0x7fc1_2345);
+        assert_eq!(Single(payload).sqrt().store(), 0x7fc1_2345);
+        assert_eq!(Double(f64::from(payload)).sqrt().store(), 0x7fc1_2345);
+        assert_eq!((Single(3.0) - Single(1.0)).store(), 2.0f32.to_bits());
+        assert_eq!(Double(4.0).sqrt().0, 2.0);
     }
 }
