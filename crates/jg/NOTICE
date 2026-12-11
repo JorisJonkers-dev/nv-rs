@@ -50,3 +50,15 @@ last-edited date and what the page leaves open. Same rule as above: from the plu
 names, parameter lists and the GECK Wiki's behaviour pages (read in the owner's saved copies of
 2026-11-21); no plugin code, no code or example text copied. The wiki pages state no licence of
 their own: the crate takes facts only (names, parameters, described results).
+
+Commands translated from the plugin's source from 2026-12-12 (nv-rs): JohnnyGuitar NVSE 5.28,
+https://github.com/carxt/JohnnyGuitarNVSE, commit 6215c70 (the progress pin). Credits: JohnnyGuitar
+NVSE is written by carxt and its contributors. It is licensed under the GNU Lesser General Public
+License, version 2.1, whose section 3 lets its code be distributed under the GNU General Public
+License instead, as these translations are (version 3), the same route crates/jip takes for the
+plugin's co-save corrections. No C++ is included. Each translated group names its source files in
+its module documentation and in `provenance/` (from 06 on): the command bodies of `JG/functions/`,
+the game class helpers of `JG/internal/Game/` they call (with the exe addresses the plugin gives,
+which the port calls as the game's own translated functions), and the field places checked against
+the engine crates' layouts. The statement above that no code of the plugin was read holds for the
+groups 01 to 05 and the TTW commands only.
