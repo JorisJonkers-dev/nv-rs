@@ -43,13 +43,14 @@ pub(crate) enum Made {
     Refused(String),
 }
 
-/// The thread and what it was asked for and has not answered yet.
-pub(crate) struct Worker {
+/// The thread and what it was asked for and has not answered yet. `H` is what the thread holds and
+/// hands back at its end, `M` what a job makes (the device's objects and [`Made`]; others in tests).
+pub(crate) struct Worker<H: Send + 'static = Held, M: Send + 'static = Made> {
     jobs: Option<mpsc::Sender<Job>>,
-    thread: Option<std::thread::JoinHandle<Held>>,
+    thread: Option<std::thread::JoinHandle<H>>,
     /// Set when the worker is dropped: the thread starts no job still queued.
     stop: Arc<AtomicBool>,
-    made: mpsc::Receiver<(Job, Made)>,
+    made: mpsc::Receiver<(Job, M)>,
     asked: HashSet<Job>,
 }
 
@@ -122,6 +123,15 @@ impl Worker {
         queue: wgpu::Queue,
         cache: Option<wgpu::PipelineCache>,
     ) -> Option<Worker> {
+        Worker::spawn((device, queue, cache), |(device, queue, cache), job| {
+            make(device, queue, cache.as_ref(), job)
+        })
+    }
+}
+
+impl<H: Send + 'static, M: Send + 'static> Worker<H, M> {
+    /// The thread, holding `held` and making each job with `make` until the worker is dropped.
+    fn spawn(held: H, make: impl Fn(&H, Job) -> M + Send + 'static) -> Option<Self> {
         let (jobs, asked) = mpsc::channel::<Job>();
         let (tx, made) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
@@ -134,12 +144,12 @@ impl Worker {
                     if stopped.load(Ordering::Acquire) {
                         break;
                     }
-                    let m = make(&device, &queue, cache.as_ref(), job);
+                    let m = make(&held, job);
                     if tx.send((job, m)).is_err() {
                         break;
                     }
                 }
-                (device, queue, cache)
+                held
             })
             .ok()?;
         Some(Worker {
@@ -164,8 +174,8 @@ impl Worker {
     }
 
     /// What is made by now (never waited for).
-    pub(crate) fn take(&mut self) -> Vec<(Job, Made)> {
-        let done: Vec<(Job, Made)> = self.made.try_iter().collect();
+    pub(crate) fn take(&mut self) -> Vec<(Job, M)> {
+        let done: Vec<(Job, M)> = self.made.try_iter().collect();
         for (job, _) in &done {
             self.asked.remove(job);
         }
@@ -173,7 +183,7 @@ impl Worker {
     }
 
     /// Tests: waits until everything asked for is made.
-    pub(crate) fn wait(&mut self) -> Vec<(Job, Made)> {
+    pub(crate) fn wait(&mut self) -> Vec<(Job, M)> {
         let mut done = Vec::new();
         while !self.asked.is_empty() {
             let Ok((job, m)) = self.made.recv() else {
@@ -186,7 +196,7 @@ impl Worker {
     }
 }
 
-impl Drop for Worker {
+impl<H: Send + 'static, M: Send + 'static> Drop for Worker<H, M> {
     /// Ends the thread and waits for it (the job it is on is finished first, the ones queued are
     /// not started), then drops what it held here.
     fn drop(&mut self) {
@@ -195,5 +205,65 @@ impl Drop for Worker {
         if let Some(t) = self.thread.take() {
             drop(t.join());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+    use std::thread::{self, ThreadId};
+
+    /// Notes the thread it is dropped on.
+    struct Probe(Arc<Mutex<Option<ThreadId>>>);
+
+    impl Drop for Probe {
+        fn drop(&mut self) {
+            *self.0.lock().unwrap() = Some(thread::current().id());
+        }
+    }
+
+    /// What the thread held (the device's objects in the game) is dropped by the thread that drops
+    /// the worker, after the worker's thread has ended, never by the worker's thread itself.
+    #[test]
+    fn what_the_thread_held_is_dropped_where_the_worker_is() {
+        let dropped_on = Arc::new(Mutex::new(None));
+        let mut w =
+            Worker::<Probe, u8>::spawn(Probe(dropped_on.clone()), |_, _| 1).expect("thread");
+        w.ask(Job::Thin);
+        assert_eq!(w.wait().len(), 1);
+        drop(w);
+        assert_eq!(*dropped_on.lock().unwrap(), Some(thread::current().id()));
+    }
+
+    /// The job in progress is finished when the worker is dropped; the ones still queued are not
+    /// started.
+    #[test]
+    fn queued_jobs_are_not_started_once_the_worker_is_dropped() {
+        let started = Arc::new(Mutex::new(Vec::new()));
+        let (release, wait) = mpsc::channel::<()>();
+        let (began, first) = mpsc::channel::<()>();
+        let wait = Mutex::new(wait);
+        let seen = started.clone();
+        let mut w = Worker::<(), ()>::spawn((), move |_, job| {
+            seen.lock().unwrap().push(job);
+            if job == Job::Thin {
+                let _ = began.send(());
+                let _ = wait.lock().unwrap().recv();
+            }
+        })
+        .expect("thread");
+        w.ask(Job::Thin);
+        first.recv().unwrap();
+        w.ask(Job::SunMaps(true));
+        w.ask(Job::SunMaps(false));
+        let stop = w.stop.clone();
+        let dropper = thread::spawn(move || drop(w));
+        while !stop.load(Ordering::Acquire) {
+            thread::yield_now();
+        }
+        release.send(()).unwrap();
+        dropper.join().unwrap();
+        assert_eq!(*started.lock().unwrap(), vec![Job::Thin]);
     }
 }
