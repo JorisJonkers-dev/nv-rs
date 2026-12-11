@@ -130,6 +130,13 @@ requires = ["gfx"]
 runs_on = "both"
 
 [[component]]
+name = "assets"
+purpose = "The asset services pool: persistent host workers that file reads and texture and sound decoding are handed to and joined from, the same bytes as the inline path (NV_ASSET_POOL, docs/fork/ASSET-POOL.md). Fork-owned"
+crates = ["fork-assets"]
+requires = []
+runs_on = "both"
+
+[[component]]
 name = "memlog"
 purpose = "The NV_MEMLOG memory timeline: one key=value line of guest heap, host RSS and GPU counters, off by default (docs/fork/MEMLOG.md). Fork-owned"
 crates = ["fork-memlog"]

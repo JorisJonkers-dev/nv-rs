@@ -44,6 +44,7 @@ crates/fork-log/
 crates/d3d9-replay/
 crates/fork-hitch/
 crates/fork-memlog/
+crates/fork-assets/
 crates/fork-presence/
 crates/fork-window/
 crates/d3dx-shader/

@@ -1183,6 +1183,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "fork-assets"
+version = "0.1.0"
+
+[[package]]
 name = "fork-catalogue"
 version = "0.1.0"
 

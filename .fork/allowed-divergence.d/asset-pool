@@ -1,0 +1,2 @@
+Cargo.toml  # workspace member fork-assets, the asset services pool (nv-rs#254, docs/fork/ASSET-POOL.md)
+Cargo.lock  # the fork-assets package
