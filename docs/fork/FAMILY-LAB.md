@@ -100,7 +100,7 @@ iteration; the full CI suite remains the proof that a case passes.
 | What | Before | After |
 | --- | ---: | ---: |
 | Typed shader CI job (docs/fork/CI-SPEED.md, runs to 2026-11-15) | 1004–1329 s | unchanged |
-| `engine::typed_shader` binary (`.fork/test-timings.json`, upstream run 43417602878) | 2445.7 s | unchanged |
+| `engine::typed_shader` binary (upstream run 43417602878) | 2445.7 s | unchanged |
 | One typed-function iteration: warm lab command after a change to a typed function | about 45 min | **18.6 s** |
 
 The last row was measured on 2026-11-26 in this checkout with the `fade` case
