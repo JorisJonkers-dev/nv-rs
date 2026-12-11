@@ -6,3 +6,5 @@ actionlint = "1.7.12"
 gitleaks = "8.30.1"
 "aqua:EmbarkStudios/cargo-deny" = "0.20.2"
 "aqua:zizmorcore/zizmor" = "1.32.0"
+# mbx: the compile cache of the CI jobs and of local builds (docs/fork/MBX.md).
+"mr-boxington" = "2.0.1"

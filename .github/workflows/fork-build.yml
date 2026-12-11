@@ -151,6 +151,11 @@ jobs:
       PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
       # Linux jobs that run in the flake's ci shell.
       IN_NIX: ${{ matrix.os == 'ubuntu-latest' && (matrix.component == 'rendering' || matrix.component == 'platform') && '1' || '' }}
+      # Jobs whose compilations go through mbx (docs/fork/MBX.md) instead of Swatinem/rust-cache: every compiled crate,
+      # the workspace's included, is kept by content, so an unchanged crate is not compiled again.
+      MBX: ${{ ((matrix.os == 'ubuntu-latest' && matrix.cache == 'integration') || (matrix.os == 'windows-latest' && matrix.cache == 'group-medium crates')) && '1' || '' }}
+      MBX_CACHE_EXPORT_GROUP: ${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}
+      MBX_GC_AUTO: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -160,8 +165,60 @@ jobs:
       - name: Rust toolchain
         if: ${{ env.IN_NIX != '1' }}
         run: rustup toolchain install
+      # mbx from mise (the version is mise.toml's), its Cargo shim first on PATH, and the bundle of the last saved build
+      # imported into its store. The bundle also carries Cargo's state, so an unchanged crate is fresh, not even looked up.
+      - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5
+        if: ${{ env.MBX == '1' }}
+        with:
+          install_args: mr-boxington
+          cache: true
+          cache_save: ${{ github.ref == 'refs/heads/fork' }}
+      - name: mbx cache key
+        if: ${{ env.MBX == '1' }}
+        env:
+          CACHE: ${{ matrix.cache }}
+        run: |
+          set -euo pipefail
+          key="mbx-v1-${CACHE// /-}-$RUNNER_OS-$(cat Cargo.lock rust-toolchain.toml | sha256sum | cut -c1-16)"
+          echo "MBX_KEY=$key" >>"$GITHUB_ENV"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ env.MBX == '1' }}
+        with:
+          key: ${{ env.MBX_KEY }}-${{ github.sha }}
+          restore-keys: |
+            ${{ env.MBX_KEY }}-
+          path: |
+            ${{ runner.temp }}/mbx-bundle
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+      - name: mbx
+        if: ${{ env.MBX == '1' }}
+        run: |
+          set -euo pipefail
+          start=$SECONDS
+          mise exec -- mbx --version
+          out="$(mise exec -- mbx setup 2>&1)"
+          echo "$out"
+          shim=""
+          for w in $out; do
+            w="${w%[.,:]}"
+            case "$w" in */cargo|*/cargo.exe|*\\cargo.exe) [ -f "$w" ] && shim="$w" ;; esac
+          done
+          if [ -z "$shim" ]; then echo "::error title=mbx::no Cargo shim in the output of mbx setup"; exit 1; fi
+          dirname "$shim" >>"$GITHUB_PATH"
+          # The mbx binary itself, for the save step and the summary.
+          dirname "$(mise which mbx)" >>"$GITHUB_PATH"
+          if [ -d "$RUNNER_TEMP/mbx-bundle" ]; then
+            du -sh "$RUNNER_TEMP/mbx-bundle"
+            mise exec -- mbx cache import "$RUNNER_TEMP/mbx-bundle"
+          else
+            echo "no mbx bundle restored: a cold build"
+          fi
+          echo "mbx: set up and imported in $((SECONDS - start)) s" | tee -a "$GITHUB_STEP_SUMMARY"
       # Only the crates.io dependencies are restored (workspace crates are not cached): worth about 45 s.
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        if: ${{ env.MBX != '1' }}
         with:
           workspaces: ${{ matrix.workspaces }}
           shared-key: ${{ matrix.cache }}-${{ runner.os }}${{ env.IN_NIX == '1' && '-nix' || '' }}
@@ -221,6 +278,27 @@ jobs:
           else
             bash scripts/fork/run-component.sh
           fi
+      # Saved from a push to fork only (pull requests restore what fork saved): the cache entries this job's builds used
+      # or produced, as one directory, with the crates.io sources. Same key as the other jobs of the cache group: the
+      # first to finish saves it.
+      - name: mbx bundle
+        id: mbx-export
+        if: ${{ success() && env.MBX == '1' && (github.ref == 'refs/heads/fork' || contains(github.event.pull_request.labels.*.name, 'ci:mbx-trial')) }}
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/mbx-bundle"
+          mbx cache export --group "$MBX_CACHE_EXPORT_GROUP" --format directory "$RUNNER_TEMP/mbx-bundle"
+          du -sh "$RUNNER_TEMP/mbx-bundle" | tee -a "$GITHUB_STEP_SUMMARY"
+          mbx stats 2>&1 | tail -n 20 || true
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ success() && steps.mbx-export.outcome == 'success' }}
+        with:
+          key: ${{ env.MBX_KEY }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/mbx-bundle
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
       - name: Shader compiler tests ran against libvkd3d-shader
         if: ${{ !cancelled() && env.IN_NIX == '1' }}
         run: python3 -I scripts/fork/vkd3d_gate.py "$RUNNER_TEMP/test.log" | tee -a "$GITHUB_STEP_SUMMARY"

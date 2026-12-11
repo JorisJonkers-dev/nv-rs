@@ -37,6 +37,7 @@ packaging/
 fuzz/
 .fork/linux-ok.txt
 mise.toml
+.mbx.toml
 release-please-config.json
 renovate.json
 scripts/fork/

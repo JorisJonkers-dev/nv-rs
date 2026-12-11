@@ -1,0 +1,6 @@
+# Workspace settings for mbx (mr-boxington), the compile cache of CI and local builds: docs/fork/MBX.md.
+# Only the settings mbx allows in a repository file; cache folders, sizes and remotes are each machine's own.
+
+# The checkout's path is replaced by a placeholder in what rustc sees, so a crate compiled in one worktree is the
+# same cache entry in every other worktree and in CI. Panic locations and debug info then show the placeholder.
+share_workspace_root = true
