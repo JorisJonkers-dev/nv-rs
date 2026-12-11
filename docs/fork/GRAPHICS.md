@@ -130,6 +130,8 @@ order); `light.land_lights` (on under `modern`, nv-rs#912) draws the lights past
 the same shader, three to a pass, added to the picture. The land pixel shader adds the ambient colour and fogs its result in every
 pass, so for these passes the ambient, the sun's colour and the fog colour are set to zero: they add only their point lights.
 One limit stays, the game's: a lamp in a cell that is not loaded has no light; only the far view's light points (`far_lights`) show it.
+In the graphics atlas `land_lights` is the capability "More lights per surface" (`point-lights`) for the land only: every
+other surface is lit as the game lights it.
 
 Which light kinds get the longer reach (nv-rs#1040): all of them. The scale is applied in `ShadowSceneLight::TestFrustumCull`
 to every light the culler sees, with no branch on the kind, so the fade distances of street lamps, lit signs and neon, campfires,

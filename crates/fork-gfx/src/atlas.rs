@@ -11,6 +11,7 @@ pub static ATLAS: &[(&str, &[&str])] = &[
     ("ao.enabled", &["ao"]),
     ("shadows.enabled", &["shadows"]),
     ("light.lamp_distance", &["night-light"]),
+    ("light.land_lights", &["point-lights"]),
     ("water.placed_reflections", &["reflections"]),
     ("textures.anisotropy", &["aniso"]),
 ];
