@@ -6974,6 +6974,8 @@ fn no_member_of_a_family_on_by_default_holds_a_seam() {
         (0x008c_17d9, "ai"),
         (0x008c_1959, "ai"),
         (0x008c_49b7, "ai"),
+        (0x008c_7c4e, "ai"),
+        (0x008c_7e18, "ai"),
     ];
     let e = Engine::new_untyped_for_test();
     let mut members = std::collections::HashMap::new();
