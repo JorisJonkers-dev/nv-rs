@@ -461,7 +461,9 @@ fn yaml_double_quoted(text: &str) -> Option<String> {
 /// The value of each `key:` of a YAML text (Lutris's game files): a plain value with the lines
 /// after it that are indented deeper folded on with spaces (PyYAML's folding of long values), a
 /// single-quoted one (`''` read as `'`), or a double-quoted one with its escapes decoded (PyYAML
-/// writes a non-ASCII home folder as `\xF6` and the like), over as many lines as it takes.
+/// writes a non-ASCII home folder as `\xF6` and the like), over as many lines as it takes. A `#`
+/// after a space or tab starts a comment, which ends a plain value (a `#` inside a word is part of
+/// the path); a key whose line holds only a comment takes its value from the next deeper line.
 pub fn yaml_values(text: &str, key: &str) -> Vec<String> {
     let lines: Vec<&str> = text.lines().collect();
     fn indent(line: &str) -> usize {
