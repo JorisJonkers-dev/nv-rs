@@ -21,6 +21,8 @@ crates/plugin-host/src/x86_fpu_tests.rs::conditional_moves_signs_and_examine	fea
 crates/plugin-host/src/x86_fpu_tests.rs::transcendentals_match_the_model	features.plugins.x87
 crates/plugin-host/src/x86_fpu_tests.rs::save_and_restore	features.plugins.x87
 crates/plugin-host/src/x86_fpu_tests.rs::fwait_and_an_instruction_not_built	features.plugins.x87
+crates/plugin-host/src/x86_fpu_tests.rs::fxtract_splits_exponent_and_significand	features.plugins.x87
+crates/plugin-host/src/x86_fpu_tests.rs::packed_decimal_load_and_store	features.plugins.x87
 crates/plugin-host/src/crt_math_tests.rs::known_values_land_in_st0	features.plugins.math_runtime
 crates/plugin-host/src/crt_math_tests.rs::boundary_cases_set_errno	features.plugins.math_runtime
 crates/plugin-host/src/crt_math_tests.rs::frexp_and_modf_store_their_second_part	features.plugins.math_runtime

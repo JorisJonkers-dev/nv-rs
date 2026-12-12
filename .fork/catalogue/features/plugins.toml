@@ -74,7 +74,7 @@ notes = "xmm registers and mxcsr; scalar and packed single and double arithmetic
 id = "x87"
 title = "x87 in the x86 core (#803)"
 status = "implemented"
-notes = "on engine-core's x87 model (80-bit registers, the game thread's control word); fxtract, fbld and fbstp stop the call"
+notes = "on engine-core's x87 model (80-bit registers, the game thread's control word), with fxtract and the packed decimal fbld and fbstp; ffreep and the other undocumented forms stop the call"
 
 [[item]]
 id = "locked_ops"
