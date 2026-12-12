@@ -16,7 +16,7 @@ use engine_core::{entry, AbiFn};
 pub mod globals;
 
 /// This family's bit: what each `typed_call!` of it would name (its functions call nothing).
-pub const FAMILY: FamilyId = FamilyId::new(60);
+pub const FAMILY: FamilyId = FamilyId::new(206);
 
 /// `NV_TYPED=s680707dea67c970e`.
 pub static S680707DEA67C970E: Family = Family {

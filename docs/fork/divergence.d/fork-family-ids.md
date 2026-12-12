@@ -1,0 +1,8 @@
+### fork-family-ids
+
+- Files: `crates/engine-core/src/typed/mod.rs`, `crates/engine-core/src/typed/moved.rs`
+- Upstream approach: a family's id is a bit of one 64-bit flag word (`FamilyBits = u64`), so ids run from 0 to 63, and both sides number their new families from the top of what is used. The fork's families (`process_fields` 42, `form_array` 55, `form_map` 56 and the research families at 57 to 60) collided with ids upstream's open native pull requests take (52 to 61).
+- Fork approach: `FamilyBits` is four 64-bit words, one bit for every `u8`; a typed call still tests one word (`FamilyBits::has`). The fork's families take 200 to 231 (`FORK_FAMILIES_FROM`), upstream's stay below 200, and `scripts/fork/port_check.py` (`family-ids`) fails a fork family outside 200-231 and an upstream family at 200 or above, telling the two apart by `.fork/overlay-paths`. A moved field's poison word names a family by its byte: upstream's below 64 and the fork's 200 to 231 are families, the bytes between and above stay values.
+- Decision: keep while upstream's ids fit below 200; if upstream widens its flag word in its own way, take upstream's representation and keep the 200 floor for the fork's numbers.
+- Reason: the owner's decision of 2026-12-12 (fork families use ids 200 and up), so a sync never fails `family-id-unique` on a fork family.
+- Evidence: `typed::tests::the_fork_numbers_have_bits_of_their_own`, the families tests with the last id at 255, `moved::tests::words_near_the_top_are_poison_only_with_a_family`, `scripts/fork/tests/test_port_check.py` (`test_family_ids_are_unique_upstream_below_200_and_the_fork_from_200_to_231`).

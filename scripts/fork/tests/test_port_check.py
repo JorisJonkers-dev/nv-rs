@@ -215,15 +215,22 @@ class Scans(unittest.TestCase):
         self.assertEqual([(f["rule"], f["line"]) for f in found], [("typed-call-address", 2)])
         self.assertIn("HOOKED", found[0]["message"])
 
-    def test_family_ids_must_be_unique_and_below_64(self):
+    def test_family_ids_are_unique_upstream_below_200_and_the_fork_from_200_to_231(self):
+        write(self.root, ".fork/overlay-paths", "# fork-only\ncrates/engine-typed/src/f/\ncrates/engine-typed/src/g/mod.rs\n")
+        write(self.root, ".fork/overlay-paths.d/topic", "crates/engine-typed/src/h/mod.rs  # a note\n")
         write(self.root, "crates/engine-typed/src/a/mod.rs", "pub const FAMILY: FamilyId = FamilyId::new(7);\n")
         write(self.root, "crates/engine-typed/src/b/mod.rs", "pub const FAMILY: FamilyId = FamilyId::new(7);\n")
-        write(self.root, "crates/engine-typed/src/c/mod.rs", "pub const FAMILY: FamilyId = FamilyId::new(64);\n")
-        write(self.root, "crates/engine-typed/src/d/mod.rs", "pub const FAMILY: FamilyId = FamilyId::new(63);\n")
+        write(self.root, "crates/engine-typed/src/c/mod.rs", "pub const FAMILY: FamilyId = FamilyId::new(200);\n")
+        write(self.root, "crates/engine-typed/src/d/mod.rs", "pub const FAMILY: FamilyId = FamilyId::new(199);\n")
+        write(self.root, "crates/engine-typed/src/f/mod.rs", "pub const FAMILY: FamilyId = FamilyId::new(201);\n")
+        write(self.root, "crates/engine-typed/src/g/mod.rs", "pub const FAMILY: FamilyId = FamilyId::new(42);\n")
+        write(self.root, "crates/engine-typed/src/h/mod.rs", "pub const FAMILY: FamilyId = FamilyId::new(232);\n")
         found = port_check.scan_family_ids(self.root)
         self.assertEqual([(f["rule"], f["file"]) for f in found], [
             ("family-id-unique", "crates/engine-typed/src/b/mod.rs"),
-            ("family-id-cap", "crates/engine-typed/src/c/mod.rs")])
+            ("family-id-cap", "crates/engine-typed/src/c/mod.rs"),
+            ("family-id-fork", "crates/engine-typed/src/g/mod.rs"),
+            ("family-id-fork", "crates/engine-typed/src/h/mod.rs")])
         self.assertIn("src/a/mod.rs:1", found[0]["message"])
 
     def test_family_ids_in_tests_and_docs_are_not_families(self):
