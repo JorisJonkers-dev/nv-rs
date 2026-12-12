@@ -17,7 +17,7 @@ which counts tests by system.
 | `docs/media/fork-progress-native.svg` | Native 64-bit code: typed functions (ADR-0014 stage 1) and typed families with a stage-2 store |
 | `docs/media/fork-progress-d3d9.svg` | Direct3D 9 on wgpu (Vulkan on Linux and Windows, Metal on macOS): device methods and render states |
 | `docs/media/fork-progress-extenders.svg` | The built-in script extenders' commands: tested, built without a test, not built |
-| `docs/media/fork-progress-features.svg` | Graphics plan: its capabilities, done, declared without a test, open |
+| `docs/media/fork-progress-features.svg` | Graphics plan: its capabilities, done, built in part, declared without a test, open |
 
 Every number comes from the code and from reference lists read from pinned outside sources. No file holds a count kept
 by hand. The pictures are drawn from the summary `docs/media/fork-progress.json` alone. The summary also lists every
@@ -81,6 +81,9 @@ catalogue's `features` area: docs/fork/ENGINE-FEATURES.md.)
   capability ids it implements. Its tests refuse a key that is not a setting and an id the plan does not list.
 - *Done*: a setting declares the capability, and a test names that setting, either as `module.setting` or as the
   setting's quoted name in a test that also names its module.
+- *Built in part*: a module lists the capability in its `pub const PARTIAL` (`crates/fork-gfx/src/builtin/<module>.rs`),
+  whatever its tests. It is not done; the coverage catalogue says `partial` for it from the same list, so the bar and the
+  catalogue agree. Taking an id out of `PARTIAL` is what makes it done.
 - A new setting that implements a capability adds its row to `atlas.rs` in the same pull request.
 
 ## The checks on a pull request

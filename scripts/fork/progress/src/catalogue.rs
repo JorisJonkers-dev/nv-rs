@@ -355,6 +355,9 @@ pub fn evidence(p: &Progress, features: &str) -> String {
     for (id, _) in p.features.done.iter().chain(&p.features.declared) {
         row(format!("gfx.features.{}", segment(id)), "implemented");
     }
+    for (id, _) in &p.features.partial {
+        row(format!("gfx.features.{}", segment(id)), "partial");
+    }
     for id in &p.features.open {
         row(format!("gfx.features.{}", segment(id)), "missing");
     }

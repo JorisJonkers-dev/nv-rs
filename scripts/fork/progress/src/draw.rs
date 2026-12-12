@@ -161,11 +161,13 @@ fn extenders(s: &Value) -> Result<String, String> {
 fn features(s: &Value) -> Result<String, String> {
     let f = |k: &str| n(s, &["engine_features", k]);
     let (total, done, declared) = (f("capabilities")?, f("done")?, f("declared_untested")?);
+    let partial = f("partial")?;
     let row = Row {
         label: "Graphics plan capabilities (docs/fork/graphics-features.tsv)".into(),
         right: format!("{done} of {total} done"),
         segs: vec![
             seg(done, "done (setting and test)"),
+            seg(partial, "built in part"),
             seg(declared, "setting, no test"),
         ],
         total,
@@ -174,7 +176,7 @@ fn features(s: &Value) -> Result<String, String> {
     Ok(svg::panel(
         "GRAPHICS PLAN",
         &format!(
-            "Graphics plan: {done} of {total} graphics plan capabilities done, {declared} more declared by a setting without a test"
+            "Graphics plan: {done} of {total} graphics plan capabilities done, {partial} built in part, {declared} more declared by a setting without a test"
         ),
         &[row],
     ))
