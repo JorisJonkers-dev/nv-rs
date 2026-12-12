@@ -188,9 +188,8 @@ jobs:
             --out release-files/release-manifest.json
           "${tool[@]}" validate --schema .fork/schemas/nv-rs-capabilities.v1.json release-files/capabilities.json
           "${tool[@]}" validate --schema .fork/schemas/nv-rs-release-manifest.v1.json release-files/release-manifest.json
-          # The checked-in copy is the tables' too: a release from a tree where they disagree is refused.
-          # A tag's tables can differ from the checked-in file of this ref; the file is generated from the tag's own.
-          if [ -z "${RELEASE_TAG}" ]; then "${tool[@]}" capabilities --check .fork/capabilities.json; fi
+          # The checked-in copy (.fork/capabilities.json) is not compared: the progress bot rewrites it on fork after
+          # every merge, so it can be one merge behind; the release carries the file generated here from this tree.
           # The schemas are published next to the binaries so nvmod can vendor them.
           cp .fork/schemas/*.json release-files/
           cat release-files/release-manifest.json

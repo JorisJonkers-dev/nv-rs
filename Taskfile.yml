@@ -48,7 +48,7 @@ tasks:
       - python3 -I scripts/fork/components.py matrix --event push | jq -r '.include[].name'
 
   capabilities:
-    desc: Rewrite .fork/capabilities.json from the command tables (run it after a sync or a change to a command table; the release-files test fails until you do)
+    desc: Write .fork/capabilities.json from the command tables to look at it. Do not commit it - the progress bot writes it on fork after every merge and a pull request that carries it fails (git checkout origin/fork -- .fork/capabilities.json)
     cmd: cargo run --locked --quiet --manifest-path scripts/fork/release-files/Cargo.toml -- capabilities --out .fork/capabilities.json
 
   component-census:
@@ -63,9 +63,12 @@ tasks:
       - mkdir -p target/catalogue
       - cargo run --locked --quiet --release --manifest-path scripts/ledger/Cargo.toml -- --tsv target/catalogue/ledger.tsv >/dev/null
       - git checkout -- docs/LEDGER.md
+      # The catalogue reads this change's own capabilities; the checked-in file is fork's and is put back at the end.
+      - cargo run --locked --quiet --manifest-path scripts/fork/release-files/Cargo.toml -- capabilities --out .fork/capabilities.json
       - cargo run --locked --quiet --release --manifest-path scripts/fork/progress/Cargo.toml -- fetch --sources target/catalogue/pins
       - cargo run --locked --quiet --release --manifest-path scripts/fork/progress/Cargo.toml -- catalogue --sources target/catalogue/pins --ledger target/catalogue/ledger.tsv --evidence target/catalogue/evidence.tsv
       - tally check --catalogue .fork/catalogue
+      - git checkout -- .fork/capabilities.json
 
   secrets:
     desc: Scan every commit for secrets

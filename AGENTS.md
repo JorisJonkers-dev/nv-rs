@@ -80,6 +80,25 @@ layer on 2026-11-03 (ADR-0011; `docs/history/README.md`).
   use a cheaper capable model and keep one owner for each edited file.
 - Explain outcomes and uncertainties in plain English.
 
+## Where new entries go
+
+Lists and generated files every lane used to edit made each merge a conflict for the next pull request. A new entry
+is a file of its own, and generated files are written on `fork` by the bot:
+
+- A new fork-only path: one line in a new file `.fork/overlay-paths.d/<topic>` (never a line in `.fork/overlay-paths`,
+  which is frozen; preflight refuses it). A changed upstream file: a new file `.fork/allowed-divergence.d/<change>` and
+  its record `docs/fork/divergence.d/<area>.md`. Catalogue test tags: a TSV in `.fork/catalogue/covers.d/`.
+- A new test file in `crates/engine/tests`: no line in `.fork/components.toml`. The job with `unlisted_tests` runs it;
+  name it in another job only to move it. A new crate still needs its component there.
+- Never commit these, the progress bot writes them on `fork` after each merge and a pull request that carries one fails:
+  `.fork/capabilities.json`, `scripts/fork/tests/fixtures/workspace-graph.json`, `docs/fork/COMPONENT-CENSUS.md`,
+  `docs/fork/EXTENDER-MOVE-INVENTORY.md`, `docs/fork/coverage/`, `docs/media/fork-progress*`, `docs/LEDGER.md`. Undo with
+  `git checkout origin/fork -- <file>`. `task catalogue` and preflight count with the change's own capabilities and
+  put the file back.
+- README, `docs/STATUS.md` and `docs/FIXES.md` count lines: the lead's, once per batch (above).
+- A branch started before this layout: `python3 -I scripts/fork/move_entries.py <topic>` after merging `origin/fork`
+  moves its overlay lines to a file of their own and puts the bot's files back.
+
 ## Machine and checking
 
 Project: current checkout. Windows is the maintainer's tested platform; Linux is played by volunteers, macOS builds the play build and runs part of the crates' tests (nightly and on labelled pull requests; not yet a failing check).

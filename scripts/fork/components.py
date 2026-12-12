@@ -250,13 +250,53 @@ class Model:
             return set()
         return {a for a, b in self.AGGREGATE.findall(text) if a == b}
 
+    def named_tests(self, c, crate):
+        """The test files of `crate` that the jobs of component `c` name: by `--test`, as a module of an aggregate, or as an
+        optional test."""
+        named = set()
+        for job in c.get("job", []):
+            for run in job.get("args", []):
+                if crate in self.flags(run, "-p"):
+                    for t in self.flags(run, "--test"):
+                        named.add(t)
+                        named.update(self.aggregated(crate, t))
+            named.update(o.partition("/")[2] for o in job.get("optional_tests", []) if o.partition("/")[0] == crate)
+        return named
+
+    def unlisted_tests(self, job):
+        """{crate: [test, ...]} for a job with `unlisted_tests = ["crate"]`: the test files of that crate that no job of
+        the component names. That job runs them, so a new test file needs no line in the map: two pull requests that each
+        add one do not both edit .fork/components.toml, and a file upstream adds is run by the replay that brings it. A
+        file moves to another job by being named there."""
+        crates = (job or {}).get("unlisted_tests", [])
+        if not crates:
+            return {}
+        c = next((c for c in self.comps.values() if any(j is job for j in c.get("job", []))), None)
+        if c is None:
+            return {}
+        out = {}
+        for crate in crates:
+            rest = self.tests_of(crate) - self.named_tests(c, crate)
+            # An aggregate nobody names is run whole, so its modules are not run a second time.
+            inside = set().union(*(self.aggregated(crate, t) for t in rest)) if rest else set()
+            out[crate] = sorted(rest - inside)
+        return out
+
     def check_jobs(self, name, c):
         """A component split into jobs must name every crate and every integration-test file of the crates it splits."""
         jobs = c.get("job", [])
         if not jobs:
             return
-        named, crates, optional, via = {}, set(), {}, {}
+        named, crates, optional, via, catch = {}, set(), {}, {}, {}
         for job in jobs:
+            for crate in job.get("unlisted_tests", []):
+                if crate in catch:
+                    self.errors.append(f"{name}: two jobs take the unlisted tests of {crate} ({catch[crate]!r}, {job.get('name')!r})")
+                catch[crate] = job.get("name")
+                if not any(crate in self.flags(r, "-p") and self.flags(r, "--test") for r in job.get("args", [])):
+                    self.errors.append(f"{name}: job {job.get('name')!r} takes the unlisted tests of {crate}, so one of its commands must be `-p {crate} --test ...`")
+                if int(job.get("shards", 1)) > 1:
+                    self.errors.append(f"{name}: job {job.get('name')!r} has shards, so it cannot take unlisted tests")
             for o in job.get("optional_tests", []):
                 crate, _, t = o.partition("/")
                 optional.setdefault(crate, set()).add(t)
@@ -288,7 +328,12 @@ class Model:
             if not tests:
                 continue  # a crate run whole (`-p host`) needs no list
             have = self.tests_of(crate)
-            for t in sorted(have - tests - optional.get(crate, set())):
+            rest = sorted(have - tests - optional.get(crate, set()))
+            if crate in catch:
+                if rest:
+                    self.warnings.append(f"{name}: {len(rest)} test file(s) of {crate} named in no job run in {catch[crate]!r} (unlisted_tests): {', '.join(rest)}")
+                continue
+            for t in rest:
                 self.errors.append(f"{name}: {crate}/tests/{t}.rs is in no job (add it to a job of {name})")
             for t in sorted(tests - have):
                 self.errors.append(f"{name}: a job names --test {t}, but {crate}/tests/{t}.rs does not exist")
@@ -403,6 +448,7 @@ class Model:
                 crate, _, t = o.partition("/")
                 if crate in self.flags(run, "-p"):
                     out.add((crate, t))
+        out.update((crate, t) for crate, tests in self.unlisted_tests(job).items() for t in tests)
         return out
 
     def split_tests(self, files):
@@ -552,6 +598,11 @@ class Model:
             crate, _, t = o.partition("/")
             if crate in crates and self.flags(run, "--test") and t in self.tests_of(crate):
                 out += f" --test {t}"
+        # The unlisted tests of a crate go on the job's first command that runs that crate with a test list.
+        for crate, tests in self.unlisted_tests(job).items():
+            first = next((r for r in job["args"] if crate in self.flags(r, "-p") and self.flags(r, "--test")), None)
+            if run == first:
+                out += "".join(f" --test {t}" for t in tests)
         return out
 
     def test_command(self, run):

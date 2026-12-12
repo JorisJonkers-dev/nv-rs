@@ -54,11 +54,24 @@ def model(cfg_components, meta, rules=(), root="/nonexistent", **kw):
     return m
 
 
+def real_graph(cache=[]):  # noqa: B006 (a cache on purpose)
+    """The workspace graph the tests of the real map read: made from this checkout with `cargo metadata` when cargo is
+    there (so a pull request that adds a crate tests its own graph and carries no regenerated file), else the stored one,
+    which the progress bot rewrites on fork after every merge (fork-progress.yml)."""
+    if not cache:
+        try:
+            out = subprocess.run(["cargo", "metadata", "--format-version", "1", "--no-deps", "--locked"], cwd=REPO,
+                                 capture_output=True, text=True, timeout=300, check=True).stdout
+            cache.append(json.dumps(components.reduce_metadata(json.loads(out))))
+        except (OSError, subprocess.SubprocessError, ValueError):
+            cache.append(FIXTURE.read_text(encoding="utf-8"))
+    return json.loads(cache[0])
+
+
 def real_model(**kw):
     with open(REPO / ".fork" / "components.toml", "rb") as fh:
         cfg = components.tomllib.load(fh)
-    with open(FIXTURE, encoding="utf-8") as fh:
-        meta = json.load(fh)
+    meta = real_graph()
     m = components.Model(cfg, meta, root=str(REPO), overlay=components.read_lists(REPO / ".fork" / "overlay-paths"),
                          linux_ok=kw.get("linux_ok", components.read_list(REPO / ".fork" / "linux-ok.txt")))
     m.check()
@@ -171,6 +184,34 @@ class Jobs(unittest.TestCase):
         m = model([comp("c", ["big", "small"], job=jobs)], self.meta, root=str(self.tmp))
         self.assertEqual(m.errors, [])
         self.assertIn("-p big --test one --test two --test dir --test later", m.entries("c")[0]["script"])
+
+    def test_a_job_that_takes_unlisted_tests_runs_every_file_no_job_names(self):
+        # A new test file needs no line in the map: the job that takes the crate's unlisted tests runs it.
+        jobs = [{"name": "named", "args": ["-p big --test one"]},
+                {"name": "rest", "args": ["-p small", "-p big --test dir"], "unlisted_tests": ["big"]}]
+        m = model([comp("c", ["big", "small"], job=jobs)], self.meta, root=str(self.tmp))
+        self.assertEqual(m.errors, [])
+        self.assertTrue(any("two" in w and "unlisted_tests" in w for w in m.warnings), m.warnings)
+        scripts = {e["name"].split(" / ")[1].split(" (")[0]: e["script"] for e in m.entries("c")}
+        self.assertNotIn("two", scripts["named"])
+        self.assertIn("-p big --test dir --test two", scripts["rest"])
+        self.assertIn(("big", "two"), m.job_tests(m.comps["c"], m.comps["c"]["job"][1]))
+        (self.tmp / "crates" / "big" / "tests" / "added.rs").write_text("")
+        m = model([comp("c", ["big", "small"], job=jobs)], self.meta, root=str(self.tmp))
+        self.assertEqual(m.errors, [])
+        self.assertIn("-p big --test dir --test added --test two", m.entries("c")[1]["script"])
+        # Named in a job, a file leaves the rest; two takers, or a taker without a test list of the crate, fail.
+        jobs[0]["args"] = ["-p big --test one --test two --test added"]
+        m = model([comp("c", ["big", "small"], job=jobs)], self.meta, root=str(self.tmp))
+        self.assertEqual((m.errors, [w for w in m.warnings if "unlisted" in w]), ([], []))
+        self.assertNotIn("--test two", m.entries("c")[1]["script"])
+        self.assertNotIn("--test added", m.entries("c")[1]["script"])
+        both = [dict(jobs[0], unlisted_tests=["big"]), jobs[1]]
+        m = model([comp("c", ["big", "small"], job=both)], self.meta, root=str(self.tmp))
+        self.assertTrue(any("two jobs take the unlisted tests of big" in e for e in m.errors), m.errors)
+        bare = [{"name": "j", "args": ["-p big --test one --test two --test dir --test added", "-p small"], "unlisted_tests": ["small"]}]
+        m = model([comp("c", ["big", "small"], job=bare)], self.meta, root=str(self.tmp))
+        self.assertTrue(any("must be `-p small --test" in e for e in m.errors), m.errors)
 
     def test_a_crate_in_no_job_fails(self):
         m = self.split(["-p big --test one --test two --test dir"])
@@ -527,7 +568,7 @@ class RealMap(unittest.TestCase):
         self.assertTrue(any("two aggregates" in e for e in m.errors), m.errors)
 
     def test_a_new_upstream_crate_fails_the_check(self):
-        meta = json.loads(FIXTURE.read_text())
+        meta = real_graph()
         meta["packages"].append({"name": "brand-new", "manifest_path": "/ws/crates/brand-new/Cargo.toml", "features": [], "dependencies": []})
         with open(REPO / ".fork" / "components.toml", "rb") as fh:
             cfg = components.tomllib.load(fh)
@@ -536,7 +577,7 @@ class RealMap(unittest.TestCase):
         self.assertTrue(any("brand-new belongs to no component" in e for e in m.errors), m.errors)
 
     def test_a_new_fallout_crate_is_assigned_by_rule_with_a_warning(self):
-        meta = json.loads(FIXTURE.read_text())
+        meta = real_graph()
         meta["packages"].append({"name": "engine-fallout-newarea", "manifest_path": "/ws/crates/engine-fallout-newarea/Cargo.toml",
                                  "features": [], "dependencies": [{"name": "engine-core", "kind": None, "features": []}]})
         with open(REPO / ".fork" / "components.toml", "rb") as fh:

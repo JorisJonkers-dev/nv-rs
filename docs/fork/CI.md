@@ -23,7 +23,7 @@ end of its output. It exits 1 when one fails. A failure here is a failure in CI,
 | `commits` | PR text: Conventional Commit title and commits (the commit-msg hook's rule) | always |
 | `attribution` | Hygiene: Agent Attribution Guard; PR text's title check (the shared workflows' scripts at the pinned commit) | always (needs the network once) |
 | `verify-sync` | Verify sync (`scripts/fork/verify-sync.sh`; fetches `origin/main` when missing) | always |
-| `components` | Build / Plan components (`components.py check` and `fixture`) | always |
+| `components` | Build / Plan components (`components.py check`) | always |
 | `fmt` | Build / Format (`rustfmt --check` on the changed files of the workspace's members; `cargo fmt --all -- --check` with `--all` or a formatter setting change) | a Rust file changed |
 | `data-gates`, `integrity`, `public-text`, `inventory` | Repository checks: `check_data_gates.py`, `private_integrity.py --check`, `public_text.py`, `extender_move_inventory.py --check` | always (kept when their inputs passed) |
 | `self-tests` | Repository checks: Script self-tests (the scripts' own self-tests, then the test files the change reaches: a changed test, the test of a changed script, a test naming a changed file; one process each, in parallel) | a change under `scripts/`, `.fork/`, `.github/` or a Cargo file |
@@ -34,7 +34,7 @@ end of its output. It exits 1 when one fails. A failure here is a failure in CI,
 | `deny` | Repository checks: Dependencies | a Cargo file or `deny.toml` changed |
 | `hygiene-test` | the `repo-checks` component (`nvinspect` `repo_hygiene`) | always (cargo; kept when its inputs passed) |
 | `census` | Repository checks: Component census | the census tool or its report changed (cargo) |
-| `capabilities` | `.fork/capabilities.json` is current (`task capabilities` rewrites it) | always (cargo) |
+| `capabilities` | the capabilities generator runs and its output is a file of the schema (the file itself is the bot's) | always (cargo) |
 | `layout` | Layout window test | a layout constant of `mem.rs` changed (cargo) |
 | `progress` | Progress counts: the counts and `catalogue --check` (tally too when installed) | the catalogue, ledger, engine map or progress tool changed (cargo; minutes) |
 
@@ -86,7 +86,7 @@ dispatch, collision); geometry, pathing and animation; runtime (crt, process, lo
 FaceGen, saves); the AI processes and the forms; the interface binary in two shards; typed Havok with the engine
 crate's own tests (its lib tests and `par_render` and the rest); and one Windows aggregator (`host`, `play-patch`,
 `nv-viewer`, the doctests, and the engine tests that stay on Windows). `components.py check` fails when a file
-in `crates/engine/tests` is in no job, so a new upstream test file cannot be lost. A file that upstream is about to add can be listed first under the job's `optional_tests` (`"engine/name"`): it is run once the file exists and ignored until then, which lets the map be fixed on `fork` before the replay that brings the file.
+in `crates/engine/tests` is in no job, so a new upstream test file cannot be lost; one job per crate may say `unlisted_tests = ["engine"]` (the Havok job does), and then every file no job names runs there, so a pull request that adds a test file adds no line to the map (`check` lists them as a warning; name a file in another job to move it). A file that upstream is about to add can be listed first under the job's `optional_tests` (`"engine/name"`): it is run once the file exists and ignored until then, which lets the map be fixed on `fork` before the replay that brings the file.
 
 The three `fallout-*` components have the same large test closure (18 crates) because every fallout crate
 dev-depends on every other (upstream's "Phase A"). That is a property of upstream's crates, not of the map; when upstream
@@ -264,20 +264,24 @@ They are where a unit test would let the map skip a Diff job.
 
 ## Generated reports
 
-Three kinds of committed files are generated, not edited by hand, and pull requests do not carry them:
+Five kinds of committed files are generated, not edited by hand, and pull requests do not carry them:
 
 - the coverage catalogue reports under `docs/fork/coverage/`, rendered from the test results of the nightly run;
 - the component census (`docs/fork/COMPONENT-CENSUS.md`, written by `research/component-census`), which counts field
   accesses in every file of `crates/`;
 - the extender move inventory (`docs/fork/EXTENDER-MOVE-INVENTORY.md`, written by
-  `scripts/fork/extender_move_inventory.py`), which names a source line in every built-in extender crate.
+  `scripts/fork/extender_move_inventory.py`), which names a source line in every built-in extender crate;
+- the capabilities file (`.fork/capabilities.json`, written by `scripts/fork/release-files` from the extenders' command
+  tables): every pull request that adds a command rewrote the same count lines, so two open ones conflicted;
+- the stored workspace graph of the scripts' tests (`scripts/fork/tests/fixtures/workspace-graph.json`), which two
+  pull requests that each add a crate or a dependency both rewrote.
 
 The census and the inventory read all of `crates/`, so a committed copy goes stale as soon as another pull request
 merges: a pull request's CI checks the merge with the current `fork`, and a report that matched the branch no longer
 matches that merge (#965, #1309). So:
 
-- **After every push to `fork`,** the progress bot (`fork-progress.yml`, job `count`) regenerates the census and the
-  inventory with the progress pictures and the ledger, and job `commit` commits whichever changed as
+- **After every push to `fork`,** the progress bot (`fork-progress.yml`, job `count`) regenerates the census, the
+  inventory, the capabilities file and the stored graph with the progress pictures and the ledger, and job `commit` commits whichever changed as
   raul-progress-bot with `chore(progress): update the progress pictures, the function ledger and the generated
   reports [skip ci]`.
 - **In the nightly run,** "Catalogue results" renders the coverage reports in a clean worktree of the tested commit;
@@ -288,7 +292,8 @@ matches that merge (#965, #1309). So:
   `research/component-census/` it also runs the tool, into a scratch file. The inventory step runs
   `extender_move_inventory.py --rules`: the pinned opcode bases and co-save ids, and no direct access to a moved
   field. Neither compares a committed report. The step "Generated reports are not carried" fails a pull request whose
-  own changes (from where it left `fork` to its head) touch the census or the inventory, and "Progress counts" fails
+  own changes (from where it left `fork` to its head) touch the census, the inventory, the capabilities file or the
+  stored graph, and "Progress counts" fails
   one that touches `docs/fork/coverage/`. The fix: `git checkout origin/fork -- <file>`. Preflight runs the same
   checks.
 
@@ -353,10 +358,11 @@ part of the pipeline.
 | the census tool and its generated report | `research/component-census/`, `docs/fork/COMPONENT-CENSUS.md` |
 | tests of all of the above (`task scripts`) | `scripts/fork/tests/` (a stored graph of the workspace: `fixtures/workspace-graph.json`) |
 
-Refresh the stored graph after upstream changes the workspace: `python3 -I scripts/fork/components.py fixture --write` (the live
-`cargo metadata --no-deps`, reduced as the fixture's `_note` says: workspace dependencies keep `kind` and `features`, external ones
-only name and kind). The Plan job runs `components.py fixture`, which fails when the stored graph differs from the workspace, and
-its own check uses the live metadata, so a stale fixture cannot hide a new crate there.
+The stored graph is the live `cargo metadata --no-deps`, reduced as the fixture's `_note` says (workspace dependencies keep
+`kind` and `features`, external ones only name and kind). The progress bot rewrites it on `fork` after every merge
+(`components.py fixture --write` in `fork-progress.yml`) and a pull request does not carry it. The tests of the real map read
+the checkout's own graph when cargo is there and the stored one only without cargo, and the Plan job's check uses the live
+metadata, so a stale file cannot hide a new crate.
 
 ## What upstream could change (not done here: upstream's files)
 
