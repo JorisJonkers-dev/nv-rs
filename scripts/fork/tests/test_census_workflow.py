@@ -79,6 +79,10 @@ class CensusWorkflowTests(unittest.TestCase):
                          {"census": "false",
                           "carried": "docs/fork/COMPONENT-CENSUS.md docs/fork/EXTENDER-MOVE-INVENTORY.md"})
         self.assertEqual(self.selected([]), {"census": "false", "carried": ""})
+        # The capabilities file and the stored workspace graph are the bot's too (fork-progress.yml).
+        self.assertEqual(self.selected([".fork/capabilities.json", "scripts/fork/tests/fixtures/workspace-graph.json",
+                                        ".fork/components.toml"])["carried"],
+                         ".fork/capabilities.json scripts/fork/tests/fixtures/workspace-graph.json")
 
     def test_the_inventory_step_checks_the_rules_not_the_file(self):
         self.assertIn("extender_move_inventory.py --rules", step("Extender move inventory"))

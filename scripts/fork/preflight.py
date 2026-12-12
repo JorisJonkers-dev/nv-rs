@@ -54,7 +54,8 @@ SCRIPT_PATHS = re.compile(
 CENSUS_PATHS = re.compile(r"^research/component-census/")
 # Generated on fork after the merge (the coverage reports by "Catalogue reports", the two reports that read all of
 # crates/ by fork-progress.yml): a pull request that carries one fails, because it goes stale as other merges land.
-GENERATED_REPORTS = ("docs/fork/coverage/", "docs/fork/COMPONENT-CENSUS.md", "docs/fork/EXTENDER-MOVE-INVENTORY.md")
+GENERATED_REPORTS = ("docs/fork/coverage/", "docs/fork/COMPONENT-CENSUS.md", "docs/fork/EXTENDER-MOVE-INVENTORY.md",
+                     "scripts/fork/tests/fixtures/workspace-graph.json", ".fork/capabilities.json")
 # Lists every lane used to append to, now frozen: a new entry is a new file of the folder beside the list (the reader
 # takes both), so two pull requests that each add an entry do not conflict. Removing a line is fine.
 FROZEN_LISTS = {".fork/overlay-paths": ".fork/overlay-paths.d/<topic>",
@@ -223,7 +224,6 @@ def check_components(ctx: Context) -> Result:
     return steps(
         ctx,
         [python(), "-I", "scripts/fork/components.py", "check"],
-        [python(), "-I", "scripts/fork/components.py", "fixture"],
     )
 
 
@@ -405,10 +405,14 @@ def check_census(ctx: Context) -> Result:
 
 
 def check_capabilities(ctx: Context) -> Result:
+    """The generator runs and its output is a file of the schema. The checked-in file is not compared: the progress bot
+    rewrites it on fork after every merge, and a pull request that carries it fails (check coverage-reports)."""
+    tool_ = ["cargo", "run", "--locked", "--quiet", "--manifest-path", "scripts/fork/release-files/Cargo.toml", "--"]
+    out = str(ctx.tmp / "capabilities.json")
     return steps(
         ctx,
-        ["cargo", "run", "--locked", "--quiet", "--manifest-path", "scripts/fork/release-files/Cargo.toml", "--",
-         "capabilities", "--check", ".fork/capabilities.json"],
+        tool_ + ["capabilities", "--out", out],
+        tool_ + ["validate", "--schema", ".fork/schemas/nv-rs-capabilities.v1.json", out],
     )
 
 
@@ -453,21 +457,29 @@ def check_progress(ctx: Context) -> Result:
     if rc == 0:
         (ctx.tmp / "baseline.json").write_text(text, encoding="utf-8")
         baseline = ["--baseline", str(ctx.tmp / "baseline.json")]
-    r = steps(
-        ctx,
-        ["cargo", "test", "--locked", "--quiet", "--release", "--manifest-path", "scripts/fork/progress/Cargo.toml"],
-        progress + ["fetch", "--sources", str(pins)],
-        progress + ["check", "--sources", str(pins), "--ledger", str(ledger), *baseline, "--allow-drop"],
-        progress + ["catalogue", "--check", "--sources", str(pins), "--ledger", str(ledger),
-                    "--evidence", str(ctx.tmp / "evidence.tsv")],
-    )
-    if r.status != "PASS" or not tool("tally"):
-        if r.status == "PASS":
-            r.detail = "tally not installed: its catalogue check is left to CI"
-        return r
-    t = steps(ctx, ["tally", "check", "--catalogue", ".fork/catalogue", "--base", ctx.base])
-    t.output = r.output + t.output
-    return t
+
+    def counted() -> Result:
+        # The checked-in capabilities file is fork's (the bot writes it after each merge): the counts and the catalogue
+        # read this change's own, written here from its command tables and put back afterwards.
+        r = steps(
+            ctx,
+            ["cargo", "run", "--locked", "--quiet", "--manifest-path", "scripts/fork/release-files/Cargo.toml", "--",
+             "capabilities", "--out", ".fork/capabilities.json"],
+            ["cargo", "test", "--locked", "--quiet", "--release", "--manifest-path", "scripts/fork/progress/Cargo.toml"],
+            progress + ["fetch", "--sources", str(pins)],
+            progress + ["check", "--sources", str(pins), "--ledger", str(ledger), *baseline, "--allow-drop"],
+            progress + ["catalogue", "--check", "--sources", str(pins), "--ledger", str(ledger),
+                        "--evidence", str(ctx.tmp / "evidence.tsv")],
+        )
+        if r.status != "PASS" or not tool("tally"):
+            if r.status == "PASS":
+                r.detail = "tally not installed: its catalogue check is left to CI"
+            return r
+        t = steps(ctx, ["tally", "check", "--catalogue", ".fork/catalogue", "--base", ctx.base])
+        t.output = r.output + t.output
+        return t
+
+    return with_file_restored(ctx.root / ".fork/capabilities.json", counted)
 
 
 CHECKS = [
@@ -479,7 +491,7 @@ CHECKS = [
           "list the upstream file in .fork/allowed-divergence.d/ or a fork path in .fork/overlay-paths "
           "(docs/fork/DIVERGENCE.md)"),
     Check("components", "Build / Plan components", check_components,
-          "python3 -I scripts/fork/components.py fixture --write   (and .fork/components.toml for a new crate or test)"),
+          "name the new crate in a component of .fork/components.toml (the error says which); a new test file needs no line"),
     Check("fmt", "Build / Format", check_fmt, "cargo fmt --all"),
     Check("agents-md", "Hygiene: AGENTS.md Lint (report mode in CI)", check_agents_md,
           "fix the dead path or symbol it names in AGENTS.md", inputs=["AGENTS.md"]),
@@ -501,7 +513,8 @@ CHECKS = [
           "python3 -I -m unittest discover -s scripts/fork/tests -v   (read the failing test)"),
     Check("coverage-reports", "Repository checks, Progress counts: generated reports", check_generated_reports,
           "git restore --source origin/fork -- docs/fork/coverage docs/fork/COMPONENT-CENSUS.md "
-          "docs/fork/EXTENDER-MOVE-INVENTORY.md   (then commit)"),
+          "docs/fork/EXTENDER-MOVE-INVENTORY.md scripts/fork/tests/fixtures/workspace-graph.json .fork/capabilities.json"
+          "   (then commit)"),
     Check("frozen-lists", "no CI check: new entries go to the .d folders", check_frozen_lists,
           "move the new line into a file of its own: .fork/overlay-paths.d/<topic> or .fork/allowed-divergence.d/<change>"),
     Check("workflows", "Repository checks: Workflows (task lint:actions)", check_workflow_lint, "task lint:actions"),
@@ -513,7 +526,8 @@ CHECKS = [
           untracked=True),
     Check("census", "Repository checks: Component census", check_census,
           "cargo test --manifest-path research/component-census/Cargo.toml   (the tool's own error)", cargo=True),
-    Check("capabilities", "release-files: .fork/capabilities.json", check_capabilities, "task capabilities",
+    Check("capabilities", "release-files: the capabilities generator", check_capabilities,
+          "read the generator's error (scripts/fork/release-files); the file itself is written on fork by the bot",
           cargo=True),
     Check("layout", "Layout window test", check_layout,
           "cargo test -p engine-core --lib -- mem::heap::tests::   (scripts/fork/layout_gate.py)", cargo=True),

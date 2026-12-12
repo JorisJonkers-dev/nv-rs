@@ -72,8 +72,8 @@ jobs:
           if [ "$EVENT" = merge_group ]; then EVENT=pull_request; fi
           # Fails when a workspace crate belongs to no component, a requires list is wrong or a test file is in no job.
           python3 -I scripts/fork/components.py check
-          # Fails when the stored workspace graph of the scripts' tests differs from the workspace.
-          python3 -I scripts/fork/components.py fixture
+          # The stored workspace graph of the scripts' tests is not compared here: the progress bot rewrites it on fork
+          # after every merge (fork-progress.yml), and the tests read the checkout's own graph when cargo is there.
           # A pull request and a push to fork run what the change reaches; the schedule, a manual run and a push with no
           # usable base (a new branch, a force push) run every component.
           if [ -n "$BASE" ] && ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then BASE=""; fi

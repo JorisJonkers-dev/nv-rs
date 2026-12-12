@@ -49,12 +49,16 @@ nv-rs today.
 
 ## Keeping them true
 
-- `.fork/capabilities.json` is checked in. The `release-files` component runs the tool's tests on every pull
-  request that builds: they validate both generated files against the schemas, and fail when the checked-in file
-  differs from what the tables generate. After a sync, or any change to a command table, run `task capabilities`
-  and commit the result (a sync pull request that moves the tables fails this check until it does).
-- The release build (`fork-release-build.yml`, job `release-files`) generates both files, validates them against the
-  schemas, refuses a tree whose checked-in capabilities file is out of date, and adds them and the schemas to the
+- `.fork/capabilities.json` is checked in, and written on `fork` by the progress bot after every merge
+  (`fork-progress.yml`: `release-files capabilities --out`, validated against its schema, committed with the progress
+  pictures). A pull request does not carry it: every command pull request rewrote the same count lines, so two open ones
+  conflicted. A pull request that changes it fails ("Generated reports are not carried"; `git checkout origin/fork --
+  .fork/capabilities.json`). The `release-files` component runs the tool's tests on every pull request that builds: they
+  validate both generated files against the schemas and read the checked-in file as a file of its schema; its content is
+  not compared. "Progress counts" and `task catalogue` write the change's own capabilities into the checkout before
+  they count (and put fork's file back), so the counts and the catalogue see the commands a pull request adds.
+- The release build (`fork-release-build.yml`, job `release-files`) generates both files from the tree it builds,
+  validates them against the schemas, and adds them and the schemas to the
   Linux and Windows artefacts. Those artefacts' `SHA256SUMS` list them, and the build attestation covers them.
 - The Windows package (`fork-package-windows.yml`, docs/fork/WINDOWS.md) publishes these same files next to its ZIP and installer
   and inside the ZIP; the manifest itself does not change for it.

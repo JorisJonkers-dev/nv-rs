@@ -121,7 +121,8 @@ jobs:
           # crates/ are generated on fork after the merge (fork-progress.yml): a pull request that carries one fails.
           census = [f for f in own if f.startswith("research/component-census/")]
           print("census=" + ("true" if census else "false"))
-          generated = ("docs/fork/COMPONENT-CENSUS.md", "docs/fork/EXTENDER-MOVE-INVENTORY.md")
+          generated = ("docs/fork/COMPONENT-CENSUS.md", "docs/fork/EXTENDER-MOVE-INVENTORY.md",
+                       ".fork/capabilities.json", "scripts/fork/tests/fixtures/workspace-graph.json")
           print("carried=" + " ".join(f for f in own if f in generated))
           ' >>"$GITHUB_OUTPUT"
       # The macOS job runs only when asked for (nv-rs#1242, the rule of components.py other_platforms): the nightly run, a
@@ -439,6 +440,9 @@ jobs:
           cargo test --locked --quiet --release --manifest-path scripts/fork/progress/Cargo.toml
           cargo run --locked --quiet --release --manifest-path scripts/ledger/Cargo.toml -- --tsv "$RUNNER_TEMP/ledger.tsv" >/dev/null
           git checkout -- docs/LEDGER.md
+          # The capabilities file is generated on fork after the merge (fork-progress.yml), so the checkout's copy is the
+          # one of fork: the counts and the catalogue below read this change's own, written here from its command tables.
+          cargo run --locked --quiet --manifest-path scripts/fork/release-files/Cargo.toml -- capabilities --out .fork/capabilities.json
           tool=(cargo run --locked --quiet --release --manifest-path scripts/fork/progress/Cargo.toml --)
           "${tool[@]}" fetch --sources "$RUNNER_TEMP/pins"
           baseline=()
@@ -673,6 +677,8 @@ jobs:
         docs/LEDGER.md
         docs/fork/COMPONENT-CENSUS.md
         docs/fork/EXTENDER-MOVE-INVENTORY.md
+        .fork/capabilities.json
+        scripts/fork/tests/fixtures/workspace-graph.json
     steps:
       - name: No App to push with
         if: ${{ env.HAS_APP != 'true' }}
