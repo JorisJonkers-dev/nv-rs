@@ -92,11 +92,11 @@ is a file of its own, and generated files are written on `fork` by the bot:
   name it in another job only to move it. A new crate still needs its component there.
 - Never commit these, the progress bot writes them on `fork` after each merge and a pull request that carries one fails:
   `.fork/capabilities.json`, `scripts/fork/tests/fixtures/workspace-graph.json`, `docs/fork/COMPONENT-CENSUS.md`,
-  `docs/fork/EXTENDER-MOVE-INVENTORY.md`, `docs/fork/coverage/`, `docs/media/fork-progress*`, `docs/LEDGER.md`. Undo with
-  `git checkout origin/fork -- <file>`. `task catalogue` and preflight count with the change's own capabilities and
+  `docs/fork/EXTENDER-MOVE-INVENTORY.md`, `docs/fork/coverage/`, `docs/media/fork-progress*`, `docs/LEDGER.md`. Undo by
+  checking the file out from the fork branch. `task catalogue` and preflight count with the change's own capabilities and
   put the file back.
 - README, `docs/STATUS.md` and `docs/FIXES.md` count lines: the lead's, once per batch (above).
-- A branch started before this layout: `python3 -I scripts/fork/move_entries.py <topic>` after merging `origin/fork`
+- A branch started before this layout: `python3 -I scripts/fork/move_entries.py <topic>` after merging the fork branch
   moves its overlay lines to a file of their own and puts the bot's files back.
 
 ## Machine and checking
