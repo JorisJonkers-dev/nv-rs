@@ -385,10 +385,7 @@ pub fn install() {
             "archive read-ahead: on, {look} queued reads looked at a frame, {} pool workers",
             pool.workers()
         ));
-        Some((
-            ReadAhead::new(pool, |game| crate::host_paths::host_path(game)),
-            look,
-        ))
+        Some((ReadAhead::new(pool, crate::host_paths::host_path), look))
     });
 }
 
