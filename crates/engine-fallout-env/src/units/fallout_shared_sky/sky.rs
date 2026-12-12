@@ -1521,7 +1521,8 @@ pub fn fn_0063bc60(e: &mut Engine, this: Ptr, layer: i32, time_of_day: i32) -> u
 /// the default `[010317c4]` for both distances and power 1.0. Unless
 /// `0063c460` is set the far distance is then pulled to the camera's far
 /// plane (virtual slot `0x100` of the camera, `fFogSetting`) and the near
-/// distance rescaled with it.
+/// distance rescaled with it. Port-added: last, both distances take the fork's fog scale
+/// ([`fog_distance`], `world.fog`); not in the water branch.
 pub fn fn_0063bce0(e: &mut Engine, this: Ptr<Sky>) {
     let water = fn_0063c470(e);
     if e.call(FLAG_UNDERWATER_A, &[]).bool() || e.call(FLAG_UNDERWATER_B, &[]).bool() {
@@ -1596,6 +1597,69 @@ pub fn fn_0063bce0(e: &mut Engine, this: Ptr<Sky>) {
         let result = e.call(MIN_FLOAT, &args![camera_far, pulled]).f32();
         e.set(this, Sky::fFogNear, result);
     }
+    scale_fog_distances(e, this);
+}
+
+/// How far off the fog lies (nv-rs#544, a fork setting: `world.fog`). `Sky::fn_0063bce0` works out the
+/// fog's near and far distances each frame from the weather (outdoors), the cell (indoors) or the default,
+/// then pulls the far distance to the camera's far plane; the scale multiplies both final distances, so the
+/// fog a surface gets at a distance `d` is the fog the game gives at `d / scale`. Water fog (the camera
+/// under water) is not scaled. 1 (the default) leaves the game's distances bit for bit.
+pub mod fog_distance {
+    // One value for the process in a build, one per thread under test (the tests run in parallel).
+    #[cfg(not(test))]
+    static SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
+    #[cfg(test)]
+    thread_local! {
+        static SCALE: std::cell::Cell<u32> = const { std::cell::Cell::new(0x3f80_0000) };
+    }
+
+    /// The lowest and highest scale taken.
+    pub const RANGE: (f32, f32) = (0.25, 8.0);
+
+    /// Sets the scale from the next frame on: clamped to [`RANGE`], 1 for anything not finite.
+    pub fn set(scale: f32) {
+        let scale = if scale.is_finite() {
+            scale.clamp(RANGE.0, RANGE.1)
+        } else {
+            1.0
+        };
+        #[cfg(not(test))]
+        SCALE.store(scale.to_bits(), std::sync::atomic::Ordering::Relaxed);
+        #[cfg(test)]
+        SCALE.with(|s| s.set(scale.to_bits()));
+    }
+
+    /// The scale now.
+    pub fn get() -> f32 {
+        #[cfg(not(test))]
+        let bits = SCALE.load(std::sync::atomic::Ordering::Relaxed);
+        #[cfg(test)]
+        let bits = SCALE.with(|s| s.get());
+        f32::from_bits(bits)
+    }
+
+    /// The near and far distances times `scale`: the same values at 1.
+    pub fn scaled(near: f32, far: f32, scale: f32) -> (f32, f32) {
+        if scale == 1.0 {
+            (near, far)
+        } else {
+            (near * scale, far * scale)
+        }
+    }
+}
+
+/// Port-added seam ([`fog_distance`]): the fog distances `fn_0063bce0` worked out (not the water's) times the
+/// setting's scale; at 1 nothing is written, so the code is the exe's.
+fn scale_fog_distances(e: &mut Engine, this: Ptr<Sky>) {
+    let scale = fog_distance::get();
+    if scale == 1.0 {
+        return;
+    }
+    let (near, far) =
+        fog_distance::scaled(e.get(this, Sky::fFogNear), e.get(this, Sky::fFogFar), scale);
+    e.set(this, Sky::fFogNear, near);
+    e.set(this, Sky::fFogFar, far);
 }
 
 /// The underwater branch of [`fn_0063bce0`]: the fog of the water volume at
@@ -5045,6 +5109,84 @@ mod tests {
         e.call(0x0063_bce0, &args![sky]);
         assert_eq!(e.get(sky, Sky::fFogNear), 300.0);
         assert_eq!(e.get(sky, Sky::fFogPower), 4.0);
+    }
+
+    #[test]
+    fn the_fog_scale_moves_the_fog_off_and_one_keeps_the_game_s() {
+        assert_eq!(fog_distance::scaled(100.0, 200.0, 1.0), (100.0, 200.0));
+        assert_eq!(fog_distance::scaled(100.0, 200.0, 2.5), (250.0, 500.0));
+        fog_distance::set(f32::NAN);
+        assert_eq!(fog_distance::get(), 1.0);
+        fog_distance::set(100.0);
+        assert_eq!(fog_distance::get(), 8.0);
+        fog_distance::set(0.0);
+        assert_eq!(fog_distance::get(), 0.25);
+
+        let mut e = fog_engine();
+        e.register(SKY_SUNRISE_END, |_, _| ret_float(10.0));
+        e.register(SKY_SUNSET_BEGIN, |_, _| ret_float(18.0));
+        e.set_global(SUNRISE_BEGIN_CACHE, 6.0f32);
+        e.set_global(SUNSET_END_CACHE, 22.0f32);
+        let weather = e.mem.alloc(0x400);
+        for (index, value) in [100.0f32, 200.0, 300.0, 400.0, 2.0, 4.0].iter().enumerate() {
+            e.mem.set_f32(weather + 0xf0 + 4 * index as u32, *value);
+        }
+        let sky = new_sky(&mut e);
+        e.set(sky, Sky::pCurrentWeather, Ptr::new(weather));
+        e.set(sky, Sky::eMode, 3);
+        e.set(sky, Sky::fCurrentGameHour, 12.0);
+        // Twice as far: both distances doubled, the power the weather's.
+        fog_distance::set(2.0);
+        e.call(0x0063_bce0, &args![sky]);
+        assert_eq!(e.get(sky, Sky::fFogNear), 200.0);
+        assert_eq!(e.get(sky, Sky::fFogFar), 400.0);
+        assert_eq!(e.get(sky, Sky::fFogPower), 2.0);
+        // Back at 1 the weather's own values, as the game has them.
+        fog_distance::set(1.0);
+        e.call(0x0063_bce0, &args![sky]);
+        assert_eq!(e.get(sky, Sky::fFogNear), 100.0);
+        assert_eq!(e.get(sky, Sky::fFogFar), 200.0);
+    }
+
+    #[test]
+    fn the_fog_scale_leaves_the_water_fog_and_scales_after_the_far_plane() {
+        // Under water: the water volume's distances, whatever the scale.
+        let mut e = fog_engine();
+        e.register(FLAG_UNDERWATER_B, |_, _| ret(1));
+        e.register(WATER_FOG_NEAR, |_, _| ret_float(10.0));
+        e.register(WATER_FOG_FAR, |_, _| ret_float(500.0));
+        e.register(CELL_WATER_HEIGHT, |_, _| ret_float(80.0));
+        e.register(WATER_COLOR_A, |_, _| ret(0));
+        e.register(WATER_COLOR_B, |_, _| ret(0));
+        e.set_global(0x011c_7a3c, 0x7000u32);
+        e.set_global(0x011c_7a5c, 100.0f32);
+        e.set_global(WATER_DEPTH_SCALE, 0.01f32);
+        e.set_global(0x0102_31e8, 1.0f64 / 255.0);
+        let sky = new_sky(&mut e);
+        e.set(sky, Sky::eMode, 1);
+        fog_distance::set(4.0);
+        e.call(0x0063_bce0, &args![sky]);
+        assert_eq!(e.get(sky, Sky::fFogNear), 10.0);
+        assert_eq!(e.get(sky, Sky::fFogFar), 500.0);
+
+        // No weather, no interior, the camera's far plane taken: the default distances pulled to the far
+        // plane, then scaled.
+        let mut e = fog_engine();
+        e.set_global(DEFAULT_FOG_DISTANCE, 1000.0f32);
+        e.set_global(0x0119_f188, 0u8);
+        // The camera's far plane (virtual slot 0x100) at 1200; fFogSetting 0.
+        e.register(SLOT_BASE + 0x100, |_, _| ret_float(1200.0));
+        e.set_global(FOG_SETTING, 0.0f32);
+        let sky = new_sky(&mut e);
+        fog_distance::set(1.0);
+        e.call(0x0063_bce0, &args![sky]);
+        let (near, far) = (e.get(sky, Sky::fFogNear), e.get(sky, Sky::fFogFar));
+        assert_eq!(far, 1200.0);
+        fog_distance::set(3.0);
+        e.call(0x0063_bce0, &args![sky]);
+        assert_eq!(e.get(sky, Sky::fFogNear), near * 3.0);
+        assert_eq!(e.get(sky, Sky::fFogFar), 3600.0);
+        fog_distance::set(1.0);
     }
 
     #[test]

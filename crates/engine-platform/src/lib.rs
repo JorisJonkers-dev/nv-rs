@@ -111,6 +111,8 @@ pub mod fork_platform;
 #[cfg(not(windows))]
 pub use ds_mix::fork_sound;
 pub mod fork_tables;
+// Fork-owned: IDirect3DDevice9::GetAvailableTextureMem from the layer's budget (docs/fork/MIP-STREAMING.md).
+pub mod fork_texture_mem;
 pub mod host_paths;
 pub mod ini;
 pub mod library;
