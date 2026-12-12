@@ -86,7 +86,7 @@
     "features.reference": 92,
     "native.families": 48,
     "native.stage2_families": 3,
-    "native.typed": 11190
+    "native.typed": 11239
   },
   "engine_port": {
     "game_functions": 69459,
@@ -99,7 +99,7 @@
     "library": 16
   },
   "native_64bit": {
-    "typed": 11190,
+    "typed": 11239,
     "translated_by_hand": 47733,
     "families": [
       "ai",
