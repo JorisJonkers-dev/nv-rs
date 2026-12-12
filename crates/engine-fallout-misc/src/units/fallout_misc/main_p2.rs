@@ -3613,6 +3613,10 @@ fn menu_pass_in(e: &mut Engine, this: Ptr) {
     e.call(0x00c4_f2d0, &args![target]);
 }
 
+/// `00b6b790` (unit `run_00b6b330`, no arguments): ends the renderer's targets; Depth Resolve's
+/// depth-of-field pass is only this call.
+const END_TARGETS_00B6B790: u32 = 0x00b6_b790;
+
 // Translated from 00875e40 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Sets the field of view, then (under a profiler scope, kind `0x27`,
 /// line `0x234c`) accumulates the root's child through `00b65550` with a
@@ -3626,8 +3630,16 @@ fn menu_pass_in(e: &mut Engine, this: Ptr) {
 /// So this is the scene's depth pass for depth of field (the name Depth
 /// Resolve gives it, `TESMain::RenderDepthOfField`), not a water pass as
 /// earlier notes here called it.
+///
+/// Depth Resolve (nv-rs#520, `engine_core::depth_resolve`): the plugin's jump at `00875e40` goes to
+/// its `TESMainEx::RenderDepthOfField`, which only ends the targets (`00b6b790`, no arguments): the
+/// depth of field reads the scene's depth from the `INTZ` texture instead of this pass.
 pub fn fn_00875e40(e: &mut Engine, _this: Ptr, accumulator: u32, last: u32) {
     engine_core::draw_thread::finish_at(e, 0x0087_5e40);
+    if engine_core::depth_resolve::wanted() {
+        e.call(END_TARGETS_00B6B790, &args![]);
+        return;
+    }
     let root = e.call(GET_ROOT, &args![]).u32();
     if typed_call!(
         leaf::FAMILY,
@@ -9501,6 +9513,32 @@ mod tests_second {
         r.set(GET_ROOT_CHILD, &[child]);
         let (_, log) = r.run(0x0087_5e40, &args![this, 0x1111u32, 0x2222u32]);
         assert!(calls_to(&log, slot_target(&r, made, 0)).is_empty());
+    }
+
+    /// nv-rs#520: with Depth Resolve on, the depth-of-field depth pass is the plugin's
+    /// `RenderDepthOfField`: only the targets end (`00b6b790`), nothing is accumulated.
+    #[test]
+    fn depth_of_field_pass_only_ends_the_targets_under_depth_resolve() {
+        let (mut r, this) = scene_rig();
+        let made = r.object_with_slots(&[(0, 0)]);
+        let child = r.object_with_slots(&[(0x48, made)]);
+        r.set(GET_ROOT_CHILD, &[child]);
+        let off = {
+            let _choice = engine_core::depth_resolve::for_this_thread(false);
+            r.run(0x0087_5e40, &args![this, 0x1111u32, 0x2222u32]).1
+        };
+        assert_eq!(calls_to(&off, 0x00b6_5550).len(), 1);
+        assert!(calls_to(&off, END_TARGETS_00B6B790).is_empty());
+        let _choice = engine_core::depth_resolve::for_this_thread(true);
+        let (_, on) = r.run(0x0087_5e40, &args![this, 0x1111u32, 0x2222u32]);
+        assert_eq!(
+            only(
+                &on,
+                &[END_TARGETS_00B6B790, 0x00b6_5550, 0x00b5_4000, 0x004a_d0c0]
+            ),
+            vec![END_TARGETS_00B6B790]
+        );
+        assert_eq!(calls_to(&on, END_TARGETS_00B6B790), vec![Vec::<u32>::new()]);
     }
 
     #[test]
