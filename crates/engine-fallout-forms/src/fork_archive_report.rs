@@ -84,6 +84,37 @@ pub fn rank(name: &str) -> (u8, &'static str) {
         .map_or((6, "a mod's"), |((_, what), r)| (r, *what))
 }
 
+/// What an archive holds, for its line: the rank's owner ([`rank`]) when the game ranks it, else
+/// the official plugin whose archive it is, when its name is that plugin's (`<plugin> - *.bsa` or
+/// `<plugin>.bsa`, the names the official packs ship; `esm::load_order::OFFICIAL_FILES`, without
+/// case): the Courier's Stash packs and Gun Runners' Arsenal rank as "user created" in the game
+/// but are not a mod's. Else "a mod's".
+pub fn owner(path: &str) -> String {
+    let (rank, what) = rank(path);
+    if rank != 6 {
+        return what.to_owned();
+    }
+    let file = path
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(path)
+        .to_ascii_lowercase();
+    esm::load_order::OFFICIAL_FILES
+        .iter()
+        .find(|plugin| {
+            let stem = plugin
+                .rsplit_once('.')
+                .map_or(**plugin, |(s, _)| s)
+                .to_ascii_lowercase();
+            file.strip_prefix(&stem)
+                .is_some_and(|rest| rest.starts_with(" - ") || rest == ".bsa")
+        })
+        .map_or_else(
+            || what.to_owned(),
+            |plugin| format!("the official {plugin}'s"),
+        )
+}
+
 /// What the archive manager's state says, as read by [`read`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Archives {
@@ -173,7 +204,7 @@ pub fn lines(a: &Archives) -> Vec<String> {
     }
     let n = a.listed.len();
     for (i, (path, named)) in a.listed.iter().enumerate() {
-        let (_, what) = rank(path);
+        let what = owner(path);
         let loose = match (a.invalidation_on, named) {
             (true, true) => "a loose file wins over its copy",
             (true, false) => {
@@ -291,6 +322,30 @@ mod tests {
         assert!(said[0].contains("bUseArchives is 0"), "{said:?}");
         assert!(said[1].contains("bInvalidateOlderFiles is 0"));
         assert!(said[2].ends_with("its copy wins over a loose file)"));
+    }
+
+    /// The official add-on packs rank as user archives in the game, but their line names their
+    /// plugin, not "a mod's"; a mod's archive and the base game's keep their labels.
+    #[test]
+    fn official_add_on_packs_are_named_not_called_a_mods() {
+        assert_eq!(
+            owner("Data\\GunRunnersArsenal - Main.bsa"),
+            "the official GunRunnersArsenal.esm's"
+        );
+        assert_eq!(
+            owner("Data\\CaravanPack - Main.bsa"),
+            "the official CaravanPack.esm's"
+        );
+        assert_eq!(
+            owner("data/tribalpack.bsa"),
+            "the official TribalPack.esm's"
+        );
+        assert_eq!(owner("Data\\DeadMoney - Main.bsa"), "Dead Money's");
+        assert_eq!(owner("Data\\Fallout - Meshes.bsa"), "the base game's");
+        assert_eq!(owner("Data\\ClassicPackMod - Main.bsa"), "a mod's");
+        assert_eq!(owner("Data\\MyMod.bsa"), "a mod's");
+        let e = world(&[("Data\\MercenaryPack - Main.bsa", 3)], None);
+        assert!(lines(&read(&e))[1].contains("(the official MercenaryPack.esm's; looked in last;"));
     }
 
     #[test]
