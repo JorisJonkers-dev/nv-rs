@@ -496,7 +496,8 @@ pub fn roulette_menu_attach_tile_by_id(e: &mut Engine, this: Ptr, id: i32, tile:
 /// `RouletteMenu::\`scalar deleting destructor'` (Xbox PDB; `RET 4`, the flags): the
 /// destructor (`007b9020`), then the memory freed with flag 1. Returns `this`.
 pub fn roulette_menu_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    typed_call!(super::FAMILY, 0x007b_9020, fn_007b9020(e, this));
+    // Fork: kept on its translation (`crate::kept`), so by address.
+    e.call(0x007b_9020, &args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -2473,11 +2474,8 @@ pub fn roulette_menu_prepare_3d_elements(e: &mut Engine, this: Ptr) {
     let node = model(e);
     let scene = e.call(SCENE_NODE, &args![1u32]).u32();
     e.call(ADD_ALL_LIGHTS, &args![scene, node, radius]);
-    typed_call!(
-        super::FAMILY,
-        0x007b_9c40,
-        roulette_menu_prepare_bet_tiles(e, this)
-    );
+    // Fork: kept on its translation (`crate::kept`), so by address.
+    e.call(0x007b_9c40, &args![this]);
 }
 
 /// `n % 2` as the code computes it for a signed value (`AND 0x80000001` with the sign
@@ -3184,12 +3182,9 @@ pub fn roulette_menu_create(
     for index in [5u32, 4, 7] {
         tile_alpha(e, index, HIDDEN_ALPHA);
     }
-    let me = Ptr::new(roulette_menu(e));
-    typed_call!(
-        super::FAMILY,
-        0x007b_94c0,
-        roulette_menu_prepare_3d_elements(e, me)
-    );
+    let me = roulette_menu(e);
+    // Fork: kept on its translation (`crate::kept`), so by address.
+    e.call(0x007b_94c0, &args![me]);
     let me = roulette_menu(e);
     e.call(MENU_PREP_FOR_VISIBILITY, &args![me, 0u32]);
     tile

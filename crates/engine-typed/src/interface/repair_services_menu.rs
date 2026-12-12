@@ -681,11 +681,8 @@ pub fn repair_services_menu_do_click(e: &mut Engine, this: Ptr, id: i32, tile: u
                         &args![base.wrapping_add(REPAIR_LIST)],
                     )
                     .u32();
-                typed_call!(
-                    super::FAMILY,
-                    0x007b_7f70,
-                    repair_services_menu_repair_item(e, this, item)
-                );
+                // Fork: kept on its translation (`crate::kept`), so by address.
+                e.call(0x007b_7f70, &args![this, item]);
                 let cost_trait = e.mem.u32(REPAIR_COST_TRAIT);
                 let cost = e.call(TILE_GET_FLOAT, &args![tile, cost_trait]).f64();
                 let cost = e.call(FTOL2, &args![cost]).u32();
@@ -872,11 +869,8 @@ pub fn repair_services_menu_repair_all_func(e: &mut Engine, tile: u32, item: u32
     let trait_id = e.mem.u32(CAN_REPAIR_TRAIT);
     if e.call(TILE_IS_TRUE, &args![tile, trait_id]).bool() {
         let menu = services_me(e);
-        typed_call!(
-            super::FAMILY,
-            0x007b_7f70,
-            repair_services_menu_repair_item(e, Ptr::new(menu), item)
-        );
+        // Fork: kept on its translation (`crate::kept`), so by address.
+        e.call(0x007b_7f70, &args![menu, item]);
     }
 }
 
