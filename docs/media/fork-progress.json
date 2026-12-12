@@ -63,7 +63,7 @@
     "extenders.johnnyguitar.built": 67,
     "extenders.johnnyguitar.reference": 412,
     "extenders.johnnyguitar.tested": 67,
-    "extenders.knvse.built": 20,
+    "extenders.knvse.built": 29,
     "extenders.knvse.reference": 59,
     "extenders.knvse.tested": 3,
     "extenders.mcm.built": 9,
@@ -86,7 +86,7 @@
     "features.reference": 92,
     "native.families": 48,
     "native.stage2_families": 3,
-    "native.typed": 11161
+    "native.typed": 11188
   },
   "engine_port": {
     "game_functions": 69459,
@@ -99,7 +99,7 @@
     "library": 16
   },
   "native_64bit": {
-    "typed": 11161,
+    "typed": 11188,
     "translated_by_hand": 47733,
     "families": [
       "ai",
@@ -1182,6 +1182,7 @@
       "tested": 3,
       "untested": [
         "GetPlayingAnimSequencePaths",
+        "EraseCurrentAnimAction",
         "SetAnimCurrentTime",
         "CopyAnimationsToForm",
         "IsAnimSequencePlaying",
@@ -1189,6 +1190,9 @@
         "SetGlobalAnimTime",
         "GetGlobalAnimTime",
         "GetAnimCurrentTime",
+        "GetAnimInterpPriority",
+        "SetAnimInterpPriority",
+        "CopyAnimPriorities",
         "IsAnimPlayingAlt",
         "GetAnimPathBySequenceType",
         "GetAnimHandType",
@@ -1197,7 +1201,12 @@
         "GetDirectoryFiles",
         "GetActiveAnims",
         "GetAnimMovementSpeedMult",
-        "CloneAnimation"
+        "CloneAnimation",
+        "PlayAnimSequenceEx",
+        "SetAnimSequenceFrequencyAlt",
+        "GetkNVSESetting",
+        "SetkNVSESetting",
+        "kNVSEToggleSetting"
       ],
       "missing": [
         "ForcePlayIdle",
@@ -1211,7 +1220,6 @@
         "GetAnimationsByAnimGroup",
         "ForceFireWeapon",
         "SetAnimTextKeys",
-        "EraseCurrentAnimAction",
         "ActivateAnim",
         "DeactivateAnim",
         "CrossFadeAnims",
@@ -1220,11 +1228,8 @@
         "RegisterCustomAnimGroup",
         "QueueNextAnim",
         "IsAnimQueued",
-        "GetAnimInterpPriority",
-        "SetAnimInterpPriority",
         "AddAnimTextKey",
         "RemoveAnimTextKey",
-        "CopyAnimPriorities",
         "SetAnimDestFrame",
         "SetAnimAdditive",
         "ThisAnim",
@@ -1232,13 +1237,8 @@
         "IsAnimAdditive",
         "SetAnimCycleType",
         "SetAnimAdditiveInterpsWeightMult",
-        "PlayAnimSequenceEx",
-        "SetAnimSequenceFrequencyAlt",
         "LoadAnimation",
-        "CanFireWeapon",
-        "GetkNVSESetting",
-        "SetkNVSESetting",
-        "kNVSEToggleSetting"
+        "CanFireWeapon"
       ]
     },
     {
