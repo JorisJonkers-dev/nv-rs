@@ -69,3 +69,4 @@ crates/nvse/src/plugin_ini_tests.rs::johnnyguitar_and_nvse_config_keys_are_known
 crates/nvse/src/plugin_ini_tests.rs::without_file_calls_nothing_is_read	features.plugins.plugin_ini_keys
 crates/plugin-host/src/tests.rs::the_c_runtimes_start_up_calls	features.plugins.crt_startup_imports
 crates/plugin-host/src/tests.rs::events_code_pages_and_character_maps	features.plugins.crt_startup_imports
+crates/plugin-host/src/tests.rs::the_c_runtimes_console_fibre_and_locale_imports	features.plugins.crt_startup_imports

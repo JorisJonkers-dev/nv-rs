@@ -116,7 +116,7 @@ notes = "api-ms-win-crt-math's double functions, the _CI helpers on the x87 stac
 id = "crt_startup_imports"
 title = "The kernel32 functions a statically linked C runtime calls as a plugin DLL starts (#1335)"
 status = "partial"
-notes = "GetStartupInfoW, InitializeCriticalSectionEx, GetModuleHandleExW, GetModuleFileNameW, SetFilePointerEx, SetEndOfFile, InterlockedFlushSList, CreateEventW with SetEvent, ResetEvent and WaitForSingleObject (one thread: an endless wait on an unset event stops the call), GetCPInfo (single-byte), GetStringTypeW (C1 classes) and LCMapStringEx (case mapping); RaiseException and RtlUnwind through the exception dispatcher. Not yet: the rest of the six refused DLLs' import lists; not yet run in the game"
+notes = "GetStartupInfoW, InitializeCriticalSectionEx, GetModuleHandleExW, GetModuleFileNameW, SetFilePointerEx, SetEndOfFile, InterlockedFlushSList, CreateEventW with SetEvent, ResetEvent and WaitForSingleObject (one thread: an endless wait on an unset event stops the call), GetCPInfo (single-byte), GetStringTypeW (C1 classes) and LCMapStringEx and LCMapStringW (case mapping), GetStdHandle and GetFileType (console handles), the Fls functions as thread slots, the code pages, the command line, an empty environment, WriteConsoleW, QueryPerformanceFrequency, GetTimeZoneInformation (UTC), CreateFileW; RaiseException and RtlUnwind through the exception dispatcher. Not yet: the rest of the six refused DLLs' import lists; not yet run in the game"
 
 [[item]]
 id = "plugin_ini_keys"
