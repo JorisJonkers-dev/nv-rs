@@ -79,6 +79,18 @@ class Selection(unittest.TestCase):
         impact = good_map(jobs={"ca": {"files": ["crates/a/src/x.rs"]}, "cb": {"files": ["crates/b/src/y.rs"]}})
         self.assertEqual(self.names(["crates/a/src/x.rs"], impact)[0], ["ca"])
 
+    def test_a_binary_moved_to_another_job_keeps_selecting_by_the_map(self):
+        # The map records each test binary's files; a job renamed or given another job's binary is judged by the binaries it
+        # runs now, whichever job measured them.
+        impact = good_map(jobs={"ca": {"files": ["crates/a/src/x.rs"], "binaries": {"--locked -p a": ["crates/a/src/x.rs"]}},
+                                "old name": {"files": ["crates/b/src/y.rs"], "binaries": {"--locked -p b": ["crates/b/src/y.rs"]}}})
+        self.assertEqual(self.names(["crates/b/src/y.rs"], impact)[0], ["cb"])
+        self.assertEqual(self.names(["crates/a/src/x.rs"], impact)[0], ["ca"])
+
+    def test_a_job_with_a_binary_the_map_does_not_know_selects_by_crate(self):
+        impact = good_map(jobs={"ca": {"files": ["crates/a/src/x.rs"], "binaries": {"--locked -p a": ["crates/a/src/x.rs"]}}})
+        self.assertEqual(self.names(["crates/a/src/x.rs"], impact)[0], ["ca", "cb"])  # cb's binary is unknown: by crate
+
     def test_the_fallbacks_select_by_crate(self):
         impact = good_map(jobs={"ca": {"files": ["crates/a/src/x.rs", "crates/a/src/mac.rs", "crates/a/src/win.rs", "crates/a/src/gone.rs"]},
                                 "cb": {"files": ["crates/b/src/y.rs"]}})

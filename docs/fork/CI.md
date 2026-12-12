@@ -176,7 +176,9 @@ runs a job only when a changed file is one of them.
   (a binary failed or gave no coverage, or a shard of the job is missing): those are selected by crate, as before.
 - **Using it:** the `Plan components` step downloads the map of the last successful run on `fork`
   (`actions: read`; `gh run download`) and passes `--impact` to `components.py matrix`. A changed `.rs` file the map knows
-  selects the jobs whose set holds it; the rest of the changed files select by crate as before.
+  selects the jobs whose set holds it; the rest of the changed files select by crate as before. A job's set is the union of
+  the files of the test binaries it runs now, as the map recorded them under whichever job measured them: a binary moved to
+  another job, or a renamed job, keeps selecting by the map; a job with a binary the map has not measured selects by crate.
 - **Fallbacks, all of which run by crate or everything:** no map or an unreadable one, a map of another format version, a map
   older than 3 days, a map whose commit this commit does not descend from; a new file (not in `known`), a deleted or renamed
   one, a file no job executed (types and constants only, a `cfg` the Linux build leaves out), a build script, a file with a

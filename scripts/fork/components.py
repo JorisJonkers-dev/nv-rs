@@ -462,6 +462,39 @@ class Model:
                     out.append(entry)
         return out
 
+    def impact_commands(self, c, job):
+        """The `cargo test` commands of a job as the nightly measures them (impact_jobs)."""
+        if "commands" in c:
+            cmds = list(c["commands"])
+        elif job is None:
+            cmds = [self.test_command(" ".join(f"-p {x}" for x in c["crates"]))] + list(c.get("extra", []))
+        else:
+            cmds = [self.test_command(r + self.optional_tests(job, r)) for r in job["args"]]
+        return [x for x in cmds if x.startswith("cargo test ")]
+
+    def impact_files(self, comp, job, impact_jobs):
+        """The files a job's tests execute by the map, from the test binaries the job runs now: the union of what the map
+        recorded for each of them, under whichever job measured it. So a binary moved from one job to another keeps
+        selecting by the map, and a job whose binaries changed is never judged by the files of what it ran before. None
+        (select by crate) when the map has no record of one of the job's binaries (a new binary, a job the nightly left
+        out or does not measure). A map entry without binaries (an older map) holds the job's own files."""
+        data = impact_jobs.get(self.job_key(comp, job))
+        if data is not None and "binaries" not in data:
+            return set(data["files"])
+        c = self.comps[comp]
+        from test_impact import binaries  # noqa: PLC0415 (a sibling script; imported only when a map is used)
+        index = getattr(self, "_impact_index", None)
+        if index is None or index[0] is not impact_jobs:
+            per = {}
+            for data in impact_jobs.values():
+                for label, files in (data.get("binaries") or {}).items():
+                    per.setdefault(label, set()).update(files)
+            index = self._impact_index = (impact_jobs, per)
+        labels = [label for cmd in self.impact_commands(c, job) for label, _ in binaries(cmd)]
+        if not labels or any(label not in index[1] for label in labels):
+            return None
+        return set().union(*(index[1][label] for label in labels))
+
     # ---- jobs -------------------------------------------------------------------------------------------------
 
     def job_crates(self, c, job):
@@ -518,8 +551,8 @@ class Model:
                 closure = self.closure_of(self.job_crates(c, job))
                 hit = bool(closure & seeds) or bool(self.job_tests(c, job) & set(tests))
                 if not hit and mapped:
-                    data = (impact_jobs or {}).get(self.job_key(comp, job))
-                    hit = bool(mapped & set(data["files"])) if data else bool(closure & mapped_crates)
+                    files = self.impact_files(comp, job, impact_jobs or {})
+                    hit = bool(mapped & files) if files is not None else bool(closure & mapped_crates)
                 if not hit:
                     continue
             job_targets = targets
