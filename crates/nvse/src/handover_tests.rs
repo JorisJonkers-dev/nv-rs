@@ -118,7 +118,8 @@ fn an_unheard_message_is_not_kept() {
 
 /// xNVSE's message hooks on the game's seams: OnRefSet3D with the new model, OnRefUnset3D only
 /// for a reference with loaded data, OnCellStateChange with the state before, the form load and
-/// unload messages and the main loop's present (`loadingScreen` 0).
+/// unload messages, the main loop's present (`loadingScreen` 0) and the loading screen's
+/// (`loadingScreen` 1).
 #[test]
 fn the_seams_send_xnvses_messages() {
     const AREA: u32 = 0x0200_0000;
@@ -143,6 +144,7 @@ fn the_seams_send_xnvses_messages() {
     e.site(0x0084_95dc, &[REF]);
     e.site(0x0084_9769, &[REF]);
     e.site(0x0087_055e, &[]);
+    e.site(0x0071_47c4, &[]);
     let got: Vec<(u32, u32, Vec<u32>)> = heard()
         .into_iter()
         .map(|(k, len, w, at)| {
@@ -160,6 +162,7 @@ fn the_seams_send_xnvses_messages() {
             (31, 4, vec![REF]),
             (32, 4, vec![REF]),
             (24, 4, vec![0]),
+            (24, 4, vec![1]),
         ]
     );
 }

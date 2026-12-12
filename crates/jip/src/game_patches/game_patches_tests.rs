@@ -637,3 +637,31 @@ fn the_ports_folder_copy_of_the_file_comes_first() {
     set_row(&mut e, true);
     assert_eq!(e.ext::<Jip>().game_patches.settings.on, defaults());
 }
+
+/// The plugin INI table (#508) has a row for each `[GamePatches]` key: honoured, but
+/// `bEnableNVACAlerts` moot (NVAC is not loaded). A synthetic `jip_nvse.ini` turns its switch on
+/// and names only the moot key and an unknown one in the log.
+#[test]
+fn the_plugin_ini_table_holds_every_game_patches_key() {
+    use nvse::plugin_ini::{audit, find, rows, Treatment};
+    for (key, _) in super::settings::KEYS {
+        let row = find("jip_nvse.ini", "GamePatches", key).unwrap_or_else(|| panic!("{key}"));
+        let want = if key == "bEnableNVACAlerts" {
+            Treatment::Moot
+        } else {
+            Treatment::Honoured
+        };
+        assert_eq!(row.treatment, want, "{key}");
+    }
+    assert_eq!(
+        rows().iter().filter(|r| r.file == "jip_nvse.ini").count(),
+        super::settings::KEYS.len()
+    );
+    let text = b"[GamePatches]\r\nbEnableFO3Repair=1\r\nbEnableNVACAlerts=1\r\nbNoSuchSwitch=1\r\n";
+    let s = switches(&section(text, b"GamePatches"));
+    assert_ne!(s.on & jip_patches::optional(2), 0, "bEnableFO3Repair on");
+    let lines = audit("jip_nvse.ini", text);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines[0].contains("bEnableNVACAlerts is moot"), "{lines:?}");
+    assert!(lines[1].contains("bNoSuchSwitch is not a key the engine knows"));
+}
