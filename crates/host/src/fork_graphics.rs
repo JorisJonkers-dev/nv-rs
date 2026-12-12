@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 pub mod ao;
 pub mod display;
 pub mod light;
+pub mod lod_flicker_fix;
 pub mod post;
 pub mod shaders;
 pub mod shadows;
@@ -257,6 +258,7 @@ pub fn profile_file(game_ini: &Path) -> Option<PathBuf> {
 /// choice and the lines to log.
 pub fn start(
     choice: &Choice,
+    data: &Path,
     env: impl Fn(&str) -> Option<String>,
 ) -> Result<(Choice, Vec<String>), String> {
     let profile = crate::fixes::is_play_run(&env)
@@ -289,7 +291,14 @@ pub fn start(
             .map(|n| format!("nv-rs: graphics settings: {n}")),
     );
     let started = choice.clone();
-    let (choice, levels) = apply(choice.clone(), &r);
+    let (choice, mut levels) = apply(choice.clone(), &r);
+    // nv-rs#1331: reversed depth only with the LOD Flicker Fix pack's shaders among the loose ones.
+    if levels.shaders.loose_shaders {
+        let missing = lod_flicker_fix::missing(&data.join("Shaders").join("Loose"));
+        let (shaders, line) = lod_flicker_fix::gate(levels.shaders, &missing);
+        levels.shaders = shaders;
+        lines.extend(line);
+    }
     // The overlay (F10) edits the same settings while the game runs and writes them to the file
     // read (or, in a play run without one, the profile's).
     let path = read.file.as_ref().map(|(p, _)| p.clone()).or(profile);
@@ -538,6 +547,7 @@ mod tests {
             },
             display: display::Levels { vsync: None },
             shaders: shaders::Levels {
+                loose_asked: false,
                 loose_shaders: false,
                 reversed_depth: false,
                 depth_resolve: false,

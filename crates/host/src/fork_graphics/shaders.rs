@@ -7,6 +7,9 @@ use fork_gfx::Resolved;
 /// The `shaders` module's levels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Levels {
+    /// `shaders.loose` as chosen itself (the loose shaders stay on when the pack check below leaves
+    /// reversed depth out).
+    pub loose_asked: bool,
     /// `shaders.loose`, or `shaders.reversed_depth`, which turns it on (set at the start only: the game
     /// makes its shaders then).
     pub loose_shaders: bool,
@@ -24,6 +27,7 @@ impl Levels {
     pub fn from_settings(r: &Resolved) -> Levels {
         let m = r.module("shaders").expect("built in");
         Levels {
+            loose_asked: m.toggle("loose"),
             loose_shaders: m.toggle("loose") || m.toggle("reversed_depth"),
             reversed_depth: m.toggle("reversed_depth"),
             depth_resolve: m.toggle("depth_resolve") && m.toggle("reversed_depth"),
