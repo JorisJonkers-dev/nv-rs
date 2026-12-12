@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The one-field accessors of the process classes from `highprocess.cpp` (Xbox PDB source unit).
+//! The one-field accessors of the process classes from the Xbox PDB source unit `highprocess`.
 //! The field names and offsets are the Xbox PDB's, which the translations checked against the PC
 //! code; a function the engine map does not name is named for the field it writes.
 
