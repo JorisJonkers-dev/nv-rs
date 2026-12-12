@@ -118,9 +118,9 @@ of every merge, which is never cancelled, and Test impact on a pull request that
   It is a repository setting (Settings > Code security > CodeQL, "advanced" with a weekly schedule), not a file here.
   It would save about 60 slot starts per 300 runs.
 - **Merge queue** (ruleset: require merge queue on `fork`, group size 3 to 5, `Pipeline Complete` as the required check;
-  `fork-ci.yml` already reads `merge_group.base_sha`). One run tests a batch of pull requests, so their merges into
+  `fork-ci.yml` already runs on `merge_group` and reads its base). One run tests a batch of pull requests, so their merges into
   `fork` share one push run. With the batching above, the saving over today is the queue's own run in place of the
   separate post-merge run. That is worth it only if more than about 3 pull requests merge per hour. It also needs
-  `on: merge_group` in `fork-ci.yml` and the PR text workflow. Not enabled.
+  `on: merge_group` in the PR text workflow, whose three checks are required. Not enabled.
 - **PR text in one job.** Its three jobs are separate required checks (their names are in the ruleset). Merging them
   saves 2 slot starts per pull-request event, but needs the ruleset changed at the same time.
