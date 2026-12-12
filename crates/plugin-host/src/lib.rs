@@ -123,8 +123,9 @@ pub struct State {
     /// Host-side counters the tests read.
     pub reports: Vec<String>,
     pub(crate) rt: crt::Rt,
-    /// Whether a plugin's entry point runs (`DllMain`) before its `NVSEPlugin_Query`.
-    entry_points: bool,
+    /// A plugin's entry point (`DllMain`) is not run before its `NVSEPlugin_Query` (it runs
+    /// unless [`set_entry_points`] turned it off).
+    no_entry_points: bool,
     /// Writes into the game's code, kept ([`patches`]).
     shadow: patches::Shared,
     /// Exports of the runtime DLLs the user supplied: (DLL file name lower case, name) -> address.
@@ -148,10 +149,13 @@ pub fn set_budget(e: &mut Engine, n: u64) {
     state(e).budget = n;
 }
 
-/// Runs each plugin's entry point (`DllMain`, which makes its C++ globals) before its query.
-/// Off until the interpreter has the instructions the C runtime's start-up code uses.
+/// Whether each plugin's entry point (`DllMain`, which makes its C++ globals) runs before its
+/// query, as the Windows loader runs it in `LoadLibrary`: on unless turned off here (#807). It
+/// gets `DLL_PROCESS_ATTACH` (1) with a null reserved word, as for a library loaded at run time;
+/// thread attach and detach are not sent (plugin code runs on the game's one thread) and process
+/// detach is not either (the plugins stay until the process ends).
 pub fn set_entry_points(e: &mut Engine, on: bool) {
-    state(e).entry_points = on;
+    state(e).no_entry_points = !on;
 }
 
 pub fn enabled(e: &mut Engine) -> bool {
@@ -1054,7 +1058,7 @@ fn map_one(e: &mut Engine, file: &str, bytes: &[u8]) -> Result<usize, LoadError>
         return Err(LoadError::NoQuery);
     }
     // The DLL's entry point, as the loader runs it: C++ globals are made here.
-    if image.entry != 0 && state(e).entry_points {
+    if image.entry != 0 && !state(e).no_entry_points {
         let r = guarded(e, idx, "DllMain", base + image.entry, &[base, 1, 0]);
         if r.is_some_and(|v| v & 0xff == 0) {
             let p = &mut state(e).plugins[idx];

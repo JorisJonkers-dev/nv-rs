@@ -165,6 +165,82 @@ fn a_supplied_runtime_dll_is_mapped_and_answers_the_plugins_import_of_it() {
     assert!(reports(&mut e).is_empty(), "{:?}", reports(&mut e));
 }
 
+/// A plugin's `DllMain` runs as the loader runs it, before its query, with
+/// `DLL_PROCESS_ATTACH`; its start-up code may use SSE (#807).
+#[test]
+fn a_plugins_entry_point_runs_before_its_query() {
+    let main = [
+        0x8b, 0x44, 0x24, 0x04, // mov eax,[esp+4] (hinst: the image base)
+        0x8b, 0x4c, 0x24, 0x08, // mov ecx,[esp+8] (reason)
+        0x89, 0x88, 0x4c, 0x10, 0, 0, // mov [eax+0x1000+G_EXTRA],ecx
+        0x8b, 0x4c, 0x24, 0x0c, // mov ecx,[esp+12] (reserved)
+        0x89, 0x88, 0xe0, 0x17, 0, 0, // mov [eax+0x17e0],ecx
+        0xb9, 3, 0, 0, 0, // mov ecx,3
+        0xf3, 0x0f, 0x2a, 0xc1, // cvtsi2ss xmm0,ecx
+        0xf3, 0x0f, 0x59, 0xc0, // mulss xmm0,xmm0
+        0xf3, 0x0f, 0x11, 0x80, 0xe4, 0x17, 0, 0, // movss [eax+0x17e4],xmm0
+        0xb8, 1, 0, 0, 0, 0xc2, 12, 0, // mov eax,1; ret 12
+    ];
+    let mut e = engine();
+    set_enabled(&mut e, true);
+    let f = dll::build_with_entry(&main);
+    let i = load(&mut e, "test.dll", &f).expect("loads");
+    let p = plugins_loaded(&mut e)[i].clone();
+    assert!(p.queried && p.loaded);
+    let sec = p.base + 0x1000;
+    assert_eq!(e.mem.u32(sec + dll::G_EXTRA), 1, "DLL_PROCESS_ATTACH");
+    assert_eq!(
+        e.mem.u32(sec + 0x7e0),
+        0,
+        "loaded at run time: reserved is null"
+    );
+    assert_eq!(e.mem.u32(sec + 0x7e4), 9.0f32.to_bits());
+    assert!(reports(&mut e).is_empty(), "{:?}", reports(&mut e));
+
+    // Turned off, the entry point does not run.
+    let mut e = engine();
+    set_enabled(&mut e, true);
+    set_entry_points(&mut e, false);
+    let i = load(&mut e, "test.dll", &f).expect("loads");
+    let base = plugins_loaded(&mut e)[i].base;
+    assert_eq!(e.mem.u32(base + 0x1000 + dll::G_EXTRA), 0);
+}
+
+/// A `DllMain` that answers false refuses the plugin (`LoadLibrary` fails); one that stops on an
+/// instruction not built stops only that plugin, and the next one loads.
+#[test]
+fn a_failing_entry_point_stops_only_its_plugin() {
+    let mut e = engine();
+    set_enabled(&mut e, true);
+    let no = dll::build_with_entry(&[0x31, 0xc0, 0xc2, 12, 0]); // xor eax,eax; ret 12
+    let r = load(&mut e, "no.dll", &no);
+    assert_eq!(r, Err(LoadError::Refused("DllMain answered no".into())));
+    assert!(!plugins_loaded(&mut e)[0].queried);
+
+    let mut e = engine();
+    set_enabled(&mut e, true);
+    let ud2 = dll::build_with_entry(&[0x0f, 0x0b]);
+    let r = load_many(
+        &mut e,
+        &[
+            ("bad.dll".to_string(), ud2),
+            ("test.dll".to_string(), build(None, false)),
+        ],
+    );
+    assert!(
+        matches!(&r[0], Err(LoadError::Refused(why)) if why.contains("DllMain") && why.contains("not built")),
+        "{r:?}"
+    );
+    let good = *r[1].as_ref().expect("the other plugin loads");
+    assert!(plugins_loaded(&mut e)[good].loaded);
+    let lines = reports(&mut e);
+    assert!(
+        lines.iter().any(|l| l.starts_with("bad.dll: DllMain")),
+        "{lines:?}"
+    );
+    assert_eq!(run_command(&mut e, dll::OPCODE_BASE), (1, 42.0));
+}
+
 fn build_from_test(extra: (&str, &str)) -> Vec<u8> {
     dll::build_from(Some(extra), false)
 }

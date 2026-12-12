@@ -91,7 +91,8 @@ notes = "cpuid offers the FPU, SSE and SSE2 but no MMX; rdtsc counts the instruc
 [[item]]
 id = "entry_points"
 title = "Plugin entry points (DllMain) run (#807)"
-status = "missing"
+status = "implemented"
+notes = "on by default when the loader is on: DLL_PROCESS_ATTACH before the query, as LoadLibrary runs it; false refuses the plugin, a stop stops only that plugin. Thread attach/detach and process detach are not sent"
 
 [[item]]
 id = "cxx_exceptions"
