@@ -4,7 +4,7 @@
 
 use super::run::plus_18;
 use super::FAMILY;
-use crate::native::{float_precision, Real};
+use crate::native::{float_precision, Double, Real, Single};
 use engine_core::abi::Arg;
 use engine_core::ptr::Ptr;
 use engine_core::{args, typed_call, Engine};
@@ -54,16 +54,18 @@ impl Arg for VarArgs {
 
 // Typed from 005e1140
 /// `Script::fProfilerTimer` (+0x34) plus `seconds`, one x87 step (`FLD dword`, `FADD`, `FSTP
-/// dword`) at the running thread's precision.
+/// dword`) at the running thread's precision. Fork: in [`Single`] and [`Double`], so of two NaNs the
+/// sum is the x87's (the larger significand), not the host's (an ARM processor keeps a signalling
+/// one).
 pub fn profiler_add_seconds(e: &mut Engine, this: Ptr, seconds: f32) {
     fn at<R: Real>(timer: u32, seconds: u32) -> u32 {
         (R::load(timer) + R::load(seconds)).store()
     }
     let timer = e.mem.u32(this.addr() + 0x34);
     let sum = if float_precision() {
-        at::<f32>(timer, seconds.to_bits())
+        at::<Single>(timer, seconds.to_bits())
     } else {
-        at::<f64>(timer, seconds.to_bits())
+        at::<Double>(timer, seconds.to_bits())
     };
     e.mem.set_u32(this.addr() + 0x34, sum);
 }
