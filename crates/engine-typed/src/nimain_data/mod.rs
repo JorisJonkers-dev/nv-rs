@@ -87,8 +87,8 @@ pub(crate) const READ: (u32, u32) = (0x24c, 8);
 pub(crate) const WRITE: (u32, u32) = (0x250, 0xc);
 
 /// One transfer of `count` components of `size` bytes at `buffer` through the stream's input or
-/// output (`which`, [`READ`] or [`WRITE`]): the component size word at `size_word` set to `size`,
-/// the bytes moved added to the binary stream's position (+0x4). Answers the bytes moved.
+/// output (`which`, [`READ`] or [`WRITE`]), as [`transfer_bytes`] makes it (the exe's component
+/// count word is always 1). Answers the bytes moved.
 pub(crate) fn transfer(
     e: &mut Engine,
     which: (u32, u32),
@@ -97,14 +97,26 @@ pub(crate) fn transfer(
     (size, count): (u32, u32),
     size_word: u32,
 ) -> u32 {
+    transfer_bytes(e, which, stream, buffer, (size * count, size), size_word)
+}
+
+/// One transfer of an array of `bytes` bytes of `size`-byte components at `buffer` through the
+/// stream's input or output (`which`): the exe passes the whole byte count and a component count
+/// of 1, with `size` in the component size word at `size_word`; the bytes moved are added to the
+/// binary stream's position (+0x4). Answers the bytes moved.
+pub(crate) fn transfer_bytes(
+    e: &mut Engine,
+    which: (u32, u32),
+    stream: u32,
+    buffer: u32,
+    (bytes, size): (u32, u32),
+    size_word: u32,
+) -> u32 {
     let file = e.mem.u32(stream.wrapping_add(which.0));
     let function = e.mem.u32(file.wrapping_add(which.1));
     e.mem.set_u32(size_word, size);
     let done = e
-        .call(
-            function,
-            &args![file, buffer, size * count, size_word, count],
-        )
+        .call(function, &args![file, buffer, bytes, size_word, 1u32])
         .u32();
     let position = e.mem.u32(file.wrapping_add(4));
     e.mem
@@ -162,5 +174,32 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00a8_9bb0, extra_data::weights_delete(Ptr, u32) -> Ptr),
         entry!(0x00a8_9be0, extra_data::weights_load_binary(Ptr, Ptr)),
         entry!(0x00a8_9c70, extra_data::weights_viewer_strings(Ptr, Ptr)),
+        entry!(0x00a7_b630, tri_shape::shape_data_new(Ptr, u32, u32, u32, u32, u32, u32, u32, u32, u32) -> Ptr),
+        entry!(0x00a7_b690, tri_shape::shape_data_new_empty(Ptr) -> Ptr),
+        entry!(0x00a7_b6c0, tri_shape::replace_triangles(Ptr, u32, u32)),
+        entry!(0x00a7_b700, tri_shape::set_triangles(Ptr, u32, u32)),
+        entry!(0x00a7_b720, tri_shape::triangle_indices(Ptr, u32, Ptr, Ptr, Ptr)),
+        entry!(0x00a7_b760, tri_shape::shape_strip_data(Ptr, u32, u32, u32, u32)),
+        entry!(0x00a7_b7e0, tri_shape::shape_is_equal(Ptr, Ptr) -> bool),
+        entry!(0x00a7_b870, tri_shape::shared_normals_entry_new(Ptr) -> Ptr),
+        entry!(0x00a7_b880, tri_shape::memory_block_delete(Ptr, u32) -> Ptr),
+        entry!(0x00a7_b8c0, tri_shape::shape_data_drop(Ptr)),
+        entry!(0x00a7_b920, tri_shape::shape_data_delete(Ptr, u32) -> Ptr),
+        entry!(0x00a7_b940, tri_shape::shape_load_binary(Ptr, Ptr)),
+        entry!(0x00a7_bbe0, tri_shape::shape_save_binary(Ptr, Ptr)),
+        entry!(0x00a7_bd60, tri_shape::shape_viewer_strings(Ptr, Ptr)),
+        entry!(0x00a8_ed40, tri_shape::calculate_normals(Ptr)),
+        entry!(0x00a8_16a0, tri_shape::dynamic_data_new(Ptr, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32) -> Ptr),
+        entry!(0x00a8_1710, tri_shape::active_vertex_count(Ptr) -> u16),
+        entry!(0x00a8_1720, tri_shape::active_triangle_count(Ptr) -> u16),
+        entry!(0x00a8_1730, tri_shape::dynamic_strip_data(Ptr, u32, u32, u32, u32)),
+        entry!(0x00a8_17c0, tri_shape::dynamic_is_equal(Ptr, Ptr) -> bool),
+        entry!(0x00a8_1800, tri_shape::dynamic_rtti() -> Ptr),
+        entry!(0x00a8_1810, tri_shape::set_active_vertex_count(Ptr, u32)),
+        entry!(0x00a8_1820, tri_shape::set_active_triangle_count(Ptr, u32)),
+        entry!(0x00a8_1830, tri_shape::dynamic_data_delete(Ptr, u32) -> Ptr),
+        entry!(0x00a8_1850, tri_shape::dynamic_load_binary(Ptr, Ptr)),
+        entry!(0x00a8_18b0, tri_shape::dynamic_save_binary(Ptr, Ptr)),
+        entry!(0x00a8_1910, tri_shape::dynamic_viewer_strings(Ptr, Ptr)),
     ]
 }
