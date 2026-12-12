@@ -8,7 +8,9 @@
 //! or in the file is therefore in the next frame, and a frame with nothing changed costs a compare.
 
 use crate::schema::ModuleSpec;
-use crate::settings::{resolve, Inputs, ModuleSettings, Place, Presets, Resolved, SettingsFile};
+use crate::settings::{
+    resolve, Inputs, Layer, ModuleSettings, Place, Presets, Resolved, SettingsFile,
+};
 
 /// A graphics module: a named group of settings and the part of the frame it owns.
 ///
@@ -77,6 +79,8 @@ pub struct Live {
     place: Option<Place>,
     resolved: Option<Resolved>,
     changed: bool,
+    /// Whether an input has a layer by place (`None`: not worked out since the inputs changed).
+    by_place: Option<bool>,
 }
 
 impl Live {
@@ -90,6 +94,7 @@ impl Live {
             place: None,
             resolved: None,
             changed: true,
+            by_place: None,
         }
     }
 
@@ -102,11 +107,13 @@ impl Live {
     pub fn set_file(&mut self, file: Option<SettingsFile>) {
         self.file = file;
         self.changed = true;
+        self.by_place = None;
     }
 
     /// The profile's file to change (the overlay); a new one when none was read.
     pub fn file_mut(&mut self) -> &mut SettingsFile {
         self.changed = true;
+        self.by_place = None;
         self.file.get_or_insert_with(SettingsFile::new)
     }
 
@@ -115,6 +122,7 @@ impl Live {
         self.override_preset = preset;
         self.overrides = values;
         self.changed = true;
+        self.by_place = None;
     }
 
     pub fn presets(&self) -> &Presets {
@@ -147,6 +155,22 @@ impl Live {
     /// The last resolution.
     pub fn resolved(&self) -> Option<&Resolved> {
         self.resolved.as_ref()
+    }
+
+    /// Whether the place can change what is resolved: the profile's file, the scripted values or a
+    /// preset has a world space, interior or cell table. Without one every place resolves as the
+    /// global layer does, so the engine need not find out where the player is. Worked out again
+    /// only after the inputs changed.
+    pub fn has_place_layers(&mut self) -> bool {
+        if let Some(b) = self.by_place {
+            return b;
+        }
+        let by_place = |f: &SettingsFile| f.entries().iter().any(|e| e.layer != Layer::Global);
+        let b = self.file.as_ref().is_some_and(by_place)
+            || self.overrides.as_ref().is_some_and(by_place)
+            || self.presets.list().iter().any(|p| by_place(&p.file));
+        self.by_place = Some(b);
+        b
     }
 }
 
@@ -256,6 +280,43 @@ mod tests {
         assert_eq!(r.preset, "modern");
         assert_eq!(r.module("ao").unwrap().choice("quality"), "low");
         assert_eq!(r.module("fog").unwrap().slider("distance"), 2.0);
+    }
+
+    /// The engine looks up where the player is only when a layer by place can change a value: one
+    /// in the profile's file (also one the overlay adds), in the scripted values or in a preset.
+    #[test]
+    fn layers_by_place_are_found_in_the_file_the_overrides_and_the_presets() {
+        let mut live = Live::new(vec![&AO, &FOG], Presets::new(vec![]).unwrap());
+        assert!(!live.has_place_layers(), "nothing read");
+        live.set_file(Some(SettingsFile::parse(
+            "version = 1\n[global.ao]\nquality = \"high\"\n",
+        )));
+        assert!(!live.has_place_layers(), "a global table only");
+        live.file_mut().set(
+            &Layer::Cell("GSDocMitchellHouse".into()),
+            "ao",
+            "quality",
+            &Value::Text("low".into()),
+        );
+        assert!(live.has_place_layers(), "the overlay adds a cell layer");
+        assert!(live
+            .file_mut()
+            .remove(&Layer::Cell("GSDocMitchellHouse".into()), "ao", "quality"));
+        assert!(!live.has_place_layers(), "and takes it away");
+        live.set_overrides(
+            None,
+            Some(SettingsFile::parse_overrides("interior.ao.quality=low").unwrap()),
+        );
+        assert!(live.has_place_layers(), "a scripted interior layer");
+        live.set_overrides(None, None);
+        assert!(!live.has_place_layers());
+        let lake = crate::settings::Preset {
+            id: "lake".into(),
+            label: "Lake".into(),
+            file: SettingsFile::parse("[worldspace.WastelandNV.fog]\ndistance = 2\n"),
+        };
+        let mut live = Live::new(vec![&AO, &FOG], Presets::new(vec![lake]).unwrap());
+        assert!(live.has_place_layers(), "a preset with a world space layer");
     }
 
     #[test]

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! JohnnyGuitar NVSE built in (ADR-0016, "later built-ins"): an original implementation for nv-rs, written
-//! from the plugin's public behaviour and documentation only. No code of the plugin, and no
-//! decompiled code, is read or copied; see `NOTICE` for the sources and the licence check.
+//! JohnnyGuitar NVSE built in (ADR-0016, "later built-ins"). The first groups are an original
+//! implementation written from the plugin's public behaviour and documentation; from group 6 on the
+//! commands are translated from the plugin's source (LGPL-2.1, distributed here under the GPL as
+//! its section 3 allows). No C++ and no decompiled code is included; see `NOTICE`.
 //!
 //! What is here so far:
 //! - [`identity`]: the plugin as xNVSE's plugin list knows it (name, DLL file name, version,
@@ -20,7 +21,10 @@
 //!   V.A.T.S. traits (`provenance/03-form-traits.md`); [`game_reads`]: `GetPipBoyMode`,
 //!   `GetThresholdedActorValue` and `GetActorValueAlt` (`provenance/04-game-reads.md`);
 //!   [`body_parts`]: `GetBodyPartTraitString`, [`cell_visits`]: `IsCellVisited` and
-//!   [`anim_sequences`]: `GetSequenceAnimGroup` (`provenance/05-body-parts.md`). Every other command of the plugin is not built.
+//!   [`anim_sequences`]: `GetSequenceAnimGroup` (`provenance/05-body-parts.md`); translated from
+//!   the source ([`support`] holds what they share): [`books`], [`regions`], [`terminals`] and
+//!   [`notes`] (`provenance/06-books-regions-terminals-notes.md`). Every other command of the
+//!   plugin is not built.
 //!
 //! The plugin answers "installed" only together with those commands ([`install_as`]): a mod that
 //! checks for it and needs another command then fails at that line. Off ([`ANSWERS_INSTALLED`],
@@ -29,6 +33,7 @@
 
 pub mod anim_sequences;
 pub mod body_parts;
+pub mod books;
 pub mod cell_visits;
 pub mod commands;
 pub mod cosave;
@@ -37,6 +42,10 @@ pub mod game_reads;
 pub mod identity;
 pub mod lookups;
 pub mod math;
+pub mod notes;
+pub mod regions;
+pub mod support;
+pub mod terminals;
 #[cfg(test)]
 mod test_support;
 
@@ -67,7 +76,7 @@ pub fn set_answers_installed(e: &mut Engine, on: bool) {
 }
 
 /// The long names of the commands this crate builds, for the capabilities report.
-pub const COMMAND_NAMES: [&str; 23] = [
+pub const COMMAND_NAMES: [&str; 67] = [
     "GetQuestFailed",
     "IsDLLLoaded",
     "GetExtraMiscStat",
@@ -91,6 +100,50 @@ pub const COMMAND_NAMES: [&str; 23] = [
     "GetBodyPartTraitString",
     "IsCellVisited",
     "GetSequenceAnimGroup",
+    "GetBookFlags",
+    "SetBookFlags",
+    "GetBookSkill",
+    "SetBookSkill",
+    "GetRegionWeatherOverride",
+    "SetRegionWeatherOverride",
+    "GetRegionWeatherPriority",
+    "SetRegionWeatherPriority",
+    "IsWeatherInRegion",
+    "RemoveRegionWeather",
+    "AddRegionWeather",
+    "GetRegionWeathers",
+    "ClearRegionWeathers",
+    "GetRegionMapName",
+    "SetRegionMapName",
+    "GetNthRegionWeatherType",
+    "GetNthRegionWeatherChance",
+    "GetNthRegionWeatherGlobal",
+    "AddTerminalMenuItem",
+    "GetTerminalMenuItemText",
+    "SetTerminalMenuItemText",
+    "GetTerminalMenuItemNote",
+    "SetTerminalMenuItemNote",
+    "GetTerminalMenuItemSubmenu",
+    "SetTerminalMenuItemSubmenu",
+    "GetTerminalMenuItemCount",
+    "RemoveTerminalMenuItem",
+    "GetTerminalMenuItemFlags",
+    "SetTerminalMenuItemFlags",
+    "RefreshTerminalMenu",
+    "SetNoteRead",
+    "GetNoteSpeaker",
+    "SetNoteSpeaker",
+    "GetNoteType",
+    "SetNoteType",
+    "GetNoteSound",
+    "SetNoteSound",
+    "GetNoteTopic",
+    "SetNoteTopic",
+    "GetNoteImage",
+    "SetNoteImage",
+    "GetNoteQuestList",
+    "AddNoteQuest",
+    "RemoveNoteQuest",
 ];
 
 /// Builds the plugin into the engine, after xNVSE, when it answers "installed"
