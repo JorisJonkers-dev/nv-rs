@@ -568,6 +568,26 @@ class RealMap(unittest.TestCase):
         m.check()
         self.assertTrue(any("two aggregates" in e for e in m.errors), m.errors)
 
+    def test_a_whole_crate_component_runs_unit_tests_then_integration_then_doctests(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        for crate, files in (("a", ["src/lib.rs", "tests/t.rs"]), ("b", ["src/lib.rs", "examples/e.rs"]),
+                             ("c", ["src/main.rs"]), ("d", ["src/lib.rs"])):
+            for f in ["Cargo.toml"] + files:
+                (tmp / "crates" / crate / f).parent.mkdir(parents=True, exist_ok=True)
+                (tmp / "crates" / crate / f).write_text("")
+        m = model([comp("x", ["a", "b", "c", "d"])], workspace({"a": [], "b": [], "c": [], "d": []}), root=str(tmp))
+        self.assertEqual(m.crate_commands(["a", "b", "c", "d"]), [
+            "cargo test --locked -p a -p b -p d --lib --bins",
+            "cargo test --locked -p c --bins",
+            "cargo test --locked -p a --test '*'",
+            "cargo test --locked -p b --examples",
+            "cargo test --locked -p a -p b -p d --doc",
+        ])
+        # Without the crates' folders (the stored graph): one command, as before.
+        shutil.rmtree(tmp / "crates" / "d")
+        self.assertEqual(m.crate_commands(["a", "d"]), ["cargo test --locked -p a -p d"])
+
     def test_one_aggregate_in_two_jobs_passes_the_check(self):
         # The Linux job and the Windows aggregator both run host's private-input aggregate.
         tmp = Path(tempfile.mkdtemp())

@@ -95,8 +95,12 @@ finishes "Phase B" the closures shrink without any change here.
 ## What a job does
 
 A job is named after its component: `Component: fallout-world (Windows)`, `Component: integration / typed shader family
-(Windows)`, `Component: core (Linux, informational)`. It runs `cargo test --locked -p <crates>`, so cargo builds only the
-closure. Because `-p` unifies only the selected packages' features, `components.py` adds `--features crate/feature` for
+(Windows)`, `Component: core (Linux, informational)`. It runs what `cargo test --locked -p <crates>` runs, so cargo builds
+only the closure, in steps: the unit tests first (`-p <crates with a library> --lib --bins`), then the integration test
+binaries and the examples' build of the crates that have them (`--test '*'`, `--examples`), then the doctests (`--doc`)
+(`components.py` `crate_commands`). The unit tests' result is in the log before any integration binary of the component
+is compiled, and the unit and integration compile times are numbers of their own. A component with `[[component.job]]` entries
+runs its jobs' commands as written. Because `-p` unifies only the selected packages' features, `components.py` adds `--features crate/feature` for
 every feature some other workspace member switches on (today `engine-core/test-support`, which `engine-core`'s
 `tests/typed_seam.rs` needs); this keeps the tests of a component equal to what `cargo test --workspace` runs.
 [`run-component.sh`](../../scripts/fork/run-component.sh) builds first (`--no-run`, so compile time is its own number), groups the

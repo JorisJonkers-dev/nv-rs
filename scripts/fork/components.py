@@ -523,7 +523,7 @@ class Model:
                 if "commands" in c:
                     cmds = list(c["commands"])
                 elif job is None:
-                    cmds = [self.test_command(" ".join(f"-p {x}" for x in c["crates"]))] + list(c.get("extra", []))
+                    cmds = self.crate_commands(c["crates"]) + list(c.get("extra", []))
                 else:
                     cmds = [self.test_command(r + self.optional_tests(job, r)) for r in job["args"]]
                 cmds = [x for x in cmds if x.startswith("cargo test ")]
@@ -550,7 +550,7 @@ class Model:
         if "commands" in c:
             cmds = list(c["commands"])
         elif job is None:
-            cmds = [self.test_command(" ".join(f"-p {x}" for x in c["crates"]))] + list(c.get("extra", []))
+            cmds = self.crate_commands(c["crates"]) + list(c.get("extra", []))
         else:
             cmds = [self.test_command(r + self.optional_tests(job, r)) for r in job["args"]]
         return [x for x in cmds if x.startswith("cargo test ")]
@@ -605,6 +605,53 @@ class Model:
                 out += "".join(f" --test {t}" for t in tests)
         return out
 
+    def crate_dir(self, crate):
+        d = next((k for k, v in self.dirs.items() if v == crate), None)
+        return os.path.join(self.root, d) if d and self.root else None
+
+    def has_lib(self, crate):
+        """Does the crate have a library target (src/lib.rs, or a [lib] section)? Without a checkout: yes."""
+        d = self.crate_dir(crate)
+        if d is None:
+            return True
+        if os.path.isfile(os.path.join(d, "src", "lib.rs")):
+            return True
+        try:
+            with open(os.path.join(d, "Cargo.toml"), encoding="utf-8") as fh:
+                return re.search(r"^\[lib\]", fh.read(), re.M) is not None
+        except OSError:
+            return False
+
+    def has_examples(self, crate):
+        d = self.crate_dir(crate)
+        return d is not None and os.path.isdir(os.path.join(d, "examples"))
+
+    def crate_commands(self, crates):
+        """The test commands of a component that runs its crates whole, as three steps in place of one `cargo test -p ...`:
+        the unit tests first (`--lib --bins`: no integration binary is compiled before they ran), then the integration
+        binaries and the examples' build of the crates that have them (`--test '*'`), then the doctests (`--doc`). Together
+        they are what `cargo test -p ...` runs. Without the crates' folders (a stored graph, the tests) the single command stays."""
+        dirs = [self.crate_dir(x) for x in crates]
+        if not crates or any(d is None or not os.path.isfile(os.path.join(d, "Cargo.toml")) for d in dirs):
+            return [self.test_command(" ".join(f"-p {x}" for x in crates))]
+        p = lambda xs: " ".join(f"-p {x}" for x in xs)  # noqa: E731
+        libs = [x for x in crates if self.has_lib(x)]
+        bin_only = [x for x in crates if x not in libs]
+        tested = [x for x in crates if self.tests_of(x)]
+        examples = [x for x in crates if self.has_examples(x) and x not in tested]
+        out = []
+        if libs:
+            out.append(self.test_command(f"{p(libs)} --lib --bins"))
+        if bin_only:
+            out.append(self.test_command(f"{p(bin_only)} --bins"))
+        if tested:
+            out.append(self.test_command(f"{p(tested)} --test '*'") + (" --examples" if any(self.has_examples(x) for x in tested) else ""))
+        if examples:
+            out.append(self.test_command(f"{p(examples)} --examples"))
+        if libs:
+            out.append(self.test_command(f"{p(libs)} --doc"))
+        return out
+
     def test_command(self, run):
         flags = self.missing_features(self.flags(run, "-p"))
         return f"cargo test --locked {run}" + (f" --features {','.join(flags)}" if flags else "")
@@ -653,7 +700,7 @@ class Model:
             if "commands" in c:
                 cmds = list(c["commands"])
             elif job is None:
-                cmds = [self.test_command(" ".join(f"-p {x}" for x in c["crates"]))] + list(c.get("extra", []))
+                cmds = self.crate_commands(c["crates"]) + list(c.get("extra", []))
             else:
                 flags = "".join(f" --config {c}" for c in job.get("config", []))
                 cmds = [self.test_command(r + self.optional_tests(job, r)) + flags for r in job["args"]]
