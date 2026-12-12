@@ -980,8 +980,6 @@ pub const KERNEL32: &[(&str, HostFn, u32)] = &[
     ("LocalFree", local_free, 1),
     ("FindClose", one, 1),
     ("AreFileApisANSI", one, 0),
-    ("GetFileAttributesExW", zero, 3),
-    ("CreateDirectoryW", zero, 2),
     ("FormatMessageA", zero, 7),
     ("LoadLibraryExW", load_library_ex_w, 3),
     ("LoadLibraryExA", load_library_ex_a, 3),
