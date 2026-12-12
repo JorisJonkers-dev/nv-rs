@@ -34,6 +34,7 @@ import json
 import re
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -277,14 +278,24 @@ def move(root, topic, base, exact=False, keys=None, tables_only=False):
         return done or ["nothing to move"]
     old = git(root, "show", f"{fork}:{FROZEN}").splitlines()
     now = (root / FROZEN).read_text(encoding="utf-8").splitlines()
-    added = [line for line in now if line.strip() and line not in old]
+    # Lines are counted, not looked up: a line the base has once and the branch adds again (a repeated comment) is
+    # the base's for its first copy and the branch's for the rest.
+    left = Counter(old)
+    kept, added = [], []
+    for line in now:
+        if left[line] > 0:
+            left[line] -= 1
+            kept.append(line)
+        elif line.strip():
+            added.append(line)
     if added:
-        kept = [line for line in now if line in old]
         (root / FROZEN).write_text("\n".join(kept) + "\n", encoding="utf-8")
         target = root / FOLDER / topic
         target.parent.mkdir(parents=True, exist_ok=True)
         have = target.read_text(encoding="utf-8") if target.exists() else ""
-        target.write_text(have + "".join(line + "\n" for line in added if line + "\n" not in have), encoding="utf-8")
+        if have and not have.endswith("\n"):
+            have += "\n"
+        target.write_text(have + "".join(line + "\n" for line in added), encoding="utf-8")
         done.append(f"{len(added)} line(s) moved from {FROZEN} to {FOLDER}/{topic}")
     for name in GENERATED:
         if git(root, "diff", "--name-only", fork, "--", name).strip():
