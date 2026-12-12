@@ -2,3 +2,5 @@ crates/engine/tests/typed_anim_group.rs  # cases that stand in members slaterain
 crates/engine/tests/typed_forms_unplaced_members.rs  # cases that stand in members slaterain/nv-rs#1517 adds name their family without them and reach them by address
 crates/engine/tests/typed_game_update_tes_helpers.rs  # cases that stand in members slaterain/nv-rs#1517 adds name their family without them and reach them by address
 crates/engine/tests/typed_pathing.rs  # cases that stand in members slaterain/nv-rs#1517 adds name their family without them and reach them by address
+crates/engine/tests/typed_distant_terrain/terrain_chunk/lifecycle.rs  # cases that stand in members slaterain/nv-rs#1517 adds name their family without them and reach them by address
+crates/engine/tests/typed_trees.rs  # cases that stand in members slaterain/nv-rs#1517 adds name their family without them and reach them by address

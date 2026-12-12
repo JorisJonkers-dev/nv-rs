@@ -31,6 +31,27 @@ use engine_typed::distant_terrain::calls::{
     TASK_POINTER_CONSTRUCT, TASK_PRIORITY, TEXTURE_PALETTE_PURGE_UNUSED, WORLD_SPACE_WATER_HEIGHT,
 };
 
+/// Fork: the multibound node's constructor, which these cases stand in, became `multibound` members with slaterain/nv-rs#1517
+/// (its CI has not run upstream). A stand-in over a member would run on one side only and stops
+/// the test, so the cases name [`STOOD_IN_FAMILY`] and reach the stand-ins by address as the
+/// translation does; the members are compared in their own tests.
+const STOOD_IN_ADDRS: &[u32] = &[0x00c4_6970];
+
+/// Fork: `multibound` without [`STOOD_IN_ADDRS`].
+static STOOD_IN_FAMILY: engine_core::typed::Family = engine_core::typed::Family {
+    name: "multibound",
+    id: engine_typed::multibound::FAMILY,
+    past_gate: true,
+    threads: engine_core::typed::Threads::Both,
+    stage2: false,
+    funcs: || {
+        (multibound::MULTIBOUND.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !STOOD_IN_ADDRS.contains(addr))
+            .collect()
+    },
+};
+
 const ENTER_CRITICAL_SECTION: u32 = 0x00fd_f05c;
 const LEAVE_CRITICAL_SECTION: u32 = 0x00fd_f100;
 
@@ -596,7 +617,8 @@ fn attaches_water_and_reflected_water_in_game_order() {
     .family(&leaf::LEAVES)
     .family(&scene::SCENE)
     .family(&dispatch::DISPATCH)
-    .family(&multibound::MULTIBOUND)
+    .family(&STOOD_IN_FAMILY)
+    .goes_by_address(STOOD_IN_ADDRS)
     .inputs(&water_inputs())
     .setup(|e, case| {
         let w = World::new(e);
@@ -634,7 +656,8 @@ fn detaches_each_existing_water_reference_even_without_a_water_system() {
     .family(&leaf::LEAVES)
     .family(&scene::SCENE)
     .family(&dispatch::DISPATCH)
-    .family(&multibound::MULTIBOUND)
+    .family(&STOOD_IN_FAMILY)
+    .goes_by_address(STOOD_IN_ADDRS)
     .inputs(&inputs)
     .setup(|e, case| {
         let w = World::new(e);
@@ -887,7 +910,8 @@ fn attaches_the_loaded_chunk_and_builds_two_distinct_water_bounds() {
     .family(&scene::SCENE)
     .family(&dispatch::DISPATCH)
     .family(&game_update::GAME_UPDATE)
-    .family(&multibound::MULTIBOUND)
+    .family(&STOOD_IN_FAMILY)
+    .goes_by_address(STOOD_IN_ADDRS)
     .family(&scripts::SCRIPTS)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1, 2]), Input::Flag])
     .setup(move |e, case| {
