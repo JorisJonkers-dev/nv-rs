@@ -127,8 +127,15 @@ pub struct Levels {
     pub placed_reflections: engine::placed_reflections::Level,
     /// `textures.precise_targets` (set at the start only: the game makes its targets then).
     pub precise_targets: bool,
+    /// `textures.precise_depth` (set at the start only: the game makes its depth surfaces then).
+    pub precise_depth: bool,
     /// `textures.dither` (set at the start only: the game makes its back buffers then).
     pub dither: bool,
+    /// The `post` module's picture steps at the present (set while the game runs too).
+    pub present_fx: d3d9_wgpu::present_fx::Params,
+    /// `display.vsync`: the present mode chosen, `None` for the game's (read when the swap chain is
+    /// configured).
+    pub vsync: Option<d3d9_wgpu::vsync::Vsync>,
     /// `shaders.loose` (set at the start only: the game makes its shaders then).
     pub loose_shaders: bool,
 }
@@ -225,6 +232,10 @@ pub fn apply(mut choice: Choice, r: &Resolved) -> (Choice, Levels) {
     if set(sh, "light_from_sky") {
         choice.sun_light_from_sky = sh.toggle("light_from_sky");
     }
+    let display = r.module("display").expect("built in");
+    if set(display, "frame_limit") {
+        choice.frame_limit = display.slider("frame_limit").round().max(0.0) as u32;
+    }
     let ao_quality =
         d3d9_wgpu::scene_light::Quality::parse(ao.choice("quality")).expect("the schema's options");
     let shadow_map_size = match sh.choice("quality") {
@@ -270,10 +281,29 @@ pub fn apply(mut choice: Choice, r: &Resolved) -> (Choice, Levels) {
                 .module("textures")
                 .expect("built in")
                 .toggle("precise_targets"),
+            precise_depth: r
+                .module("textures")
+                .expect("built in")
+                .toggle("precise_depth"),
             dither: r.module("textures").expect("built in").toggle("dither"),
             loose_shaders: r.module("shaders").expect("built in").toggle("loose"),
+            present_fx: present_fx(r.module("post").expect("built in")),
+            vsync: d3d9_wgpu::vsync::Vsync::parse(display.choice("vsync")),
         },
     )
+}
+
+/// The `post` module's values as the picture steps take them.
+fn present_fx(m: &fork_gfx::ModuleSettings) -> d3d9_wgpu::present_fx::Params {
+    d3d9_wgpu::present_fx::Params {
+        sharpen: m.slider("sharpen") as f32,
+        exposure: m.slider("exposure") as f32,
+        warmth: m.slider("warmth") as f32,
+        saturation: m.slider("saturation") as f32,
+        contrast: m.slider("contrast") as f32,
+        vignette: m.slider("vignette") as f32,
+        grain: m.slider("grain") as f32,
+    }
 }
 
 /// `water.placed_reflections`' choice as the engine's level.
@@ -342,8 +372,11 @@ pub fn start(
     engine::far_lights::set(levels.far_lights);
     engine::placed_reflections::set(levels.placed_reflections);
     d3d9_wgpu::format::precise_targets::set(levels.precise_targets);
+    d3d9_wgpu::format::precise_depth::set(levels.precise_depth);
     d3d9_wgpu::format::dither::set(levels.dither);
     engine::loose_shaders::set(levels.loose_shaders);
+    d3d9_wgpu::present_fx::set(levels.present_fx);
+    d3d9_wgpu::vsync::set(levels.vsync);
     if !r.is_original() {
         lines.push(format!(
             "nv-rs: graphics: ambient occlusion {} ({:?}, strength {}), sun shadows {} (maps {}), fill light outdoors {} indoors {}",
@@ -405,6 +438,11 @@ pub fn session(
             engine::land_lights::set(l.land_lights);
             engine::far_lights::set(l.far_lights);
             engine::placed_reflections::set(l.placed_reflections);
+            d3d9_wgpu::present_fx::set(l.present_fx);
+            // The frame limit applies from the next frame; the present mode at the swap chain's
+            // next configuration.
+            crate::uncap::set_frame_limit(c.frame_limit);
+            d3d9_wgpu::vsync::set(l.vsync);
         }),
     )
 }
@@ -537,8 +575,11 @@ mod tests {
             far_lights: false,
             placed_reflections: engine::placed_reflections::Level::Game,
             precise_targets: false,
+            precise_depth: false,
             dither: false,
             loose_shaders: false,
+            present_fx: d3d9_wgpu::present_fx::Params::ORIGINAL,
+            vsync: None,
         }
     }
 
@@ -779,6 +820,18 @@ mod tests {
     }
 
     #[test]
+    fn depth_is_made_float_only_when_chosen() {
+        let on = |pairs: &[(&str, &str)]| {
+            let r = resolve_at(&read(env(pairs), None).unwrap(), &Place::default());
+            apply(Choice::vanilla(), &r).1.precise_depth
+        };
+        assert!(!on(&[]), "the game's depth formats by default");
+        assert!(!on(&[("NV_GFX_PRESET", "original")]));
+        assert!(!on(&[("NV_GFX_PRESET", "modern")]));
+        assert!(on(&[("NV_GFX", "textures.precise_depth=true")]));
+    }
+
+    #[test]
     fn loose_shaders_are_looked_for_only_when_chosen() {
         let on = |pairs: &[(&str, &str)]| {
             let r = resolve_at(&read(env(pairs), None).unwrap(), &Place::default());
@@ -809,12 +862,96 @@ mod tests {
     }
 
     #[test]
+    fn sharpening_reaches_the_picture_steps_only_when_chosen() {
+        let sharpen = |pairs: &[(&str, &str)]| {
+            let r = resolve_at(&read(env(pairs), None).unwrap(), &Place::default());
+            apply(Choice::vanilla(), &r).1.present_fx
+        };
+        assert!(sharpen(&[]).is_original(), "the game's frame by default");
+        assert!(sharpen(&[("NV_GFX_PRESET", "modern")]).is_original());
+        assert_eq!(
+            sharpen(&[("NV_GFX", "post.sharpen=0.35")]).sharpen,
+            0.35,
+            "post.sharpen"
+        );
+    }
+
+    #[test]
+    fn the_colour_grade_reaches_the_picture_steps_only_when_chosen() {
+        let fx = |pairs: &[(&str, &str)]| {
+            let r = resolve_at(&read(env(pairs), None).unwrap(), &Place::default());
+            apply(Choice::vanilla(), &r).1.present_fx
+        };
+        assert!(!fx(&[]).grades(), "the game's colours by default");
+        assert!(!fx(&[("NV_GFX_PRESET", "modern")]).grades());
+        let p = fx(&[(
+            "NV_GFX",
+            "post.exposure=0.5,post.warmth=-0.25,post.saturation=1.25,post.contrast=0.75",
+        )]);
+        assert_eq!(
+            (p.exposure, p.warmth, p.saturation, p.contrast),
+            (0.5, -0.25, 1.25, 0.75)
+        );
+    }
+
+    #[test]
+    fn the_film_effects_reach_the_picture_steps_only_when_chosen() {
+        let fx = |pairs: &[(&str, &str)]| {
+            let r = resolve_at(&read(env(pairs), None).unwrap(), &Place::default());
+            apply(Choice::vanilla(), &r).1.present_fx
+        };
+        assert!(!fx(&[]).films(), "the game's picture by default");
+        assert!(!fx(&[("NV_GFX_PRESET", "modern")]).films());
+        let p = fx(&[("NV_GFX", "post.vignette=0.25,post.grain=0.5")]);
+        assert_eq!((p.vignette, p.grain), (0.25, 0.5));
+    }
+
+    #[test]
+    fn the_display_settings_replace_the_older_keys_only_when_set() {
+        use d3d9_wgpu::vsync::Vsync;
+        let at = |pairs: &[(&str, &str)], before: Choice| {
+            let r = resolve_at(&read(env(pairs), None).unwrap(), &Place::default());
+            let (c, l) = apply(before, &r);
+            (c.frame_limit, l.vsync)
+        };
+        // Nothing set: the run's own limit (launcher, Fallout.ini, NV_FPS_LIMIT) and the game's mode.
+        let mut limited = Choice::vanilla();
+        limited.frame_limit = 60;
+        assert_eq!(at(&[], limited.clone()), (60, None));
+        assert_eq!(
+            at(&[("NV_GFX_PRESET", "modern")], limited.clone()),
+            (60, None)
+        );
+        // Set: it wins, 0 included (no limit).
+        assert_eq!(
+            at(&[("NV_GFX", "display.frame_limit=141")], limited.clone()),
+            (141, None)
+        );
+        assert_eq!(
+            at(&[("NV_GFX", "display.frame_limit=0")], limited.clone()),
+            (0, None)
+        );
+        assert_eq!(
+            at(&[("NV_GFX", "display.vsync=off")], limited.clone()),
+            (60, Some(Vsync::Off))
+        );
+        assert_eq!(
+            at(&[("NV_GFX", "display.vsync=on")], limited.clone()).1,
+            Some(Vsync::On)
+        );
+        assert_eq!(
+            at(&[("NV_GFX", "display.vsync=fast")], limited).1,
+            Some(Vsync::Fast)
+        );
+    }
+
+    #[test]
     fn every_built_in_module_is_applied() {
         // A module added to fork_gfx::builtin needs its switches here: this list is the check.
         let ids: Vec<&str> = builtin::specs().iter().map(|s| s.id).collect();
         assert_eq!(
             ids,
-            ["ao", "shadows", "light", "water", "textures", "shaders"]
+            ["ao", "shadows", "light", "water", "textures", "post", "display", "shaders"]
         );
     }
 

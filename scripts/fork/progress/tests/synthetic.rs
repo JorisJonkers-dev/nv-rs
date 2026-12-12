@@ -35,7 +35,8 @@ fn tree(base: &Path, jip_tested: bool) -> (PathBuf, PathBuf) {
   {"id": "showoff", "provided_by_source": "crates/showoff", "commands": {"implemented": 0, "total": 1, "implemented_names": []}},
   {"id": "stewie-tweaks", "provided_by_source": "crates/stewie", "commands": {"implemented": 0, "total": 8, "implemented_names": []}},
   {"id": "ttw-nvse", "provided_by_source": "crates/ttw-nvse", "commands": {"implemented": 1, "total": 1, "implemented_names": ["TTWThing"]}},
-  {"id": "anh-nvse", "provided_by_source": "crates/anh-nvse", "commands": {"implemented": 0, "total": 2, "implemented_names": []}}
+  {"id": "anh-nvse", "provided_by_source": "crates/anh-nvse", "commands": {"implemented": 1, "total": 2, "implemented_names": ["DegToRad"]}},
+  {"id": "mcm", "provided_by_source": "crates/mcm", "commands": {"implemented": 1, "total": 1, "implemented_names": ["GetMCMFloat"]}}
 ]}"#,
     );
     put(
@@ -133,6 +134,11 @@ fn tree(base: &Path, jip_tested: bool) -> (PathBuf, PathBuf) {
     );
     put(
         &src,
+        "anh-nvse/AnhNVSE/main.cpp",
+        "#define REG_CMD(name) x\n\tnvse->SetOpcodeBase(0x3600);\n\t/*3600*/ REG_CMD(DegToRad);\n\t/*3601*/ REG_CMD(RadToDeg);\n",
+    );
+    put(
+        &src,
         "knvse/nvse_plugin_example/main.cpp",
         "\tREG_CMD(ForcePlayIdle);\n",
     );
@@ -209,6 +215,11 @@ fn every_count_of_the_synthetic_tree() {
         .unwrap();
     assert_eq!((s.total, s.missing.len()), (8, 8));
     assert_eq!(get("extenders.ttw-nvse.tested"), 1);
+    // AnhNVSE's list comes from its pinned source; MCM's (no source) from the table's total.
+    let anh = p.extenders.iter().find(|e| e.id == "anh-nvse").unwrap();
+    assert_eq!((anh.total, anh.missing.len()), (2, 1));
+    let mcm = p.extenders.iter().find(|e| e.id == "mcm").unwrap();
+    assert_eq!((mcm.total, mcm.missing.len()), (1, 0));
 }
 
 #[test]

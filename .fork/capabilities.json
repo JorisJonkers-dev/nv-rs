@@ -1925,9 +1925,13 @@
     },
     {
       "commands": {
-        "implemented": 1,
+        "implemented": 5,
         "implemented_names": [
-          "SetActorAnimationPath"
+          "SetWeaponAnimationPath",
+          "SetActorAnimationPath",
+          "kNVSEReset",
+          "CopyAnimationsToForm",
+          "GetDirectoryFiles"
         ],
         "total": 59
       },
@@ -2021,6 +2025,40 @@
       "name": "AnhNVSE",
       "provided_by_source": "crates/anh-nvse",
       "version": 130
+    },
+    {
+      "commands": {
+        "implemented": 9,
+        "implemented_names": [
+          "GetModINISetting",
+          "SetModINISetting",
+          "GetMCMFloat",
+          "SetMCMFloat",
+          "SetMCMString",
+          "SetMCMFloatMass",
+          "SetMCMStringMass",
+          "SetMCMModList",
+          "GetMCMListWidth"
+        ],
+        "total": 9
+      },
+      "id": "mcm",
+      "name": "Mod Configuration Menu (MCM Extensions)",
+      "provided_by_source": "crates/mcm",
+      "reported_installed": "with the fixes row NV_MCM on: on in the fixes preset, off in vanilla (bMCM=0 turns it off)",
+      "version": 1
+    },
+    {
+      "commands": {
+        "implemented": 0,
+        "implemented_names": [],
+        "total": 0
+      },
+      "id": "uio",
+      "name": "UI Organizer Plugin",
+      "provided_by_source": "crates/uio",
+      "reported_installed": "with the fixes row NV_UIO on: on in the fixes preset, off in vanilla (bUIO=0 turns it off)",
+      "version": 230
     }
   ],
   "schema_version": 1

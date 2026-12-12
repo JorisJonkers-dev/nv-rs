@@ -1,0 +1,7 @@
+crates/engine-core/data/overridable.tsv  # 004ae790 and 00651b50 overridable by the part lock row (slaterain/nv-rs#1482, open upstream)
+crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs  # LoadFaceGenModel leaving the part lock before the FaceGen manager is asked, and its tests (slaterain/nv-rs#1482)
+crates/engine-fallout-facegen/src/units/fallout_shared_facegen/bsfacegenmanager.rs  # 00651b50 looking up again before an insert and making the model map under the face-gen lock, with the row (slaterain/nv-rs#1482); the calls stay by address
+crates/host/data/game_ini.tsv  # bPartLockFaceGen (slaterain/nv-rs#1482)
+crates/host/src/fixes.rs  # the PART_LOCK_BEFORE_FACE_GEN row (slaterain/nv-rs#1482)
+crates/nv-launcher/src/settings.rs  # the row's launcher text (slaterain/nv-rs#1482)
+distribution/nv-rs-sections.ini  # bPartLockFaceGen, regenerated (slaterain/nv-rs#1482)

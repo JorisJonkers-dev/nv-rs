@@ -48,6 +48,10 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use vorbis::{Precision, VorbisFile};
 
+// Fork: sounds decoded ahead on the asset services pool (docs/fork/ASSET-POOL.md).
+#[path = "fork_vorbis_pool.rs"]
+mod fork_pool;
+
 /// libvorbisfile's `CHUNKSIZE`.
 const CHUNK: u32 = 65536;
 const SEEK_SET: u32 = 0;
@@ -141,6 +145,9 @@ struct Queue {
     cancelled: bool,
     /// The worker stopped without an `End` (it panicked).
     lost: bool,
+    /// Fork: the decoder of a pool job that found the reads too far behind, waiting for them
+    /// (`fork_pool`).
+    parked: Option<Box<dyn Pcm>>,
     /// Tests: the main thread's waits for the worker begun ([`wait_queued`]).
     #[cfg(test)]
     main_waits: u32,
@@ -197,6 +204,16 @@ impl Ahead {
     ) -> Ahead {
         let shared: Shared = Arc::default();
         let worker = Arc::clone(&shared);
+        // Fork: on the asset services pool when it is on.
+        if let Some(pool) = fork_pool::pool() {
+            fork_pool::start(pool, pcm, frame, worker, hold);
+            return Ahead {
+                shared,
+                chunk: Vec::new(),
+                at: 0,
+                frame,
+            };
+        }
         std::thread::Builder::new()
             .name("nv-vorbis-ahead".into())
             .spawn(move || {
@@ -246,7 +263,11 @@ impl Ahead {
             match event {
                 Event::Chunk(bytes) => {
                     q.queued -= bytes.len();
+                    let parked = fork_pool::unpark(&mut q);
                     drop(q);
+                    if let Some(pcm) = parked {
+                        fork_pool::resume(pcm, self.frame, &self.shared);
+                    }
                     self.shared.1.notify_all();
                     self.chunk = bytes;
                     self.at = 0;
@@ -278,7 +299,13 @@ fn batch_ready(shared: &Shared) -> bool {
 
 impl Drop for Ahead {
     fn drop(&mut self) {
-        lock(&self.shared).cancelled = true;
+        let mut q = lock(&self.shared);
+        q.cancelled = true;
+        // Fork: a decoder parked on the pool has no job to see the cancel; it is dropped here.
+        if q.parked.take().is_some() {
+            q.lost = true;
+        }
+        drop(q);
         self.shared.1.notify_all();
     }
 }

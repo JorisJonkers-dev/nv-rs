@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# JIP LN commands proven by tests of crates/jip's hooks, patches, identity and script runner, and the command
+# tests the other maps did not reach (upstream-owned files, so tagged here; docs/fork/CATALOGUE.md). A row names
+# only the commands the test runs and whose answer or effect it asserts.
+test	covers
+crates/jip/src/actor_hooks_tests.rs::a_threads_engine_reads_the_lists_the_commands_write	extenders.jip_ln.setoncriticalhiteventhandler
+crates/jip/src/actor_hooks_tests.rs::actor_event_commands	extenders.jip_ln.setoncrippledlimbeventhandler extenders.jip_ln.setonfireweaponeventhandler extenders.jip_ln.setonhealthdamageeventhandler extenders.jip_ln.setonhiteventhandler
+crates/jip/src/actor_hooks_tests.rs::aid_item_and_projectile_events	extenders.jip_ln.setonprojectileimpacteventhandler extenders.jip_ln.setonuseaiditemeventhandler
+crates/jip/src/actor_hooks_tests.rs::aid_item_seam_while_jips_slot_is_held	extenders.jip_ln.setonuseaiditemeventhandler
+crates/jip/src/actor_hooks_tests.rs::anim_action_events	extenders.jip_ln.setonanimactioneventhandler
+crates/jip/src/actor_hooks_tests.rs::critical_hits_and_the_hit_data	extenders.jip_ln.setoncriticalhiteventhandler
+crates/jip/src/actor_hooks_tests.rs::damage_events	extenders.jip_ln.setoncrippledlimbeventhandler extenders.jip_ln.setonhealthdamageeventhandler
+crates/jip/src/actor_hooks_tests.rs::damage_seam_while_jips_slot_is_held	extenders.jip_ln.setoncrippledlimbeventhandler extenders.jip_ln.setonhealthdamageeventhandler
+crates/jip/src/actor_hooks_tests.rs::fire_weapon_events_and_the_ammo_answer	extenders.jip_ln.setonfireweaponeventhandler
+crates/jip/src/actor_hooks_tests.rs::fire_weapon_seam_while_jips_slot_is_held	extenders.jip_ln.setonfireweaponeventhandler
+crates/jip/src/actor_hooks_tests.rs::hit_data_routine_while_jips_slot_is_held	extenders.jip_ln.setoncriticalhiteventhandler
+crates/jip/src/actor_hooks_tests.rs::hit_events	extenders.jip_ln.setonhiteventhandler
+crates/jip/src/actor_hooks_tests.rs::hit_seam_while_jips_slot_is_held	extenders.jip_ln.setonhiteventhandler
+crates/jip/src/actor_hooks_tests.rs::lambda_handlers_keep_their_variables_while_held	extenders.jip_ln.setoncriticalhiteventhandler extenders.jip_ln.setonragdolleventhandler extenders.jip_ln.setonreloadweaponeventhandler
+crates/jip/src/actor_hooks_tests.rs::play_group_command_files_under_its_group	extenders.jip_ln.setonplaygroupeventhandler
+crates/jip/src/actor_hooks_tests.rs::projectile_impact_seam_while_jips_slot_is_held	extenders.jip_ln.setonprojectileimpacteventhandler
+crates/jip/src/actor_hooks_tests.rs::ragdoll_seam_while_jips_slot_is_held	extenders.jip_ln.setonragdolleventhandler
+crates/jip/src/actor_hooks_tests.rs::reload_and_ragdoll_events	extenders.jip_ln.setonragdolleventhandler extenders.jip_ln.setonreloadweaponeventhandler
+crates/jip/src/actor_hooks_tests.rs::reload_seam_while_jips_slot_is_held	extenders.jip_ln.setonreloadweaponeventhandler
+crates/jip/src/ai_hooks_tests.rs::a_threads_engine_reads_the_values_the_commands_write	extenders.jip_ln.forceactordetectionvalue
+crates/jip/src/ai_hooks_tests.rs::combat_disabled_and_forced_targets	extenders.jip_ln.getcombatdisabled extenders.jip_ln.setcombatdisabled
+crates/jip/src/ai_hooks_tests.rs::disabled_scripts	extenders.jip_ln.getscriptdisabled extenders.jip_ln.setscriptdisabled
+crates/jip/src/ai_hooks_tests.rs::follow_and_wait_orders	extenders.jip_ln.cccsetfollowstate
+crates/jip/src/ai_hooks_tests.rs::forced_detection_values	extenders.jip_ln.forceactordetectionvalue
+crates/jip/src/ai_hooks_tests.rs::locked_equipment	extenders.jip_ln.lockequipment
+crates/jip/src/ai_hooks_tests.rs::locked_re_equip_all	extenders.jip_ln.lockequipment
+crates/jip/src/ai_hooks_tests.rs::no_health_reset	extenders.jip_ln.togglenohealthreset
+crates/jip/src/ai_hooks_tests.rs::teammate_ammo	extenders.jip_ln.getteammateusingammo extenders.jip_ln.setteammateusingammo
+crates/jip/src/commands/jip_fn_linked_ref_tests.rs::command_sets_and_marks_the_change	extenders.jip_ln.setlinkedreference
+crates/jip/src/commands/jip_fn_miscellaneous_tests.rs::form_descriptions	extenders.jip_ln.getformdescription
+crates/jip/src/commands/jip_fn_miscellaneous_tests.rs::free_player_does_nothing	extenders.jip_ln.freeplayer
+crates/jip/src/commands/jip_fn_weapon_tests.rs::mod_type_slots	extenders.jip_ln.weaponhasmodtype
+crates/jip/src/commands/ln_fn_map_marker_tests.rs::another_reference_is_left_alone	extenders.jip_ln.getmapmarkerhidden extenders.jip_ln.getmapmarkertravel
+crates/jip/src/game_patches/gc_formulas_tests.rs::condition_damage_penalty_commands	extenders.jip_ln.getconditiondamagepenalty extenders.jip_ln.setconditiondamagepenalty
+crates/jip/src/game_patches/gc_formulas_tests.rs::g99_caps_the_armour_damage	extenders.jip_ln.setdamagetoarmormaxpercent
+crates/jip/src/game_patches/gc_formulas_tests.rs::set_armor_condition_penalty_command	extenders.jip_ln.setarmorconditionpenalty
+crates/jip/src/game_patches/gc_formulas_tests.rs::set_damage_to_armor_max_percent_command	extenders.jip_ln.setdamagetoarmormaxpercent
+crates/jip/src/game_patches/gc_formulas_tests.rs::toggle_no_movement_combat_command	extenders.jip_ln.togglenomovementcombat
+crates/jip/src/game_patches/gc_tests.rs::toggle_detection_fix_sets_the_flag	extenders.jip_ln.toggledetectionfix
+crates/jip/src/game_patches/gp_tests.rs::hardcore_tracking_off_resets_the_timers	extenders.jip_ln.togglehardcoretracking
+crates/jip/src/game_patches/gp_tests.rs::toggle_hardcore_tracking_sets_the_co_save_flag	extenders.jip_ln.togglehardcoretracking
+crates/jip/src/game_patches/gw_tests.rs::g74_wind_speed_is_the_byte_times_the_factor	extenders.jip_ln.setwindspeedmult
+crates/jip/src/game_patches/gw_tests.rs::h17_forces_the_climate_force_climate_sets	extenders.jip_ln.forceclimate
+crates/jip/src/game_patches/gx_tests.rs::h20_mouse_movement_as_jip	extenders.jip_ln.togglemousemovement
+crates/jip/src/identity_tests.rs::installed_jip_answers	extenders.jip_ln.getlnversion extenders.jip_ln.getnvseversionfull
+crates/jip/src/identity_tests.rs::the_console_echo	extenders.jip_ln.getlnversion extenders.jip_ln.getnvseversionfull
+crates/jip/src/script_runner_tests.rs::a_batch_script_belongs_to_the_callers_file	extenders.jip_ln.runbatchscript
+crates/jip/src/script_runner_tests.rs::a_batch_script_is_compiled_once_and_kept	extenders.jip_ln.runbatchscript
+crates/jip/src/script_runner_tests.rs::a_batch_script_running_itself_stops_at_64_with_the_fixes_row	extenders.jip_ln.runbatchscript
+crates/jip/src/script_runner_tests.rs::a_delayed_snippet_runs_after_its_frames	extenders.jip_ln.runscriptsnippet
+crates/jip/src/script_runner_tests.rs::a_gr_file_registers_a_sub_folder_file_during_the_start_only	extenders.jip_ln.registersrscript
+crates/jip/src/script_runner_tests.rs::a_load_cancels_a_delayed_snippet	extenders.jip_ln.runscriptsnippet
+crates/jip/src/script_runner_tests.rs::a_snippet_running_itself_stops_at_64_with_the_fixes_row	extenders.jip_ln.runscriptsnippet
+crates/jip/src/script_runner_tests.rs::a_snippet_runs_now_on_the_caller_and_is_destroyed	extenders.jip_ln.runscriptsnippet
+crates/jip/src/script_runner_tests.rs::console_runs_a_line_once	extenders.jip_ln.console
+crates/jip/src/script_runner_tests.rs::the_callers_event_list_is_set_aside_for_the_run	extenders.jip_ln.runscriptsnippet
+crates/jip/src/ui_hooks_tests.rs::click_paths_nest	extenders.jip_ln.setonmenuclickeventhandler
+crates/jip/src/ui_hooks_tests.rs::key_and_control_removals_of_what_is_not_set	extenders.jip_ln.setoncontrolupeventhandler extenders.jip_ln.setonkeydowneventhandler extenders.jip_ln.setonkeyupeventhandler
+crates/jip/src/ui_hooks_tests.rs::key_control_and_trigger_events	extenders.jip_ln.setoncontrolupeventhandler extenders.jip_ln.setonkeydowneventhandler extenders.jip_ln.setontriggerdowneventhandler
+crates/jip/src/ui_hooks_tests.rs::location_and_crafting_events	extenders.jip_ln.setoncraftingeventhandler extenders.jip_ln.setonlocationdiscovereventhandler
+crates/jip/src/ui_hooks_tests.rs::menu_click_events	extenders.jip_ln.setonmenuclickeventhandler
+crates/jip/src/ui_hooks_tests.rs::menu_id_zero_is_every_menu	extenders.jip_ln.setonmenuopeneventhandler
+crates/jip/src/ui_hooks_tests.rs::menu_open_and_close_events	extenders.jip_ln.setonmenucloseeventhandler extenders.jip_ln.setonmenuopeneventhandler
+crates/jip/src/ui_hooks_tests.rs::mouseover_events	extenders.jip_ln.setonmouseoverchangeeventhandler
+crates/jip/src/ui_hooks_tests.rs::trigger_events_with_a_controller	extenders.jip_ln.setontriggerdowneventhandler extenders.jip_ln.setontriggerupeventhandler
+crates/jip/src/world_hooks_tests.rs::a_longer_text_moves_to_a_bigger_block	extenders.jip_ln.setrefname extenders.jip_ln.setrefrmodelpath
+crates/jip/src/world_hooks_tests.rs::a_threads_engine_reads_the_names_the_commands_write	extenders.jip_ln.setrefname
+crates/jip/src/world_hooks_tests.rs::activations_and_locked_doors	extenders.jip_ln.toggleignorelockeddoors
+crates/jip/src/world_hooks_tests.rs::an_info_under_two_topics_takes_get_owner_topics_answer	extenders.jip_ln.setondialogtopiceventhandler
+crates/jip/src/world_hooks_tests.rs::an_info_under_two_topics_takes_the_last_linked_with_jips_patch	extenders.jip_ln.setondialogtopiceventhandler
+crates/jip/src/world_hooks_tests.rs::dialogue_topic_events	extenders.jip_ln.setondialogtopiceventhandler
+crates/jip/src/world_hooks_tests.rs::form_descriptions	extenders.jip_ln.setformdescription
+crates/jip/src/world_hooks_tests.rs::many_names_keep_the_memory_bounded	extenders.jip_ln.setrefname extenders.jip_ln.setrefrmodelpath
+crates/jip/src/world_hooks_tests.rs::player_events	extenders.jip_ln.getpcfasttravelled extenders.jip_ln.getpcmovedcell extenders.jip_ln.setonfasttraveleventhandler extenders.jip_ln.setonnoteaddedeventhandler extenders.jip_ln.setonpctargetchangeeventhandler
+crates/jip/src/world_hooks_tests.rs::quest_stage_events	extenders.jip_ln.setonqueststageeventhandler
+crates/jip/src/world_hooks_tests.rs::reference_names_and_model_paths	extenders.jip_ln.setrefname extenders.jip_ln.setrefrmodelpath
+crates/jip/src/world_hooks_tests.rs::script_events_disabled	extenders.jip_ln.setscripteventdisabled
+crates/jip/src/world_hooks_tests.rs::swapped_lod_blocks	extenders.jip_ln.swapobjectlod
+crates/jip/src/world_hooks_tests.rs::unique_items	extenders.jip_ln.toggleitemunique
+crates/jip/src/world_hooks_tests.rs::weather_transition_rate	extenders.jip_ln.setweathertransitiontimeoverride
