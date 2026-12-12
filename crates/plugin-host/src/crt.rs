@@ -36,6 +36,9 @@ pub struct Rt {
     /// The high word of a 64-bit answer (`edx`) the function just set.
     pub hi: Option<u32>,
     pub env: HashMap<Vec<u8>, Vec<u8>>,
+    /// The calling plugin code's x87 registers while a host function runs (the math functions
+    /// read and push them); moved here from the CPU for the call and back after it.
+    pub fpu: crate::x86::fpu::Fpu,
 }
 
 pub(crate) fn rt(e: &mut Engine) -> &mut Rt {
@@ -430,7 +433,7 @@ fn atexit(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     rt(e).onexit.push(a[0]);
     Ok(0)
 }
-fn errno_addr(e: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
+pub(crate) fn errno_addr(e: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
     if rt(e).errno == 0 {
         let p = e.mem.alloc(8);
         e.mem.zero(p, 8);
@@ -581,7 +584,7 @@ fn fread(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     wr(e, buf, &chunk)?;
     Ok(items as u32)
 }
-fn write_to(e: &mut Engine, p: u32, d: &[u8]) -> bool {
+pub(crate) fn write_to(e: &mut Engine, p: u32, d: &[u8]) -> bool {
     if rt(e).iob.contains(&p) {
         return true;
     }
@@ -836,6 +839,7 @@ pub fn lookup(dll: &str, name: &str) -> Option<(HostFn, u32)> {
     let dll = dll.to_ascii_lowercase();
     SHIMS
         .iter()
+        .chain(crate::crt_math::SHIMS)
         .find(|s| dll.starts_with(s.0) && s.1 == name)
         .map(|s| (s.2, s.3))
 }

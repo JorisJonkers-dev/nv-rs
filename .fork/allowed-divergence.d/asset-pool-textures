@@ -1,0 +1,5 @@
+crates/d3dx-tex/Cargo.toml  # fork-assets: a large level's bands on the asset services pool (nv-rs#254)
+crates/d3dx-tex/src/lib.rs  # `mod fork_bands;` (fork-only file)
+crates/d3dx-tex/src/filter.rs  # the box filter's DXT bands through `fork_bands::split`
+crates/d3dx-tex/src/triangle.rs  # the triangle filter's bands through `fork_bands::split`
+Cargo.lock  # d3dx-tex's fork-assets dependency
