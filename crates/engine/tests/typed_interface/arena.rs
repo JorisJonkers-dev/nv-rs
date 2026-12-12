@@ -903,6 +903,7 @@ impl InArena for Diff {
 type Extra = (&'static [u32], fn(&mut Engine, u32));
 
 /// The Diff of [`InArena`]'s methods.
+#[allow(clippy::too_many_arguments)]
 fn arena_diff(
     diff: Diff,
     args: &'static [Arg],
