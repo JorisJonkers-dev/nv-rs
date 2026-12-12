@@ -20,6 +20,7 @@ use super::{elem_addr, low8, FAMILY};
 use crate::anim_keys::{narrow, wide};
 use crate::culling::layout::{NiMatrix3, NiPoint3, NiTransform};
 use crate::draw::{capture, packet};
+use crate::native::{add32, mul32, mul64, sub64};
 use engine_core::ptr::Ptr;
 use engine_core::{args, memo_check, typed_call, Engine};
 use std::cell::RefCell;
@@ -551,14 +552,14 @@ pub fn make_matrix(
     // r2 r5 r8, each times the scale.
     for (row, first) in (0u32..).zip([0u32, 1, 2]) {
         for column in 0..3u32 {
-            let v = narrow(r(e, first + 3 * column) * scale);
+            let v = narrow(mul64(r(e, first + 3 * column), scale));
             put(e, 4 * row + column, v);
         }
         put(e, 4 * row + 3, 0.0);
     }
     for (i, field) in (0u32..).zip([NiPoint3::x, NiPoint3::y, NiPoint3::z]) {
         let origin = wide(capture::own_at::<u32>(e, ORIGIN.wrapping_add(4 * i)));
-        let v = narrow(f64::from(e.get(point, field)) - origin);
+        let v = narrow(sub64(f64::from(e.get(point, field)), origin));
         put(e, 12 + i, v);
     }
     put(e, 15, 1.0);
@@ -906,20 +907,24 @@ pub fn accumulate_light_color(e: &mut Engine, light: Ptr<ShaderLight>) {
         let manager = e.global::<u32>(IMAGE_SPACE_MANAGER);
         let effect = e.global::<u32>(e.global::<u32>(manager.wrapping_add(8)).wrapping_add(4));
         let data = e.global::<u32>(effect.wrapping_add(0x6c));
-        Some(e.global::<f32>(data.wrapping_add(0xc)) * e.get(light, ShaderLight::fFade))
+        Some(mul32(
+            e.global::<f32>(data.wrapping_add(0xc)),
+            e.get(light, ShaderLight::fFade),
+        ))
     } else if 1.0 > e.get(light, ShaderLight::fFade) {
         Some(e.get(light, ShaderLight::fFade))
     } else {
         None
     };
     let (red, green, blue) = match scale {
-        Some(scale) => (red * scale, green * scale, blue * scale),
+        // An invalid product (`inf * 0`) gives the indefinite on every processor.
+        Some(scale) => (mul32(red, scale), mul32(green, scale), mul32(blue, scale)),
         None => (red, green, blue),
     };
     let alpha = capture::own_at::<u32>(e, AMBIENT + 0xc);
     let mut sums = [0f32; 3];
     for ((i, value), sum) in (0u32..).zip([red, green, blue]).zip(sums.iter_mut()) {
-        *sum = value + capture::own_at::<f32>(e, AMBIENT + 4 * i);
+        *sum = add32(value, capture::own_at::<f32>(e, AMBIENT + 4 * i));
     }
     if !hdr {
         for sum in &mut sums {

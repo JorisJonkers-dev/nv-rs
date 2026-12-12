@@ -1,0 +1,1 @@
+crates/engine-fallout-interface/src/units/fallout_interface/menumanager.rs  # the list box page step divides with x87_div, the indefinite for 0 / 0 on aarch64 too; drop when upstream does the same

@@ -24,7 +24,16 @@ What was taken from kNVSE, file by file (paths in its repository at the commit a
   the behaviour of SetWeaponAnimationPath, SetActorAnimationPath and kNVSEReset
   (OverrideAnimsFromScript, GetDirectoryAnimPaths, GetScriptOrigin, ReloadOverrideFiles); how a
   file's name gives its animation group (GetAnimGroupId, GetBaseAnimGroupName,
-  SimpleGroupNameToId), custom anim group files (ExtractCustomAnimGroupName, GetAnimBasePath).
+  SimpleGroupNameToId), custom anim group files (ExtractCustomAnimGroupName, GetAnimBasePath);
+  the commands that read and set the playing animations (GetPlayingAnimSequencePaths,
+  SetAnimCurrentTime, IsAnimSequencePlaying, SetAnimWeight, Set/GetGlobalAnimTime,
+  GetAnimCurrentTime, IsAnimPlayingAlt, GetAnimPathBySequenceType, GetAnimHandType,
+  GetAnimTextKeyTime, GetAnimWeight, GetActiveAnims, GetAnimMovementSpeedMult, CloneAnimation)
+  and their helpers (GetAnimData, IsPlayerInFirstPerson, FindActiveAnimationByPath,
+  FindActiveAnimationForActor).
+- `nvse/nvse/GameProcess.h`, `NiNodes.h`, `GameObjects.h` (kNVSE's copy of the NVSE headers):
+  the layouts of AnimData, NiControllerSequence, NiControllerManager, NiTextKeyExtraData,
+  TESAnimGroup, AnimGroupInfo and PlayerCharacter's animation fields.
 - `nvse_plugin_example/anim_overrides.h` and `.cpp`: the registry of override sets (sets per
   point of view, identifier and group; batches, variants, folder conditions mod1/mod2/mod3/hurt/
   human/male/female; the `_order_`, `_partial`, `_ammo_swap`, `_additive`, `__<group>` names;

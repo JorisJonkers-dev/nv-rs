@@ -47,3 +47,27 @@ crates/engine-typed/src/animation/transform.rs  # native float maths gives the x
 crates/engine-typed/src/game_update/player_steps.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009); drop when upstream does the same
 crates/engine-typed/src/animation/bspline_color.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009) and the x86's indefinite on aarch64; drop when upstream does the same
 crates/engine-typed/src/animation/path_interp.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009) and the x86's indefinite on aarch64; drop when upstream does the same
+crates/engine-typed/src/dispatch/math.rs  # native float maths gives the x87's NaN and the x86's indefinite on aarch64 (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/interface/menu_manager_p2.rs  # native float maths gives the x87's NaN and the x86's indefinite on aarch64 (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/interface/stats_menu.rs  # native float maths gives the x87's NaN and the x86's indefinite on aarch64 (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/pathing/circle.rs  # native float maths gives the x87's NaN and the x86's indefinite on aarch64 (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/pathing/element_array.rs  # native float maths gives the x87's NaN and the x86's indefinite on aarch64 (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/pathing/geometry.rs  # native float maths gives the x87's NaN and the x86's indefinite on aarch64 (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/pathing/info_search.rs  # native float maths gives the x87's NaN and the x86's indefinite on aarch64 (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/pathing/los_grid.rs  # native float maths gives the x87's NaN and the x86's indefinite on aarch64 (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/pathing/los_map.rs  # native float maths gives the x87's NaN and the x86's indefinite on aarch64 (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/pathing/navmesh_util_query.rs  # native float maths gives the x87's NaN and the x86's indefinite on aarch64 (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/pathing/navmesh_util_repair.rs  # native float maths gives the x87's NaN and the x86's indefinite on aarch64 (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/pathing/navmeshmath.rs  # native float maths gives the x87's NaN and the x86's indefinite on aarch64 (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/pathing/pathfind_paths.rs  # native float maths gives the x87's NaN and the x86's indefinite on aarch64 (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/pathing/pathfind_query.rs  # native float maths gives the x87's NaN and the x86's indefinite on aarch64 (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/pathing/pathfind_solvers.rs  # native float maths gives the x87's NaN and the x86's indefinite on aarch64 (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/pathing/pathfind_solvers_c.rs  # native float maths gives the x87's NaN and the x86's indefinite on aarch64 (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/pathing/pov_search.rs  # native float maths gives the x87's NaN and the x86's indefinite on aarch64 (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/pathing/raycast.rs  # native float maths gives the x87's NaN and the x86's indefinite on aarch64 (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/pathing/smoother_pov.rs  # native float maths gives the x87's NaN and the x86's indefinite on aarch64 (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/pathing/solution.rs  # native float maths gives the x87's NaN and the x86's indefinite on aarch64 (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/pathing/teleport_door.rs  # native float maths gives the x87's NaN and the x86's indefinite on aarch64 (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/scene/master.rs  # native float maths gives the x87's NaN and the x86's indefinite on aarch64 (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/shader/accumulator.rs  # native float maths gives the x87's NaN and the x86's indefinite on aarch64 (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/shader/mod.rs  # native float maths gives the x87's NaN and the x86's indefinite on aarch64 (nv-rs#1009); drop when upstream does the same

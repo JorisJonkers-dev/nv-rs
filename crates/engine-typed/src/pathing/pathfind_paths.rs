@@ -23,7 +23,7 @@ use super::{float, pathbuilder, real, FAMILY, FLOAT_MAX};
 use crate::culling::layout::NiPoint3;
 use crate::extra_data;
 use crate::forms;
-use crate::native::{float_precision, to_float, Real};
+use crate::native::{float_precision, to_float, Double, Real, Single};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::{args, typed_call, Engine};
@@ -1597,9 +1597,9 @@ pub fn fn_006d62e0(e: &mut Engine, request: Ptr, results: Ptr) -> u32 {
                         );
                         e.mem.set_f32(at(-0x144), dot);
                         if float_precision() {
-                            adjust_cover_key::<f32>(e, ebp, dot);
+                            adjust_cover_key::<Single>(e, ebp, dot);
                         } else {
-                            adjust_cover_key::<f64>(e, ebp, dot);
+                            adjust_cover_key::<Double>(e, ebp, dot);
                         }
                     }
                 } else if e
@@ -1613,9 +1613,9 @@ pub fn fn_006d62e0(e: &mut Engine, request: Ptr, results: Ptr) -> u32 {
                     );
                     e.mem.set_f32(at(-0x148), dot);
                     if float_precision() {
-                        adjust_cover_key::<f32>(e, ebp, dot);
+                        adjust_cover_key::<Single>(e, ebp, dot);
                     } else {
-                        adjust_cover_key::<f64>(e, ebp, dot);
+                        adjust_cover_key::<Double>(e, ebp, dot);
                     }
                 }
 
@@ -1631,9 +1631,9 @@ pub fn fn_006d62e0(e: &mut Engine, request: Ptr, results: Ptr) -> u32 {
                     continue;
                 }
                 let mut side = if float_precision() {
-                    cover_side::<f32>(e, ebp)
+                    cover_side::<Single>(e, ebp)
                 } else {
-                    cover_side::<f64>(e, ebp)
+                    cover_side::<Double>(e, ebp)
                 };
                 if typed_call!(
                     FAMILY,

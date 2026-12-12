@@ -4,6 +4,7 @@
 use super::{copy_words, FAMILY};
 use crate::anim_keys::{narrow, wide};
 use crate::culling::layout::{BSMultiBoundAABB, NiMatrix3, NiPoint3, NiTransform};
+use crate::native::{add64, div32, mul32, mul64, sub32};
 use crate::pathing;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
@@ -35,11 +36,12 @@ fn axis(e: &Engine, p: Ptr<NiPoint3>, index: u32) -> u32 {
 
 /// `a0*b0 + a1*b1 + a2*b2` as the exe sums three products and stores the sum (`FLD a; FMUL b`
 /// each, added with `FADDP` as `(a0 b0 + a1 b1) + a2 b2`, then `FSTP`): `f64` locals, rounded to a
-/// float where the exe stores it. Each product of two floats is exact in an `f64`.
+/// float where the exe stores it. Each product of two floats is exact in an `f64`. An invalid
+/// product or sum gives the indefinite on every processor ([`mul64`]).
 #[inline(always)]
 fn dot3(a: [u32; 3], b: [u32; 3]) -> f32 {
-    let product = |i: usize| wide(a[i]) * wide(b[i]);
-    narrow((product(0) + product(1)) + product(2))
+    let product = |i: usize| mul64(wide(a[i]), wide(b[i]));
+    narrow(add64(add64(product(0), product(1)), product(2)))
 }
 
 // Typed from 0062c250
@@ -56,7 +58,10 @@ pub fn compose(
         let at = |offset: u32| frame.addr() + 0x80 - offset;
         let product = Ptr::<NiTransform>::new(at(0x34));
         typed_call!(FAMILY, 0x0047_6a80, transform_new(e, product));
-        let scale = e.get(this, NiTransform::m_fScale) * e.get(other, NiTransform::m_fScale);
+        let scale = mul32(
+            e.get(this, NiTransform::m_fScale),
+            e.get(other, NiTransform::m_fScale),
+        );
         e.set(product, NiTransform::m_fScale, scale);
         let rotation = typed_call!(
             FAMILY,
@@ -96,7 +101,7 @@ pub fn invert_non_uniform(e: &mut Engine, this: Ptr<NiTransform>, result: Ptr<Ni
     e.with_stack(0x80, |e, frame| {
         let transposed = typed_call!(FAMILY, 0x0047_68c0, transpose(e, this.cast(), frame.cast()));
         copy_words(e, transposed.addr(), result.addr(), 9);
-        let inverse = 1.0 / e.get(this, NiTransform::m_fScale);
+        let inverse = div32(1.0, e.get(this, NiTransform::m_fScale));
         e.set(result, NiTransform::m_fScale, inverse);
         let translate = this.byte_add(0x24).cast::<NiPoint3>();
         let negated = typed_call!(
@@ -275,9 +280,9 @@ pub fn transform_new(e: &mut Engine, this: Ptr<NiTransform>) -> Ptr<NiTransform>
 /// `NiPoint3::operator*(float)` (`thiscall(this, out, scale)`): each axis `scale * this`, z first, into
 /// a new point at `out`.
 pub fn times(e: &mut Engine, this: Ptr<NiPoint3>, out: Ptr<NiPoint3>, scale: f32) -> Ptr<NiPoint3> {
-    let z = scale * e.get(this, NiPoint3::z);
-    let y = scale * e.get(this, NiPoint3::y);
-    let x = scale * e.get(this, NiPoint3::x);
+    let z = mul32(scale, e.get(this, NiPoint3::z));
+    let y = mul32(scale, e.get(this, NiPoint3::y));
+    let x = mul32(scale, e.get(this, NiPoint3::x));
     typed_call!(leaf::FAMILY, 0x0041_6870, leaf::point3_new(e, out, x, y, z));
     out
 }
@@ -299,9 +304,9 @@ pub fn normalize(e: &mut Engine, this: Ptr<NiPoint3>) {
         }
         return;
     }
-    let inverse = 1.0 / length;
+    let inverse = div32(1.0, length);
     for f in [NiPoint3::x, NiPoint3::y, NiPoint3::z] {
-        let v = e.get(this, f) * inverse;
+        let v = mul32(e.get(this, f), inverse);
         e.set(this, f, v);
     }
 }
@@ -354,7 +359,7 @@ pub fn box_corners(e: &mut Engine, this: Ptr, out: Ptr) {
 /// scale.
 #[inline(always)]
 fn scaled(value: u32, scale: u32) -> u32 {
-    (f32::from_bits(value) * f32::from_bits(scale)).to_bits()
+    mul32(f32::from_bits(value), f32::from_bits(scale)).to_bits()
 }
 
 // Typed from 00c4c2d0
@@ -467,7 +472,7 @@ pub fn points_close(e: &mut Engine, a: Ptr<NiPoint3>, b: Ptr<NiPoint3>, toleranc
 /// Whether `|a - b|` (`00408840` of the difference stored as a float) is at most `tolerance`
 /// (`cdecl(a, b, tolerance)`).
 pub fn floats_close(e: &mut Engine, a: f32, b: f32, tolerance: f32) -> bool {
-    let difference = a - b;
+    let difference = sub32(a, b);
     let magnitude = typed_call!(
         pathing::FAMILY,
         0x0040_8840,
@@ -494,10 +499,10 @@ pub fn divided(
     out: Ptr<NiPoint3>,
     length: f32,
 ) -> Ptr<NiPoint3> {
-    let inverse = 1.0 / length;
-    let z = inverse * e.get(this, NiPoint3::z);
-    let y = inverse * e.get(this, NiPoint3::y);
-    let x = inverse * e.get(this, NiPoint3::x);
+    let inverse = div32(1.0, length);
+    let z = mul32(inverse, e.get(this, NiPoint3::z));
+    let y = mul32(inverse, e.get(this, NiPoint3::y));
+    let x = mul32(inverse, e.get(this, NiPoint3::x));
     typed_call!(leaf::FAMILY, 0x0041_6870, leaf::point3_new(e, out, x, y, z));
     out
 }
