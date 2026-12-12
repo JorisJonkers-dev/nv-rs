@@ -19,11 +19,13 @@
 //! [`set_answers_installed`] gives). Off, [`install`] registers nothing, so the game runs as it
 //! did without this crate.
 
+pub mod actions;
 pub mod commands;
 pub mod files;
 pub mod identity;
 pub mod names;
 pub mod playing;
+pub mod priorities;
 pub mod registry;
 pub mod seam;
 pub mod sequences;

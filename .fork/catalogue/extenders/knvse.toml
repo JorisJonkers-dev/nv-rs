@@ -157,3 +157,27 @@ id = "knvsetogglesetting"
 title = "kNVSEToggleSetting"
 status = "implemented"
 ref = ["knvse:knvsetogglesetting"]
+
+[[item]]
+id = "getaniminterppriority"
+title = "GetAnimInterpPriority"
+status = "implemented"
+ref = ["knvse:getaniminterppriority"]
+
+[[item]]
+id = "setaniminterppriority"
+title = "SetAnimInterpPriority"
+status = "implemented"
+ref = ["knvse:setaniminterppriority"]
+
+[[item]]
+id = "copyanimpriorities"
+title = "CopyAnimPriorities"
+status = "implemented"
+ref = ["knvse:copyanimpriorities"]
+
+[[item]]
+id = "erasecurrentanimaction"
+title = "EraseCurrentAnimAction"
+status = "implemented"
+ref = ["knvse:erasecurrentanimaction"]
