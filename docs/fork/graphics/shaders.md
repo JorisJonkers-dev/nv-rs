@@ -39,18 +39,24 @@ from the next start. In the graphics atlas it is the capability "Far-view behavi
 | `reversed_depth` | `false`, `true`; turns `loose` on | `false` | next start |
 | `depth_resolve` | `false`, `true`; taken only with `reversed_depth` | `false` | next start |
 
-`depth_resolve` (nv-rs#520, `engine_core::depth_resolve`) is **partial**: the plugin's changes are built but one, the
-one that copies the scene's depth into its texture, so the game's shaders do not get the scene's depth from it yet. It
-is the engine half of the NVSE plugin Depth Resolve 1.3.0 (Nexus mod 93991; its DLL is read, not loaded; its shaders need
-Shader Loader and the reversed depth's LOD Flicker Fix pack, which `reversed_depth` turns on). The plugin makes the game's
-depth readable: the scene's depth is copied into an `INTZ` texture (the layer's RESZ copy, "Readable depth" in
-[GRAPHICS.md](../GRAPHICS.md)) and the passes that read depth take it from there. Built, each read from the plugin's
-`NVSEPlugin_Load` and `MessageHandler`:
+`depth_resolve` (nv-rs#520, `engine_core::depth_resolve`) is the engine half of the NVSE plugin Depth Resolve 1.3.0
+(Nexus mod 93991; its DLL is read, not loaded; its shaders need Shader Loader and the reversed depth's LOD Flicker Fix
+pack, which `reversed_depth` turns on). The plugin makes the game's depth readable: the scene's depth is copied into an
+`INTZ` texture through RESZ (the layer's copy, "Readable depth" in [GRAPHICS.md](../GRAPHICS.md)) and the passes that
+read depth take it from there. Each change below is read from the plugin's `NVSEPlugin_Load` and `MessageHandler` and
+made where the plugin makes it:
 - the `INTZ` texture (`BSShaderManagerEx::GetINTZDepthTexture`): a 1-level `INTZ` depth-stencil texture in the default
   pool at the screen's size, made at xNVSE's deferred start, let go before a device reset and made again after it (the
   renderer's reset functions, `0086bae0`); the `NiTexture` around it has the plugin's slots (its RTTI `BSD3DTexture`, the
   width and height of its data) and its data the plugin's RTTI `BSD3DTextureData`;
 - the depth texture answer `00b54090` gives that texture;
+- the copy (`BSShaderAccumulatorEx::ResolveDepth`, its RESZ path): the texture at sampler 0, one point drawn with the
+  plugin's render states, then the point size set to the RESZ request and back;
+- the accumulator's order: both calls of `00b65c60` (`00b6657d`, `00b665ac`) go to the plugin's finish
+  (`FinishAccumulating_Standard_PostResolveDepth`), which copies the depth (with a water reflection target) before the
+  alpha geometry, draws the alpha group the end of `00b65ae0` no longer draws (seven `nop`s at `00b65c43` and
+  `00b65c4c`), runs `00b65c60`'s own steps (the camera handed to the renderer at `011c73b4`) and copies the depth again
+  before the reflection copy goes back; its post-depth effect list is empty (nothing in the port adds to it);
 - the depth-of-field depth pass `00875e40` only ends the targets (`00b6b790`);
 - the depth of field's parameters (vtable `010bc410`): after `00bd66c0`, constant 2 of its first parameter again from
   the world camera, `(-1e8, near, far - near, near * far)`; before `00bd6a30`, the depth texture's holder (element 4)
@@ -58,12 +64,8 @@ depth readable: the scene's depth is copied into an `INTZ` texture (the layer's 
 - the water pass's first-person block of the world draw (`00870bd0`: the `jne` at `00870eb3` becomes `jmp 00870ee8`,
   so the block with `008746d0` and `00874b50` does not run and its stage flag stays clear).
 
-Off by default and under every preset; taken only with `reversed_depth` (one log line says so otherwise); applies from
-the next start. In the graphics atlas it is the capability "Readable depth" (`depth-read`), `partial` in the catalogue
-and in the progress pictures (the module's `PARTIAL`) until the last change exists: the accumulator's order (`00b664f0`'s
-calls at `00b6657d` and `00b665ac` go to the plugin's `FinishAccumulating_Standard_PostResolveDepth`, which copies the
-depth into the texture through RESZ, `ResolveDepth`, and runs its post-depth effect list; the final alpha render at
-`00b65c43` and `00b65c4c` is removed). Until then nothing fills the texture, so with the setting on the depth of field
-reads an empty depth: keep it off for play. The plugin's start check (RESZ or NVAPI, else it stops the game) is not made:
-the port's layer answers RESZ always. The accumulator's `je` at `00b64057` is not one of the plugin's patches and is
-not made.
+Not made: the plugin's start check (RESZ or NVAPI, else it stops the game; the port's layer answers RESZ always) and its
+NVAPI copy path; the accumulator's `je` at `00b64057` is not one of the plugin's patches. Both the translated draw and
+the typed draw family (`first_half`, `second_half`) make the accumulator's change. Off by default and under every
+preset; taken only with `reversed_depth` (one log line says so otherwise); applies from the next start. In the graphics
+atlas it is the capability "Readable depth" (`depth-read`). Not yet seen in a game run (issue #1329).
