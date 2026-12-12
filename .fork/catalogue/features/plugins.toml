@@ -103,8 +103,8 @@ notes = "on by default when the loader is on: DLL_PROCESS_ATTACH before the quer
 [[item]]
 id = "cxx_exceptions"
 title = "C++ exceptions and structured exception handling inside plugin calls (#808)"
-status = "partial"
-notes = "C++ built: vcruntime140's _CxxThrowException and __CxxFrameHandler3 over the plugin's own tables (search through fs:[0], unwinding of the frames between, catch by type name or ..., catch objects by reference, copy or copy constructor, throw; again); a throw nothing in the call catches stops the call with its type and what(). Not built: __try/__except (structured exceptions), a plugin with the C++ runtime linked in (RaiseException), exception specifications and noexcept, a throw out of a destructor while unwinding"
+status = "implemented"
+notes = "one dispatcher (crates/plugin-host/src/seh.rs) for RaiseException, _CxxThrowException and the interpreter's faults (access violation, divide error, misaligned SSE operand): EXCEPTION_RECORD and CONTEXT on the stack, the fs:[0] chain searched across nested calls into plugin code, continue execution from the CONTEXT, RtlUnwind/_global_unwind2, and the continuation taken up by the call whose stack holds it (a plugin's own frame handler that moves its stack there is followed). C++: __CxxFrameHandler3 over the plugin's tables (catch by type name or ..., by reference, copy or copy constructor, throw; again, a new throw out of a catch block destroys the old object). __try: _except_handler4_common with the cookie checks and _except_handler3, filters with GetExceptionInformation, __finally through _local_unwind4/_local_unwind2. An exception nothing handles stops the call. Not built: exception specifications and noexcept, a throw out of a destructor while unwinding, _abnormal_termination, the x87 and SSE state in the CONTEXT, vectored handlers, int3. Proof: made-up code in the tests; no real plugin with a linked-in C++ runtime has run yet"
 
 [[item]]
 id = "math_runtime"

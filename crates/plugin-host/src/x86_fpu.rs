@@ -24,7 +24,7 @@ const CC: u16 = X87_STATUS_C0 | C1 | X87_STATUS_C2 | X87_STATUS_C3;
 const INDEFINITE: X87Ext = X87Ext([0, 0, 0, 0, 0, 0, 0, 0xc0, 0xff, 0xff]);
 
 /// The x87 state the core keeps.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fpu {
     /// The registers by physical number; ST(i) is `regs[(top + i) & 7]`.
     pub regs: [X87Ext; 8],

@@ -27,7 +27,7 @@ use super::*;
 pub const MXCSR_DEFAULT: u32 = 0x1f80;
 
 /// The SSE state of one thread.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sse {
     pub xmm: [u128; 8],
     pub mxcsr: u32,
