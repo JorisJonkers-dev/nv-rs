@@ -81,3 +81,8 @@ status = "implemented"
 id = "fog"
 title = "Fog control"
 status = "implemented"
+
+[[item]]
+id = "aa"
+title = "Anti-aliasing"
+status = "implemented"

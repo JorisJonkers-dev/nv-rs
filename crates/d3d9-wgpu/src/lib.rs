@@ -56,6 +56,7 @@ pub mod scene_light;
 pub mod shader_cache;
 pub mod shot;
 pub mod sm;
+pub mod smaa;
 pub mod state;
 pub mod sun_shadow;
 pub mod vsync;

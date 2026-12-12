@@ -369,8 +369,15 @@ pub static POST: ModuleSpec = ModuleSpec {
         help: "Colour fringes toward the edges, as a cheap camera lens shows: red spreads outward, blue inward; the middle stays sharp. At 1 a corner shows about 8 pixels of fringe at 2560 wide. 0 is the game's.",
         applies: Applies::Live,
         kind: Kind::Slider { min: 0.0, max: 1.0, step: 0.05, default: 0.0 },
+    }, Setting {
+        key: "smaa",
+        label: "SMAA anti-aliasing",
+        help: "Smooths the stair steps along edges the game's anti-aliasing leaves (SMAA 1x, without its diagonal search): low and medium find strong edges over short runs, high and ultra fainter ones over longer runs and keep sharp corners. It reaches the HUD too. Off is the game's frame.",
+        applies: Applies::Live,
+        kind: Kind::Choice { options: &SMAA, default: "off" },
     }],
     owns: &[
+        Owns::Pass { name: "smaa", at: Insertion::AtPresent },
         Owns::Pass { name: "sharpening", at: Insertion::AtPresent },
         Owns::Pass { name: "colour grading", at: Insertion::AtPresent },
         Owns::Pass { name: "film effects", at: Insertion::AtPresent },
@@ -396,6 +403,29 @@ pub static WORLD: ModuleSpec = ModuleSpec {
     )],
     cost: "docs/fork/GRAPHICS.md, world",
 };
+
+static SMAA: [Choice; 5] = [
+    Choice {
+        id: "off",
+        label: "Off",
+    },
+    Choice {
+        id: "low",
+        label: "Low",
+    },
+    Choice {
+        id: "medium",
+        label: "Medium",
+    },
+    Choice {
+        id: "high",
+        label: "High",
+    },
+    Choice {
+        id: "ultra",
+        label: "Ultra",
+    },
+];
 
 static VSYNC: [Choice; 4] = [
     Choice {
@@ -784,6 +814,35 @@ mod tests {
         let set =
             SettingsFile::parse_overrides("display.vsync=fast,display.frame_limit=141").unwrap();
         assert_eq!(at("modern", Some(&set)), ("fast".to_string(), 141.0));
+    }
+
+    /// `post.smaa` (nv-rs#615): every preset keeps the game's frame; a level set is taken.
+    #[test]
+    fn smaa_is_the_game_s_frame_unless_chosen() {
+        fork_catalogue::covers(&[fork_catalogue::ids::gfx::features::AA]);
+        let specs = specs();
+        let presets = presets();
+        let at = |id: &str, overrides: Option<&SettingsFile>| {
+            resolve(
+                &Inputs {
+                    specs: &specs,
+                    presets: &presets,
+                    file: None,
+                    override_preset: Some(id),
+                    overrides,
+                },
+                &Place::default(),
+            )
+            .module("post")
+            .unwrap()
+            .choice("smaa")
+            .to_string()
+        };
+        for id in ["original", "modern", "performance"] {
+            assert_eq!(at(id, None), "off", "{id}");
+        }
+        let set = SettingsFile::parse_overrides("post.smaa=high").unwrap();
+        assert_eq!(at("modern", Some(&set)), "high");
     }
 
     /// `world.fog` (nv-rs#544): every preset keeps the game's fog distances; a value set is taken.

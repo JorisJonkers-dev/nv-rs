@@ -1628,6 +1628,8 @@ pub struct Device {
     /// The port's picture steps at `Present` ([`crate::present_fx`], the graphics module `post`):
     /// made at their first use; while every value is the original's nothing is drawn.
     present_fx: Option<crate::present_fx::Step>,
+    /// SMAA at `Present` ([`crate::smaa`], `post.smaa`): made at its first use; off, nothing drawn.
+    smaa: Option<crate::smaa::Step>,
     #[allow(clippy::type_complexity)]
     gamma_resolves:
         Map<(wgpu::TextureFormat, u32, bool), (wgpu::RenderPipeline, wgpu::BindGroupLayout)>,
@@ -2565,6 +2567,7 @@ impl Device {
             dither: None,
             dithered: None,
             present_fx: None,
+            smaa: None,
             gamma_resolves: Map::default(),
             depth_parts: Map::default(),
             clears: Map::default(),
@@ -12627,12 +12630,16 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
     /// The back buffer `b` through the port's picture steps ([`crate::present_fx`]), drawn now into
     /// a frame of its size and format; `None` while every value is the original's (the frame is
     /// shown as the game drew it, and nothing is drawn).
-    fn present_fx_frame(&mut self, b: &Surf) -> Option<(wgpu::Texture, wgpu::TextureView)> {
+    fn present_fx_frame(
+        &mut self,
+        b: &Surf,
+        from: Option<wgpu::TextureView>,
+    ) -> Option<(wgpu::Texture, wgpu::TextureView)> {
         let p = crate::present_fx::get();
         if p.is_original() {
             return None;
         }
-        let source = b.view.clone()?;
+        let source = from.or_else(|| b.view.clone())?;
         let tex = b.tex.as_ref()?;
         let size = (tex.texture.width(), tex.texture.height());
         let format = tex.texture.format();
@@ -12648,6 +12655,31 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         let out = step.draw(&device, encoder, &source, size, format, (p, number));
         self.span_end(span);
         self.present_fx = Some(step);
+        Some(out)
+    }
+
+    /// The back buffer `b` through SMAA ([`crate::smaa`]), drawn now into a frame of its size and
+    /// format; `None` while `post.smaa` is off (nothing is drawn).
+    fn smaa_frame(&mut self, b: &Surf) -> Option<(wgpu::Texture, wgpu::TextureView)> {
+        let q = crate::smaa::get();
+        if q == crate::smaa::Quality::Off {
+            return None;
+        }
+        let source = b.view.clone()?;
+        let tex = b.tex.as_ref()?;
+        let size = (tex.texture.width(), tex.texture.height());
+        let format = tex.texture.format();
+        let mut step = self
+            .smaa
+            .take()
+            .unwrap_or_else(|| crate::smaa::Step::new(&self.device, &self.queue, format));
+        self.end_pass();
+        let span = self.span_begin(Kind::Copies);
+        let device = self.device.clone();
+        let encoder = self.encoder();
+        let out = step.draw(&device, encoder, &source, size, format, q);
+        self.span_end(span);
+        self.smaa = Some(step);
         Some(out)
     }
 
@@ -12802,7 +12834,12 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         // The port's picture steps ([`crate::present_fx`]) first, on the finished frame; then a
         // 16-bit back buffer ([`crate::dither`]) is turned into the 8-bit frame: the window's frame
         // and the captures below read the last of them.
-        let fx = back.as_ref().and_then(|b| self.present_fx_frame(b));
+        // SMAA ([`crate::smaa`]) comes before them, on the game's own pixels.
+        let smoothed = back.as_ref().and_then(|b| self.smaa_frame(b));
+        let fx = back
+            .as_ref()
+            .and_then(|b| self.present_fx_frame(b, smoothed.as_ref().map(|(_, v)| v.clone())));
+        let fx = fx.or(smoothed);
         let dithered = back
             .as_ref()
             .and_then(|b| self.dithered_frame(b, fx.as_ref().map(|(_, v)| v.clone())));

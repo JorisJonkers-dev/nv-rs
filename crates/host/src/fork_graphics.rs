@@ -140,6 +140,8 @@ pub struct Levels {
     pub loose_shaders: bool,
     /// `world.fog` (set while the game runs too): the scale of the fog distances.
     pub fog: f32,
+    /// `post.smaa` (set while the game runs too).
+    pub smaa: d3d9_wgpu::smaa::Quality,
 }
 
 /// The light balance's shares as `f32` bits (the original's), read by the sky's sun light once a
@@ -290,6 +292,10 @@ pub fn apply(mut choice: Choice, r: &Resolved) -> (Choice, Levels) {
             dither: r.module("textures").expect("built in").toggle("dither"),
             loose_shaders: r.module("shaders").expect("built in").toggle("loose"),
             fog: r.module("world").expect("built in").slider("fog") as f32,
+            smaa: d3d9_wgpu::smaa::Quality::parse(
+                r.module("post").expect("built in").choice("smaa"),
+            )
+            .expect("the schema's options"),
             present_fx: present_fx(r.module("post").expect("built in")),
             vsync: d3d9_wgpu::vsync::Vsync::parse(display.choice("vsync")),
         },
@@ -376,6 +382,7 @@ pub fn start(
     engine::far_lights::set(levels.far_lights);
     engine::placed_reflections::set(levels.placed_reflections);
     engine::fog_distance::set(levels.fog);
+    d3d9_wgpu::smaa::set(levels.smaa);
     d3d9_wgpu::format::precise_targets::set(levels.precise_targets);
     d3d9_wgpu::format::precise_depth::set(levels.precise_depth);
     d3d9_wgpu::format::dither::set(levels.dither);
@@ -444,6 +451,7 @@ pub fn session(
             engine::far_lights::set(l.far_lights);
             engine::placed_reflections::set(l.placed_reflections);
             engine::fog_distance::set(l.fog);
+            d3d9_wgpu::smaa::set(l.smaa);
             d3d9_wgpu::present_fx::set(l.present_fx);
             // The frame limit applies from the next frame; the present mode at the swap chain's
             // next configuration.
@@ -585,6 +593,7 @@ mod tests {
             dither: false,
             loose_shaders: false,
             fog: 1.0,
+            smaa: d3d9_wgpu::smaa::Quality::Off,
             present_fx: d3d9_wgpu::present_fx::Params::ORIGINAL,
             vsync: None,
         }
@@ -847,6 +856,19 @@ mod tests {
         assert!(!on(&[]), "the shader package's shaders by default");
         assert!(!on(&[("NV_GFX_PRESET", "modern")]));
         assert!(on(&[("NV_GFX", "shaders.loose=true")]));
+    }
+
+    #[test]
+    fn smaa_is_drawn_only_when_chosen() {
+        use d3d9_wgpu::smaa::Quality;
+        let smaa = |pairs: &[(&str, &str)]| {
+            let r = resolve_at(&read(env(pairs), None).unwrap(), &Place::default());
+            apply(Choice::vanilla(), &r).1.smaa
+        };
+        assert_eq!(smaa(&[]), Quality::Off, "the game's frame by default");
+        assert_eq!(smaa(&[("NV_GFX_PRESET", "modern")]), Quality::Off);
+        assert_eq!(smaa(&[("NV_GFX", "post.smaa=ultra")]), Quality::Ultra);
+        assert_eq!(smaa(&[("NV_GFX", "post.smaa=low")]), Quality::Low);
     }
 
     #[test]

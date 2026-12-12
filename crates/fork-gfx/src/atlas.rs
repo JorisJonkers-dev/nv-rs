@@ -23,6 +23,7 @@ pub static ATLAS: &[(&str, &[&str])] = &[
     ("display.frame_limit", &["frame-pacing"]),
     ("shaders.loose", &["shader-path"]),
     ("world.fog", &["fog"]),
+    ("post.smaa", &["aa"]),
 ];
 
 #[cfg(test)]
