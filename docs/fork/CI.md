@@ -108,7 +108,10 @@ dependencies (the check says exactly which are missing). A crate in two componen
   `windows` attribute: its typed Diff jobs run on Linux on every pull request and push, because a Diff test compares two Rust
   implementations and needs no Windows. There are no Windows twins; the one `os = "windows"` job (the aggregator: host
   and Play, the doctests, the two engine tests that drive `engine-platform`, the eight tagged engine files) is the
-  component's only Windows job and runs in the nightly, a manual run and with the label `ci:all-os`. Move a family back
+  component's only Windows job and runs in the nightly, a manual run and with the label `ci:all-os`. The tests of the program crates
+  (`host`, `play-patch`, `nv-viewer`, `fork-scene-run`) also run on Linux in a job of their own on every pull request that
+  reaches them: before, only the aggregator ran them, so a host test that fails on every system reached `fork` unseen
+  (#1264, found by the nightly). Move a family back
   to Windows only by naming `os = "windows"` on its job and listing why here: none is known.
 - **Small components share a Windows job:** a component with `group = "..."` in `.fork/components.toml` runs in the group's one
   Windows job (`Component: small crates (Windows)`, `Component: medium crates (Windows)`), only the members the change reaches,
@@ -177,8 +180,11 @@ runs a job only when a changed file is one of them.
 - **Fallbacks, all of which run by crate or everything:** no map or an unreadable one, a map of another format version, a map
   older than 3 days, a map whose commit this commit does not descend from; a new file (not in `known`), a deleted or renamed
   one, a file no job executed (types and constants only, a `cfg` the Linux build leaves out), a build script, a file with a
-  macro or a `cfg` on `windows`, `unix`, `macos` or `target_os`; a Cargo or toolchain change (everything); the label
-  `ci:all-tests` (everything). The plan summary says whether the map was used and why not.
+  macro; a Cargo or toolchain change (everything); the label `ci:all-tests` (everything). The plan summary says whether
+  the map was used and why not.
+- **A file with a `cfg` on `windows`, `unix`, `macos` or `target_*`** selects the Linux jobs by the map and the Windows and
+  macOS jobs by crate. The map is measured on Linux: it holds what the Linux build compiles and runs of the file, and what
+  the `cfg` leaves out of that build cannot change a Linux test.
 - **Test files** keep selecting their own job by name; a changed non-Rust file selects by crate.
 - **Replay:** `python3 scripts/fork/test_impact.py replay --map test-impact.json --prs 25` runs the last merged pull
   requests through both selections and prints jobs, peak concurrency and modelled wall time and runner minutes of each.
@@ -219,8 +225,8 @@ stale before the change lands. The pipeline handles the two reports alike:
 
 Measured (read from logs and the API): upstream's single job, 147 minutes, of which 117 minutes are the engine
 crate's tests (upstream run 43417602878, warm cache); the fork's old cold jobs (every job except `engine` 1 to 10
-minutes); the engine closure compiles in 495 s cold; per test binary seconds in [`.fork/test-timings.json`](../../.fork/test-timings.json)
-(upstream's runner, warm).
+minutes); the engine closure compiles in 495 s cold; per test binary seconds and test counts in [`.fork/test-timings.json`](../../.fork/test-timings.json)
+(the fork's nightly run 48858624853 on Linux, read as TEST-REDESIGN.md section 10 says).
 
 Estimated, labelled as such wherever it appears: the compile seconds of `graph` (a model: about 4.6 s per 100 k lines of
 library, 18 s per 100 k lines under test, fitted to the cold runs), the critical path before a run has measured it, and
@@ -286,6 +292,7 @@ its own check uses the live metadata, so a stale fixture cannot hide a new crate
 Finish "Phase B" (drop the fallout crates' dev-dependencies on each other: smaller closures); one `#[cfg(windows)]` at
 `engine-platform/src/lib.rs:214` (the engine then builds on Linux); split `crates/engine/tests/typed_shader.rs` along
 `engine-typed/src/shader/*` (removes the 41-minute floor); move each `typed_*` test next to its family.
+[`CRATE-LAYOUT.md`](CRATE-LAYOUT.md) measures what each crate move would save in rebuilds and jobs, and what it costs in the replay.
 
 ## Upstream offers (the fork's changes to upstream's files)
 

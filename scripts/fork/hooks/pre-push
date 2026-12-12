@@ -7,19 +7,29 @@ hygiene_allowlist_regex="${HYGIENE_ALLOWLIST_REGEX:-}"
 status=0
 zero_sha="0000000000000000000000000000000000000000"
 
-while IFS= read -r _local_ref local_sha remote_ref _remote_sha; do
+# git writes one line per ref, "<local ref> <local sha> <remote ref> <remote sha>", separated by spaces: the default IFS
+# splits it (an empty IFS left the whole line in the first name and the sha empty, so every push failed).
+while read -r _local_ref local_sha remote_ref _remote_sha; do
   if [[ "$remote_ref" =~ $protected_regex && "$allow" != "true" ]]; then
     echo "Direct push to ${remote_ref} is blocked. Open a PR or set ALLOW_PROTECTED_BRANCH_PUSH=true for break-glass." >&2
     status=1
   fi
 
   if [[ "$local_sha" != "$zero_sha" ]]; then
+    # Only the lines this push adds: files that rightly name the account (CODEOWNERS, the nightly issue's assignee,
+    # this hook) are already on the remote and must not stop every push.
     tmp_file="$(mktemp "${TMPDIR:-/tmp}/legacy-refs.XXXXXX")"
-    if git grep -n -E 'ExtraToast|@extratoast|dev\.extratoast|ghcr\.io/extratoast' "$local_sha" -- . \
-      ':(exclude)CHANGELOG.md' ':(exclude)specs/**' \
-      ':(exclude)templates/push-protection/hooks/pre-push' >"$tmp_file" 2>/dev/null; then
+    while IFS= read -r commit; do
+      git show --format= --unified=0 --no-color "$commit" -- . \
+        ':(exclude)CHANGELOG.md' ':(exclude)specs/**' ':(exclude)scripts/fork/hooks/pre-push' \
+        ':(exclude).github/CODEOWNERS' |
+        grep -E '^\+' | grep -v -E '^\+\+\+ ' |
+        grep -E 'ExtraToast|@extratoast|dev\.extratoast|ghcr\.io/extratoast' |
+        sed "s/^/${commit:0:12}: /" >>"$tmp_file" || true
+    done < <(git rev-list "$local_sha" --not --remotes)
+    if [[ -s "$tmp_file" ]]; then
       cat "$tmp_file" >&2
-      echo "Legacy ExtraToast coordinate found in pushed content." >&2
+      echo "Legacy ExtraToast coordinate added by the pushed commits." >&2
       status=1
     fi
     rm -f "$tmp_file"

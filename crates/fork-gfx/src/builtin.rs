@@ -422,6 +422,37 @@ mod tests {
         assert_eq!(distance("performance"), 1.0);
     }
 
+    /// nv-rs#912: the game lights a land quad with three point lights (`AddLandscapePasses_2x`,
+    /// `00bdf3e0`); `modern` draws the rest in extra passes (`light.land_lights`), the others keep
+    /// the game's three, and a value set in a file or a scripted run wins over the preset.
+    #[test]
+    fn modern_lights_the_ground_with_the_lights_past_the_third() {
+        fork_catalogue::covers(&[fork_catalogue::ids::gfx::features::POINT_LIGHTS]);
+        let specs = specs();
+        let presets = presets();
+        let land_lights = |preset: &str, overrides: Option<&str>| {
+            let overrides = overrides.map(|o| SettingsFile::parse_overrides(o).unwrap());
+            resolve(
+                &Inputs {
+                    specs: &specs,
+                    presets: &presets,
+                    file: None,
+                    override_preset: Some(preset),
+                    overrides: overrides.as_ref(),
+                },
+                &Place::default(),
+            )
+            .module("light")
+            .unwrap()
+            .toggle("land_lights")
+        };
+        assert!(land_lights("modern", None));
+        assert!(!land_lights("original", None));
+        assert!(!land_lights("performance", None));
+        assert!(!land_lights("modern", Some("light.land_lights=false")));
+        assert!(land_lights("original", Some("light.land_lights=true")));
+    }
+
     #[test]
     fn the_presets_say_what_they_set() {
         let specs = specs();

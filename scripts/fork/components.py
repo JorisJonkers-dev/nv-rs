@@ -388,32 +388,39 @@ class Model:
         return comp if job is None else f"{comp} / {job['name']}"
 
     def impact_split(self, files, impact, exists=None):
-        """(mapped, rest): the changed files the test-impact map can select by, and the files that are selected by crate.
-        A file is mapped only when the nightly saw it (a new file is not in the map), it still exists (a deleted or renamed
-        file is not), it is Rust source of a workspace crate, it is not a build script or a file that defines a macro, and no
-        component names it as its own path."""
+        """(mapped, rest, linux_only): the changed files the test-impact map can select by, the files that are selected by
+        crate, and the files the map selects by on Linux only. A file is mapped only when the nightly saw it (a new file is not
+        in the map), it still exists (a deleted or renamed file is not), it is Rust source of a workspace crate, it is not a
+        build script or a file that defines a macro, and no component names it as its own path. A file with a cfg on the
+        platform (windows, unix, macos, target_*) is mapped for the Linux jobs only: the map was measured on Linux, so it holds
+        what a Linux build compiles and runs of the file, and what the cfg leaves out of that build cannot change a Linux test;
+        the same file selects a Windows or macOS job by crate."""
         exists = exists or (lambda f: os.path.isfile(os.path.join(self.root, f)))
         known = set(impact["known"])
         # A file that no measured job executed (types and constants only, a cfg that the Linux build leaves out, a file of
         # an unmeasured component) cannot select a job by the map: it selects by crate.
         executed = {f for j in impact["jobs"].values() for f in j["files"]}
-        mapped, rest = set(), []
+        mapped, rest, linux_only = set(), [], set()
         for f in files:
             ok = f in known and f in executed and f.endswith(".rs") and not f.startswith("vendor/") and os.path.basename(f) != "build.rs" \
                 and exists(f) and not any(f.startswith(p) for c in self.comps.values() for p in c.get("paths", [])) \
                 and any(f.startswith(d + "/") for d in self.dirs if d != ".")
+            platform = False
             if ok:
                 try:
                     with open(os.path.join(self.root, f), encoding="utf-8", errors="replace") as fh:
                         text = fh.read()
-                        ok = not IMPACT_MACRO.search(text) and not PLATFORM_CFG.search(text) and "cfg(target_" not in text
+                        ok = not IMPACT_MACRO.search(text)
+                        platform = bool(PLATFORM_CFG.search(text)) or "cfg(target_" in text
                 except OSError:
                     ok = False
-            if ok:
+            if ok and platform:
+                linux_only.add(f)
+            elif ok:
                 mapped.add(f)
             else:
                 rest.append(f)
-        return mapped, rest
+        return mapped, rest, linux_only
 
     def required_os(self, c):
         """The OS the nightly measures a component on: Linux, where the general suite runs (the tests are platform-agnostic).
@@ -609,26 +616,35 @@ class Model:
             windows_full = run_all
         by_path, reason, seeds, tests = set(), "every component runs on this event", None, set()
         mapped, mapped_crates, info = set(), set(), {"used": False, "mapped_files": 0, "crate_level_files": 0}
+        # Files the map selects by on Linux only (impact_split): for the other systems' jobs they are crate-level files.
+        linux_only, other_seeds = set(), None
         if not run_all:
             files, tests = self.split_tests(files)
             if impact:
-                mapped, files = self.impact_split(files, impact, exists)
+                mapped, files, linux_only = self.impact_split(files, impact, exists)
                 mapped_crates = self.affected(sorted(mapped))[2]
-                info = {"used": True, "mapped_files": len(mapped), "crate_level_files": len(files)}
+                info = {"used": True, "mapped_files": len(mapped), "linux_only_files": len(linux_only), "crate_level_files": len(files)}
             everything, why, changed, by_path = self.affected(files)
             if everything:
                 reason = why
-                mapped = set()
+                mapped, linux_only = set(), set()
             else:
                 seeds = changed
-                reason = f"{len(changed)} changed crate(s), {len(tests)} changed test file(s), {len(mapped)} changed source file(s) selected by the test-impact map and {len(by_path)} component path(s) in {len(files)} other changed file(s)"
+                other_seeds = changed | self.affected(sorted(linux_only))[2]
+                reason = f"{len(changed)} changed crate(s), {len(tests)} changed test file(s), {len(mapped) + len(linux_only)} changed source file(s) selected by the test-impact map ({len(linux_only)} on Linux only) and {len(by_path)} component path(s) in {len(files)} other changed file(s)"
         job_data = (impact or {}).get("jobs") or {}
         include, status = [], []
         for name, c in self.comps.items():
             force = seeds is None or c.get("pr") == "always" or name in by_path
             args = (None if force else seeds, tests)
             kw = {"mapped": mapped, "mapped_crates": mapped_crates, "impact_jobs": job_data}
-            got = self.entries(name, *args, all_os, windows_full, **kw)
+            if linux_only:
+                linux_kw = dict(kw, mapped=mapped | linux_only, mapped_crates=self.affected(sorted(mapped | linux_only))[2])
+                got = [e for e in self.entries(name, *args, all_os, windows_full, **linux_kw) if e["os"] == "ubuntu-latest"]
+                got += [e for e in self.entries(name, None if force else other_seeds, tests, all_os, windows_full, **kw)
+                        if e["os"] != "ubuntu-latest"]
+            else:
+                got = self.entries(name, *args, all_os, windows_full, **kw)
             include += got
             status.append({"component": name, "tested": bool(got), "jobs": len(got),
                            "why": "" if got else "no crate of its test closure changed" if all_os or not self.entries(name, *args, **kw) else "Windows only, and no platform code changed"})

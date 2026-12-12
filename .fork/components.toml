@@ -343,6 +343,13 @@ name = "typed Havok and the engine's own tests"
 # typed family claimed, not because they need Windows; the two that do (water_clip_plane, xinput_pad) stayed there.
 args = ["-p engine --test typed_havok", "-p engine --lib --test par_render --test real_scda --test jip_call_arity --test jg_editor_ids_compile --test stewie_fixes --test recursive_lock_publication --test par_bones --test scrap_heap_publication --test node_pool_publication --test menu_mouse_move --test save_changes_map --test save_maps --test menu_tiles --test xnvse_inline_arguments --test xnvse_line_reader --test havok_bodies --test par_manager --test par_tasks --test backend_gap_diff --test diff_reference_peer --test capture_run_mode"]
 [[component.job]]
+name = "host, play-patch, viewer and scene run"
+# The tests of the program crates on Linux, on every pull request that reaches them. They ran only in the Windows
+# aggregator below, which runs in the nightly, a manual run and with the label ci:all-os (nv-rs#1243), so a pull request
+# could break a host test that fails on every system and `fork` saw it the next night (#1264, three host tests; lane
+# nightly-red). All four crates are in .fork/linux-ok.txt. The aggregator still runs them on Windows.
+args = ["-p host -p play-patch -p nv-viewer -p fork-scene-run"]
+[[component.job]]
 name = "aggregator: host, play-patch and viewer, doctests, and the engine tests that stay on Windows"
 # The host and Play build and the doctests stay on Windows (the Windows entry points are cfg(windows) code). The
 # engine tests here are the two that drive `engine-platform` (water_clip_plane: the Direct3D 9 device model,
