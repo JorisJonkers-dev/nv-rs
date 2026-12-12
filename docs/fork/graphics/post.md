@@ -124,3 +124,16 @@ neighbourhood spanning black to white is unchanged, 0 is the game's pixel), and 
 that maths on a synthetic picture (within one 8-bit step at 0.3 and 1, byte-identical at 0, alpha untouched).
 Cost: one full-screen pass of nine texel reads per pixel while `sharpen` is above 0; not yet measured with
 `nv-rs-scene bench` (the pull request says why).
+
+**The time word eye adaptation reads (`011f9410`, settled; no behaviour change).** The word is the second of four
+`float`s at `011f940c` that the timer update fills each frame: `0086f260` calls `0086f330`, which stores
+`ShaderTimer(i)` (`0086a480`, the callback `0086bf70` puts at `011f91f0` through `0086bff0`) for `i` = 0..3 with an
+indexed store (`fstp [edx*4 + 011f940c]` at `0086f374`), which is why no write naming `011f9410` exists. Index 1 is the
+timer's seconds of the last frame (`0084d030` on the frame timer `011f6394`, its `float` +0xc), 0 while a menu is open;
+index 0 (`011f940c`) is the game hour in seconds, 2 the milliseconds as seconds, 3 the frame seconds without the menu
+check. So its seven readers work per frame: the adaptation constant (`00bae5e9`) is `clamp(seconds * 15, 0, 1)`, which
+saturates when a frame takes longer than 1/15 s (below 15 frames per second); the depth of field's constant 3
+(`00bd66c0`) divides by `seconds * 30`, one 30th-of-a-second frame as unit; the water displacement (`00ba0943`) adds it;
+`00b9b7f5`, `00b9b996` and `00b9bace` truncate it to an integer. It is not `fEyeAdaptSpeed:BlurShaderHDR`. Read with the
+exe's instructions at those addresses and the port's translations of `0086f330`, `0086a480` and `00452e70` (the getter of
+the first two words).
