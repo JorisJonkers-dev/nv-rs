@@ -136,6 +136,7 @@ crates/engine/tests/save_changes_map.rs
 crates/engine/tests/stewie_fixes.rs
 crates/engine/tests/stewie_fixes/
 crates/engine/tests/draw_pass_state.rs
+crates/engine/tests/draw_light_rows.rs
 # The reference-peer controls of the differential harness (JorisJonkers-dev/nv-rs#924).
 crates/engine/tests/diff_reference_peer.rs
 crates/engine/tests/backend_gap_diff.rs
