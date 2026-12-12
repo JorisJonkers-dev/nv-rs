@@ -1299,7 +1299,7 @@ mod hdr_tests {
                 .iter()
                 .rposition(|(a, _)| *a == EFFECT_RENDER)
                 .expect("the last pass");
-            assert_eq!(log[render].1[0], hdr.effects[last as usize]);
+            assert_eq!(log[render].1[0], hdr.effects[last]);
             let seam = SEAM.with(|s| s.borrow().clone());
             assert_eq!(
                 seam,
