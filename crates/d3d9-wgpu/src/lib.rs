@@ -31,6 +31,8 @@ mod answers;
 mod bitmap_font;
 pub mod bright;
 mod budget;
+// Fork: the layer's video memory for `GetAvailableTextureMem` (docs/fork/MIP-STREAMING.md).
+pub use budget::layer_memory;
 mod cache;
 pub mod device;
 pub mod dither;
