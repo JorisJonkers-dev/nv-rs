@@ -2012,6 +2012,9 @@ pub fn fn_008495b0(e: &mut Engine, this: Ptr) {
 /// its data freed and added to the form buffer array. The thread flag is
 /// lowered while this runs (`004623f0`).
 pub fn bgssaveloadgame_load_form(e: &mut Engine, this: Ptr<BGSSaveLoadGame>, form: Ptr) {
+    // The seam at the load flag test's call (`0x008495DC`, ADR-0016): the script extender's
+    // OnNonPersistentFormLoad message.
+    e.site(0x0084_95dc, &[form.addr()]);
     if e.call(GAME_LOADING_FLAG_TEST, &args![this]).bool() {
         return;
     }
@@ -2081,6 +2084,9 @@ pub fn bgssaveloadgame_unload_form(
     force: bool,
 ) {
     let guard = e.mem.alloc(8);
+    // The seam at the guard's call (`0x00849769`, ADR-0016): the script extender's
+    // OnNonPersistentFormUnload message.
+    e.site(0x0084_9769, &[form.addr()]);
     e.call(
         GUARD_CONSTRUCT,
         &args![guard, 0x11u32, 1u32, SOURCE_PATH, 0x37eu32],

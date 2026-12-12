@@ -901,6 +901,137 @@ pub fn light_rows_far(e: &mut Engine, matrix: u32, scale: u32, object: u32) {
     }
 }
 
+/// The texture the types 4 and 5 put on their first stage when the property's block names none (`011f952c`).
+const SHADOW_FALLBACK: u32 = 0x011f_952c;
+
+/// The pass the table gives for the rendering object's type (16 bits at +4): the pass table is own state.
+fn pass_of_type(e: &Engine, rendering: u32) -> u32 {
+    let kind = packet::pass_type(e, rendering);
+    capture::own_at::<u32>(e, PASSES.wrapping_add(kind.wrapping_mul(4)))
+}
+
+/// Stage `index` of `pass` (its stage array +0x24, filled at load).
+fn stage_of(e: &Engine, pass: u32, index: u32) -> u32 {
+    let stages = e.global::<u32>(pass.wrapping_add(0x24)); // own: the pass's stage array, set at load
+    e.global::<u32>(stages.wrapping_add(index.wrapping_mul(4))) // own: a stage object, set at load
+}
+
+// Typed from 00b7ad00
+/// The pass set-up `SetupGeometryConstants` runs for the pass types 4 and 5, `thiscall(shader, unread word, property,
+/// rendering object)` (unnamed in the engine map, the shadow light shader's): with a rendering object and a property
+/// whose +0xdc block is set, stage 0 of the type's pass (the table `011fdff8`) takes the block's +0x6c texture
+/// (`011f952c` when null) and the property's address modes; the alpha test goes on (`00b97ed0(1, 0)`) with the
+/// function 4 and the block's +0x70 as reference (`00b97f20`); the shader's slot 0x108 binds the stages and the pass
+/// becomes the current one. The stage, the render states and the current pass are the draw's own (nv-rs#811: the
+/// translation wrote them in guest memory, so on the drawing thread it wrote main's).
+pub fn pass_setup_shadow(e: &mut Engine, this: Ptr, _unused: u32, property: u32, rendering: u32) {
+    if rendering == 0 {
+        return;
+    }
+    let block = e.global::<u32>(property.wrapping_add(0xdc)); // own: main's object read in place (set at load)
+    let pass = pass_of_type(e, rendering);
+    if block == 0 {
+        return;
+    }
+    let texture = e.global::<u32>(block.wrapping_add(0x6c)); // own: main's object read in place (set at load)
+    let stage = stage_of(e, pass, 0);
+    let texture = if texture == 0 {
+        e.global::<u32>(SHADOW_FALLBACK) // own: a texture made at load
+    } else {
+        texture
+    };
+    own::set_stage_texture(e, stage, texture);
+    stage_modes(e, stage, property);
+    typed_call!(
+        shader::FAMILY,
+        0x00b9_7ed0,
+        state::set_alpha_test_enable(e, 1u8, 0u32)
+    );
+    let reference = e.global::<u32>(block.wrapping_add(0x70)); // own: main's object read in place (set at load)
+    typed_call!(
+        shader::FAMILY,
+        0x00b9_7f20,
+        state::set_alpha_function(e, 4u32, reference, 0u32)
+    );
+    super::speedtree::after_textures(e, this.addr());
+    own::set_current_pass(e, pass);
+}
+
+/// The object `00e7f7c0` answers (`thiscall`, `ECX` the current pass, not read: the render state cache `0126f728`),
+/// its slot 0x5c (`00e887d0`, the blend states) and slot 0x68 (`SetRenderState`).
+const PASS_TARGET: u32 = 0x00e7_f7c0;
+const SLOT_BLEND_STATES: u32 = 0x5c;
+const BLEND_STATES: u32 = 0x00e8_87d0;
+
+/// What `00e7f7c0` answers for the current pass (the draw's, read afresh as the exe passes it each time).
+fn pass_target(e: &mut Engine) -> u32 {
+    let pass = packet::current_pass(e);
+    e.call(PASS_TARGET, &args![pass]).u32()
+}
+
+// Typed from 00b7ce90
+/// The pass set-up `SetupGeometryConstants` runs for the pass types 0x250 and 0x251, `thiscall(shader, word,
+/// property, rendering object)` (unnamed in the engine map, the shadow light shader's): with a rendering object and a
+/// property whose +0xdc block is set, stage 0 of the type's pass (the table `011fdff8`) takes the property's texture 0
+/// (`00c03230`) and stage 1 the block's +8 texture (`011f952c` when null), each with the property's address modes;
+/// then, each time on the object `00e7f7c0` answers for the current pass (still the one before), the blend states
+/// (slot 0x5c) from the block's +0x5c and +0x60 and the render states 0xab and 0x17 (slot 0x68) from its +0x64 and
+/// +0x68; then the land values (`00b7ad80` with the word), the shader's slot 0x108, and the pass becomes the current
+/// one. Stages, render states, land values and the current pass are the draw's own (nv-rs#811, as
+/// [`pass_setup_shadow`]).
+pub fn pass_setup_special(e: &mut Engine, this: Ptr, word: u32, property: u32, rendering: u32) {
+    if rendering == 0 {
+        return;
+    }
+    let pass = pass_of_type(e, rendering);
+    let block = e.global::<u32>(property.wrapping_add(0xdc)); // own: main's object read in place (set at load)
+    if block == 0 {
+        return;
+    }
+    let first = stage_of(e, pass, 0);
+    let texture: u32 = typed_call!(
+        shader::FAMILY,
+        0x00c0_3230,
+        accumulator::texture_by_index(e, Ptr::new(property), 0u32)
+    );
+    own::set_stage_texture(e, first, texture);
+    stage_modes(e, first, property);
+    let texture = e.global::<u32>(block.wrapping_add(8)); // own: main's object read in place (set at load)
+    let second = stage_of(e, pass, 1);
+    let texture = if texture == 0 {
+        e.global::<u32>(SHADOW_FALLBACK) // own: a texture made at load
+    } else {
+        texture
+    };
+    own::set_stage_texture(e, second, texture);
+    stage_modes(e, second, property);
+    let object = pass_target(e);
+    let source = e.global::<u32>(block.wrapping_add(0x5c)); // own: main's object read in place (set at load)
+    let destination = e.global::<u32>(block.wrapping_add(0x60)); // own: main's object read in place (set at load)
+    if crate::slot_target(e, object, SLOT_BLEND_STATES) == BLEND_STATES {
+        typed_call!(
+            shader::FAMILY,
+            0x00e8_87d0,
+            state::set_blend_states(e, Ptr::new(object), source, destination, 0u32, 0u32)
+        );
+    } else {
+        e.vcall(
+            object,
+            SLOT_BLEND_STATES,
+            &args![source, destination, 0u32, 0u32],
+        );
+    }
+    for (render_state, offset) in [(0xabu32, 0x64u32), (0x17, 0x68)] {
+        let object = pass_target(e);
+        let value = e.global::<u32>(block.wrapping_add(offset)); // own: main's object read in place (set at load)
+        state::cache_render_state(e, object, render_state, value, 0, 0);
+    }
+    // A direct call in the translation as in the exe's own unit: the typed land values, not through the address.
+    land_values(e, this, word, property);
+    super::speedtree::after_textures(e, this.addr());
+    own::set_current_pass(e, pass);
+}
+
 /// The land values `00b7ad80` fills from a shader property's +0xdc block (`011fd8f4` to `011fd910`, `011fd85c`,
 /// `011fd860`, `011fd914`, 1.0 at `011fd918`) and the fog values (`011fd924` to `011fd940`).
 const LAND_WORDS: u32 = 0x011f_d8f4;

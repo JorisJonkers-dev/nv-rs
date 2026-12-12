@@ -181,3 +181,75 @@ id = "erasecurrentanimaction"
 title = "EraseCurrentAnimAction"
 status = "implemented"
 ref = ["knvse:erasecurrentanimaction"]
+
+[[item]]
+id = "forcestopidle"
+title = "ForceStopIdle"
+status = "implemented"
+ref = ["knvse:forcestopidle"]
+
+[[item]]
+id = "createidleanimform"
+title = "CreateIdleAnimForm"
+status = "implemented"
+ref = ["knvse:createidleanimform"]
+
+[[item]]
+id = "ejectweapon"
+title = "EjectWeapon"
+status = "implemented"
+ref = ["knvse:ejectweapon"]
+
+[[item]]
+id = "forcefireweapon"
+title = "ForceFireWeapon"
+status = "implemented"
+ref = ["knvse:forcefireweapon"]
+
+[[item]]
+id = "getplayinganimbysequencetype"
+title = "GetPlayingAnimBySequenceType"
+status = "implemented"
+ref = ["knvse:getplayinganimbysequencetype"]
+
+[[item]]
+id = "getanimationattributes"
+title = "GetAnimationAttributes"
+status = "implemented"
+ref = ["knvse:getanimationattributes"]
+
+[[item]]
+id = "getanimationsbyanimgroup"
+title = "GetAnimationsByAnimGroup"
+status = "implemented"
+ref = ["knvse:getanimationsbyanimgroup"]
+
+[[item]]
+id = "addanimtextkey"
+title = "AddAnimTextKey"
+status = "implemented"
+ref = ["knvse:addanimtextkey"]
+
+[[item]]
+id = "removeanimtextkey"
+title = "RemoveAnimTextKey"
+status = "implemented"
+ref = ["knvse:removeanimtextkey"]
+
+[[item]]
+id = "setanimdestframe"
+title = "SetAnimDestFrame"
+status = "implemented"
+ref = ["knvse:setanimdestframe"]
+
+[[item]]
+id = "setanimcycletype"
+title = "SetAnimCycleType"
+status = "implemented"
+ref = ["knvse:setanimcycletype"]
+
+[[item]]
+id = "loadanimation"
+title = "LoadAnimation"
+status = "implemented"
+ref = ["knvse:loadanimation"]

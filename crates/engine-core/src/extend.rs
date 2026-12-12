@@ -867,6 +867,18 @@ pub const SITES: &[Entry] = &[
         owners: NVSE,
         step: "I-10",
     },
+    // BGSSaveLoadGame::LoadForm 008495d0 before its load flag test, and UnloadForm 00849730
+    // before its memory context guard: xNVSE's OnNonPersistentFormLoad and ...Unload messages.
+    Entry {
+        addr: 0x0084_95dc,
+        owners: NVSE,
+        step: "I-8",
+    },
+    Entry {
+        addr: 0x0084_9769,
+        owners: NVSE,
+        step: "I-8",
+    },
     // A save deleted (in 00850360) and one renamed (in 00857370): the co-save goes with it.
     Entry {
         addr: 0x0085_0398,
@@ -3176,7 +3188,7 @@ mod tests {
         ] {
             assert!(find(SITES, Owner::Nvse, a).is_some(), "{a:08x}");
         }
-        assert_eq!(SITES.len(), 134);
+        assert_eq!(SITES.len(), 136);
         // kNVSE's animation-path overrides in Animation::StartGroup and its two manager seams
         // (~Animation, the animation's set-up), its alone.
         for a in [0x0049_48c0, 0x0048_fb50, 0x0048_ffd0] {

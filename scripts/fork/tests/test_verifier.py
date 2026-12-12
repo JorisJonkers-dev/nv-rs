@@ -167,7 +167,8 @@ class Running(Repo):
         root = str(self.root.resolve())
         self.assertIn(f"{root}:{root}", argv)
         self.assertEqual(argv[argv.index("-w") + 1], root)
-        self.assertIn(f"{self.work}/sccache:/sccache", argv)
+        # Compared by resolved path: on macOS the temporary folder `/var/...` is `/private/var/...`.
+        self.assertIn(f"{self.work.resolve()}/sccache:/sccache", argv)
         self.assertTrue(any(a.endswith("/registry:/usr/local/cargo/registry:ro") for a in argv))
         self.assertEqual(argv[-2:], ["cargo", "test"])
 
@@ -375,7 +376,12 @@ class Freshen(Repo):
         import os
         repo = git_repo(Path(self.tmp.name) / "wt", {"a.rs": "1"})
         odd = os.fsencode(str(repo)) + b"/caf\xe9.rs"
-        with open(odd, "wb") as handle:
+        try:
+            handle = open(odd, "wb")
+        except OSError as exc:
+            # APFS (macOS) refuses a file name that is not UTF-8 (EILSEQ); ext4 and NTFS take it.
+            self.skipTest(f"this filesystem refuses the name: {exc}")
+        with handle:
             handle.write(b"x")
         os.utime(odd, (1000, 1000))
         self.assertEqual(verifier.freshen(repo, now=5000), 2)
@@ -416,7 +422,7 @@ class OwnTarget(Repo):
         self.assertEqual(fresh.call_count, 1)
         self.assertTrue(first["target_cloned"])
         argv = next(c for c, _ in docker.calls if c[:2] == ["docker", "run"])
-        self.assertIn(f"{target}:/target", argv)
+        self.assertIn(f"{target.resolve()}:/target", argv)
         second, fresh = self.run_kept(Docker())
         self.assertEqual(fresh.call_count, 0)  # its own target only ever saw this worktree
         self.assertFalse(second["target_cloned"])

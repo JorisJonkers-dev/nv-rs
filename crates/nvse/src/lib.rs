@@ -75,7 +75,9 @@ pub mod errors;
 pub mod event_commands;
 pub mod events;
 pub mod expr;
+pub mod form_extra_data;
 pub mod functions;
+pub mod handover;
 pub mod input;
 pub mod invref;
 pub mod lambda;
@@ -300,6 +302,8 @@ pub fn install(e: &mut Engine) {
     saveload::install(e);
     events::install(e);
     override_args::install(e);
+    form_extra_data::install(e);
+    handover::install(e);
     call_sites::install(e);
     commands::game::install(e);
     commands::controls::install(e);
@@ -396,9 +400,12 @@ mod tests {
             0x0084_7fd9,
             0x0084_8c3c,
             0x0084_8c91,
+            0x0084_95dc,
+            0x0084_9769,
             0x0085_0398,
             0x0085_762b,
             0x0086_b386,
+            0x0087_055e,
             0x0093_db69,
         ] {
             assert_eq!(e.site_owners(site), [Owner::Nvse], "{site:08x}");

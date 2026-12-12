@@ -221,12 +221,16 @@ pub fn engine_as(on: bool) -> Engine {
             ..Ret::default()
         }
     });
-    e.register(crate::seam::MANAGER_ADD_SEQUENCE, |_, a| {
+    e.register(crate::seam::MANAGER_ADD_SEQUENCE, |e, a| {
         let refuse = WORLD.with(|w| {
             let mut w = w.borrow_mut();
             w.added.push([a[0], a[1], a[2], a[3]]);
             w.refuse_add
         });
+        // The manager owns a sequence it adds (`m_pkOwner`).
+        if !refuse {
+            e.mem.set_u32(a[1] + 0x40, a[0]);
+        }
         Ret {
             eax: u32::from(!refuse),
             ..Ret::default()

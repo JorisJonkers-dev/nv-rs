@@ -43,6 +43,8 @@
 // Tests build their expected call lists and buffers with `vec!`.
 #![cfg_attr(test, allow(clippy::useless_vec))]
 
+// Fork-owned: a missing master and more than 255 plugins stop the run (nv-rs#1253, nv-rs#608).
+pub mod fork_load_order;
 pub mod topic_order;
 pub mod topic_search;
 pub mod units;
