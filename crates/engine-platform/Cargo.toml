@@ -23,6 +23,8 @@ mp3 = { path = "../mp3" }
 # The Direct3D 9 call stream between the model and the real device (d3d9backend.rs; the render thread).
 d3d9-stream = { path = "../d3d9-stream" }
 vorbis = { path = "../vorbis" }
+# Fork: sounds decoded ahead on the asset services pool (vorbisfile.rs, fork_vorbis_pool.rs).
+fork-assets = { path = "../fork-assets" }
 # The textures D3DX makes (d3dx.rs), translated: byte for byte the 32-bit d3dx9_38.dll, no DLL.
 d3dx-tex = { path = "../d3dx-tex" }
 # The shader compiler seam off Windows (d3dxshader.rs): the cache and libvkd3d-shader loaded at run time.
