@@ -54,6 +54,7 @@ pub mod precompile;
 mod prepare;
 pub mod present_fx;
 pub mod ramp;
+pub mod resz;
 pub mod scene_light;
 pub mod shader_cache;
 pub mod shot;

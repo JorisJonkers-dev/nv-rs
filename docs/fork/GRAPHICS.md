@@ -498,6 +498,20 @@ Tests: `after_and_before_order_the_passes`, `passes_keep_their_registration_orde
 `a_pass_reads_something_and_has_a_name_of_its_own` (fork-gfx),
 `every_pass_of_the_effect_chain_is_declared_by_a_graphics_module` (host).
 
+## Readable depth: RESZ (nv-rs#683)
+
+The layer takes AMD's RESZ request (`crates/d3d9-wgpu/src/resz.rs`): `D3DRS_POINTSIZE` set to `0x7fa05000` draws the bound
+depth surface's depth into level 0 of the depth texture at sampler 0 (an `INTZ` texture), the point size kept; a
+multisampled depth surface gives its sample 0. wgpu copies no 24-bit depth, so the copy is a full-screen draw writing
+`frag_depth`; the stencil is not copied. Nothing bound, no single-sampled depth texture at sampler 0, or a multisampled
+depth surface that cannot be read yet: the request does nothing and the log says why once (the last also makes the
+multisampled depth surfaces readable for the next frames, as the new lighting does). This is the layer half of Depth
+Resolve (nv-rs#520); its engine seams (the game's depth texture answered by the copy, the depth-of-field depth pass
+`00875e40` left out) are not built yet. Tests: `the_scene_s_depth_arrives_in_the_depth_texture_single_and_multisampled`
+(on the GPU, 32-bit float depth with and without stencil, one and four samples),
+`the_copy_wants_a_readable_depth_surface_and_a_single_sampled_depth_texture`,
+`the_request_is_no_point_size_and_no_other_driver_word`.
+
 ## Scripted runs
 
 - `NV_GFX_PRESET=modern`: a preset for the run (wins over the file's).

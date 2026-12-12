@@ -1629,6 +1629,10 @@ pub struct Device {
     /// module `post`) and the passes registered after them; each makes what it draws with at its
     /// first use and frees it while it is off; with none wanted nothing is drawn.
     chain: crate::effect_chain::Chain,
+    /// RESZ's depth copy ([`crate::resz`]): its pipelines, made at the first request; and the
+    /// reasons a request was not done, each said once.
+    resz: crate::resz::Copy,
+    resz_said: Vec<crate::resz::Skipped>,
     /// The frame (`presents`) whose SMAA and picture steps ran before the interface
     /// ([`crate::pass_slots`]): that frame's present leaves them out.
     before_interface_ran: Option<u64>,
@@ -2575,6 +2579,8 @@ impl Device {
             dither: None,
             dithered: None,
             chain: crate::effect_chain::built_in(),
+            resz: crate::resz::Copy::default(),
+            resz_said: Vec::new(),
             before_interface_ran: None,
             before_interface_said: false,
             gamma_resolves: Map::default(),
@@ -4005,6 +4011,12 @@ impl Device {
     }
 
     pub(crate) fn set_render_state(&mut self, state: u32, value: u32) {
+        // RESZ: the bound depth surface's depth copied into the depth texture at sampler 0, the
+        // point size as it was ([`crate::resz`]).
+        if state as usize == RS_POINTSIZE && value == crate::resz::RESZ {
+            self.resz();
+            return;
+        }
         // ATI's alpha to coverage switch: kept apart, the point size as it was ([`A2M1`]).
         if state as usize == RS_POINTSIZE && (value == A2M1 || value == A2M0) {
             let on = value == A2M1;
@@ -12641,6 +12653,42 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             self.shots.as_mut(),
             p,
         );
+    }
+
+    /// RESZ ([`crate::resz`]): the bound depth surface's depth drawn into level 0 of the depth
+    /// texture at sampler 0. Not possible (nothing bound, no single-sampled depth texture there, a
+    /// depth surface not readable yet): said once for each reason; a multisampled depth surface
+    /// that cannot be read is made readable for the next frames, as for the new lighting.
+    fn resz(&mut self) {
+        let source = self.out.ds.as_ref().and_then(|d| d.tex.clone());
+        let target = self.st.textures[0].clone();
+        let readable = |t: &Tex| {
+            t.texture
+                .usage()
+                .contains(wgpu::TextureUsages::TEXTURE_BINDING)
+        };
+        if let Some(why) = crate::resz::skipped(
+            source.as_ref().map(|t| (t.samples, readable(t))),
+            target.as_ref().map(|t| (t.format.depth, t.samples)),
+        ) {
+            if why == crate::resz::Skipped::NotReadable && !self.depth_readable {
+                self.depth_readable = true;
+                self.remake_depth_readable();
+            }
+            if !self.resz_said.contains(&why) {
+                self.resz_said.push(why);
+                self.warn(format!("RESZ: the depth is not copied ({why:?})"));
+            }
+            return;
+        }
+        let (Some(from), Some(to)) = (source, target) else {
+            return;
+        };
+        self.end_pass();
+        let device = self.device.clone();
+        let mut copy = std::mem::take(&mut self.resz);
+        copy.copy(&device, self.encoder(), &from.texture, &to.texture);
+        self.resz = copy;
     }
 
     /// The back buffer `b` (or `from`, the frame of an earlier slot's passes) through the effect
