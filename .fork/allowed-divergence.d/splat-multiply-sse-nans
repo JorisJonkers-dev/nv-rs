@@ -1,0 +1,1 @@
+crates/engine-fallout-env/src/units/unplaced/run_006271b0.rs  # the splat multiply (00627920) gives MULPS NaNs on aarch64 too; drop when upstream uses sse::mulps there
