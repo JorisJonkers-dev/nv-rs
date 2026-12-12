@@ -36,11 +36,11 @@ fn stub(e: &mut Engine, addrs: &[u32]) {
 
 fn cinfo(e: &mut Engine) -> Ptr<HkConstraintCinfo> {
     let cinfo = e.new_object::<HkConstraintCinfo>();
-    e.set(cinfo, HkConstraintCinfo::vfptr, 0xdead_0001);
-    e.set(cinfo, HkConstraintCinfo::pData, Ptr::new(0xdead_0002));
-    e.set(cinfo, HkConstraintCinfo::ePriority, 0xdead_0003);
-    e.set(cinfo, HkConstraintCinfo::pEntityA, Ptr::new(0xdead_0004));
-    e.set(cinfo, HkConstraintCinfo::pEntityB, Ptr::new(0xdead_0005));
+    engine_core::bhk::set(e, cinfo, HkConstraintCinfo::vfptr, 0xdead_0001);
+    engine_core::bhk::set(e, cinfo, HkConstraintCinfo::pData, Ptr::new(0xdead_0002));
+    engine_core::bhk::set(e, cinfo, HkConstraintCinfo::ePriority, 0xdead_0003);
+    engine_core::bhk::set(e, cinfo, HkConstraintCinfo::pEntityA, Ptr::new(0xdead_0004));
+    engine_core::bhk::set(e, cinfo, HkConstraintCinfo::pEntityB, Ptr::new(0xdead_0005));
     cinfo
 }
 

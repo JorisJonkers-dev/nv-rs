@@ -129,7 +129,8 @@ pub fn hk_hinge_constraint_cinfo_construct(
 ) -> Ptr<HkConstraintCinfo> {
     // Fork: kept on its translation (`crate::kept`), so by address.
     e.call(0x009b_a570, &args![this]);
-    e.set(
+    engine_core::bhk::set(
+        e,
         this,
         HkConstraintCinfo::vfptr,
         HINGE_CONSTRAINT_CINFO_VTABLE,
@@ -149,11 +150,11 @@ pub fn hk_constraint_cinfo_construct(
         0x0068_15c0,
         leaf::same_word(e, this.addr().wrapping_add(4))
     );
-    e.set(this, HkConstraintCinfo::vfptr, CONSTRAINT_CINFO_VTABLE);
-    e.set(this, HkConstraintCinfo::pData, Ptr::new(0));
-    e.set(this, HkConstraintCinfo::ePriority, 1);
-    e.set(this, HkConstraintCinfo::pEntityA, Ptr::new(0));
-    e.set(this, HkConstraintCinfo::pEntityB, Ptr::new(0));
+    engine_core::bhk::set(e, this, HkConstraintCinfo::vfptr, CONSTRAINT_CINFO_VTABLE);
+    engine_core::bhk::set(e, this, HkConstraintCinfo::pData, Ptr::new(0));
+    engine_core::bhk::set(e, this, HkConstraintCinfo::ePriority, 1);
+    engine_core::bhk::set(e, this, HkConstraintCinfo::pEntityA, Ptr::new(0));
+    engine_core::bhk::set(e, this, HkConstraintCinfo::pEntityB, Ptr::new(0));
     this
 }
 
@@ -177,7 +178,7 @@ pub fn hk_constraint_cinfo_scalar_deleting_destructor(
 /// `hkConstraintCinfo` destructor body: restores the base vtable and clears the constraint
 /// data (`00c89ac0(this, 0)`).
 pub fn hk_constraint_cinfo_destruct(e: &mut Engine, this: Ptr<HkConstraintCinfo>) {
-    e.set(this, HkConstraintCinfo::vfptr, CONSTRAINT_CINFO_VTABLE);
+    engine_core::bhk::set(e, this, HkConstraintCinfo::vfptr, CONSTRAINT_CINFO_VTABLE);
     e.call(CONSTRAINT_SET_DATA, &args![this, 0u32]);
 }
 

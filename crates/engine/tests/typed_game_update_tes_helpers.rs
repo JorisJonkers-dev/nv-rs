@@ -16,6 +16,27 @@ use engine_core::typed::leaf;
 use engine_typed::game_update::{tes_helpers, GAME_UPDATE};
 use engine_typed::{crt, dispatch, draw, multibound, scene};
 
+/// Fork: the grid cell array's three helpers, which these cases stand in, became `game_update` members with slaterain/nv-rs#1517
+/// (its CI has not run upstream). A stand-in over a member would run on one side only and stops
+/// the test, so the cases name [`STOOD_IN_FAMILY`] and reach the stand-ins by address as the
+/// translation does; the members are compared in their own tests.
+const STOOD_IN_ADDRS: &[u32] = &[0x004b_aca0, 0x004b_ad40, 0x004b_ae20];
+
+/// Fork: `game_update` without [`STOOD_IN_ADDRS`].
+static STOOD_IN_FAMILY: engine_core::typed::Family = engine_core::typed::Family {
+    name: "game_update",
+    id: engine_typed::game_update::FAMILY,
+    past_gate: true,
+    threads: engine_core::typed::Threads::Both,
+    stage2: false,
+    funcs: || {
+        (GAME_UPDATE.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !STOOD_IN_ADDRS.contains(addr))
+            .collect()
+    },
+};
+
 const PATTERN: u32 = 0x6b6b_6b6b;
 /// The globals' pages.
 const PAGES: &[(u32, u32)] = &[
@@ -167,7 +188,8 @@ trait Common {
 
 impl Common for Diff {
     fn common(self) -> Diff {
-        self.family(&GAME_UPDATE)
+        self.family(&STOOD_IN_FAMILY)
+            .goes_by_address(STOOD_IN_ADDRS)
             .family(&leaf::LEAVES)
             .ignore_calls(IN_PLACE)
     }

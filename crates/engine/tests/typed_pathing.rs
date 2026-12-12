@@ -31692,6 +31692,27 @@ fn fn_006d23d0_optimal_location() {
     }
 }
 
+/// Fork: `00438660`, which this case stands in, is an `extra_data` member since
+/// slaterain/nv-rs#1517 (its CI has not run upstream). A stand-in over a member would run on one side
+/// only and stops the test, so the case names [`EXTRA_DATA_STOOD_IN`] and reaches the stand-in by
+/// address as the translation does; the member is compared in its own test.
+const EXTRA_DATA_STOOD_IN_ADDRS: &[u32] = &[0x0043_8660];
+
+/// Fork: [`EXTRA_DATA`] without [`EXTRA_DATA_STOOD_IN_ADDRS`].
+static EXTRA_DATA_STOOD_IN: engine_core::typed::Family = engine_core::typed::Family {
+    name: "extra_data",
+    id: engine_typed::extra_data::FAMILY,
+    past_gate: true,
+    threads: engine_core::typed::Threads::Both,
+    stage2: false,
+    funcs: || {
+        (EXTRA_DATA.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !EXTRA_DATA_STOOD_IN_ADDRS.contains(addr))
+            .collect()
+    },
+};
+
 /// The covered-move solver. The base solve is the batch `fn_006d0b10` (translated on both sides);
 /// its `GetType` answers 0 and the base solver's constructor callees stand in as in the dispatch
 /// tests. Cases: the base solve fails (flag bit 0 clear through the builder's build answer);
@@ -31704,7 +31725,8 @@ fn fn_006d2c80_covered_move() {
         pathfind_solvers::fn_006d2c80(Ptr<_>, Ptr<_>) -> bool
     ))
     .common()
-    .family(&EXTRA_DATA)
+    .family(&EXTRA_DATA_STOOD_IN)
+    .goes_by_address(EXTRA_DATA_STOOD_IN_ADDRS)
     .plain(0x006d_2c80)
     // The node slots' and queue's `memset` (CRT) go by address: the CRT family is not named
     // here (its `sqrt` is stood in), and the memset tests run it directly.
