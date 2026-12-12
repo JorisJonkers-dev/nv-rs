@@ -1998,6 +1998,37 @@ pub(crate) fn release_held() {
     });
 }
 
+/// A poster's wait for a helper of its own (the stepped joins of the Havok helper, the pool and the
+/// drawing helper): the poster runs no game code until the helper is done, so every shared slot its
+/// engine holds goes back, the ones this OS thread took and the ones another OS thread of the same
+/// engine took (stepped threads run one engine on several, one at a time; a loading thread's
+/// coroutine takes the script extender's slot at its first hand-over). Without it a helper's job
+/// that asks for a slot waits for the poster, which waits for the helper (nv-rs#1339: the late AI
+/// body's queued child attach reached xNVSE's reference-attach site on the Havok helper).
+///
+/// Another OS thread of the engine may keep an entry for a slot it no longer holds. That is
+/// harmless: it runs only when the stepped world runs again, after the join, while no helper does
+/// (a stepped helper runs only while its poster waits), and the engine is the one its entry names;
+/// a reference into a slot borrows the engine, so none is live across the switch that parked it.
+pub(crate) fn release_for_join(state: &ExtendState) {
+    if holds_shared() {
+        release_held();
+    }
+    for slot in state.slots.values() {
+        if let ExtSlot::Shared(s) = slot {
+            let mut h = s
+                .holder
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if *h == Some(state.id) {
+                *h = None;
+                drop(h);
+                s.freed.notify_one();
+            }
+        }
+    }
+}
+
 /// [`release_held`] for a test outside the core: a real thread's release point, so a second
 /// engine on the test's thread ([`Engine::share_slots_for_test`]) can take a shared slot.
 #[cfg(any(test, feature = "test-support"))]
@@ -2729,6 +2760,45 @@ mod tests {
             1
         );
         release_held();
+    }
+
+    /// nv-rs#1339: a poster's join gives back every shared slot its engine holds, also one another
+    /// OS thread of the same engine took (a stepped game thread's coroutine), so a helper's engine
+    /// takes it at once; a slot another engine holds stays with that engine.
+    #[test]
+    fn a_join_gives_back_the_engines_slots_taken_on_any_of_its_os_threads() {
+        #[derive(Default)]
+        struct Slot;
+        let mut e = Engine::new();
+        e.share_ext::<Slot>();
+        let Some(ExtSlot::Shared(s)) = e.extend.slots.get(&std::any::TypeId::of::<Slot>()) else {
+            panic!("a shared slot")
+        };
+        let s = s.clone();
+        let id = e.extend.id;
+        let coroutine = s.clone();
+        std::thread::spawn(move || hold(&coroutine, id, None))
+            .join()
+            .unwrap();
+        assert_eq!(*s.holder.lock().unwrap(), Some(id));
+        release_for_join(&e.extend);
+        assert_eq!(*s.holder.lock().unwrap(), None, "the join kept the slot");
+
+        let (took, taken) = std::sync::mpsc::channel();
+        let helper = s.clone();
+        std::thread::spawn(move || {
+            hold(&helper, id + 1_000_000, None);
+            took.send(()).unwrap();
+        });
+        taken
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the helper's engine waited for the slot");
+        release_for_join(&e.extend);
+        assert_eq!(
+            *s.holder.lock().unwrap(),
+            Some(id + 1_000_000),
+            "a join gave back another engine's slot"
+        );
     }
 
     /// The lock across OS threads: a thread that asks while another holds the slot waits until
