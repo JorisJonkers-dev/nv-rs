@@ -127,7 +127,9 @@ dependencies (the check says exactly which are missing). A crate in two componen
 - **Push to `fork`:** the same selection as a pull request (the changed files between the push's `before` and its head), on
   Linux only, as a pull request. A push with no usable base runs every component, on Linux. The catalogue, the tagged-engine tests and the
   report commit are nightly only, because they need every test log.
-- **Pull request (and push):** a documentation-only or fork-owned-only change skips the build (the `changes` job). Otherwise a
+- **Pull request (and push):** a change of only documentation or fork-owned files outside `crates/` skips the build (the
+  `changes` job, `scripts/fork/changed_files.py`); every file under `crates/` counts, fork-owned crates and test files
+  included (#1326's moved fork tests were never compiled on their pull request before). Otherwise a
   component runs when a crate of its **test closure** changed (the crates, their dev-dependencies and all their normal
   dependencies), or one of its `paths` (the launcher and ledger also own `distribution/`); `pr = "always"` components
   (`repo-checks`) always run. Changes to `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/`, a vendored crate's

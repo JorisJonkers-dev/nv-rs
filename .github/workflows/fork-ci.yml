@@ -57,7 +57,7 @@ env:
     docs/fork/coverage/tally.svg
 
 jobs:
-  # Pull requests that only change documentation or the fork's own files skip the builds (see the diff step). The gate below still runs and still requires everything else.
+  # Changes of only documentation or the fork's own files outside crates/ skip the builds (see the diff step). The gate below still runs and still requires everything else.
   changes:
     name: Changed files
     runs-on: ubuntu-latest
@@ -85,46 +85,10 @@ jobs:
           if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ] || [ -z "${BASE:-}" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ] || ! git cat-file -e "$BASE" 2>/dev/null; then
             { echo "code=true"; echo "native=true"; echo "census=false"; echo "carried="; } >>"$GITHUB_OUTPUT"; echo "building (push, or no base to compare with)"; exit 0
           fi
-          # On a pull request the Rust builds verify UPSTREAM's code. A change that only touches documentation or the fork's own
-          # files (.fork/overlay-paths) cannot change that, so the builds are skipped. Files that steer the builds still count.
-          BASE="$BASE" HEAD="$HEAD" PR_HEAD="${PR_HEAD:-}" python3 -I -c '
-          import os, re, subprocess
-          def diff(flt):
-              out = subprocess.run(["git", "diff", "--name-only", "--diff-filter=" + flt, os.environ["BASE"] + "..." + os.environ["HEAD"]],
-                                   capture_output=True, text=True, check=True).stdout
-              return [f for f in out.splitlines() if f]
-          def changed_on_merge():
-              out = subprocess.run(["git", "diff", "--name-only", "--diff-filter=ACDMRT", os.environ["HEAD"] + "^1", os.environ["HEAD"]],
-                                   capture_output=True, text=True, check=True).stdout
-              return [f for f in out.splitlines() if f]
-          # The old list and one file per topic in .fork/overlay-paths.d/.
-          lists = [".fork/overlay-paths"] + sorted(__import__("glob").glob(".fork/overlay-paths.d/*"))
-          overlay = [l.split("#")[0].strip() for p in lists for l in open(p, encoding="utf-8")]
-          overlay = [o for o in overlay if o]
-          # Files that steer the builds count when they are MODIFIED (an existing, verified behaviour changes); a newly added
-          # file cannot change what an earlier run verified, and the push to the fork branch runs the full builds anyway.
-          steering = re.compile(r"^(\.fork/(linux-ok\.txt|components\.toml)|\.github/workflows/fork-build\.yml|scripts/fork/(linux_probe|components|libtest_summary|clippy_annotations|test_archive)\.py|scripts/fork/run-component\.sh)$")
-          docs = re.compile(r"^(docs/|LICENSE$|.*\.md$)")
-          fork_owned = lambda f: any(f == o or (o.endswith("/") and f.startswith(o)) for o in overlay)
-          code = [f for f in diff("ACDMRT") if not (docs.match(f) or fork_owned(f))]
-          code += [f for f in diff("MDR") if steering.match(f)]
-          print("code files:", ", ".join(code[:10]) or "none", file=__import__("sys").stderr)
-          print("code=" + ("true" if code else "false"))
-          # The macOS job also checks fork-owned crates (fork-window, the facade): it runs unless only documentation changed.
-          native = [f for f in diff("ACDMRT") if not docs.match(f)]
-          print("native=" + ("true" if native else "false"))
-          # What the pull request itself changes against the current fork: HEAD is the merge commit and its first parent the
-          # fork commit it merged into, so a file other pull requests or the bots changed on fork since BASE is not counted,
-          # also when the branch has merged fork in since.
-          own = changed_on_merge() if os.environ["PR_HEAD"] else diff("ACDMRT")
-          # A pull request that changes the census tool or its declarations runs the tool. The reports that read all of
-          # crates/ are generated on fork after the merge (fork-progress.yml): a pull request that carries one fails.
-          census = [f for f in own if f.startswith("research/component-census/")]
-          print("census=" + ("true" if census else "false"))
-          generated = ("docs/fork/COMPONENT-CENSUS.md", "docs/fork/EXTENDER-MOVE-INVENTORY.md",
-                       ".fork/capabilities.json", "scripts/fork/tests/fixtures/workspace-graph.json")
-          print("carried=" + " ".join(f for f in own if f in generated))
-          ' >>"$GITHUB_OUTPUT"
+          # Documentation and the fork's own files outside crates/ cannot change what the builds verify, so a change of only
+          # those skips them; every file under crates/ (the fork's own crates and tests included) and the files that steer
+          # the builds count. The rule and its tests: scripts/fork/changed_files.py, scripts/fork/tests/test_changed_files.py.
+          python3 -I scripts/fork/changed_files.py --base "$BASE" --head "$HEAD" --pr-head "${PR_HEAD:-}" >>"$GITHUB_OUTPUT"
       # The macOS job runs only when asked for (nv-rs#1242, the rule of components.py other_platforms): the nightly run, a
       # manual run, or a pull request with the label ci:all-os when its run starts (a label added later counts from the next
       # push). Other pull requests and pushes to fork run Linux only, whatever they change.

@@ -3,15 +3,17 @@ extender move inventory are generated on fork, not carried by pull requests (no 
 
 Run: python3 -I -m unittest discover -s scripts/fork/tests -v
 """
-import contextlib
-import io
 import posixpath
 import re
-import textwrap
+import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "scripts/fork"))
+
+import changed_files  # noqa: E402
+
 WORKFLOW = (ROOT / ".github/workflows/fork-ci.yml").read_text(encoding="utf-8")
 PROGRESS = (ROOT / ".github/workflows/fork-progress.yml").read_text(encoding="utf-8")
 
@@ -58,18 +60,16 @@ class CensusWorkflowTests(unittest.TestCase):
         self.assertIn("census: ${{ steps.diff.outputs.census }}", changes)
         self.assertIn("carried: ${{ steps.diff.outputs.carried }}", changes)
         self.assertIn("PR_HEAD: ${{ github.event.pull_request.head.sha }}", changes)
+        self.assertIn('scripts/fork/changed_files.py --base "$BASE" --head "$HEAD" --pr-head "${PR_HEAD:-}"', changes)
         carried = step("Generated reports are not carried")
         self.assertIn("needs.changes.outputs.carried != ''", carried)
         self.assertIn("exit 1", carried)
 
     def selected(self, files):
-        """The census and carried outputs of the diff rule for a pull request whose own changes are `files`."""
-        block = WORKFLOW.split("          own = ", 1)[1].split("\n          '", 1)[0]
-        code = textwrap.dedent("          own = " + block)
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            exec(code, {"os": type("os", (), {"environ": {"PR_HEAD": "head"}}), "changed_on_merge": lambda: files})
-        return dict(line.split("=", 1) for line in out.getvalue().splitlines())
+        """The census and carried outputs of the diff rule (scripts/fork/changed_files.py) for a pull request whose own
+        changes are `files`."""
+        out = changed_files.outputs(files, [], files, [])
+        return {k: out[k] for k in ("census", "carried")}
 
     def test_the_diff_rule_runs_the_tool_for_its_own_files_and_refuses_the_reports(self):
         self.assertEqual(self.selected(["research/component-census/src/main.rs"])["census"], "true")
