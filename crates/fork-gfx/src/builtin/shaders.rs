@@ -17,7 +17,7 @@ pub static SHADERS: ModuleSpec = ModuleSpec {
     }, Setting {
         key: "reversed_depth",
         label: "Reversed depth (LOD Flicker Fix)",
-        help: "Turns the depth range round, the far plane at 0 and the near plane at 1, as the NVSE plugin LOD Flicker Fix does, so distant land and far objects no longer flicker against each other. Needs the LOD Flicker Fix pack's shaders and loose shaders on; without loose shaders it is not used.",
+        help: "Turns the depth range round, the far plane at 0 and the near plane at 1, as the NVSE plugin LOD Flicker Fix does, so distant land and far objects no longer flicker against each other. Needs the LOD Flicker Fix pack's shaders: it turns loose shaders on too.",
         applies: Applies::NextStart,
         kind: Kind::Toggle { default: false },
     }],

@@ -148,13 +148,6 @@ impl Levels {
     }
 }
 
-/// Whether the settings ask for `shaders.reversed_depth` (taken only with `shaders.loose`).
-fn reversed_depth_asked(r: &Resolved) -> bool {
-    r.module("shaders")
-        .expect("built in")
-        .toggle("reversed_depth")
-}
-
 /// The light balance's shares as `f32` bits (the original's), read by the sky's sun light once a
 /// frame ([`ambient_shares`]) and set at start and by the overlay ([`set_ambient_shares`]).
 static AMBIENT: [AtomicU32; 9] = [
@@ -318,12 +311,6 @@ pub fn start(
     engine::loose_shaders::set(levels.shaders.loose_shaders);
     engine::reversed_depth::set(levels.shaders.reversed_depth);
     d3d9_wgpu::scene_light::reversed_depth::set(levels.shaders.reversed_depth);
-    if reversed_depth_asked(&r) && !levels.shaders.reversed_depth {
-        lines.push(
-            "nv-rs: graphics: shaders.reversed_depth needs shaders.loose (LOD Flicker Fix's shaders); the depth range stays the game's"
-                .to_string(),
-        );
-    }
     d3d9_wgpu::present_fx::set(levels.post.present_fx);
     d3d9_wgpu::vsync::set(levels.display.vsync);
     if !r.is_original() {
