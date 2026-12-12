@@ -192,7 +192,6 @@ crates/engine-core/src/lamp_distance.rs
 crates/engine-core/src/land_lights.rs
 crates/engine-core/src/loose_shaders.rs
 crates/engine-core/src/depth_resolve.rs
-crates/engine-core/NOTICE-depth-resolve
 crates/engine-core/src/reversed_depth.rs
 crates/engine-typed/src/draw/land_extra.rs
 crates/engine-core/src/typed/form_array.rs
@@ -222,12 +221,6 @@ crates/engine-typed/src/s680707dea67c970e/mod.rs
 crates/engine/tests/typed_s680707dea67c970e.rs
 crates/engine-typed/src/process_fields/
 crates/engine/tests/typed_process_fields.rs
-crates/engine-typed/src/nimain_data/
-crates/engine/tests/typed_nimain_data.rs
-crates/engine/tests/typed_nimain_data/
-crates/engine-typed/src/nipsys_objects/
-crates/engine/tests/typed_nipsys_objects.rs
-crates/engine/tests/typed_nipsys_objects/
 # The Havok family's plain-float precisions until the Havok translations take the x87's NaN (nv-rs#1009).
 crates/engine-typed/src/havok/plain.rs
 crates/nvse/src/form_extra_data.rs
