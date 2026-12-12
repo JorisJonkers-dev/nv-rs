@@ -252,6 +252,21 @@ sha256 = "b81ff5892b083c846edd10f70e176447a245014f7f10cb0fb6a15694cde9b82b"
 "nvse_plugin_example/main.cpp" = "2bfa2c624d803d3771bb06133a82e2004f6d9b3eee4a5d41f61e5f8de2c39b80"
 
 [[source]]
+id = "anh-nvse"
+name = "AnhNVSE"
+repo = "https://github.com/anhatthezoo/AnhNVSE"
+tag = "1.3.0"
+commit = "b9d79b2942b5c2d99349936915725cd43d34acc4"
+licence = "GPL-3.0"
+read = "2026-12-12"
+extractor = "manual"
+list = "ref/anh_nvse.tsv"
+sha256 = "2e5ce7483fbf72ba28b9c3f116169aee575f2be6c1be0a850f9ab3f266b42d4e"
+
+[source.upstream]
+"AnhNVSE/main.cpp" = "c1ec360211154c863d2f1c02ea042e4ad317e58de549acdbf55c6a5c9943daaf"
+
+[[source]]
 id = "d3d9-methods"
 name = "mingw-w64 Direct3D 9 headers"
 repo = "https://github.com/mingw-w64/mingw-w64"
