@@ -24,6 +24,7 @@
 //! plugin list. What is not built yet is listed in ADR-0018 and in the
 //! report of [`x86`].
 
+pub mod game_calls;
 pub mod patches;
 pub mod pe;
 pub mod verdicts;
@@ -31,12 +32,15 @@ pub mod x86;
 
 mod crt;
 mod crt_math;
+mod crt_more;
 mod cxx_eh;
 mod interfaces;
 mod printf;
 mod seh;
 pub mod thread;
 mod winapi;
+mod winapi_more;
+mod winapi_ui;
 
 use engine_core::prelude::*;
 use nvse::plugins::{self, BuiltIn, Listener, Message};
@@ -313,10 +317,10 @@ struct Host;
 
 impl Bridge for Host {
     fn at(&mut self, e: &mut Engine, cpu: &mut Cpu, eip: u32) -> Option<Result<(), Stop>> {
-        if (0x0040_0000..0x0140_9000).contains(&eip) {
-            return Some(Err(Stop::Missing(format!(
-                "the game's function {eip:#010x}"
-            ))));
+        if patches::GAME_IMAGE.contains(&eip) {
+            // A call into the game's own function: run through its translation when the
+            // game-call table says how it takes its arguments, else refused ([`game_calls`]).
+            return Some(game_calls::run(e, cpu, eip));
         }
         if !(THUNK_BASE..THUNK_END).contains(&eip) {
             return None;

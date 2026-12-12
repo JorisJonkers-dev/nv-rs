@@ -9,8 +9,8 @@ use crate::x86::Stop;
 use crate::{report, state, HostFn};
 use engine_core::prelude::*;
 
-const INVALID_HANDLE: u32 = u32::MAX;
-const ERROR_FILE_NOT_FOUND: u32 = 2;
+pub(crate) const INVALID_HANDLE: u32 = u32::MAX;
+pub(crate) const ERROR_FILE_NOT_FOUND: u32 = 2;
 
 fn zero(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
     Ok(0)
@@ -31,7 +31,7 @@ fn tick64(e: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u32))
 }
-fn system_time_as_file_time(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+pub(crate) fn system_time_as_file_time(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     // 100 ns ticks since 1601
     let t = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -71,7 +71,7 @@ fn message_box(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
 }
 /// The game's folder as the game sees it: the process's current directory (where Steam starts
 /// the game, `Engine::with_exe` sets it), or `.` when none is set (a trial without the game).
-fn game_folder(e: &Engine) -> Vec<u8> {
+pub(crate) fn game_folder(e: &Engine) -> Vec<u8> {
     let d = &e.kernel.current_directory;
     let mut d = if d.is_empty() {
         b".".to_vec()
@@ -395,7 +395,7 @@ fn cp_info(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     Ok(1)
 }
 /// The UTF-16 units of a string given with a count, or up to and with its NUL for a count of -1.
-fn wide_units(e: &mut Engine, at: u32, count: u32) -> Result<Vec<u16>, Stop> {
+pub(crate) fn wide_units(e: &mut Engine, at: u32, count: u32) -> Result<Vec<u16>, Stop> {
     let mut out = Vec::new();
     let mut p = at;
     loop {
@@ -658,7 +658,7 @@ fn module_handle_ex(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
 
 /// The base of the plugin or runtime DLL a file name (or path) names, compared without case;
 /// the game's own module for its executable's name or none.
-fn module_by_name(e: &mut Engine, name: &[u8]) -> u32 {
+pub(crate) fn module_by_name(e: &mut Engine, name: &[u8]) -> u32 {
     let name = String::from_utf8_lossy(name).to_ascii_lowercase();
     let leaf = name.rsplit(['\\', '/']).next().unwrap_or("");
     if leaf.is_empty() || leaf == "falloutnv.exe" {
@@ -679,7 +679,7 @@ fn get_module_handle(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
 }
 /// A NUL-ended UTF-16 name a plugin passed, as ASCII (`?` for anything else); one that runs into
 /// unmapped memory, or past 32 K units (the longest Windows path), stops the call.
-fn wide_name(e: &mut Engine, at: u32) -> Result<Vec<u8>, Stop> {
+pub(crate) fn wide_name(e: &mut Engine, at: u32) -> Result<Vec<u8>, Stop> {
     let mut n = Vec::new();
     let mut p = at;
     loop {
@@ -953,7 +953,12 @@ pub fn lookup(dll: &str, name: &str) -> Option<(HostFn, u32)> {
     let table = match dll.to_ascii_lowercase().as_str() {
         "kernel32.dll" => KERNEL32,
         "user32.dll" => USER32,
-        _ => return None,
+        _ => return crate::winapi_ui::lookup(dll, name),
     };
-    table.iter().find(|s| s.0 == name).map(|s| (s.1, s.2))
+    table
+        .iter()
+        .find(|s| s.0 == name)
+        .map(|s| (s.1, s.2))
+        .or_else(|| crate::winapi_more::lookup(dll, name))
+        .or_else(|| crate::winapi_ui::lookup(dll, name))
 }
