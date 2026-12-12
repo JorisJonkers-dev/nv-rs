@@ -213,6 +213,7 @@ pub const SHOWN: &[(&str, &str, Option<&str>)] = &[
     ("stewie-tweaks", "lStewieAl's Tweaks", None),
     ("ttw-nvse", "TTW NVSE", None),
     ("anh-nvse", "AnhNVSE", Some("anh-nvse")),
+    ("mcm", "MCM Extensions", None),
 ];
 
 /// The reference list of a pinned extender, read from `sources`.
