@@ -454,6 +454,18 @@ fn cell_refs_loaded(e: &mut Engine, a: &[u32]) -> Option<u32> {
 
 // Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), FormExtraData.cpp:
 // RemoveFromAllFormsMapHook (kFormDeletion, kTrashedReference).
+fn form_destroyed(e: &mut Engine, a: &[u32]) -> Option<u32> {
+    crate::form_extra_data::remove_for_form(e, a[0], crate::form_extra_data::reason::FORM_DELETION);
+    form_gone(e, a)
+}
+fn reference_trashed(e: &mut Engine, a: &[u32]) -> Option<u32> {
+    crate::form_extra_data::remove_for_form(
+        e,
+        a[0],
+        crate::form_extra_data::reason::TRASHED_REFERENCE,
+    );
+    form_gone(e, a)
+}
 fn form_gone(e: &mut Engine, a: &[u32]) -> Option<u32> {
     // JohnnyGuitar's editor ids (`JohnnyExtraData::OnRemoval`, on xNVSE's removal): the form's
     // names leave the map and the store.
@@ -472,7 +484,7 @@ pub fn install(e: &mut Engine) {
     // Made before the threads start, so every thread's engine shares it.
     e.ext_free::<CellLoads>();
     e.wrap(CELL_SET_STATE, cell_set_state);
-    e.on_site(FORM_DESTROYED, form_gone);
+    e.on_site(FORM_DESTROYED, form_destroyed);
     e.on_site(ACTOR_EQUIP, actor_equip);
     e.on_site(APPLY_IMOD, apply_imod);
     e.on_site(REMOVE_IMOD, remove_imod);
@@ -493,7 +505,7 @@ pub fn install(e: &mut Engine) {
     e.on_site(REPAIR_BY_PLAYER, repair_by_player);
     e.on_site(REPAIR_BY_VENDOR, repair_by_vendor);
     e.on_site(LOCK_BROKEN, lock_broken);
-    e.on_site(REFERENCE_TRASHED, form_gone);
+    e.on_site(REFERENCE_TRASHED, reference_trashed);
     e.on_site(IMOD_RAN_OUT, imod_ran_out);
     for slot in ADD_WORN_ITEM {
         e.on_site(slot, add_worn_item);

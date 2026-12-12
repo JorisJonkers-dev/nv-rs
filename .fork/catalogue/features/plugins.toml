@@ -50,7 +50,7 @@ status = "implemented"
 id = "nvse_interfaces"
 title = "QueryInterface answers every NVSE interface (command table, variables, script, data, events, logging)"
 status = "partial"
-notes = "every id 0 to 9 has its table and every slot its function (plugin events, native handlers with priorities, result and post-dispatch callbacks); the data interface's GetFunc gives 1 to 5 and 7 to 12 (inventory references, DeleteBySelf, lambdas, HasScriptCommand, DecompileScript) and GetSingleton the array and string maps as handles. Still 0 and reported: GetSingleton of the input hook object (1) and the inventory reference map (4), GetFunc 6 (the hot reload's lambda clean-up) and 13 to 22 (form extra data). Messages: xNVSE's up to ScriptCompile, EventListDestroyed, PostQueryPlugins and ReloadConfig are sent; OnFramePresent and the reference, cell and form load messages (26 to 32) are not"
+notes = "every id 0 to 9 has its table and every slot its function (plugin events, native handlers with priorities, result and post-dispatch callbacks); the data interface gives every GetFunc 1 to 22 (inventory references, DeleteBySelf, the lambda functions with the hot reload clean-up, HasScriptCommand, DecompileScript, the form extra data of both kinds over nvse::form_extra_data), GetSingleton the input hook object as a guest copy of DIHookControl kept in step with nvse::input around each call into plugin code (its queue layout is Visual C++ 2015-2022 x86 release, assumed), the array and string maps as handles, and 0 for the inventory reference map as xNVSE does. Messages: xNVSE's up to ScriptCompile, EventListDestroyed, PostQueryPlugins and ReloadConfig are sent; OnFramePresent and the reference, cell and form load messages (26 to 32) are not"
 
 [[item]]
 id = "fs_segment"

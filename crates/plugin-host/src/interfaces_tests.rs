@@ -452,37 +452,148 @@ fn a_save_callback_set_in_load_is_called_by_the_save() {
 }
 
 /// The data interface: its functions as words a plugin calls, the preload count's word, the
-/// variable maps as handles, and what is not given (the input hook object, the inventory
-/// reference map, the hot reload's lambda clean-up, the form extra data functions) reported,
-/// not a stop.
+/// variable maps as handles, the input hook object; the inventory reference map 0 as xNVSE
+/// answers, and an id xNVSE does not know reported, not a stop.
 #[test]
 fn the_data_interface_gives_what_it_has_and_reports_the_rest() {
     let (mut e, i) = loaded();
     let is_lambda = call(&mut e, i, 7, 1, &[10]);
     assert_ne!(is_lambda, 0);
     assert_eq!(call_guest(&mut e, i, is_lambda, &[SCRIPT]).unwrap(), 0);
-    for id in [1, 2, 3, 4, 5, 7, 8, 9, 11, 12] {
+    for id in 1..=22 {
         assert_ne!(call(&mut e, i, 7, 1, &[id]), 0, "GetFunc({id})");
     }
-    for id in [6, 13, 22] {
+    for id in [0, 23] {
         assert_eq!(call(&mut e, i, 7, 1, &[id]), 0, "GetFunc({id}): not given");
     }
     let w = call(&mut e, i, 7, 2, &[1]);
     assert_eq!(e.mem.u32(w), 0);
     assert_eq!(call(&mut e, i, 7, 2, &[2]), 0);
-    assert_eq!(call(&mut e, i, 7, 0, &[1]), 0);
+    assert_ne!(call(&mut e, i, 7, 0, &[1]), 0, "the input hook object");
     assert_eq!(call(&mut e, i, 7, 0, &[4]), 0);
+    assert_eq!(call(&mut e, i, 7, 0, &[5]), 0);
     let lines = reports(&mut e);
     for want in [
-        "GetSingleton(1) is not provided",
-        "GetSingleton(4) is not provided",
+        "GetSingleton(5) is not provided",
+        "GetFunc(0) is not provided",
+        "GetFunc(23) is not provided",
     ] {
         assert!(lines.iter().any(|l| l.contains(want)), "{lines:?}");
     }
-    for id in [6, 13, 22] {
-        let want = format!("GetFunc({id}) is not provided");
-        assert!(lines.iter().any(|l| l.contains(&want)), "{lines:?}");
+    assert!(
+        !lines.iter().any(|l| l.contains("GetSingleton(4)")),
+        "xNVSE's own answer: {lines:?}"
+    );
+}
+
+/// x86 code a plugin would have: `mov ecx, a; mov edx, b; mov eax, f; call eax; ret` (a
+/// `__fastcall` of `f(a, b)`), written at `at`.
+fn fastcall_stub(e: &mut Engine, at: u32, f: u32, a: u32, b: u32) -> u32 {
+    let mut code = vec![0xb9];
+    code.extend_from_slice(&a.to_le_bytes());
+    code.push(0xba);
+    code.extend_from_slice(&b.to_le_bytes());
+    code.push(0xb8);
+    code.extend_from_slice(&f.to_le_bytes());
+    code.extend_from_slice(&[0xff, 0xd0, 0xc3]);
+    e.mem.write(at, &code);
+    at
+}
+
+/// A plugin's `FormExtraData` through `GetFunc` 18 to 22 (fastcall): added, found by name, listed,
+/// removed by name; the store calls the plugin's own virtual functions (its x86 code: `GetName`,
+/// `GetVersion`, `OnRemoval`, `DeleteThis`).
+#[test]
+fn a_plugins_form_extra_data_is_kept_and_told_of_its_removal() {
+    let (mut e, i) = loaded();
+    let code = BUF + 0x800;
+    // GetName: lea eax, [ecx+0x10]; ret.
+    e.mem.write(code, &[0x8d, 0x41, 0x10, 0xc3]);
+    // GetVersion: mov eax, 1; ret.
+    e.mem.write(code + 0x10, &[0xb8, 1, 0, 0, 0, 0xc3]);
+    // OnRemoval(form, reason): mov eax, [esp+8]; mov [ecx+0x18], eax; mov al, 1; ret 8.
+    e.mem.write(
+        code + 0x20,
+        &[
+            0x8b, 0x44, 0x24, 0x08, 0x89, 0x41, 0x18, 0xb0, 0x01, 0xc2, 0x08, 0x00,
+        ],
+    );
+    // DeleteThis: mov dword [ecx+0x1c], 1; ret.
+    e.mem
+        .write(code + 0x30, &[0xc7, 0x41, 0x1c, 1, 0, 0, 0, 0xc3]);
+    let vtable = BUF + 0x900;
+    for (slot, f) in [(1, 0x30), (2, 0), (3, 0x10), (5, 0x20)] {
+        e.mem.set_u32(vtable + 4 * slot, code + f);
     }
+    let data = BUF + 0xa00;
+    e.mem.set_u32(data, vtable);
+    let name = put_text(&mut e, BUF + 0xb00, b"Glow");
+    e.mem.set_u32(data + 0x10, name);
+    e.mem.set_u32(data + 0x18, 0xffff_ffff);
+    let form = BUF + 0xc00;
+    let stub = BUF + 0xd00;
+    let add = call(&mut e, i, 7, 1, &[20]);
+    let get = call(&mut e, i, 7, 1, &[18]);
+    let get_all = call(&mut e, i, 7, 1, &[19]);
+    let remove = call(&mut e, i, 7, 1, &[21]);
+    let run = |e: &mut Engine, f: u32, a: u32, b: u32| {
+        fastcall_stub(e, stub, f, a, b);
+        call_guest(e, i, stub, &[]).expect("runs") & 0xff
+    };
+    assert_eq!(run(&mut e, add, form, data), 1);
+    assert_eq!(run(&mut e, add, form, data), 0, "the name is there");
+    assert_eq!(e.mem.u32(data + 8), 1, "held once");
+    let other = put_text(&mut e, BUF + 0xb40, b"Glow");
+    fastcall_stub(&mut e, stub, get, form, other);
+    assert_eq!(call_guest(&mut e, i, stub, &[]).unwrap(), data);
+    fastcall_stub(&mut e, stub, get_all, form, 0);
+    assert_eq!(call_guest(&mut e, i, stub, &[]).unwrap(), 1);
+    assert_eq!(run(&mut e, remove, form, other), 1);
+    assert_eq!(e.mem.u32(data + 0x18), 0, "told: kManualRequest");
+    assert_eq!(e.mem.u32(data + 0x1c), 1, "deleted: nothing holds it");
+    assert!(state(&mut e).plugins[i].failed.is_none());
+}
+
+/// `GetSingleton(kNVSEData_DIHookControl)`: a guest copy of xNVSE's `DIHookControl` that a
+/// plugin's code reads and writes; a key it disables and a key it queues reach xNVSE's input
+/// hook after the call, and the hook's state is in the copy before the next one.
+#[test]
+fn the_input_hook_object_is_xnvses_keys() {
+    let (mut e, i) = loaded();
+    e.ext::<nvse::Nvse>().input.keys[0x1c].hold = true;
+    let di = call(&mut e, i, 7, 0, &[1]);
+    assert_eq!(e.mem.u8(di + 0x1c * 7 + 3), 1, "Enter held");
+    // The plugin's `SetKeyDisableState(0x39, true, kDisable_User)` and a `BufferedKeyPress` of
+    // 0x10: a one-element queue (map of one block, offset 0, size 1).
+    let code = BUF + 0x800;
+    let block = BUF + 0x900;
+    let map = BUF + 0x980;
+    for (k, w) in [0x10u32, 0x80, 7, 0, u32::MAX].iter().enumerate() {
+        e.mem.set_u32(block + 4 * k as u32, *w);
+    }
+    e.mem.set_u32(map, block);
+    let queue = di + super::DI_QUEUE;
+    let mut c = vec![0xc6, 0x05];
+    c.extend_from_slice(&(di + 0x39 * 7 + 5).to_le_bytes());
+    c.push(1);
+    for (off, v) in [(0u32, map), (4, 1), (8, 0), (12, 1)] {
+        c.extend_from_slice(&[0xc7, 0x05]);
+        c.extend_from_slice(&(queue + off).to_le_bytes());
+        c.extend_from_slice(&v.to_le_bytes());
+    }
+    c.push(0xc3);
+    e.mem.write(code, &c);
+    call_guest(&mut e, i, code, &[]).unwrap();
+    let input = &e.ext::<nvse::Nvse>().input;
+    assert!(input.keys[0x39].user_disable);
+    assert!(input.keys[0x1c].hold, "unchanged");
+    assert_eq!(input.buffered.back(), Some(&[0x10, 0x80, 7, 0, u32::MAX]));
+    assert_eq!(e.mem.u32(queue + 12), 0, "the guest queue emptied");
+    e.ext::<nvse::Nvse>().input.keys[0x39].user_disable = false;
+    // Any call into plugin code brings the copy up to date first.
+    e.mem.set_u8(BUF + 0xff0, 0xc3);
+    call_guest(&mut e, i, BUF + 0xff0, &[]).unwrap();
+    assert_eq!(e.mem.u8(di + 0x39 * 7 + 5), 0);
 }
 
 /// The array map's handle and `ArrayVarMap::DeleteBySelf` delete an array (with no handle,

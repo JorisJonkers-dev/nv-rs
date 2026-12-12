@@ -75,6 +75,7 @@ pub mod errors;
 pub mod event_commands;
 pub mod events;
 pub mod expr;
+pub mod form_extra_data;
 pub mod functions;
 pub mod input;
 pub mod invref;
@@ -300,6 +301,7 @@ pub fn install(e: &mut Engine) {
     saveload::install(e);
     events::install(e);
     override_args::install(e);
+    form_extra_data::install(e);
     call_sites::install(e);
     commands::game::install(e);
     commands::controls::install(e);

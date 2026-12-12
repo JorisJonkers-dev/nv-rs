@@ -40,3 +40,11 @@ crates/plugin-host/src/cxx_eh_tests.rs::a_rethrow_outside_a_catch_stops_the_call
 crates/plugin-host/src/interfaces_tests.rs::the_data_interface_functions_work_on_the_built_in_state	features.plugins.nvse_interfaces
 crates/plugin-host/src/tests.rs::post_query_plugins_reaches_the_listeners_set_before_the_load_pass	features.plugins.nvse_interfaces
 crates/nvse/src/vars.rs::a_destroyed_event_list_is_told_to_the_plugins	features.plugins.nvse_interfaces
+crates/plugin-host/src/interfaces_tests.rs::a_plugins_form_extra_data_is_kept_and_told_of_its_removal	features.plugins.nvse_interfaces
+crates/plugin-host/src/interfaces_tests.rs::the_input_hook_object_is_xnvses_keys	features.plugins.nvse_interfaces
+crates/nvse/src/form_extra_data_tests.rs::data_is_added_once_per_name_and_found_by_its_text	features.plugins.nvse_interfaces
+crates/nvse/src/form_extra_data_tests.rs::get_all_counts_then_fills_held_pointers	features.plugins.nvse_interfaces
+crates/nvse/src/form_extra_data_tests.rs::removal_tells_the_data_and_releases_it	features.plugins.nvse_interfaces
+crates/nvse/src/form_extra_data_tests.rs::a_form_that_goes_takes_its_data_along	features.plugins.nvse_interfaces
+crates/nvse/src/form_extra_data_tests.rs::legacy_data_by_its_name_field	features.plugins.nvse_interfaces
+crates/nvse/src/lambda_tests.rs::a_parents_lambdas_are_invalidated	features.plugins.nvse_interfaces

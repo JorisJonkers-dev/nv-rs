@@ -425,6 +425,10 @@ pub(crate) fn call_guest_regs(
     // between the two) is not left in the chain.
     let chain = e.mem.u32(teb + thread::EXCEPTION_LIST);
     let saved = state(e).sp;
+    let outermost = state(e).running.is_empty();
+    if outermost {
+        interfaces::di_hook_in(e);
+    }
     let mut cpu = Cpu {
         r: [0; 8],
         fs_base: teb,
@@ -456,6 +460,9 @@ pub(crate) fn call_guest_regs(
     st.eh.floors.pop();
     st.sp = saved;
     e.mem.set_u32(teb + thread::EXCEPTION_LIST, chain);
+    if outermost {
+        interfaces::di_hook_out(e);
+    }
     r.map(|()| cpu.r[EAX])
 }
 
