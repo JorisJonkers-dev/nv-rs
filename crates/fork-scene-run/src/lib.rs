@@ -5,6 +5,7 @@
 //! calls the game's functions.
 
 mod hook;
+mod script;
 mod view;
 mod world;
 
@@ -116,6 +117,11 @@ pub trait World {
     }
     /// Shows the navmesh and draws `points` as temporary debug lines (a debug aid, `NV_SCENE_ROUTE_DRAW=1`).
     fn draw_route(&mut self, _points: &[[f64; 3]]) {}
+    /// Runs the place's script `lines` as the console runs a line, on the reference `on` (editor id or form id in
+    /// hex; `None`: the player): the log lines (each line's outcome and what it printed on the console).
+    fn run_script(&mut self, _lines: &[String], _on: Option<&str>) -> Vec<String> {
+        vec!["script lines are run only in the game".into()]
+    }
 }
 
 /// What the game's pathing answered for one leg of a route.
@@ -960,6 +966,15 @@ impl Runner {
         now: f64,
     ) -> Step {
         fork_log::info!(target: "scene", "scene: place {name} loaded in {:.1} s", now - since);
+        // The place's script lines, once, now that it is ready (before a soak and the picture).
+        if let Some(place) = self.request.places.get(self.next) {
+            if !place.script.is_empty() {
+                let (lines, on) = (place.script.clone(), place.script_ref.clone());
+                for line in w.run_script(&lines, on.as_deref()) {
+                    fork_log::info!(target: "scene", "scene: {name}: {line}");
+                }
+            }
+        }
         self.look_did = "";
         self.walk = None;
         let route = self
@@ -1201,8 +1216,14 @@ mod tests {
         legs: Vec<(String, Option<RouteEnd>, RouteEnd)>,
         /// The routes drawn.
         drawn: Vec<Vec<[f64; 3]>>,
+        /// Every run of a place's script lines: the lines and the reference.
+        scripts: Vec<(Vec<String>, Option<String>)>,
     }
     impl World for Fake {
+        fn run_script(&mut self, lines: &[String], on: Option<&str>) -> Vec<String> {
+            self.scripts.push((lines.to_vec(), on.map(str::to_string)));
+            Vec::new()
+        }
         fn freeze(&mut self, _hour: f32, _weather: u32, ai: bool) {
             self.froze.push(ai);
         }
@@ -1342,6 +1363,7 @@ mod tests {
             paths: Default::default(),
             legs: Vec::new(),
             drawn: Vec::new(),
+            scripts: Vec::new(),
         }
     }
 
@@ -1495,6 +1517,39 @@ mod tests {
         r.step(&mut w, 3.0);
         assert!(matches!(r.step(&mut w, 3.5), Step::Reached { place, .. } if place == "b"));
         assert_eq!(r.step(&mut w, 4.0), Step::Finished);
+    }
+
+    /// A place's script lines run once, when it is ready, on its reference; a place without lines runs none.
+    #[test]
+    fn a_places_script_lines_run_once_when_it_is_ready() {
+        let mut req = request(60);
+        req.places[1].script = vec!["kNVSEReset".into(), "PrintC \"x\"".into()];
+        req.places[1].script_ref = Some("DocRef".into());
+        let mut r = Runner::new(req);
+        let mut w = fake(Screen::Menu);
+        send(&mut r, &mut w, 0.0);
+        w.screen = Screen::Play;
+        w.standing = Some(Standing {
+            pos: [100.0, 100.0, 5.0],
+        });
+        r.step(&mut w, 1.0);
+        assert!(matches!(r.step(&mut w, 1.5), Step::Reached { .. }));
+        assert!(w.scripts.is_empty(), "the first place has no lines");
+        send(&mut r, &mut w, 2.0);
+        w.standing = Some(Standing {
+            pos: [5000.0, 100.0, 5.0],
+        });
+        r.step(&mut w, 3.0);
+        assert!(w.scripts.is_empty(), "not before the place is ready");
+        assert!(matches!(r.step(&mut w, 3.5), Step::Reached { place, .. } if place == "b"));
+        assert_eq!(r.step(&mut w, 4.0), Step::Finished);
+        assert_eq!(
+            w.scripts,
+            [(
+                vec!["kNVSEReset".to_string(), "PrintC \"x\"".to_string()],
+                Some("DocRef".to_string())
+            )]
+        );
     }
 
     #[test]

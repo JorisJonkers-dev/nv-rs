@@ -15,9 +15,11 @@
 //! - [`names`]: what a file's name says;
 //! - [`identity`]: the plugin as xNVSE's plugin list holds it.
 //!
-//! The plugin answers "installed" only when its commands are ([`ANSWERS_INSTALLED`], or the switch
-//! [`set_answers_installed`] gives). Off, [`install`] registers nothing, so the game runs as it
-//! did without this crate.
+//! The plugin answers "installed" only when the host's row `NV_KNVSE_INSTALLED` asks for it
+//! ([`set_answers_installed`]; off in every preset until its commands are checked in the game,
+//! nv-rs#1329, nv-rs#1336). Off, [`install`] registers nothing, so the game runs as it did without
+//! this crate, and the host's plugin loader treats a player's `kNVSE.dll` as a plugin with no
+//! built-in counterpart ([`answers_installed`]).
 
 pub mod actions;
 pub mod additive;
@@ -44,8 +46,9 @@ use registry::SetId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-/// Whether kNVSE answers "installed". Off until the commands the owner's mods use are built; the one
-/// place to turn it on.
+/// Whether kNVSE answers "installed" when the host gives no switch ([`set_answers_installed`]): off.
+/// The host's row `NV_KNVSE_INSTALLED` (`bKNVSEInstalled` in Fallout.ini's `[nv-rs Fixes]`, off in
+/// every preset until the commands are checked in the game) is what turns it on for a run.
 pub const ANSWERS_INSTALLED: bool = false;
 
 /// `KFModel` release of one manual reference (`0043bac0`, as `~Animation` runs it on its models).
@@ -105,6 +108,8 @@ pub struct State {
     pub installed: bool,
     /// The switch of [`set_answers_installed`], when it was given.
     pub answers: Option<bool>,
+    /// [`install`] registered the commands and seams: kNVSE answers "installed" in this run.
+    pub answering: bool,
     /// The override sets.
     pub registry: registry::Registry,
     /// The models loaded by path, each with one manual reference (0: it did not load).
@@ -201,6 +206,7 @@ pub fn install_as(e: &mut Engine, answers_installed: bool) {
         return;
     }
     e.ext::<State>().installed = true;
+    e.ext::<State>().answering = answers_installed;
     // Made before the threads start, as a lock-free slot must be.
     e.ext_free::<Active>();
     if answers_installed {
@@ -214,6 +220,12 @@ pub fn install_as(e: &mut Engine, answers_installed: bool) {
     }
     // The game's state, not one engine's: real threads' engines share it.
     e.share_ext::<State>();
+}
+
+/// Whether kNVSE answers "installed" in this run: [`install`] ran with the switch on, so its
+/// commands are in the script command table and its seams are in. False before [`install`].
+pub fn answers_installed(e: &mut Engine) -> bool {
+    e.ext::<State>().answering
 }
 
 /// `Overrides::Register` on the engine's registry: a path's group from its name, else from its

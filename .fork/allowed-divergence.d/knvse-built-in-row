@@ -1,0 +1,3 @@
+crates/host/src/fixes.rs  # the row NV_KNVSE_INSTALLED that switches the built-in kNVSE on, off in every preset (nv-rs#1336)
+crates/host/data/game_ini.tsv  # its Fallout.ini key bKNVSEInstalled (nv-rs#1336)
+distribution/nv-rs-sections.ini  # the generated sections with that key (nv-rs#1336)

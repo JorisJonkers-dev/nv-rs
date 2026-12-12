@@ -871,7 +871,42 @@ mod runtime_functions {
             (e.mem.u32(got), e.mem.bytes(buf, 6)),
             (6, b"456789".to_vec())
         );
+        // SetFilePointerEx: from the start, the position and the end, the new position written;
+        // before the start refused; SetEndOfFile cuts or grows the file at the position
+        let at = e.mem.alloc(8);
+        assert_eq!(call(&mut e, k("SetFilePointerEx"), &[h, 2, 0, at, 0]), 1);
+        assert_eq!(e.mem.u64(at), 2);
+        assert_eq!(call(&mut e, k("SetFilePointerEx"), &[h, 3, 0, at, 1]), 1);
+        assert_eq!(e.mem.u64(at), 5);
+        assert_eq!(
+            call(
+                &mut e,
+                k("SetFilePointerEx"),
+                &[h, u32::MAX, u32::MAX, 0, 2]
+            ),
+            1
+        );
+        assert_eq!(crt::rt(&mut e).files[&h].pos, 9);
+        assert_eq!(
+            call(
+                &mut e,
+                k("SetFilePointerEx"),
+                &[h, 20u32.wrapping_neg(), u32::MAX, at, 1]
+            ),
+            0
+        );
+        assert_eq!(call(&mut e, k("GetLastError"), &[]), 131);
+        assert_eq!(call(&mut e, k("SetFilePointerEx"), &[h, 6, 0, 0, 0]), 1);
+        assert_eq!(call(&mut e, k("SetEndOfFile"), &[h]), 1);
+        assert_eq!(crt::rt(&mut e).files[&h].data, b"012345");
+        assert_eq!(call(&mut e, k("SetFilePointerEx"), &[h, 8, 0, 0, 0]), 1);
+        assert_eq!(call(&mut e, k("SetEndOfFile"), &[h]), 1);
+        assert_eq!(crt::rt(&mut e).files[&h].data, b"012345\0\0");
         assert_eq!(call(&mut e, k("CloseHandle"), &[h]), 1);
+        assert_eq!(call(&mut e, k("SetFilePointerEx"), &[h, 0, 0, at, 0]), 0);
+        assert_eq!(call(&mut e, k("GetLastError"), &[]), 6);
+        assert_eq!(call(&mut e, k("SetEndOfFile"), &[h]), 0);
+        assert_eq!(call(&mut e, k("GetLastError"), &[]), 5);
         assert_eq!(call(&mut e, k("GetFileSize"), &[h, 0]), u32::MAX);
         assert_eq!(call(&mut e, k("ReadFile"), &[h, buf, 1, got, 0]), 0);
         let m = call(&mut e, k("GetModuleFileNameA"), &[0x1234, buf, 64]);
@@ -972,6 +1007,25 @@ fn plugins_are_found_by_file_name_once_all_are_mapped() {
     }
     assert_eq!(winapi_call(&mut e, "GetModuleHandleW", &[w]), bases[1]);
     assert_eq!(winapi_call(&mut e, "GetModuleHandleW", &[0]), 0x0040_0000);
+    // GetModuleHandleExW: by name, by address (flag 4), and a module not loaded
+    let out = e.mem.alloc(4);
+    assert_eq!(winapi_call(&mut e, "GetModuleHandleExW", &[0, w, out]), 1);
+    assert_eq!(e.mem.u32(out), bases[1]);
+    assert_eq!(
+        winapi_call(&mut e, "GetModuleHandleExW", &[4, bases[0] + 0x10, out]),
+        1
+    );
+    assert_eq!(e.mem.u32(out), bases[0]);
+    let none = e.mem.alloc(32);
+    for (i, c) in "x.dll".encode_utf16().chain([0]).enumerate() {
+        e.mem.set_u16(none + 2 * i as u32, c);
+    }
+    assert_eq!(
+        winapi_call(&mut e, "GetModuleHandleExW", &[0, none, out]),
+        0
+    );
+    assert_eq!(e.mem.u32(out), 0);
+    assert_eq!(winapi_call(&mut e, "GetLastError", &[]), 126);
     // GetProcAddress is reported and answers null; DebugBreak stops
     assert_eq!(
         winapi_call(&mut e, "GetProcAddress", &[bases[0], 0x1234]),
@@ -1104,6 +1158,33 @@ mod verdict_tests {
         // turned off wins over picked
         assert_eq!(decide("mlf.dll", &choice), Decision::Skipped);
         assert_eq!(Choice::parse(None, Some("")), Choice::default());
+    }
+
+    /// A built-in that is off in this run carries nothing: its DLL is decided and judged as a
+    /// plugin with no built-in counterpart, and the player's skip still wins (nv-rs#1336).
+    #[test]
+    fn a_dll_whose_built_in_is_off_is_loaded_as_any_plugin() {
+        use verdicts::{decide, verdict_with, Choice, Decision};
+        let off = Choice::default().with_built_in_off("kNVSE.dll");
+        assert_eq!(decide("KNVSE.DLL", &off), Decision::Load);
+        assert_eq!(
+            decide("JIP_NVSE.dll", &off),
+            Decision::Carried(Class::BuiltIn)
+        );
+        let v = verdict_with("kNVSE.dll", None, &off);
+        assert_eq!(v.verdict, "not working");
+        assert!(
+            v.reason
+                .starts_with("the engine's built-in is off in this run"),
+            "{}",
+            v.reason
+        );
+        assert_ne!(
+            verdict_with("kNVSE.dll", None, &Choice::default()).verdict,
+            v.verdict
+        );
+        let skipped = Choice::parse(None, Some("knvse.dll")).with_built_in_off("kNVSE.dll");
+        assert_eq!(decide("kNVSE.dll", &skipped), Decision::Skipped);
     }
 
     #[test]
@@ -1545,4 +1626,130 @@ fn processor_features_follow_cpuid() {
             "feature {feature}"
         );
     }
+}
+
+/// What the static C runtime's start-up calls first (#1335): `GetStartupInfoW` fills a
+/// `STARTUPINFOW` with its size and no handles, `InitializeCriticalSectionEx` succeeds,
+/// `GetModuleFileNameW` gives the A form's path in UTF-16 with the same short-buffer rule,
+/// `InterlockedFlushSList` empties the list and answers its first entry.
+#[test]
+fn the_c_runtimes_start_up_calls() {
+    let mut e = Engine::new();
+    let info = e.mem.alloc(0x44);
+    e.mem.write(info, &[0xaa; 0x44]);
+    assert_eq!(winapi_call(&mut e, "GetStartupInfoW", &[info]), 0);
+    assert_eq!(e.mem.u32(info), 0x44);
+    assert!(e.mem.bytes(info + 4, 0x40).iter().all(|&b| b == 0));
+    assert_eq!(
+        winapi_call(&mut e, "InitializeCriticalSectionEx", &[info, 4000, 0]),
+        1
+    );
+    // GetModuleHandleExW with no name: the game's module
+    let m = e.mem.alloc(4);
+    assert_eq!(winapi_call(&mut e, "GetModuleHandleExW", &[0, 0, m]), 1);
+    assert_eq!(e.mem.u32(m), 0x0040_0000);
+    assert_eq!(winapi_call(&mut e, "GetModuleHandleExW", &[0, 0, 0]), 1);
+    let a = e.mem.alloc(128);
+    let w = e.mem.alloc(256);
+    let n = winapi_call(&mut e, "GetModuleFileNameA", &[0, a, 128]);
+    assert_eq!(winapi_call(&mut e, "GetModuleFileNameW", &[0, w, 128]), n);
+    let wide: Vec<u8> = (0..n).map(|i| e.mem.u16(w + 2 * i) as u8).collect();
+    assert_eq!(wide, e.mem.cstr(a));
+    assert_eq!(e.mem.u16(w + 2 * n), 0);
+    assert_eq!(winapi_call(&mut e, "GetModuleFileNameW", &[0, w, 4]), 4);
+    assert_eq!(e.mem.u16(w + 6), 0);
+    assert_eq!(winapi_call(&mut e, "GetModuleFileNameW", &[0, w, 0]), 0);
+    let head = e.mem.alloc(8);
+    e.mem.set_u32(head, 0x1234_5670);
+    e.mem.set_u32(head + 4, 3);
+    assert_eq!(
+        winapi_call(&mut e, "InterlockedFlushSList", &[head]),
+        0x1234_5670
+    );
+    assert_eq!((e.mem.u32(head), e.mem.u32(head + 4)), (0, 0));
+}
+
+/// The C runtime's next imports (#1335): an event set, waited on and reset; the code page as a
+/// single-byte one; the C1 classes of a few characters; lower and upper case mapping, the
+/// length asked for and a buffer too short.
+#[test]
+fn events_code_pages_and_character_maps() {
+    let mut e = Engine::new();
+    let ev = winapi_call(&mut e, "CreateEventW", &[0, 0, 0, 0]);
+    assert_ne!(ev, 0);
+    assert_eq!(winapi_call(&mut e, "WaitForSingleObject", &[ev, 0]), 0x102);
+    assert!(winapi::lookup("kernel32.dll", "WaitForSingleObject")
+        .unwrap()
+        .0(&mut e, &[ev, u32::MAX])
+    .is_err());
+    assert_eq!(winapi_call(&mut e, "SetEvent", &[ev]), 1);
+    assert_eq!(
+        winapi_call(&mut e, "WaitForSingleObject", &[ev, u32::MAX]),
+        0
+    );
+    // auto-reset: the wait took the signal
+    assert_eq!(winapi_call(&mut e, "WaitForSingleObject", &[ev, 0]), 0x102);
+    let manual = winapi_call(&mut e, "CreateEventW", &[0, 1, 1, 0]);
+    assert_eq!(winapi_call(&mut e, "WaitForSingleObject", &[manual, 0]), 0);
+    assert_eq!(winapi_call(&mut e, "WaitForSingleObject", &[manual, 0]), 0);
+    assert_eq!(winapi_call(&mut e, "ResetEvent", &[manual]), 1);
+    assert_eq!(
+        winapi_call(&mut e, "WaitForSingleObject", &[manual, 0]),
+        0x102
+    );
+    assert_eq!(winapi_call(&mut e, "CloseHandle", &[manual]), 1);
+    assert_eq!(winapi_call(&mut e, "SetEvent", &[manual]), 0);
+
+    let info = e.mem.alloc(18);
+    assert_eq!(winapi_call(&mut e, "GetCPInfo", &[1252, info]), 1);
+    assert_eq!(e.mem.u32(info), 1);
+    assert_eq!(e.mem.u8(info + 4), b'?');
+    assert!(e.mem.bytes(info + 6, 12).iter().all(|&b| b == 0));
+
+    let text = e.mem.alloc(32);
+    for (i, c) in "aZ5 \t!\u{e9}".encode_utf16().chain([0]).enumerate() {
+        e.mem.set_u16(text + 2 * i as u32, c);
+    }
+    let types = e.mem.alloc(32);
+    assert_eq!(
+        winapi_call(&mut e, "GetStringTypeW", &[1, text, u32::MAX, types]),
+        1
+    );
+    let t: Vec<u16> = (0..8).map(|i| e.mem.u16(types + 2 * i)).collect();
+    assert_eq!(t, [0x382, 0x301, 0x284, 0x248, 0x268, 0x210, 0x302, 0x220]);
+
+    let out = e.mem.alloc(32);
+    assert_eq!(
+        winapi_call(&mut e, "LCMapStringEx", &[0, 0x200, text, 3, 0, 0, 0, 0, 0]),
+        3
+    );
+    assert_eq!(
+        winapi_call(
+            &mut e,
+            "LCMapStringEx",
+            &[0, 0x200, text, 3, out, 16, 0, 0, 0]
+        ),
+        3
+    );
+    let up: Vec<u16> = (0..3).map(|i| e.mem.u16(out + 2 * i)).collect();
+    assert_eq!(up, "AZ5".encode_utf16().collect::<Vec<_>>());
+    assert_eq!(
+        winapi_call(
+            &mut e,
+            "LCMapStringEx",
+            &[0, 0x100, text, u32::MAX, out, 16, 0, 0, 0]
+        ),
+        8
+    );
+    let low: Vec<u16> = (0..8).map(|i| e.mem.u16(out + 2 * i)).collect();
+    assert_eq!(low, "az5 \t!\u{e9}\0".encode_utf16().collect::<Vec<_>>());
+    assert_eq!(
+        winapi_call(
+            &mut e,
+            "LCMapStringEx",
+            &[0, 0x100, text, 3, out, 2, 0, 0, 0]
+        ),
+        0
+    );
+    assert_eq!(winapi_call(&mut e, "GetLastError", &[]), 122);
 }

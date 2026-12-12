@@ -722,6 +722,26 @@ impl Cpu {
                     self.set_reg(m.reg, sz, v);
                 }
             }
+            // `mov r/m16, Sreg`: the selectors a 32-bit Windows program sees (data, stack and extra
+            // 0x23, code 0x1B, `fs` 0x3B, `gs` 0x2B). A memory operand takes 16 bits whatever the
+            // operand size; a register takes the selector zero-extended with a 32-bit operand
+            // size, as current processors write it. 6 and 7 are not segment registers.
+            0x8c => {
+                let m = self.modrm(e)?;
+                let v = match m.reg {
+                    0 | 2 | 3 => 0x23,
+                    1 => 0x1b,
+                    4 => 0x3b,
+                    5 => 0x2b,
+                    _ => return Err(self.bad(e, start)),
+                };
+                let sz = if matches!(m.loc, Loc::Mem(_)) {
+                    2
+                } else {
+                    size
+                };
+                self.put(e, m.loc, sz, v)?;
+            }
             0x8d => {
                 let m = self.modrm(e)?;
                 match m.loc {

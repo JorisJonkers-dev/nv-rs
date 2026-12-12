@@ -1,0 +1,3 @@
+# Rows of knvse-settings for crates/host/data/game_ini.tsv (docs/fork/DIVERGENCE.md, "Fork rows of upstream tables").
+#after	bJGInstalled
+nv-rs Fixes	bKNVSEInstalled	NV_KNVSE_INSTALLED	0	kNVSE built in, for testing (OFF in every preset until its commands are checked in the game): mods that call kNVSE's animation commands (kNVSEReset, PlayAnimationPath and the others built so far) find them, and its animation overrides are read. Off, a kNVSE.dll in Data\NVSE\Plugins is left to the plugin loader (NV_PLUGIN_DLLS) like any other plugin.

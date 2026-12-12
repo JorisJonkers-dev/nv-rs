@@ -123,11 +123,14 @@ fn curated(file: &str) -> Option<&'static (&'static str, Class, &'static str, u3
 }
 
 /// The player's choice of plugin DLLs: file names, without case. `pick` loads a DLL although the
-/// engine carries its plugin; `skip` never loads it (it wins over `pick`).
+/// engine carries its plugin; `skip` never loads it (it wins over `pick`). `off` is the run's, not
+/// the player's: the DLLs of a built-in row whose built-in is off in this run (kNVSE without its
+/// row `NV_KNVSE_INSTALLED`), each then a plugin with no built-in counterpart (nv-rs#1336).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Choice {
     pub pick: Vec<String>,
     pub skip: Vec<String>,
+    pub off: Vec<String>,
 }
 
 fn names(list: Option<&str>) -> Vec<String> {
@@ -145,7 +148,18 @@ impl Choice {
         Choice {
             pick: names(pick),
             skip: names(skip),
+            off: Vec::new(),
         }
+    }
+
+    /// The choice with `file`'s built-in off in this run: its DLL is decided as a plugin the
+    /// engine does not carry.
+    pub fn with_built_in_off(mut self, file: &str) -> Choice {
+        self.off.push(key(file));
+        self
+    }
+    fn built_in_off(&self, file: &str) -> bool {
+        self.off.contains(&key(file))
     }
     fn picks(&self, file: &str) -> bool {
         self.pick.contains(&key(file))
@@ -183,6 +197,7 @@ pub fn decide(file: &str, choice: &Choice) -> Decision {
         return Decision::Skipped;
     }
     match carried(file) {
+        Some(Class::BuiltIn) if choice.built_in_off(file) => Decision::Load,
         Some(c) if choice.picks(file) => Decision::Picked(c),
         Some(c) => Decision::Carried(c),
         None => Decision::Load,
@@ -246,6 +261,9 @@ pub fn verdict_with(file: &str, seen: Option<Observed>, choice: &Choice) -> Verd
                 )),
             }
         }
+        (Decision::Load, Some(Class::BuiltIn)) => judged(format!(
+            "the engine's built-in is off in this run, so the DLL is a plugin like any other: {why}"
+        )),
         (_, Some(Class::BuiltIn)) => ("built into the engine", why),
         (_, Some(Class::EngineHasFix)) => ("engine already has the fix", why),
         (_, Some(Class::NotNeeded)) => ("not needed here", why),

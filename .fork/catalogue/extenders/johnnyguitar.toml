@@ -6,7 +6,7 @@ origin = "original"
 reference = "johnnyguitar"
 items_from = "ref/johnnyguitar.tsv"
 items_from_status = "missing"
-notes = "Every command the plugin registers at the pinned version (sources.toml). Implemented means the built-in copy in crates/jg answers it; .fork/capabilities.json is the evidence."
+notes = "Every command the plugin registers at the pinned version (sources.toml). Implemented means the built-in copy in crates/johnnyguitar answers it; .fork/capabilities.json is the evidence."
 
 [[item]]
 id = "geteditorid"
@@ -409,3 +409,1845 @@ id = "removenotequest"
 title = "RemoveNoteQuest"
 status = "implemented"
 ref = ["johnnyguitar:removenotequest"]
+
+[[item]]
+id = "remap"
+title = "Remap"
+status = "implemented"
+ref = ["johnnyguitar:remap"]
+
+[[item]]
+id = "getrgbcolor"
+title = "GetRGBColor"
+status = "implemented"
+ref = ["johnnyguitar:getrgbcolor"]
+
+[[item]]
+id = "hsvtorgb"
+title = "HSVtoRGB"
+status = "implemented"
+ref = ["johnnyguitar:hsvtorgb"]
+
+[[item]]
+id = "rgbtohsv"
+title = "RGBtoHSV"
+status = "implemented"
+ref = ["johnnyguitar:rgbtohsv"]
+
+[[item]]
+id = "getvector3ddistance"
+title = "GetVector3DDistance"
+status = "implemented"
+ref = ["johnnyguitar:getvector3ddistance"]
+
+[[item]]
+id = "getplayercamfov"
+title = "GetPlayerCamFOV"
+status = "implemented"
+ref = ["johnnyguitar:getplayercamfov"]
+
+[[item]]
+id = "getpackedplayerfov"
+title = "GetPackedPlayerFOV"
+status = "implemented"
+ref = ["johnnyguitar:getpackedplayerfov"]
+
+[[item]]
+id = "worldtoscreen"
+title = "WorldToScreen"
+status = "implemented"
+ref = ["johnnyguitar:worldtoscreen"]
+
+[[item]]
+id = "get3ddistancetoninode"
+title = "Get3DDistanceToNiNode"
+status = "implemented"
+ref = ["johnnyguitar:get3ddistancetoninode"]
+
+[[item]]
+id = "getcameratranslation"
+title = "GetCameraTranslation"
+status = "implemented"
+ref = ["johnnyguitar:getcameratranslation"]
+
+[[item]]
+id = "jglegacyworldtoscreen"
+title = "JGLegacyWorldToScreen"
+status = "implemented"
+ref = ["johnnyguitar:jglegacyworldtoscreen"]
+
+[[item]]
+id = "get3ddistancebetweenninodes"
+title = "Get3DDistanceBetweenNiNodes"
+status = "implemented"
+ref = ["johnnyguitar:get3ddistancebetweenninodes"]
+
+[[item]]
+id = "get3ddistancefromhittoninode"
+title = "Get3DDistanceFromHitToNiNode"
+status = "implemented"
+ref = ["johnnyguitar:get3ddistancefromhittoninode"]
+
+[[item]]
+id = "nullargs"
+title = "NullArgs"
+status = "implemented"
+ref = ["johnnyguitar:nullargs"]
+
+[[item]]
+id = "gettimeplayed"
+title = "GetTimePlayed"
+status = "implemented"
+ref = ["johnnyguitar:gettimeplayed"]
+
+[[item]]
+id = "gamegetsecondspassed"
+title = "GameGetSecondsPassed"
+status = "implemented"
+ref = ["johnnyguitar:gamegetsecondspassed"]
+
+[[item]]
+id = "islevelupmenuenabled"
+title = "IsLevelUpMenuEnabled"
+status = "implemented"
+ref = ["johnnyguitar:islevelupmenuenabled"]
+
+[[item]]
+id = "exitgamealt"
+title = "ExitGameAlt"
+status = "implemented"
+ref = ["johnnyguitar:exitgamealt"]
+
+[[item]]
+id = "updatecrosshairprompt"
+title = "UpdateCrosshairPrompt"
+status = "implemented"
+ref = ["johnnyguitar:updatecrosshairprompt"]
+
+[[item]]
+id = "rollcredits"
+title = "RollCredits"
+status = "implemented"
+ref = ["johnnyguitar:rollcredits"]
+
+[[item]]
+id = "getlinearvelocity"
+title = "GetLinearVelocity"
+status = "implemented"
+ref = ["johnnyguitar:getlinearvelocity"]
+
+[[item]]
+id = "refreshidle"
+title = "RefreshIdle"
+status = "implemented"
+ref = ["johnnyguitar:refreshidle"]
+
+[[item]]
+id = "ar_sorteditor"
+title = "ar_SortEditor"
+status = "implemented"
+ref = ["johnnyguitar:ar_sorteditor"]
+
+[[item]]
+id = "getallgameradios"
+title = "GetAllGameRadios"
+status = "implemented"
+ref = ["johnnyguitar:getallgameradios"]
+
+[[item]]
+id = "getavailableradios"
+title = "GetAvailableRadios"
+status = "implemented"
+ref = ["johnnyguitar:getavailableradios"]
+
+[[item]]
+id = "ar_shuffle"
+title = "ar_Shuffle"
+status = "implemented"
+ref = ["johnnyguitar:ar_shuffle"]
+
+[[item]]
+id = "triggerscreensplatterex"
+title = "TriggerScreenSplatterEx"
+status = "implemented"
+ref = ["johnnyguitar:triggerscreensplatterex"]
+
+[[item]]
+id = "setblocktransform"
+title = "SetBlockTransform"
+status = "implemented"
+ref = ["johnnyguitar:setblocktransform"]
+
+[[item]]
+id = "getcurrentskycolor"
+title = "GetCurrentSkyColor"
+status = "implemented"
+ref = ["johnnyguitar:getcurrentskycolor"]
+
+[[item]]
+id = "getjohnnypatch"
+title = "GetJohnnyPatch"
+status = "implemented"
+ref = ["johnnyguitar:getjohnnypatch"]
+
+[[item]]
+id = "asmbreak"
+title = "AsmBreak"
+status = "implemented"
+ref = ["johnnyguitar:asmbreak"]
+
+[[item]]
+id = "refaddr"
+title = "RefAddr"
+status = "implemented"
+ref = ["johnnyguitar:refaddr"]
+
+[[item]]
+id = "getdefaultheapsize"
+title = "GetDefaultHeapSize"
+status = "implemented"
+ref = ["johnnyguitar:getdefaultheapsize"]
+
+[[item]]
+id = "refaddrxdata"
+title = "RefAddrxData"
+status = "implemented"
+ref = ["johnnyguitar:refaddrxdata"]
+
+[[item]]
+id = "setuiupdatesound"
+title = "SetUIUpdateSound"
+status = "implemented"
+ref = ["johnnyguitar:setuiupdatesound"]
+
+[[item]]
+id = "setviewmodelclipdistance"
+title = "SetViewmodelClipDistance"
+status = "implemented"
+ref = ["johnnyguitar:setviewmodelclipdistance"]
+
+[[item]]
+id = "getviewmodelclipdistance"
+title = "GetViewmodelClipDistance"
+status = "implemented"
+ref = ["johnnyguitar:getviewmodelclipdistance"]
+
+[[item]]
+id = "setcameratranslate"
+title = "SetCameraTranslate"
+status = "implemented"
+ref = ["johnnyguitar:setcameratranslate"]
+
+[[item]]
+id = "setcamerarotate"
+title = "SetCameraRotate"
+status = "implemented"
+ref = ["johnnyguitar:setcamerarotate"]
+
+[[item]]
+id = "setweapon1stpersonmodel"
+title = "SetWeapon1stPersonModel"
+status = "implemented"
+ref = ["johnnyguitar:setweapon1stpersonmodel"]
+
+[[item]]
+id = "setequiptype"
+title = "SetEquipType"
+status = "implemented"
+ref = ["johnnyguitar:setequiptype"]
+
+[[item]]
+id = "setweaponworldmodelpath"
+title = "SetWeaponWorldModelPath"
+status = "implemented"
+ref = ["johnnyguitar:setweaponworldmodelpath"]
+
+[[item]]
+id = "seteffectshadertraitnumeric"
+title = "SetEffectShaderTraitNumeric"
+status = "implemented"
+ref = ["johnnyguitar:seteffectshadertraitnumeric"]
+
+[[item]]
+id = "cleararmoralttexture"
+title = "ClearArmorAltTexture"
+status = "implemented"
+ref = ["johnnyguitar:cleararmoralttexture"]
+
+[[item]]
+id = "getbasescale"
+title = "GetBaseScale"
+status = "implemented"
+ref = ["johnnyguitar:getbasescale"]
+
+[[item]]
+id = "setmessageiconpath"
+title = "SetMessageIconPath"
+status = "implemented"
+ref = ["johnnyguitar:setmessageiconpath"]
+
+[[item]]
+id = "getmessageiconpath"
+title = "GetMessageIconPath"
+status = "implemented"
+ref = ["johnnyguitar:getmessageiconpath"]
+
+[[item]]
+id = "getavailableperks"
+title = "GetAvailablePerks"
+status = "implemented"
+ref = ["johnnyguitar:getavailableperks"]
+
+[[item]]
+id = "setarmoralttexture"
+title = "SetArmorAltTexture"
+status = "implemented"
+ref = ["johnnyguitar:setarmoralttexture"]
+
+[[item]]
+id = "clearweaponalttexture"
+title = "ClearWeaponAltTexture"
+status = "implemented"
+ref = ["johnnyguitar:clearweaponalttexture"]
+
+[[item]]
+id = "setfactionflags"
+title = "SetFactionFlags"
+status = "implemented"
+ref = ["johnnyguitar:setfactionflags"]
+
+[[item]]
+id = "getcamerashottraitnumeric"
+title = "GetCameraShotTraitNumeric"
+status = "implemented"
+ref = ["johnnyguitar:getcamerashottraitnumeric"]
+
+[[item]]
+id = "setcamerashottraitnumeric"
+title = "SetCameraShotTraitNumeric"
+status = "implemented"
+ref = ["johnnyguitar:setcamerashottraitnumeric"]
+
+[[item]]
+id = "getcalculatedweapondps"
+title = "GetCalculatedWeaponDPS"
+status = "implemented"
+ref = ["johnnyguitar:getcalculatedweapondps"]
+
+[[item]]
+id = "getweapon1stpersonmodel"
+title = "GetWeapon1stPersonModel"
+status = "implemented"
+ref = ["johnnyguitar:getweapon1stpersonmodel"]
+
+[[item]]
+id = "getweaponworldmodelpath"
+title = "GetWeaponWorldModelPath"
+status = "implemented"
+ref = ["johnnyguitar:getweaponworldmodelpath"]
+
+[[item]]
+id = "getarmoralttextures"
+title = "GetArmorAltTextures"
+status = "implemented"
+ref = ["johnnyguitar:getarmoralttextures"]
+
+[[item]]
+id = "getweaponalttextures"
+title = "GetWeaponAltTextures"
+status = "implemented"
+ref = ["johnnyguitar:getweaponalttextures"]
+
+[[item]]
+id = "removescopemodelpath"
+title = "RemoveScopeModelPath"
+status = "implemented"
+ref = ["johnnyguitar:removescopemodelpath"]
+
+[[item]]
+id = "setweaponalttexture"
+title = "SetWeaponAltTexture"
+status = "implemented"
+ref = ["johnnyguitar:setweaponalttexture"]
+
+[[item]]
+id = "getalttexturesex"
+title = "GetAltTexturesEx"
+status = "implemented"
+ref = ["johnnyguitar:getalttexturesex"]
+
+[[item]]
+id = "getimodanimatable"
+title = "GetIMODAnimatable"
+status = "implemented"
+ref = ["johnnyguitar:getimodanimatable"]
+
+[[item]]
+id = "setimodanimatable"
+title = "SetIMODAnimatable"
+status = "implemented"
+ref = ["johnnyguitar:setimodanimatable"]
+
+[[item]]
+id = "geteffectshadertraitnumeric"
+title = "GetEffectShaderTraitNumeric"
+status = "implemented"
+ref = ["johnnyguitar:geteffectshadertraitnumeric"]
+
+[[item]]
+id = "geteffectshadertexturepath"
+title = "GetEffectShaderTexturePath"
+status = "implemented"
+ref = ["johnnyguitar:geteffectshadertexturepath"]
+
+[[item]]
+id = "seteffectshadertexturepath"
+title = "SetEffectShaderTexturePath"
+status = "implemented"
+ref = ["johnnyguitar:seteffectshadertexturepath"]
+
+[[item]]
+id = "getlightingtemplatetraitnumeric"
+title = "GetLightingTemplateTraitNumeric"
+status = "implemented"
+ref = ["johnnyguitar:getlightingtemplatetraitnumeric"]
+
+[[item]]
+id = "setlightingtemplatetraitnumeric"
+title = "SetLightingTemplateTraitNumeric"
+status = "implemented"
+ref = ["johnnyguitar:setlightingtemplatetraitnumeric"]
+
+[[item]]
+id = "getlightingtemplatecell"
+title = "GetLightingTemplateCell"
+status = "implemented"
+ref = ["johnnyguitar:getlightingtemplatecell"]
+
+[[item]]
+id = "setlightingtemplatecell"
+title = "SetLightingTemplateCell"
+status = "implemented"
+ref = ["johnnyguitar:setlightingtemplatecell"]
+
+[[item]]
+id = "getidlemarkertraitnumeric"
+title = "GetIdleMarkerTraitNumeric"
+status = "implemented"
+ref = ["johnnyguitar:getidlemarkertraitnumeric"]
+
+[[item]]
+id = "getidlemarkeranimations"
+title = "GetIdleMarkerAnimations"
+status = "implemented"
+ref = ["johnnyguitar:getidlemarkeranimations"]
+
+[[item]]
+id = "setidlemarkertraitnumeric"
+title = "SetIdleMarkerTraitNumeric"
+status = "implemented"
+ref = ["johnnyguitar:setidlemarkertraitnumeric"]
+
+[[item]]
+id = "setidlemarkeranimation"
+title = "SetIdleMarkerAnimation"
+status = "implemented"
+ref = ["johnnyguitar:setidlemarkeranimation"]
+
+[[item]]
+id = "setidlemarkeranimations"
+title = "SetIdleMarkerAnimations"
+status = "implemented"
+ref = ["johnnyguitar:setidlemarkeranimations"]
+
+[[item]]
+id = "getcamerashotflags"
+title = "GetCameraShotFlags"
+status = "implemented"
+ref = ["johnnyguitar:getcamerashotflags"]
+
+[[item]]
+id = "setcamerashotflags"
+title = "SetCameraShotFlags"
+status = "implemented"
+ref = ["johnnyguitar:setcamerashotflags"]
+
+[[item]]
+id = "getcamerashotpath"
+title = "GetCameraShotPath"
+status = "implemented"
+ref = ["johnnyguitar:getcamerashotpath"]
+
+[[item]]
+id = "setcamerashotpath"
+title = "SetCameraShotPath"
+status = "implemented"
+ref = ["johnnyguitar:setcamerashotpath"]
+
+[[item]]
+id = "getcamerashotimagespacemodifier"
+title = "GetCameraShotImageSpaceModifier"
+status = "implemented"
+ref = ["johnnyguitar:getcamerashotimagespacemodifier"]
+
+[[item]]
+id = "setcamerashotimagespacemodifier"
+title = "SetCameraShotImageSpaceModifier"
+status = "implemented"
+ref = ["johnnyguitar:setcamerashotimagespacemodifier"]
+
+[[item]]
+id = "getactorvaluemodifieralt"
+title = "GetActorValueModifierAlt"
+status = "implemented"
+ref = ["johnnyguitar:getactorvaluemodifieralt"]
+
+[[item]]
+id = "getcreaturecombatskill"
+title = "GetCreatureCombatSkill"
+status = "implemented"
+ref = ["johnnyguitar:getcreaturecombatskill"]
+
+[[item]]
+id = "getplayerkarmatitle"
+title = "GetPlayerKarmaTitle"
+status = "implemented"
+ref = ["johnnyguitar:getplayerkarmatitle"]
+
+[[item]]
+id = "getactoreffecttype"
+title = "GetActorEffectType"
+status = "implemented"
+ref = ["johnnyguitar:getactoreffecttype"]
+
+[[item]]
+id = "getformrecipesalt"
+title = "GetFormRecipesAlt"
+status = "implemented"
+ref = ["johnnyguitar:getformrecipesalt"]
+
+[[item]]
+id = "getrecipecategoryflags"
+title = "GetRecipeCategoryFlags"
+status = "implemented"
+ref = ["johnnyguitar:getrecipecategoryflags"]
+
+[[item]]
+id = "getitemeffectstring"
+title = "GetItemEffectString"
+status = "implemented"
+ref = ["johnnyguitar:getitemeffectstring"]
+
+[[item]]
+id = "getfactionmembers"
+title = "GetFactionMembers"
+status = "implemented"
+ref = ["johnnyguitar:getfactionmembers"]
+
+[[item]]
+id = "getfactionflags"
+title = "GetFactionFlags"
+status = "implemented"
+ref = ["johnnyguitar:getfactionflags"]
+
+[[item]]
+id = "getquestdelay"
+title = "GetQuestDelay"
+status = "implemented"
+ref = ["johnnyguitar:getquestdelay"]
+
+[[item]]
+id = "getfacegenmodelflag"
+title = "GetFacegenModelFlag"
+status = "implemented"
+ref = ["johnnyguitar:getfacegenmodelflag"]
+
+[[item]]
+id = "setfacegenmodelflag"
+title = "SetFacegenModelFlag"
+status = "implemented"
+ref = ["johnnyguitar:setfacegenmodelflag"]
+
+[[item]]
+id = "getracebodymodelpath"
+title = "GetRaceBodyModelPath"
+status = "implemented"
+ref = ["johnnyguitar:getracebodymodelpath"]
+
+[[item]]
+id = "getraceheadmodelpath"
+title = "GetRaceHeadModelPath"
+status = "implemented"
+ref = ["johnnyguitar:getraceheadmodelpath"]
+
+[[item]]
+id = "getraceflag"
+title = "GetRaceFlag"
+status = "implemented"
+ref = ["johnnyguitar:getraceflag"]
+
+[[item]]
+id = "setraceflag"
+title = "SetRaceFlag"
+status = "implemented"
+ref = ["johnnyguitar:setraceflag"]
+
+[[item]]
+id = "facegengetnthproperty"
+title = "FaceGenGetNthProperty"
+status = "implemented"
+ref = ["johnnyguitar:facegengetnthproperty"]
+
+[[item]]
+id = "facegensetnthproperty"
+title = "FaceGenSetNthProperty"
+status = "implemented"
+ref = ["johnnyguitar:facegensetnthproperty"]
+
+[[item]]
+id = "facegenrefreshappearance"
+title = "FaceGenRefreshAppearance"
+status = "implemented"
+ref = ["johnnyguitar:facegenrefreshappearance"]
+
+[[item]]
+id = "getmusictypepath"
+title = "GetMusicTypePath"
+status = "implemented"
+ref = ["johnnyguitar:getmusictypepath"]
+
+[[item]]
+id = "getmusictypedb"
+title = "GetMusicTypeDB"
+status = "implemented"
+ref = ["johnnyguitar:getmusictypedb"]
+
+[[item]]
+id = "setmusictypedb"
+title = "SetMusicTypeDB"
+status = "implemented"
+ref = ["johnnyguitar:setmusictypedb"]
+
+[[item]]
+id = "getcontainersound"
+title = "GetContainerSound"
+status = "implemented"
+ref = ["johnnyguitar:getcontainersound"]
+
+[[item]]
+id = "setcontainersound"
+title = "SetContainerSound"
+status = "implemented"
+ref = ["johnnyguitar:setcontainersound"]
+
+[[item]]
+id = "setexplosionsound"
+title = "SetExplosionSound"
+status = "implemented"
+ref = ["johnnyguitar:setexplosionsound"]
+
+[[item]]
+id = "setprojectilesound"
+title = "SetProjectileSound"
+status = "implemented"
+ref = ["johnnyguitar:setprojectilesound"]
+
+[[item]]
+id = "setmusictypepath"
+title = "SetMusicTypePath"
+status = "implemented"
+ref = ["johnnyguitar:setmusictypepath"]
+
+[[item]]
+id = "removeprimitive"
+title = "RemovePrimitive"
+status = "implemented"
+ref = ["johnnyguitar:removeprimitive"]
+
+[[item]]
+id = "getprimitivetype"
+title = "GetPrimitiveType"
+status = "implemented"
+ref = ["johnnyguitar:getprimitivetype"]
+
+[[item]]
+id = "getlifestate"
+title = "GetLifeState"
+status = "implemented"
+ref = ["johnnyguitar:getlifestate"]
+
+[[item]]
+id = "gettalkingactivatoractor"
+title = "GetTalkingActivatorActor"
+status = "implemented"
+ref = ["johnnyguitar:gettalkingactivatoractor"]
+
+[[item]]
+id = "getrefactivationpromptoverride"
+title = "GetRefActivationPromptOverride"
+status = "implemented"
+ref = ["johnnyguitar:getrefactivationpromptoverride"]
+
+[[item]]
+id = "setrefactivationpromptoverride"
+title = "SetRefActivationPromptOverride"
+status = "implemented"
+ref = ["johnnyguitar:setrefactivationpromptoverride"]
+
+[[item]]
+id = "setrefencounterzone"
+title = "SetRefEncounterZone"
+status = "implemented"
+ref = ["johnnyguitar:setrefencounterzone"]
+
+[[item]]
+id = "getrefencounterzone"
+title = "GetRefEncounterZone"
+status = "implemented"
+ref = ["johnnyguitar:getrefencounterzone"]
+
+[[item]]
+id = "isradiorefplaying"
+title = "IsRadioRefPlaying"
+status = "implemented"
+ref = ["johnnyguitar:isradiorefplaying"]
+
+[[item]]
+id = "tuneradioref"
+title = "TuneRadioRef"
+status = "implemented"
+ref = ["johnnyguitar:tuneradioref"]
+
+[[item]]
+id = "getcurrentfurnitureref"
+title = "GetCurrentFurnitureRef"
+status = "implemented"
+ref = ["johnnyguitar:getcurrentfurnitureref"]
+
+[[item]]
+id = "gethotkeyslot"
+title = "GetHotkeySlot"
+status = "implemented"
+ref = ["johnnyguitar:gethotkeyslot"]
+
+[[item]]
+id = "getminearmedex"
+title = "GetMineArmedEx"
+status = "implemented"
+ref = ["johnnyguitar:getminearmedex"]
+
+[[item]]
+id = "iscellexpired"
+title = "IsCellExpired"
+status = "implemented"
+ref = ["johnnyguitar:iscellexpired"]
+
+[[item]]
+id = "getbufferedcellsalt"
+title = "GetBufferedCellsAlt"
+status = "implemented"
+ref = ["johnnyguitar:getbufferedcellsalt"]
+
+[[item]]
+id = "setcellencounterzone"
+title = "SetCellEncounterZone"
+status = "implemented"
+ref = ["johnnyguitar:setcellencounterzone"]
+
+[[item]]
+id = "setworldspaceencounterzone"
+title = "SetWorldspaceEncounterZone"
+status = "implemented"
+ref = ["johnnyguitar:setworldspaceencounterzone"]
+
+[[item]]
+id = "getworldspaceencounterzone"
+title = "GetWorldspaceEncounterZone"
+status = "implemented"
+ref = ["johnnyguitar:getworldspaceencounterzone"]
+
+[[item]]
+id = "callperref"
+title = "CallPerRef"
+status = "implemented"
+ref = ["johnnyguitar:callperref"]
+
+[[item]]
+id = "callperrefex"
+title = "CallPerRefEx"
+status = "implemented"
+ref = ["johnnyguitar:callperrefex"]
+
+[[item]]
+id = "callpermobileobject"
+title = "CallPerMobileObject"
+status = "implemented"
+ref = ["johnnyguitar:callpermobileobject"]
+
+[[item]]
+id = "callpermobileobjectex"
+title = "CallPerMobileObjectEx"
+status = "implemented"
+ref = ["johnnyguitar:callpermobileobjectex"]
+
+[[item]]
+id = "hideitembarterex"
+title = "HideItemBarterEx"
+status = "implemented"
+ref = ["johnnyguitar:hideitembarterex"]
+
+[[item]]
+id = "isitembarterhiddenex"
+title = "IsItemBarterHiddenEx"
+status = "implemented"
+ref = ["johnnyguitar:isitembarterhiddenex"]
+
+[[item]]
+id = "update3dalt"
+title = "Update3DAlt"
+status = "implemented"
+ref = ["johnnyguitar:update3dalt"]
+
+[[item]]
+id = "remapland"
+title = "RemapLand"
+status = "implemented"
+ref = ["johnnyguitar:remapland"]
+
+[[item]]
+id = "togglepipboy"
+title = "TogglePipBoy"
+status = "implemented"
+ref = ["johnnyguitar:togglepipboy"]
+
+[[item]]
+id = "setcamerashake"
+title = "SetCameraShake"
+status = "implemented"
+ref = ["johnnyguitar:setcamerashake"]
+
+[[item]]
+id = "setvelex"
+title = "SetVelEx"
+status = "implemented"
+ref = ["johnnyguitar:setvelex"]
+
+[[item]]
+id = "highlightbodypartalt"
+title = "HighlightBodyPartAlt"
+status = "implemented"
+ref = ["johnnyguitar:highlightbodypartalt"]
+
+[[item]]
+id = "deactivateallhighlightsalt"
+title = "DeactivateAllHighlightsAlt"
+status = "implemented"
+ref = ["johnnyguitar:deactivateallhighlightsalt"]
+
+[[item]]
+id = "iscompasshostile"
+title = "IsCompassHostile"
+status = "implemented"
+ref = ["johnnyguitar:iscompasshostile"]
+
+[[item]]
+id = "sendstealingalarm"
+title = "SendStealingAlarm"
+status = "implemented"
+ref = ["johnnyguitar:sendstealingalarm"]
+
+[[item]]
+id = "toggledisablesaves"
+title = "ToggleDisableSaves"
+status = "implemented"
+ref = ["johnnyguitar:toggledisablesaves"]
+
+[[item]]
+id = "setalwaysrun"
+title = "SetAlwaysRun"
+status = "implemented"
+ref = ["johnnyguitar:setalwaysrun"]
+
+[[item]]
+id = "setextraaccuracypenaltymult"
+title = "SetExtraAccuracyPenaltyMult"
+status = "implemented"
+ref = ["johnnyguitar:setextraaccuracypenaltymult"]
+
+[[item]]
+id = "removeextraaccuracypenaltymult"
+title = "RemoveExtraAccuracyPenaltyMult"
+status = "implemented"
+ref = ["johnnyguitar:removeextraaccuracypenaltymult"]
+
+[[item]]
+id = "getextraaccuracypenaltymult"
+title = "GetExtraAccuracyPenaltyMult"
+status = "implemented"
+ref = ["johnnyguitar:getextraaccuracypenaltymult"]
+
+[[item]]
+id = "jump"
+title = "Jump"
+status = "implemented"
+ref = ["johnnyguitar:jump"]
+
+[[item]]
+id = "unsetav"
+title = "UnsetAV"
+status = "implemented"
+ref = ["johnnyguitar:unsetav"]
+
+[[item]]
+id = "unforceav"
+title = "UnforceAV"
+status = "implemented"
+ref = ["johnnyguitar:unforceav"]
+
+[[item]]
+id = "getrunspeed"
+title = "GetRunSpeed"
+status = "implemented"
+ref = ["johnnyguitar:getrunspeed"]
+
+[[item]]
+id = "hashealthdamageeffect"
+title = "HasHealthDamageEffect"
+status = "implemented"
+ref = ["johnnyguitar:hashealthdamageeffect"]
+
+[[item]]
+id = "setautomove"
+title = "SetAutoMove"
+status = "implemented"
+ref = ["johnnyguitar:setautomove"]
+
+[[item]]
+id = "setactormovementflags"
+title = "SetActorMovementFlags"
+status = "implemented"
+ref = ["johnnyguitar:setactormovementflags"]
+
+[[item]]
+id = "isindialoguewithplayer"
+title = "IsInDialogueWithPlayer"
+status = "implemented"
+ref = ["johnnyguitar:isindialoguewithplayer"]
+
+[[item]]
+id = "getnearestcompasshostiledirection"
+title = "GetNearestCompassHostileDirection"
+status = "implemented"
+ref = ["johnnyguitar:getnearestcompasshostiledirection"]
+
+[[item]]
+id = "getnearestcompasshostile"
+title = "GetNearestCompassHostile"
+status = "implemented"
+ref = ["johnnyguitar:getnearestcompasshostile"]
+
+[[item]]
+id = "ishostilesnearby"
+title = "IsHostilesNearby"
+status = "implemented"
+ref = ["johnnyguitar:ishostilesnearby"]
+
+[[item]]
+id = "getcompasshostiles"
+title = "GetCompassHostiles"
+status = "implemented"
+ref = ["johnnyguitar:getcompasshostiles"]
+
+[[item]]
+id = "sendtrespassalarmalt"
+title = "SendTrespassAlarmAlt"
+status = "implemented"
+ref = ["johnnyguitar:sendtrespassalarmalt"]
+
+[[item]]
+id = "modnthtempeffecttimeleft"
+title = "ModNthTempEffectTimeLeft"
+status = "implemented"
+ref = ["johnnyguitar:modnthtempeffecttimeleft"]
+
+[[item]]
+id = "gettempingestibleeffects"
+title = "GetTempIngestibleEffects"
+status = "implemented"
+ref = ["johnnyguitar:gettempingestibleeffects"]
+
+[[item]]
+id = "getplayingeffectshaders"
+title = "GetPlayingEffectShaders"
+status = "implemented"
+ref = ["johnnyguitar:getplayingeffectshaders"]
+
+[[item]]
+id = "addnavmeshobstacle"
+title = "AddNavmeshObstacle"
+status = "implemented"
+ref = ["johnnyguitar:addnavmeshobstacle"]
+
+[[item]]
+id = "removenavmeshobstacle"
+title = "RemoveNavmeshObstacle"
+status = "implemented"
+ref = ["johnnyguitar:removenavmeshobstacle"]
+
+[[item]]
+id = "getlandtextureunderfeet"
+title = "GetLandTextureUnderFeet"
+status = "implemented"
+ref = ["johnnyguitar:getlandtextureunderfeet"]
+
+[[item]]
+id = "getpointinnavmesh"
+title = "GetPointInNavMesh"
+status = "implemented"
+ref = ["johnnyguitar:getpointinnavmesh"]
+
+[[item]]
+id = "getnearestnavmeshtriangle"
+title = "GetNearestNavMeshTriangle"
+status = "implemented"
+ref = ["johnnyguitar:getnearestnavmeshtriangle"]
+
+[[item]]
+id = "pathtoref"
+title = "PathToRef"
+status = "implemented"
+ref = ["johnnyguitar:pathtoref"]
+
+[[item]]
+id = "pathtopoint"
+title = "PathToPoint"
+status = "implemented"
+ref = ["johnnyguitar:pathtopoint"]
+
+[[item]]
+id = "stopsoundalt"
+title = "StopSoundAlt"
+status = "implemented"
+ref = ["johnnyguitar:stopsoundalt"]
+
+[[item]]
+id = "stopsoundlooping"
+title = "StopSoundLooping"
+status = "implemented"
+ref = ["johnnyguitar:stopsoundlooping"]
+
+[[item]]
+id = "playsoundfade"
+title = "PlaySoundFade"
+status = "implemented"
+ref = ["johnnyguitar:playsoundfade"]
+
+[[item]]
+id = "getcalculatedspread"
+title = "GetCalculatedSpread"
+status = "implemented"
+ref = ["johnnyguitar:getcalculatedspread"]
+
+[[item]]
+id = "applyweaponpoison"
+title = "ApplyWeaponPoison"
+status = "implemented"
+ref = ["johnnyguitar:applyweaponpoison"]
+
+[[item]]
+id = "ejectcasing"
+title = "EjectCasing"
+status = "implemented"
+ref = ["johnnyguitar:ejectcasing"]
+
+[[item]]
+id = "removehighlightedref"
+title = "RemoveHighlightedRef"
+status = "implemented"
+ref = ["johnnyguitar:removehighlightedref"]
+
+[[item]]
+id = "getweaponsformod"
+title = "GetWeaponsForMod"
+status = "implemented"
+ref = ["johnnyguitar:getweaponsformod"]
+
+[[item]]
+id = "getcasinowinnings"
+title = "GetCasinoWinnings"
+status = "implemented"
+ref = ["johnnyguitar:getcasinowinnings"]
+
+[[item]]
+id = "setcasinowinnings"
+title = "SetCasinoWinnings"
+status = "implemented"
+ref = ["johnnyguitar:setcasinowinnings"]
+
+[[item]]
+id = "getcasinodecktexture"
+title = "GetCasinoDeckTexture"
+status = "implemented"
+ref = ["johnnyguitar:getcasinodecktexture"]
+
+[[item]]
+id = "setcasinodecktexture"
+title = "SetCasinoDeckTexture"
+status = "implemented"
+ref = ["johnnyguitar:setcasinodecktexture"]
+
+[[item]]
+id = "getcasinochip"
+title = "GetCasinoChip"
+status = "implemented"
+ref = ["johnnyguitar:getcasinochip"]
+
+[[item]]
+id = "setcasinochip"
+title = "SetCasinoChip"
+status = "implemented"
+ref = ["johnnyguitar:setcasinochip"]
+
+[[item]]
+id = "playholotape"
+title = "PlayHolotape"
+status = "implemented"
+ref = ["johnnyguitar:playholotape"]
+
+[[item]]
+id = "stopholotape"
+title = "StopHolotape"
+status = "implemented"
+ref = ["johnnyguitar:stopholotape"]
+
+[[item]]
+id = "togglelevelupmenu"
+title = "ToggleLevelUpMenu"
+status = "implemented"
+ref = ["johnnyguitar:togglelevelupmenu"]
+
+[[item]]
+id = "stopvatscam"
+title = "StopVATSCam"
+status = "implemented"
+ref = ["johnnyguitar:stopvatscam"]
+
+[[item]]
+id = "togglenthpipboylight"
+title = "ToggleNthPipboyLight"
+status = "implemented"
+ref = ["johnnyguitar:togglenthpipboylight"]
+
+[[item]]
+id = "disablemuzzleflashlights"
+title = "DisableMuzzleFlashLights"
+status = "implemented"
+ref = ["johnnyguitar:disablemuzzleflashlights"]
+
+[[item]]
+id = "disablemenuarrowkeys"
+title = "DisableMenuArrowKeys"
+status = "implemented"
+ref = ["johnnyguitar:disablemenuarrowkeys"]
+
+[[item]]
+id = "enablemenuarrowkeys"
+title = "EnableMenuArrowKeys"
+status = "implemented"
+ref = ["johnnyguitar:enablemenuarrowkeys"]
+
+[[item]]
+id = "setdisableplayercontrolshudvisibilityflags"
+title = "SetDisablePlayerControlsHUDVisibilityFlags"
+status = "implemented"
+ref = ["johnnyguitar:setdisableplayercontrolshudvisibilityflags"]
+
+[[item]]
+id = "setcamerashakenohudshudder"
+title = "SetCameraShakeNoHUDShudder"
+status = "implemented"
+ref = ["johnnyguitar:setcamerashakenohudshudder"]
+
+[[item]]
+id = "sethudshudderpower"
+title = "SetHUDShudderPower"
+status = "implemented"
+ref = ["johnnyguitar:sethudshudderpower"]
+
+[[item]]
+id = "gethudshudderpower"
+title = "GetHUDShudderPower"
+status = "implemented"
+ref = ["johnnyguitar:gethudshudderpower"]
+
+[[item]]
+id = "getgrenadeholdtime"
+title = "GetGrenadeHoldTime"
+status = "implemented"
+ref = ["johnnyguitar:getgrenadeholdtime"]
+
+[[item]]
+id = "togglecombatmusic"
+title = "ToggleCombatMusic"
+status = "implemented"
+ref = ["johnnyguitar:togglecombatmusic"]
+
+[[item]]
+id = "iscombatmusicenabled"
+title = "IsCombatMusicEnabled"
+status = "implemented"
+ref = ["johnnyguitar:iscombatmusicenabled"]
+
+[[item]]
+id = "getlocationspecificloadscreensonly"
+title = "GetLocationSpecificLoadScreensOnly"
+status = "implemented"
+ref = ["johnnyguitar:getlocationspecificloadscreensonly"]
+
+[[item]]
+id = "getlocationname"
+title = "GetLocationName"
+status = "implemented"
+ref = ["johnnyguitar:getlocationname"]
+
+[[item]]
+id = "getmoonphase"
+title = "GetMoonPhase"
+status = "implemented"
+ref = ["johnnyguitar:getmoonphase"]
+
+[[item]]
+id = "rewardkarmaalt"
+title = "RewardKarmaAlt"
+status = "implemented"
+ref = ["johnnyguitar:rewardkarmaalt"]
+
+[[item]]
+id = "setcustommapmarker"
+title = "SetCustomMapMarker"
+status = "implemented"
+ref = ["johnnyguitar:setcustommapmarker"]
+
+[[item]]
+id = "clearcustommapmarker"
+title = "ClearCustomMapMarker"
+status = "implemented"
+ref = ["johnnyguitar:clearcustommapmarker"]
+
+[[item]]
+id = "setmedialocationcontrolleroverride"
+title = "SetMediaLocationControllerOverride"
+status = "implemented"
+ref = ["johnnyguitar:setmedialocationcontrolleroverride"]
+
+[[item]]
+id = "clearmedialocationcontrolleroverride"
+title = "ClearMediaLocationControllerOverride"
+status = "implemented"
+ref = ["johnnyguitar:clearmedialocationcontrolleroverride"]
+
+[[item]]
+id = "getyieldtimer"
+title = "GetYieldTimer"
+status = "implemented"
+ref = ["johnnyguitar:getyieldtimer"]
+
+[[item]]
+id = "setyieldtimer"
+title = "SetYieldTimer"
+status = "implemented"
+ref = ["johnnyguitar:setyieldtimer"]
+
+[[item]]
+id = "isnisequenceactive"
+title = "IsNiSequenceActive"
+status = "implemented"
+ref = ["johnnyguitar:isnisequenceactive"]
+
+[[item]]
+id = "setswitchnodeindex"
+title = "SetSwitchNodeIndex"
+status = "implemented"
+ref = ["johnnyguitar:setswitchnodeindex"]
+
+[[item]]
+id = "getswitchnodeindex"
+title = "GetSwitchNodeIndex"
+status = "implemented"
+ref = ["johnnyguitar:getswitchnodeindex"]
+
+[[item]]
+id = "setnilodlevel"
+title = "SetNiLODLevel"
+status = "implemented"
+ref = ["johnnyguitar:setnilodlevel"]
+
+[[item]]
+id = "getnilodlevel"
+title = "GetNiLODLevel"
+status = "implemented"
+ref = ["johnnyguitar:getnilodlevel"]
+
+[[item]]
+id = "updatescenegraph"
+title = "UpdateScenegraph"
+status = "implemented"
+ref = ["johnnyguitar:updatescenegraph"]
+
+[[item]]
+id = "getnibound"
+title = "GetNiBound"
+status = "implemented"
+ref = ["johnnyguitar:getnibound"]
+
+[[item]]
+id = "setnipsysmodifiervalue"
+title = "SetNiPSysModifierValue"
+status = "implemented"
+ref = ["johnnyguitar:setnipsysmodifiervalue"]
+
+[[item]]
+id = "getnipsysmodifiervalue"
+title = "GetNiPSysModifierValue"
+status = "implemented"
+ref = ["johnnyguitar:getnipsysmodifiervalue"]
+
+[[item]]
+id = "setparticleemitterspawnrate"
+title = "SetParticleEmitterSpawnRate"
+status = "implemented"
+ref = ["johnnyguitar:setparticleemitterspawnrate"]
+
+[[item]]
+id = "getparticleemitterspawnrate"
+title = "GetParticleEmitterSpawnRate"
+status = "implemented"
+ref = ["johnnyguitar:getparticleemitterspawnrate"]
+
+[[item]]
+id = "setalphapropertyvalue"
+title = "SetAlphaPropertyValue"
+status = "implemented"
+ref = ["johnnyguitar:setalphapropertyvalue"]
+
+[[item]]
+id = "getalphapropertyvalue"
+title = "GetAlphaPropertyValue"
+status = "implemented"
+ref = ["johnnyguitar:getalphapropertyvalue"]
+
+[[item]]
+id = "setstencilpropertyvalue"
+title = "SetStencilPropertyValue"
+status = "implemented"
+ref = ["johnnyguitar:setstencilpropertyvalue"]
+
+[[item]]
+id = "getstencilpropertyvalue"
+title = "GetStencilPropertyValue"
+status = "implemented"
+ref = ["johnnyguitar:getstencilpropertyvalue"]
+
+[[item]]
+id = "setbipediconpathalt"
+title = "SetBipedIconPathAlt"
+status = "implemented"
+ref = ["johnnyguitar:setbipediconpathalt"]
+
+[[item]]
+id = "setcustommapmarkericon"
+title = "SetCustomMapMarkerIcon"
+status = "implemented"
+ref = ["johnnyguitar:setcustommapmarkericon"]
+
+[[item]]
+id = "setcustomreputationchangeicon"
+title = "SetCustomReputationChangeIcon"
+status = "implemented"
+ref = ["johnnyguitar:setcustomreputationchangeicon"]
+
+[[item]]
+id = "sethudvisibilityoverride"
+title = "SetHUDVisibilityOverride"
+status = "implemented"
+ref = ["johnnyguitar:sethudvisibilityoverride"]
+
+[[item]]
+id = "gethudvisibilityoverride"
+title = "GetHUDVisibilityOverride"
+status = "implemented"
+ref = ["johnnyguitar:gethudvisibilityoverride"]
+
+[[item]]
+id = "getworldspacemaptexture"
+title = "GetWorldSpaceMapTexture"
+status = "implemented"
+ref = ["johnnyguitar:getworldspacemaptexture"]
+
+[[item]]
+id = "getcustommapmarker"
+title = "GetCustomMapMarker"
+status = "implemented"
+ref = ["johnnyguitar:getcustommapmarker"]
+
+[[item]]
+id = "setworldspacemaptexture"
+title = "SetWorldSpaceMapTexture"
+status = "implemented"
+ref = ["johnnyguitar:setworldspacemaptexture"]
+
+[[item]]
+id = "getcustommapmarkericon"
+title = "GetCustomMapMarkerIcon"
+status = "implemented"
+ref = ["johnnyguitar:getcustommapmarkericon"]
+
+[[item]]
+id = "showbarbermenuex"
+title = "ShowBarberMenuEx"
+status = "implemented"
+ref = ["johnnyguitar:showbarbermenuex"]
+
+[[item]]
+id = "getsleepwaitmenustate"
+title = "GetSleepWaitMenuState"
+status = "implemented"
+ref = ["johnnyguitar:getsleepwaitmenustate"]
+
+[[item]]
+id = "ismenupaused"
+title = "IsMenuPaused"
+status = "implemented"
+ref = ["johnnyguitar:ismenupaused"]
+
+[[item]]
+id = "updaterepairmenu"
+title = "UpdateRepairMenu"
+status = "implemented"
+ref = ["johnnyguitar:updaterepairmenu"]
+
+[[item]]
+id = "setweaponscopeuimodel"
+title = "SetWeaponScopeUIModel"
+status = "implemented"
+ref = ["johnnyguitar:setweaponscopeuimodel"]
+
+[[item]]
+id = "toggleweaponscopeuimodel"
+title = "ToggleWeaponScopeUIModel"
+status = "implemented"
+ref = ["johnnyguitar:toggleweaponscopeuimodel"]
+
+[[item]]
+id = "clearweaponscopeuimodel"
+title = "ClearWeaponScopeUIModel"
+status = "implemented"
+ref = ["johnnyguitar:clearweaponscopeuimodel"]
+
+[[item]]
+id = "queueobjectivetext"
+title = "QueueObjectiveText"
+status = "implemented"
+ref = ["johnnyguitar:queueobjectivetext"]
+
+[[item]]
+id = "queuecinematictext"
+title = "QueueCinematicText"
+status = "implemented"
+ref = ["johnnyguitar:queuecinematictext"]
+
+[[item]]
+id = "getsystemcolor"
+title = "GetSystemColor"
+status = "implemented"
+ref = ["johnnyguitar:getsystemcolor"]
+
+[[item]]
+id = "getsystemcoloralt"
+title = "GetSystemColorAlt"
+status = "implemented"
+ref = ["johnnyguitar:getsystemcoloralt"]
+
+[[item]]
+id = "pushuiquesttotop"
+title = "PushUIQuestToTop"
+status = "implemented"
+ref = ["johnnyguitar:pushuiquesttotop"]
+
+[[item]]
+id = "dialogresponseaddrelatedtopic"
+title = "DialogResponseAddRelatedTopic"
+status = "implemented"
+ref = ["johnnyguitar:dialogresponseaddrelatedtopic"]
+
+[[item]]
+id = "setdialogresponseoverridevalues"
+title = "SetDialogResponseOverrideValues"
+status = "implemented"
+ref = ["johnnyguitar:setdialogresponseoverridevalues"]
+
+[[item]]
+id = "dialogresponserelatedgetall"
+title = "DialogResponseRelatedGetAll"
+status = "implemented"
+ref = ["johnnyguitar:dialogresponserelatedgetall"]
+
+[[item]]
+id = "getsaidonce"
+title = "GetSaidOnce"
+status = "implemented"
+ref = ["johnnyguitar:getsaidonce"]
+
+[[item]]
+id = "setsaidonce"
+title = "SetSaidOnce"
+status = "implemented"
+ref = ["johnnyguitar:setsaidonce"]
+
+[[item]]
+id = "gettopicinfo"
+title = "GetTopicInfo"
+status = "implemented"
+ref = ["johnnyguitar:gettopicinfo"]
+
+[[item]]
+id = "getparenttopic"
+title = "GetParentTopic"
+status = "implemented"
+ref = ["johnnyguitar:getparenttopic"]
+
+[[item]]
+id = "modactorvaluealt"
+title = "ModActorValueAlt"
+status = "implemented"
+ref = ["johnnyguitar:modactorvaluealt"]
+
+[[item]]
+id = "setactorvaluealt"
+title = "SetActorValueAlt"
+status = "implemented"
+ref = ["johnnyguitar:setactorvaluealt"]
+
+[[item]]
+id = "forceactorvaluealt"
+title = "ForceActorValueAlt"
+status = "implemented"
+ref = ["johnnyguitar:forceactorvaluealt"]
+
+[[item]]
+id = "damageactorvaluealt"
+title = "DamageActorValueAlt"
+status = "implemented"
+ref = ["johnnyguitar:damageactorvaluealt"]
+
+[[item]]
+id = "restoreactorvaluealt"
+title = "RestoreActorValueAlt"
+status = "implemented"
+ref = ["johnnyguitar:restoreactorvaluealt"]
+
+[[item]]
+id = "setjohnnyondyingeventhandler"
+title = "SetJohnnyOnDyingEventHandler"
+status = "implemented"
+ref = ["johnnyguitar:setjohnnyondyingeventhandler"]
+
+[[item]]
+id = "setjohnnyonchallengecompleteeventhandler"
+title = "SetJohnnyOnChallengeCompleteEventHandler"
+status = "implemented"
+ref = ["johnnyguitar:setjohnnyonchallengecompleteeventhandler"]
+
+[[item]]
+id = "setjohnnyoncrosshaireventhandler"
+title = "SetJohnnyOnCrosshairEventHandler"
+status = "implemented"
+ref = ["johnnyguitar:setjohnnyoncrosshaireventhandler"]
+
+[[item]]
+id = "setjohnnyoncompletequesteventhandler"
+title = "SetJohnnyOnCompleteQuestEventHandler"
+status = "implemented"
+ref = ["johnnyguitar:setjohnnyoncompletequesteventhandler"]
+
+[[item]]
+id = "setjohnnyonsettingsupdateeventhandler"
+title = "SetJohnnyOnSettingsUpdateEventHandler"
+status = "implemented"
+ref = ["johnnyguitar:setjohnnyonsettingsupdateeventhandler"]
+
+[[item]]
+id = "setjohnnyonaddperkeventhandler"
+title = "SetJohnnyOnAddPerkEventHandler"
+status = "implemented"
+ref = ["johnnyguitar:setjohnnyonaddperkeventhandler"]
+
+[[item]]
+id = "setjohnnyonremoveperkeventhandler"
+title = "SetJohnnyOnRemovePerkEventHandler"
+status = "implemented"
+ref = ["johnnyguitar:setjohnnyonremoveperkeventhandler"]
+
+[[item]]
+id = "setjohnnyonrenderupdateeventhandler"
+title = "SetJohnnyOnRenderUpdateEventHandler"
+status = "implemented"
+ref = ["johnnyguitar:setjohnnyonrenderupdateeventhandler"]
+
+[[item]]
+id = "setonactorvaluechangeeventhandler"
+title = "SetOnActorValueChangeEventHandler"
+status = "implemented"
+ref = ["johnnyguitar:setonactorvaluechangeeventhandler"]
+
+[[item]]
+id = "setjohnnyonkeyboardcontrollerselectionchangeeventhandler"
+title = "SetJohnnyOnKeyboardControllerSelectionChangeEventHandler"
+status = "implemented"
+ref = ["johnnyguitar:setjohnnyonkeyboardcontrollerselectionchangeeventhandler"]
+
+[[item]]
+id = "setjohnnyonsleepwaiteventhandler"
+title = "SetJohnnyOnSleepWaitEventHandler"
+status = "implemented"
+ref = ["johnnyguitar:setjohnnyonsleepwaiteventhandler"]
+
+[[item]]
+id = "getmediasettraitnumeric"
+title = "GetMediaSetTraitNumeric"
+status = "implemented"
+ref = ["johnnyguitar:getmediasettraitnumeric"]
+
+[[item]]
+id = "setmediasettraitnumeric"
+title = "SetMediaSetTraitNumeric"
+status = "implemented"
+ref = ["johnnyguitar:setmediasettraitnumeric"]
+
+[[item]]
+id = "getmediasettraitstring"
+title = "GetMediaSetTraitString"
+status = "implemented"
+ref = ["johnnyguitar:getmediasettraitstring"]
+
+[[item]]
+id = "setmediasettraitstring"
+title = "SetMediaSetTraitString"
+status = "implemented"
+ref = ["johnnyguitar:setmediasettraitstring"]
+
+[[item]]
+id = "getmediasettraitsound"
+title = "GetMediaSetTraitSound"
+status = "implemented"
+ref = ["johnnyguitar:getmediasettraitsound"]
+
+[[item]]
+id = "setmediasettraitsound"
+title = "SetMediaSetTraitSound"
+status = "implemented"
+ref = ["johnnyguitar:setmediasettraitsound"]
+
+[[item]]
+id = "audiomarkergetcontroller"
+title = "AudioMarkerGetController"
+status = "implemented"
+ref = ["johnnyguitar:audiomarkergetcontroller"]
+
+[[item]]
+id = "audiomarkersetcontroller"
+title = "AudioMarkerSetController"
+status = "implemented"
+ref = ["johnnyguitar:audiomarkersetcontroller"]
+
+[[item]]
+id = "audiomarkergetproperty"
+title = "AudioMarkerGetProperty"
+status = "implemented"
+ref = ["johnnyguitar:audiomarkergetproperty"]
+
+[[item]]
+id = "audiomarkersetproperty"
+title = "AudioMarkerSetProperty"
+status = "implemented"
+ref = ["johnnyguitar:audiomarkersetproperty"]
+
+[[item]]
+id = "audiomarkergetcurrent"
+title = "AudioMarkerGetCurrent"
+status = "implemented"
+ref = ["johnnyguitar:audiomarkergetcurrent"]
+
+[[item]]
+id = "getacousticspace"
+title = "GetAcousticSpace"
+status = "implemented"
+ref = ["johnnyguitar:getacousticspace"]
+
+[[item]]
+id = "setacousticspace"
+title = "SetAcousticSpace"
+status = "implemented"
+ref = ["johnnyguitar:setacousticspace"]
+
+[[item]]
+id = "md5file"
+title = "MD5File"
+status = "implemented"
+ref = ["johnnyguitar:md5file"]
+
+[[item]]
+id = "sha1file"
+title = "SHA1File"
+status = "implemented"
+ref = ["johnnyguitar:sha1file"]
+
+[[item]]
+id = "getpixelfrombmp"
+title = "GetPixelFromBMP"
+status = "implemented"
+ref = ["johnnyguitar:getpixelfrombmp"]
+
+[[item]]
+id = "gettexturewidth"
+title = "GetTextureWidth"
+status = "implemented"
+ref = ["johnnyguitar:gettexturewidth"]
+
+[[item]]
+id = "gettextureheight"
+title = "GetTextureHeight"
+status = "implemented"
+ref = ["johnnyguitar:gettextureheight"]
+
+[[item]]
+id = "gettextureformat"
+title = "GetTextureFormat"
+status = "implemented"
+ref = ["johnnyguitar:gettextureformat"]
+
+[[item]]
+id = "gettexturemipmapcount"
+title = "GetTextureMipMapCount"
+status = "implemented"
+ref = ["johnnyguitar:gettexturemipmapcount"]
+
+[[item]]
+id = "isbsaloaded"
+title = "IsBSALoaded"
+status = "implemented"
+ref = ["johnnyguitar:isbsaloaded"]
+
+[[item]]
+id = "playsoundfile"
+title = "PlaySoundFile"
+status = "implemented"
+ref = ["johnnyguitar:playsoundfile"]
+
+[[item]]
+id = "stopsoundfile"
+title = "StopSoundFile"
+status = "implemented"
+ref = ["johnnyguitar:stopsoundfile"]
+
+[[item]]
+id = "playsoundfrompath"
+title = "PlaySoundFromPath"
+status = "implemented"
+ref = ["johnnyguitar:playsoundfrompath"]
+
+[[item]]
+id = "playsound3dfrompath"
+title = "PlaySound3DFromPath"
+status = "implemented"
+ref = ["johnnyguitar:playsound3dfrompath"]
+
+[[item]]
+id = "stopsoundfrompath"
+title = "StopSoundFromPath"
+status = "implemented"
+ref = ["johnnyguitar:stopsoundfrompath"]
+
+[[item]]
+id = "stopsound3dfrompath"
+title = "StopSound3DFromPath"
+status = "implemented"
+ref = ["johnnyguitar:stopsound3dfrompath"]
+
+[[item]]
+id = "issoundplayingfrompath"
+title = "IsSoundPlayingFromPath"
+status = "implemented"
+ref = ["johnnyguitar:issoundplayingfrompath"]
+
+[[item]]
+id = "setjohnnyonstartquesteventhandler"
+title = "SetJohnnyOnStartQuestEventHandler"
+status = "implemented"
+ref = ["johnnyguitar:setjohnnyonstartquesteventhandler"]
+
+[[item]]
+id = "setjohnnyonstopquesteventhandler"
+title = "SetJohnnyOnStopQuestEventHandler"
+status = "implemented"
+ref = ["johnnyguitar:setjohnnyonstopquesteventhandler"]
+
+[[item]]
+id = "setjohnnyonfailquesteventhandler"
+title = "SetJohnnyOnFailQuestEventHandler"
+status = "implemented"
+ref = ["johnnyguitar:setjohnnyonfailquesteventhandler"]
+
+[[item]]
+id = "setjohnnyseendataeventhandler"
+title = "SetJohnnySeenDataEventHandler"
+status = "implemented"
+ref = ["johnnyguitar:setjohnnyseendataeventhandler"]
+
+[[item]]
+id = "setjohnnyonradiopostsoundattacheventhandler"
+title = "SetJohnnyOnRadioPostSoundAttachEventHandler"
+status = "implemented"
+ref = ["johnnyguitar:setjohnnyonradiopostsoundattacheventhandler"]
+
+[[item]]
+id = "setjohnnyonlimbgoneeventhandler"
+title = "SetJohnnyOnLimbGoneEventHandler"
+status = "implemented"
+ref = ["johnnyguitar:setjohnnyonlimbgoneeventhandler"]
+
+[[item]]
+id = "setonprocesslevelchangeeventhandler"
+title = "SetOnProcessLevelChangeEventHandler"
+status = "implemented"
+ref = ["johnnyguitar:setonprocesslevelchangeeventhandler"]
+
+[[item]]
+id = "setontakebackitemeventhandler"
+title = "SetOnTakeBackItemEventHandler"
+status = "implemented"
+ref = ["johnnyguitar:setontakebackitemeventhandler"]
+
+[[item]]
+id = "setonnpcactorvaluechangeeventhandler"
+title = "SetOnNPCActorValueChangeEventHandler"
+status = "implemented"
+ref = ["johnnyguitar:setonnpcactorvaluechangeeventhandler"]
+
+[[item]]
+id = "setonnpcresponseeventhandler"
+title = "SetOnNPCResponseEventHandler"
+status = "implemented"
+ref = ["johnnyguitar:setonnpcresponseeventhandler"]
+
+[[item]]
+id = "setongeneralsubtitleeventhandler"
+title = "SetOnGeneralSubtitleEventHandler"
+status = "implemented"
+ref = ["johnnyguitar:setongeneralsubtitleeventhandler"]
+
+[[item]]
+id = "setonreputationchangeeventhandler"
+title = "SetOnReputationChangeEventHandler"
+status = "implemented"
+ref = ["johnnyguitar:setonreputationchangeeventhandler"]

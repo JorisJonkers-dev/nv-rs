@@ -262,3 +262,35 @@ fn get_directory_files_lists_through_the_file_finder() {
         ]
     );
 }
+
+/// The host's switch decides: on, `kNVSEReset` is found by its name in the script command table
+/// (as the script compiler looks it up) and runs through its record; off (the default), the name
+/// finds nothing and kNVSE answers "not installed" (nv-rs#1336).
+#[test]
+fn the_switch_puts_the_commands_in_the_table_and_without_it_none_is_found() {
+    covers(&[ids::extenders::knvse::KNVSERESET]);
+    let mut on = crate::test_support::engine_bare();
+    crate::set_answers_installed(&mut on, true);
+    crate::install(&mut on);
+    assert!(crate::answers_installed(&mut on));
+    assert_eq!(
+        nvse::table::opcode_by_name(&on, b"kNVSEReset"),
+        Some(KNVSE_RESET)
+    );
+    on.ext::<crate::State>().files_loaded = false;
+    let (ok, _) = call(&mut on, KNVSE_RESET, 0, &[]);
+    assert_eq!(ok, 1);
+    assert!(
+        on.ext::<crate::State>().files_loaded,
+        "the folders were read again"
+    );
+
+    let mut off = crate::test_support::engine_bare();
+    crate::install(&mut off);
+    assert!(!crate::answers_installed(&mut off));
+    assert_eq!(nvse::table::opcode_by_name(&off, b"kNVSEReset"), None);
+    assert_eq!(
+        nvse::table::opcode_by_name(&off, b"SetActorAnimationPath"),
+        None
+    );
+}

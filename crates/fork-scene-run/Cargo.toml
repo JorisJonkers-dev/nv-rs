@@ -12,5 +12,6 @@ fork-scene = { path = "../fork-scene" }
 fork-log = { path = "../fork-log" }
 engine-core = { path = "../engine-core" }
 engine = { path = "../engine" }
+nvse = { path = "../nvse" }
 host = { path = "../host" }
 d3d9-wgpu = { path = "../d3d9-wgpu" }

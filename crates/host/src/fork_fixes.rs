@@ -15,6 +15,7 @@ pub const PLACED: &[(&str, Fix)] = &[
     (ACTOR_CAUSE_WITNESSES.name, RADIO_LENGTHS),
     (JG_EDITOR_IDS.name, MCM),
     (JG_EDITOR_IDS.name, STEWIE),
+    (JG_INSTALLED.name, KNVSE_INSTALLED),
     (TEXTURE_READ_FIRST.name, PART_LOCK_BEFORE_FACE_GEN),
     (VATS_LAG.name, ACTOR_CAUSE_WITNESSES),
     (crate::cell_entry_wait::FIX.name, SCRIPTS_AFTER_AI_TASKS),

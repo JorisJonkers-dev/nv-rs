@@ -146,6 +146,22 @@ pub fn report(e: &mut Engine, file: &str, text: &[u8]) {
     }
 }
 
+/// For a file no reader of the engine reads (its plugin's settings are not built): the file read
+/// through the game's own file calls (`path` relative to the game's folder, as the plugin opens
+/// it), and its keys reported as [`report`] does. Nothing when the file is not there, or when the
+/// engine has no file calls (a unit test's stand-in engine).
+pub fn report_file(e: &mut Engine, file: &str, path: &[u8]) {
+    if !crate::log::can_write(e) || !e.is_registered(crate::saveload::READ_FILE) {
+        return;
+    }
+    if let Some(text) = crate::saveload::read_file(e, path) {
+        report(e, file, &text);
+    }
+}
+
+/// `nvse_config.ini` (`Utilities.cpp`'s `s_configPath`), which xNVSE reads its options from.
+pub const NVSE_CONFIG_PATH: &[u8] = b"Data\\NVSE\\nvse_config.ini";
+
 #[cfg(test)]
 #[path = "plugin_ini_tests.rs"]
 mod tests;

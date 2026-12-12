@@ -44,6 +44,21 @@ fn slist_head(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     wr(e, a[0], &[0u8; 8])?;
     Ok(0)
 }
+/// `InterlockedFlushSList(head)`: the list's first entry, the list left empty (one thread runs).
+fn flush_slist(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let b = rd(e, a[0], 4)?;
+    wr(e, a[0], &[0u8; 8])?;
+    Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+}
+/// `GetStartupInfoW(info)`: a `STARTUPINFOW` (0x44 bytes) with its size and nothing else, as for
+/// a process started with no window or handle settings: the C runtime's start-up reads it for
+/// inherited handles and finds none.
+fn startup_info(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let mut info = [0u8; 0x44];
+    info[..4].copy_from_slice(&0x44u32.to_le_bytes());
+    wr(e, a[0], &info)?;
+    Ok(0)
+}
 fn message_box(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     let text = String::from_utf8_lossy(&e.mem.cstr(a[1])).into_owned();
     let st = state(e);
@@ -74,17 +89,7 @@ fn game_folder(e: &Engine) -> Vec<u8> {
 /// cuts its own folder at the last backslash (to find its INI beside it) gets one: the game's
 /// folder and `Data\NVSE\Plugins\<file>` for a plugin's base, `FalloutNV.exe` for anything else.
 fn module_file_name(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
-    let who = state(e)
-        .plugins
-        .iter()
-        .find(|p| p.base == a[0])
-        .map(|p| format!("Data\\NVSE\\Plugins\\{}", p.file));
-    let mut s = game_folder(e);
-    s.push(b'\\');
-    s.extend(
-        who.unwrap_or_else(|| "FalloutNV.exe".to_string())
-            .into_bytes(),
-    );
+    let s = module_path(e, a[0]);
     // As measured for the game's own call (`engine_platform::process`): size 0 writes nothing
     // and answers 0; a short buffer gets `size - 1` characters and a zero and answers `size`.
     let n = s.len() as u32;
@@ -92,10 +97,43 @@ fn module_file_name(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
         return Ok(0);
     }
     let answer = if a[2] > n { n } else { a[2] };
+    let mut s = s;
     s.truncate(answer.min(a[2] - 1) as usize);
     s.push(0);
     wr(e, a[1], &s)?;
     Ok(answer)
+}
+/// `GetModuleFileNameW(module, buffer, size)`: the same path in UTF-16, sizes in characters.
+fn module_file_name_w(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let s = module_path(e, a[0]);
+    let n = s.len() as u32;
+    if a[2] == 0 {
+        return Ok(0);
+    }
+    let answer = if a[2] > n { n } else { a[2] };
+    let mut out = Vec::new();
+    for &c in &s[..answer.min(a[2] - 1) as usize] {
+        out.extend_from_slice(&u16::from(c).to_le_bytes());
+    }
+    out.extend_from_slice(&[0, 0]);
+    wr(e, a[1], &out)?;
+    Ok(answer)
+}
+/// A module's full path: the game's folder and `Data\NVSE\Plugins\<file>` for a plugin's base,
+/// `FalloutNV.exe` for anything else.
+fn module_path(e: &mut Engine, base: u32) -> Vec<u8> {
+    let who = state(e)
+        .plugins
+        .iter()
+        .find(|p| p.base == base)
+        .map(|p| format!("Data\\NVSE\\Plugins\\{}", p.file));
+    let mut s = game_folder(e);
+    s.push(b'\\');
+    s.extend(
+        who.unwrap_or_else(|| "FalloutNV.exe".to_string())
+            .into_bytes(),
+    );
+    s
 }
 /// `GetCurrentDirectoryA(size, buffer)`: the game's folder; with a buffer too small, the size
 /// it needs (with its zero) and nothing written.
@@ -263,7 +301,207 @@ fn set_file_pointer(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     f.pos = (base + i64::from(a[1] as i32)).max(0) as usize;
     Ok(f.pos as u32)
 }
+/// `SetFilePointerEx(h, distance (two words), *new_position, method)`.
+fn set_file_pointer_ex(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let Some(f) = rt(e).files.get_mut(&a[0]) else {
+        rt(e).last_error = 6; // ERROR_INVALID_HANDLE
+        return Ok(0);
+    };
+    let base = match a[4] {
+        0 => 0i64,
+        1 => f.pos as i64,
+        _ => f.data.len() as i64,
+    };
+    let distance = (u64::from(a[2]) << 32 | u64::from(a[1])) as i64;
+    let at = base + distance;
+    if at < 0 {
+        rt(e).last_error = 131; // ERROR_NEGATIVE_SEEK
+        return Ok(0);
+    }
+    f.pos = at as usize;
+    if a[3] != 0 {
+        wr(e, a[3], &(at as u64).to_le_bytes())?;
+    }
+    Ok(1)
+}
+/// `SetEndOfFile(h)`: a file written to ends at its position (grown with zeros or cut).
+fn set_end_of_file(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    match rt(e).files.get_mut(&a[0]) {
+        Some(f) if f.write => {
+            f.data.resize(f.pos, 0);
+            f.dirty = true;
+            Ok(1)
+        }
+        _ => {
+            rt(e).last_error = 5; // ERROR_ACCESS_DENIED
+            Ok(0)
+        }
+    }
+}
+/// `CreateEventW(attributes, manual_reset, initial_state, name)`: an event as a handle of its own
+/// (a named one is not shared: no other process or plugin thread runs to open it).
+fn create_event(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let h = e.mem.alloc(4);
+    rt(e).events.insert(h, (a[1] != 0, a[2] != 0));
+    Ok(h)
+}
+/// `SetEvent(h)` and `ResetEvent(h)`.
+fn set_event(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    event_to(e, a[0], true)
+}
+fn reset_event(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    event_to(e, a[0], false)
+}
+fn event_to(e: &mut Engine, h: u32, on: bool) -> Result<u32, Stop> {
+    match rt(e).events.get_mut(&h) {
+        Some(ev) => {
+            ev.1 = on;
+            Ok(1)
+        }
+        None => {
+            rt(e).last_error = 6; // ERROR_INVALID_HANDLE
+            Ok(0)
+        }
+    }
+}
+/// `WaitForSingleObject(h, ms)` on an event: signalled, `WAIT_OBJECT_0` (an auto-reset event
+/// resets); not signalled, `WAIT_TIMEOUT` for a finite wait. One thread runs plugin code, so an
+/// endless wait on an event nothing can set would never end: the call stops, reported. Any other
+/// handle (a file) counts as signalled.
+fn wait_for_single_object(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let Some(ev) = rt(e).events.get_mut(&a[0]) else {
+        return Ok(0);
+    };
+    if ev.1 {
+        if !ev.0 {
+            ev.1 = false;
+        }
+        return Ok(0);
+    }
+    if a[1] == u32::MAX {
+        return Err(Stop::Missing(
+            "an endless wait on an event no other thread can set (WaitForSingleObject)".into(),
+        ));
+    }
+    Ok(0x102)
+}
+/// `GetCPInfo(code_page, info)`: every code page as a single-byte one (the game's 1252): the
+/// largest character 1 byte, `?` the default, no lead bytes.
+fn cp_info(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let mut info = [0u8; 18];
+    info[0] = 1;
+    info[4] = b'?';
+    wr(e, a[1], &info)?;
+    Ok(1)
+}
+/// The UTF-16 units of a string given with a count, or up to and with its NUL for a count of -1.
+fn wide_units(e: &mut Engine, at: u32, count: u32) -> Result<Vec<u16>, Stop> {
+    let mut out = Vec::new();
+    let mut p = at;
+    loop {
+        if count != u32::MAX && out.len() as u32 >= count {
+            return Ok(out);
+        }
+        let b = rd(e, p, 2)?;
+        let c = u16::from_le_bytes([b[0], b[1]]);
+        out.push(c);
+        if count == u32::MAX && c == 0 {
+            return Ok(out);
+        }
+        if out.len() > 0x10_0000 {
+            return Err(Stop::Fault {
+                addr: p,
+                write: false,
+            });
+        }
+        p = p.wrapping_add(2);
+    }
+}
+/// `GetStringTypeW(info_type, text, count, types)`: for `CT_CTYPE1` the C1 class of each unit as
+/// the C locale has it for ASCII (Latin-1 letters as letters); `CT_CTYPE2` and `CT_CTYPE3` zeros.
+fn string_type_w(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let units = wide_units(e, a[1], a[2])?;
+    let mut out = Vec::with_capacity(units.len() * 2);
+    for &c in &units {
+        let t: u16 = if a[0] == 1 { c1_type(c) } else { 0 };
+        out.extend_from_slice(&t.to_le_bytes());
+    }
+    wr(e, a[3], &out)?;
+    Ok(1)
+}
+/// The `C1_*` bits of one UTF-16 unit (`UPPER` 1, `LOWER` 2, `DIGIT` 4, `SPACE` 8, `PUNCT` 0x10,
+/// `CNTRL` 0x20, `BLANK` 0x40, `XDIGIT` 0x80, `ALPHA` 0x100, `DEFINED` 0x200).
+fn c1_type(c: u16) -> u16 {
+    let Some(ch) = char::from_u32(u32::from(c)) else {
+        return 0;
+    };
+    let mut t = 0x200;
+    if ch.is_uppercase() {
+        t |= 1 | 0x100;
+    } else if ch.is_lowercase() {
+        t |= 2 | 0x100;
+    } else if ch.is_alphabetic() {
+        t |= 0x100;
+    }
+    if ch.is_ascii_digit() {
+        t |= 4;
+    }
+    if ch.is_ascii_hexdigit() {
+        t |= 0x80;
+    }
+    if matches!(ch, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c') {
+        t |= 8;
+    }
+    if matches!(ch, ' ' | '\t') {
+        t |= 0x40;
+    }
+    if ch.is_control() {
+        t |= 0x20;
+    }
+    if ch.is_ascii_punctuation() {
+        t |= 0x10;
+    }
+    t
+}
+/// `LCMapStringEx(locale, flags, text, count, out, out_count, ...)`: with `LCMAP_LOWERCASE`
+/// (0x100) or `LCMAP_UPPERCASE` (0x200) each unit mapped one to one (letters outside Latin-1
+/// too, where the mapping stays one unit); any other flag copies the text. An `out_count` of 0
+/// answers the length needed; one too small answers 0 with `ERROR_INSUFFICIENT_BUFFER`.
+fn lc_map_string_ex(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let units = wide_units(e, a[2], a[3])?;
+    let one = |c: u16, up: bool| -> u16 {
+        let Some(ch) = char::from_u32(u32::from(c)) else {
+            return c;
+        };
+        let m: Vec<char> = if up {
+            ch.to_uppercase().collect()
+        } else {
+            ch.to_lowercase().collect()
+        };
+        match m[..] {
+            [x] if (x as u32) < 0x1_0000 => x as u16,
+            _ => c,
+        }
+    };
+    let mapped: Vec<u16> = match a[1] & 0x300 {
+        0x100 => units.iter().map(|&c| one(c, false)).collect(),
+        0x200 => units.iter().map(|&c| one(c, true)).collect(),
+        _ => units,
+    };
+    let n = mapped.len() as u32;
+    if a[5] == 0 {
+        return Ok(n);
+    }
+    if a[5] < n {
+        rt(e).last_error = 122; // ERROR_INSUFFICIENT_BUFFER
+        return Ok(0);
+    }
+    let bytes: Vec<u8> = mapped.iter().flat_map(|c| c.to_le_bytes()).collect();
+    wr(e, a[4], &bytes)?;
+    Ok(n)
+}
 fn close_handle(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    rt(e).events.remove(&a[0]);
     if let Some(f) = rt(e).files.remove(&a[0]) {
         if f.write && f.dirty {
             let _ = engine_core::mod_files::write(e, &f.name, &f.data);
@@ -354,6 +592,27 @@ fn wide_name(e: &mut Engine, at: u32) -> Result<Vec<u8>, Stop> {
         n.push(if c < 0x80 { c as u8 } else { b'?' });
         p = p.wrapping_add(2);
     }
+}
+/// `GetModuleHandleExW(flags, name_or_address, *module)`: with `FROM_ADDRESS` (4) the module
+/// that holds the address, as the A form; else the module by its UTF-16 name (none: the game's),
+/// 0 and `ERROR_MOD_NOT_FOUND` for one not loaded.
+fn module_handle_ex_w(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    if a[0] & 4 != 0 {
+        return module_handle_ex(e, a);
+    }
+    let base = if a[1] == 0 {
+        0x0040_0000
+    } else {
+        let n = wide_name(e, a[1])?;
+        module_by_name(e, &n)
+    };
+    if a[2] != 0 {
+        wr(e, a[2], &base.to_le_bytes())?;
+    }
+    if base == 0 {
+        rt(e).last_error = ERROR_MOD_NOT_FOUND;
+    }
+    Ok(u32::from(base != 0))
 }
 fn get_module_handle_w(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     if a[0] == 0 {
@@ -497,6 +756,20 @@ pub const KERNEL32: &[(&str, HostFn, u32)] = &[
     ("LeaveCriticalSection", zero, 1),
     ("InitializeCriticalSection", zero, 1),
     ("InitializeCriticalSectionAndSpinCount", one, 2),
+    ("InitializeCriticalSectionEx", one, 3),
+    ("GetStartupInfoW", startup_info, 1),
+    ("GetModuleHandleExW", module_handle_ex_w, 3),
+    ("GetModuleFileNameW", module_file_name_w, 3),
+    ("SetFilePointerEx", set_file_pointer_ex, 5),
+    ("SetEndOfFile", set_end_of_file, 1),
+    ("InterlockedFlushSList", flush_slist, 1),
+    ("CreateEventW", create_event, 4),
+    ("SetEvent", set_event, 1),
+    ("ResetEvent", reset_event, 1),
+    ("WaitForSingleObject", wait_for_single_object, 2),
+    ("GetCPInfo", cp_info, 2),
+    ("GetStringTypeW", string_type_w, 4),
+    ("LCMapStringEx", lc_map_string_ex, 9),
     ("DeleteCriticalSection", zero, 1),
     ("TryEnterCriticalSection", one, 1),
     ("AcquireSRWLockExclusive", zero, 1),

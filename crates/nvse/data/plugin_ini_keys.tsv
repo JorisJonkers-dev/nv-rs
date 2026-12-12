@@ -59,3 +59,46 @@ kNVSE.ini	Engine Fixes	bFixIdleStrafing	ignored	read and kept for GetkNVSESettin
 kNVSE.ini	Blend Fixes	bFixBlendAnimMultipliers	ignored	read and kept for GetkNVSESetting and SetkNVSESetting; the kNVSE feature it switches is not built in the engine yet (knvse::settings)
 kNVSE.ini	Engine Fixes	bJamAfterShot	ignored	read and kept for GetkNVSESetting and SetkNVSESetting; the kNVSE feature it switches is not built in the engine yet (knvse::settings)
 kNVSE.ini	Anim Fixes	sLegacyAnimTimePaths	ignored	read and kept for GetkNVSESetting and SetkNVSESetting; the kNVSE feature it switches is not built in the engine yet (knvse::settings)
+JohnnyGuitar.ini	MAIN	bJIPFixes	ignored	the JohnnyGuitar patch it switches is not built in the engine
+JohnnyGuitar.ini	MAIN	bBSAUpgrade	ignored	the JohnnyGuitar patch it switches is not built in the engine
+JohnnyGuitar.ini	MAIN	bFixFleeing	ignored	the JohnnyGuitar patch it switches is not built in the engine
+JohnnyGuitar.ini	MAIN	bFixItemStackCount	ignored	the JohnnyGuitar patch it switches is not built in the engine
+JohnnyGuitar.ini	MAIN	bFixNPCShootingAngle	ignored	the JohnnyGuitar patch it switches is not built in the engine
+JohnnyGuitar.ini	MAIN	iFPSLimitLoadScreen	ignored	the JohnnyGuitar patch it switches is not built in the engine
+JohnnyGuitar.ini	MAIN	bNoMuzzleFlashCooldown	ignored	the JohnnyGuitar patch it switches is not built in the engine
+JohnnyGuitar.ini	MAIN	bReset3rdPersonCamera	ignored	the JohnnyGuitar patch it switches is not built in the engine
+JohnnyGuitar.ini	MAIN	bEnableRadioSubtitles	ignored	the JohnnyGuitar patch it switches is not built in the engine
+JohnnyGuitar.ini	MAIN	bRemoveMainMenuMusic	ignored	the JohnnyGuitar patch it switches is not built in the engine
+JohnnyGuitar.ini	MAIN	bFixDeathVoicelines	ignored	the JohnnyGuitar patch it switches is not built in the engine
+JohnnyGuitar.ini	MAIN	bRemovePlayerPainExpression	ignored	the JohnnyGuitar patch it switches is not built in the engine
+JohnnyGuitar.ini	MAIN	bMultipleAddItemMessages	ignored	the JohnnyGuitar patch it switches is not built in the engine
+JohnnyGuitar.ini	MAIN	bUseFormSkeletons	ignored	the JohnnyGuitar patch it switches is not built in the engine
+JohnnyGuitar.ini	MAIN	bFixOggWavRadioPlayback	ignored	the JohnnyGuitar patch it switches is not built in the engine
+JohnnyGuitar.ini	DeathResponses	iDeathSoundMAXTimer	ignored	the death voice line fix it tunes is not built in the engine
+JohnnyGuitar.ini	Misc	bDisableDLLCompatibilityRoutines	ignored	JG's HandleDLLInterop is left out (johnnyguitar::systems::npc_accuracy)
+JohnnyGuitar.ini	Archives	bFullOffsetRange	ignored	the engine's direct file access row gives every archive the full offset range on its own switch (host::direct_files), not this key
+JohnnyGuitar.ini	Archives	bArchiveCache	ignored	the JohnnyGuitar archive cache is not built in the engine
+JohnnyGuitar.ini	Archives	bBetterArchiveInvalidation	ignored	the JohnnyGuitar archive invalidation is not built in the engine
+JohnnyGuitar.ini	JIP	bFixPositiveChemDuration	ignored	JG's switch for a JIP LN patch it turns off; that JIP LN patch is not built in the engine
+JohnnyGuitar.ini	JIP	bWorldSpaceShellCasings	ignored	JG's switch for a JIP LN patch it turns off; that JIP LN patch is not built in the engine
+nvse_config.ini	RELEASE	LogLevel	ignored	the built-in xNVSE does not read nvse_config.ini
+nvse_config.ini	RELEASE	bAllowScriptsToCrash	ignored	the built-in xNVSE does not read nvse_config.ini
+nvse_config.ini	RELEASE	bAlwaysPrintScriptCompilationError	ignored	the built-in xNVSE does not read nvse_config.ini
+nvse_config.ini	RELEASE	bNoSaveWarnings	ignored	the built-in xNVSE does not read nvse_config.ini
+nvse_config.ini	RELEASE	bNoScriptRunnerCaching	ignored	the built-in xNVSE does not read nvse_config.ini
+nvse_config.ini	RELEASE	bWarnScriptErrors	ignored	the built-in xNVSE does not read nvse_config.ini
+nvse_config.ini	DEBUG	LogLevel	ignored	the built-in xNVSE does not read nvse_config.ini
+nvse_config.ini	DEBUG	EscapeMouse	ignored	the built-in xNVSE does not read nvse_config.ini
+nvse_config.ini	DEBUG	Print	ignored	the built-in xNVSE does not read nvse_config.ini
+nvse_config.ini	FIXES	DisableSCOFfixes	ignored	the built-in xNVSE does not read nvse_config.ini
+nvse_config.ini	FIXES	EnablePrintDuringOnEquip	ignored	the built-in xNVSE does not read nvse_config.ini
+nvse_config.ini	LOGGING	sPluginLogPath	ignored	the built-in xNVSE does not read nvse_config.ini
+nvse_config.ini	Logging	EnableGameErrorLog	ignored	the built-in xNVSE does not read nvse_config.ini
+nvse_config.ini	Logging	bAppendErrorLogs	ignored	the built-in xNVSE does not read nvse_config.ini
+nvse_config.ini	TESTS	EnableRuntimeTests	ignored	the built-in xNVSE does not read nvse_config.ini
+nvse_config.ini	Text	EnableAllTileTextHook	ignored	the built-in xNVSE does not read nvse_config.ini
+nvse_config.ini	Text	EnableTextHook	ignored	the built-in xNVSE does not read nvse_config.ini
+nvse_config.ini	Text	EnableTileTextHook	ignored	the built-in xNVSE does not read nvse_config.ini
+nvse_config.ini	Animation	EnableAnimationHook	ignored	the built-in xNVSE does not read nvse_config.ini
+nvse_config.ini	Memory	DefaultHeapInitialAllocMB	moot	xNVSE's heap size patch; the engine keeps its own memory
+nvse_config.ini	Memory	FileHeapSizeMB	moot	xNVSE's heap size patch; the engine keeps its own memory
