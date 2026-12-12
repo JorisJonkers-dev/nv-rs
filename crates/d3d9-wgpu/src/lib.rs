@@ -52,6 +52,7 @@ pub mod memstats;
 mod perf;
 pub mod precompile;
 mod prepare;
+pub mod present_fx;
 pub mod ramp;
 pub mod scene_light;
 pub mod shader_cache;
@@ -59,6 +60,7 @@ pub mod shot;
 pub mod sm;
 pub mod state;
 pub mod sun_shadow;
+pub mod vsync;
 mod window;
 
 /// The driver's slow work done on the calling thread so far: pipelines, shader modules and

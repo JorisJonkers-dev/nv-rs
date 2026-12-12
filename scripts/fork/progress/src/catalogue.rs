@@ -105,6 +105,7 @@ const EXTENDERS: &[(&str, &str)] = &[
     ("johnnyguitar", "johnnyguitar"),
     ("showoff", "showoff"),
     ("knvse", "knvse"),
+    ("anh-nvse", "anh_nvse"),
 ];
 
 fn hex(op: Option<u32>) -> String {
@@ -308,6 +309,7 @@ fn display(pin: &str) -> &'static str {
         "johnnyguitar" => "JohnnyGuitar NVSE",
         "showoff" => "ShowOff xNVSE",
         "knvse" => "kNVSE",
+        "anh-nvse" => "AnhNVSE",
         "d3d9-headers" => "mingw-w64 Direct3D 9 headers",
         _ => "?",
     }
@@ -319,6 +321,7 @@ fn licence(pin: &str) -> &'static str {
     match pin {
         "jip-ln" => "GPL-3.0",
         "johnnyguitar" => "LGPL-2.1",
+        "anh-nvse" => "GPL-3.0",
         "d3d9-headers" => "NOASSERTION (mingw-w64-headers: public domain notice)",
         _ => "none stated",
     }
