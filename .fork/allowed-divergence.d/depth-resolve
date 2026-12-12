@@ -1,1 +1,2 @@
 crates/engine-core/src/lib.rs  # the depth resolve switch module (nv-rs#520)
+crates/engine-fallout-misc/src/units/fallout_misc/main_p2.rs  # the water pass's first-person block of the world draw is skipped while depth resolve is on (00870eb3, nv-rs#520)
