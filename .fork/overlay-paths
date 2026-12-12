@@ -223,3 +223,6 @@ crates/nvse/src/handover_tests.rs
 crates/nvse/src/plugin_ini.rs
 crates/nvse/src/plugin_ini_tests.rs
 crates/nvse/data/plugin_ini_keys.tsv
+crates/engine-platform/src/fork_read_ahead.rs
+crates/engine-fallout-forms/src/fork_archive_report.rs
+crates/engine-platform/src/fork_missing_assets.rs

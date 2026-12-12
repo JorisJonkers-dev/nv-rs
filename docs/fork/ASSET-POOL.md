@@ -42,7 +42,7 @@ One pull request each, each with a byte-comparison test in the crate that owns t
 | --- | --- | --- | --- |
 | Texture levels (`d3dx-tex`, the mip filter's and the resampler's bands) | a `std::thread::scope` per level, a thread started per band | `Pool::bands`, at most as many helpers as the pool has workers (`d3dx-tex` `fork_bands.rs`) | done |
 | Sound decode ahead (`engine-platform` `vorbisfile.rs`, `fork_vorbis_pool.rs`) | a host thread started per opened sound (`nv-vorbis-ahead`) | pool jobs of 256 KB of samples, one per sound at a time; parked (no job, no worker) 16 MB ahead, as the thread waited | done |
-| Archive reads (`engine-platform` `files.rs`) | the game's `ReadFile` on the archive, on the calling game thread, with the kernel lock given back | not done: see below | open |
+| Archive reads (`engine-platform` `files.rs`) | the game's `ReadFile` on the archive, on the calling game thread, with the kernel lock given back | the queued tasks' reads made ahead on the pool (`fork_read_ahead.rs`), off unless `NV_ARCHIVE_READ_AHEAD`; the game's own read unchanged | built, not measured |
 
 ## Measured
 
@@ -91,12 +91,26 @@ on the pool, the default. Not measured here: the game's own `.ogg` files are in 
 them ahead against the decoder (`the_games_files_decode_ahead_to_the_same_bytes`) needs a folder of them
 (`NV_VORBIS_TEST_DIR`); the gain in play needs the game running on the Linux bench.
 
-### Archive reads: why there is no consumer yet
+### Archive reads made ahead
 
 The game reads an archive one asset at a time (a seek to the file's record, one read of its whole stored size), in the
 order its loading threads take queued tasks (`IOManager`), and `files.rs` already reads with the kernel lock given back.
-What the next read will be is known only in the game's own queue, so a read-ahead in the platform layer can only guess
-(the next bytes of the same handle, which the operating system's own read-ahead already covers on a sequential
-pattern). A consumer that pays needs the queued tasks' archive offsets (`QueuedFile` and its subclasses), a change in
-the translated loader, which is the loader jobs' ground (LOADER-JOBS.md) and must be measured cold on the Linux bench
-first: on a warm page cache a read is a copy of microseconds.
+What the next read will be is known only in the game's own queue; the loader's snapshot (LOADER-JOBS.md,
+`loader_jobs::queued_reads`, `archive_path`, `set_snapshot`) gives it: the queued file tasks' archive records, with
+offset and size, in the loading threads' order.
+
+`engine-platform` `fork_read_ahead.rs` is the consumer, off unless `NV_ARCHIVE_READ_AHEAD` is `on` (64 queued reads
+looked at a frame) or a number (that many, at most 4096); it also needs the pool (`NV_ASSET_POOL` not off). At each
+`UpdateQueue` call main takes the next reads, finds each archive's file on this system once (the path `files.rs` opens)
+and hands every read not handed on before to the pool as an `Ahead` job. The job reads the bytes through its own handle
+and drops them, so the loading thread's own read, unchanged, finds them in the operating system's file cache. Bounds:
+a read over 32 MB is left to the game, at most 128 MB are in flight, the last 8,192 reads are remembered so a task
+still queued is not read twice. Nothing waits for a job; a job that runs late costs one more read from the cache.
+
+The log gets one line at start ("archive read-ahead: on, ...") and a counters line every 4,096 reads and at the end of
+the run: snapshots and main's time in them, reads seen, handed on, read (MB and the workers' time), failed, and those
+left out (handed on before, too big, over the bytes in flight, without a file). To measure: one load (a new game, a
+save's load, a fast travel) with the setting unset and with it `on`, each from a cold file cache (Linux:
+`echo 3 > /proc/sys/vm/drop_caches`; macOS: `purge`), the hitch log's load lines against each other and the counters
+line for the read-ahead's share. On a warm cache a read is a copy of microseconds and no gain is expected. Not measured
+yet: the check is owed in game (issue #1329).
