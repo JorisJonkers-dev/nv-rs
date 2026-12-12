@@ -24,6 +24,13 @@ fn pool() -> Option<&'static fork_assets::Pool> {
     fork_assets::global()
 }
 
+/// The most helpers a split may count on: the pool's workers when the pool is on (more bands than
+/// the workers and the caller can run at once would make a second round of equal bands, longer
+/// than one), else no limit beyond the crate's own budget.
+pub(crate) fn most_helpers() -> usize {
+    pool().map_or(usize::MAX, fork_assets::Pool::workers)
+}
+
 /// `work(i, chunk)` for every `chunk_bytes` chunk `i` of `out` (the last may be shorter), the
 /// first on this thread, all ended on return; a panic in one goes on here after that.
 pub(crate) fn split(out: &mut [u8], chunk_bytes: usize, work: &(dyn Fn(usize, &mut [u8]) + Sync)) {
@@ -50,7 +57,7 @@ pub(crate) fn split(out: &mut [u8], chunk_bytes: usize, work: &(dyn Fn(usize, &m
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{create_texture_from_file_in_memory, synthetic, Caps, Precision};
+    use crate::{create_texture_from_file_in_memory, filter, synthetic, Caps, Precision};
 
     /// Runs `f` with this thread's splits on `pool` (`None`: scoped threads).
     fn with_pool<T>(pool: Option<&'static fork_assets::Pool>, f: impl FnOnce() -> T) -> T {
@@ -93,6 +100,17 @@ mod tests {
             pool.stats().band_calls > 0,
             "the levels were split on the pool"
         );
+    }
+
+    #[test]
+    fn the_helpers_are_at_most_the_pools_workers() {
+        let pool: &'static fork_assets::Pool = Box::leak(Box::new(fork_assets::Pool::new(2)));
+        with_pool(Some(pool), || {
+            assert_eq!(most_helpers(), 2);
+            let h = filter::Helpers::take(100);
+            assert!(h.0 <= 2, "{} helpers", h.0);
+        });
+        assert_eq!(with_pool(None, most_helpers), usize::MAX);
     }
 
     #[test]

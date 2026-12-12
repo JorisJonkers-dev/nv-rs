@@ -212,7 +212,9 @@ impl Helpers {
             0 => std::thread::available_parallelism().map_or(1, |n| n.get()),
             n => n,
         }
-        .saturating_sub(1);
+        .saturating_sub(1)
+        // Fork: no more helpers than the asset services pool has workers (`fork_bands`).
+        .min(crate::fork_bands::most_helpers());
         let mut used = HELPERS.load(Ordering::Acquire);
         loop {
             let got = want.min(cap.saturating_sub(used));
