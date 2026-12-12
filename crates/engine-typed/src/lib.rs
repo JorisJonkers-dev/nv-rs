@@ -46,6 +46,7 @@ pub mod multibound;
 pub(crate) mod native;
 pub mod navmesh_edges;
 pub mod nimain_data;
+pub mod nipsys_objects;
 pub mod particles;
 pub mod pathing;
 pub mod process;
@@ -121,7 +122,7 @@ macro_rules! image {
 /// its tests read (a family left out here is never registered; the repository hygiene test
 /// `every_declared_family_is_provided` finds a `pub static .. : Family` of any crate that no list
 /// or `provide` call names).
-pub static FAMILIES: [&engine_core::typed::Family; 46] = [
+pub static FAMILIES: [&engine_core::typed::Family; 47] = [
     &crate::lockfree::LOCKFREE,
     &crate::culling::CULLING,
     &crate::pathing::PATHING,
@@ -166,6 +167,7 @@ pub static FAMILIES: [&engine_core::typed::Family; 46] = [
     &crate::s680707dea67c970e::S680707DEA67C970E,
     &crate::process_fields::PROCESS_FIELDS,
     &crate::nimain_data::NIMAIN_DATA,
+    &crate::nipsys_objects::NIPSYS_OBJECTS,
     &crate::magic::MAGIC,
     &crate::distant_terrain::DISTANT_TERRAIN,
 ];
@@ -193,7 +195,7 @@ mod tests {
     use engine_core::typed::{parse_switch, Family, Mode};
 
     /// This crate's families, in the order `units::funcs` provides them.
-    fn families() -> [&'static Family; 46] {
+    fn families() -> [&'static Family; 47] {
         crate::FAMILIES
     }
 
