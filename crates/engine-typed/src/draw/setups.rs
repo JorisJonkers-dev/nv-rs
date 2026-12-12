@@ -817,9 +817,9 @@ fn pixel_entry(e: &Engine, index: u32) -> u32 {
     capture::own_at::<u32>(e, PIXEL_ENTRIES + 4 * index)
 }
 
-// Typed from 00b7c850, read against the translation `engine_bs::units::bsshader::shadowlightshader::fn_00b7c850`
+// Typed from 00b7c850
 /// The light rows of the type 0xca set-up, `stdcall(matrix, scale)` (unnamed in the engine map,
-/// `shadowlightshader.cpp`): vertex constant 0x19 becomes (9, 9, 9, n - 1) with n the rendered pass's light count
+/// the shadow light shader's): vertex constant 0x19 becomes (9, 9, 9, n - 1) with n the rendered pass's light count
 /// (+9); pixel entry 2's register count (+0x20) n - 1, and pixel entry 7's when it is on. Lights 1 to n - 1 then each
 /// get their row ([`light_row`]) with n - 1 as the fourth colour word. The rendered pass, its lights and the node's
 /// camera position are the packet's; the rows, the entries' words and the uploads the draw's own (nv-rs#812: the
@@ -843,9 +843,9 @@ pub fn light_rows(e: &mut Engine, matrix: u32, scale: u32) {
     }
 }
 
-// Typed from 00b7cb00, read against the translation `engine_bs::units::bsshader::shadowlightshader::fn_00b7cb00`
+// Typed from 00b7cb00
 /// The light rows of the type 0xd1 set-up, `stdcall(matrix, scale, object)` (unnamed in the engine map,
-/// `shadowlightshader.cpp`): vertex constant 0x19 becomes (99, 99, 99, the fade the rendered geometry's shader
+/// the shadow light shader's): vertex constant 0x19 becomes (99, 99, 99, the fade the rendered geometry's shader
 /// property answers from its slot 0x10c); pixel entry 2's register count max(2, n - 1) (signed) and pixel entry 7's
 /// n - 1 when it is on. Lights 1 to n - 1 each get their row ([`light_row`]): the first with n - 1 as the fourth colour
 /// word, the later ones with the object's float +0x38 (30.0 without an object). With exactly two lights row 2 of the

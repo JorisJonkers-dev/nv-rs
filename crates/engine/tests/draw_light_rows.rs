@@ -209,20 +209,16 @@ const INPUTS: &[Input] = &[
     Input::Of(&[0x3f00_0000, 0x4000_0000, 0x7fa0_0000]),
 ];
 
-fn diff(entry: (u32, AbiFn)) -> Diff {
-    Diff::new(entry)
+/// The typed light rows of type 0xca against the translation.
+#[test]
+fn light_rows_match_the_translation() {
+    Diff::new(entry!(0x00b7_c850, setups::light_rows(u32, u32)))
         .family(&leaf::LEAVES)
         .family(&shader::SHADER)
         .family(&draw::DRAW)
         .control_words(&[OTHER_THREADS])
         .allow_nan_payloads()
         .inputs(INPUTS)
-}
-
-/// The typed light rows of type 0xca against the translation.
-#[test]
-fn light_rows_match_the_translation() {
-    diff(entry!(0x00b7_c850, setups::light_rows(u32, u32)))
         .setup(|e, c| {
             let w = world(e, shape_of(c));
             vec![w.matrix, SCALE]
@@ -234,7 +230,13 @@ fn light_rows_match_the_translation() {
 /// The typed light rows of type 0xd1 (with the far float) against the translation.
 #[test]
 fn light_rows_far_match_the_translation() {
-    diff(entry!(0x00b7_cb00, setups::light_rows_far(u32, u32, u32)))
+    Diff::new(entry!(0x00b7_cb00, setups::light_rows_far(u32, u32, u32)))
+        .family(&leaf::LEAVES)
+        .family(&shader::SHADER)
+        .family(&draw::DRAW)
+        .control_words(&[OTHER_THREADS])
+        .allow_nan_payloads()
+        .inputs(INPUTS)
         .setup(|e, c| {
             let w = world(e, shape_of(c));
             vec![w.matrix, SCALE, w.object]
