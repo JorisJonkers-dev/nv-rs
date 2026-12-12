@@ -706,10 +706,49 @@ fn callback_array(e: &mut Engine, cb: &Callback, modi: u8) -> u32 {
         }
     }
     let arr = vars::create_array(e, vars::KEY_NUMBER, true, modi);
-    let script = ref_id(e, cb.script);
-    vars::set_element(e, arr, &Key::Number(0.0), Value::Form(script));
+    match &cb.native {
+        // `NativeEventHandlerInfo::GetArrayRepresentation`.
+        Some(n) => {
+            let info = vars::create_array(e, vars::KEY_STRING, false, modi);
+            vars::set_element(
+                e,
+                info,
+                &Key::Str(b"Plugin".to_vec()),
+                Value::Str(n.plugin.clone()),
+            );
+            vars::set_element(
+                e,
+                info,
+                &Key::Str(b"Handler".to_vec()),
+                Value::Str(n.handler.clone()),
+            );
+            vars::set_element(e, arr, &Key::Number(0.0), Value::Array(info));
+        }
+        None => {
+            let script = ref_id(e, cb.script);
+            vars::set_element(e, arr, &Key::Number(0.0), Value::Form(script));
+        }
+    }
     vars::set_element(e, arr, &Key::Number(1.0), Value::Array(filters));
     arr
+}
+
+// Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), EventManager.cpp:
+// EventCallback::GetCallbackFuncAsStr.
+/// A handler's function as `DumpEventHandlers` prints it: the script's text, or
+/// `Internal handler <name> (plugin <plugin>)`.
+fn func_text(e: &mut Engine, cb: &Callback) -> Vec<u8> {
+    match &cb.native {
+        Some(n) => {
+            let mut s = b"Internal handler ".to_vec();
+            s.extend_from_slice(&n.handler);
+            s.extend_from_slice(b" (plugin ");
+            s.extend_from_slice(&n.plugin);
+            s.push(b')');
+            s
+        }
+        None => crate::commands::scripting_more::form_representation(e, cb.script),
+    }
 }
 
 // Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), EventManager.cpp:
@@ -807,9 +846,7 @@ fn dump_event_handlers(e: &mut Engine, w: &[u32]) -> Ret {
                     if matches {
                         let mut line =
                             format!(">> Priority: {}, handler: ", x.priority).into_bytes();
-                        line.extend(crate::commands::scripting_more::form_representation(
-                            e, cb.script,
-                        ));
+                        line.extend(func_text(e, cb));
                         line.extend_from_slice(b", filters: ");
                         line.extend(filters_text(e, cb));
                         print_str(e, &line);
@@ -941,12 +978,35 @@ fn get_event_handlers(e: &mut Engine, w: &[u32]) -> Ret {
     })
 }
 
-/// `ScriptHandlerFilters::ShouldIgnore`: a removed handler, or one whose script the form (a
-/// script or a form list of scripts) names.
-fn should_ignore(e: &Engine, cb: &Callback, scripts: u32) -> bool {
+/// The handlers the priority queries pass over (`ScriptHandlerFilters`, `PluginHandlerFilters`):
+/// scripts (a script or a form list of scripts as one form, or a plain list), and plugin handlers
+/// by their plugin's name or their own (without case).
+#[derive(Clone, Debug, Default)]
+pub struct Ignore {
+    pub script_form: u32,
+    pub scripts: Vec<u32>,
+    pub plugins: Vec<Vec<u8>>,
+    pub handlers: Vec<Vec<u8>>,
+}
+
+/// `ShouldIgnore`: a removed handler; a script handler whose script the filters name; a plugin
+/// handler whose plugin or name they name.
+fn should_ignore(e: &mut Engine, cb: &Callback, ignore: &Ignore) -> bool {
     if cb.removed {
         return true;
     }
+    if let Some(n) = &cb.native {
+        let upper = vars::upper_table(e);
+        let named = |list: &[Vec<u8>], name: &[u8]| {
+            list.iter()
+                .any(|x| vars::str_compare(&upper, name, x) == std::cmp::Ordering::Equal)
+        };
+        return named(&ignore.plugins, &n.plugin) || named(&ignore.handlers, &n.handler);
+    }
+    if ignore.scripts.contains(&cb.script) {
+        return true;
+    }
+    let scripts = ignore.script_form;
     if scripts == 0 {
         return false;
     }
@@ -969,9 +1029,26 @@ fn should_ignore(e: &Engine, cb: &Callback, scripts: u32) -> bool {
     false
 }
 
+/// The string elements of an array (the names the priority queries pass over).
+pub(crate) fn strings_of(e: &mut Engine, id: u32) -> Vec<Vec<u8>> {
+    let Some(keys) = vars::array(e, id).map(|a| a.keys()) else {
+        return Vec::new();
+    };
+    keys.iter()
+        .filter_map(|k| match vars::get_element(e, id, k).map(|x| x.data) {
+            Some(Data::Str(s)) => Some(s),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The arguments of the four priority queries: the event, the function, the start priority,
 /// the scripts to ignore; `None` (and the error) for priority 0.
-fn priority_query(e: &mut Engine, ev: &mut Eval, toks: &[Tok]) -> Option<(Vec<u8>, u32, i32, u32)> {
+fn priority_query(
+    e: &mut Engine,
+    ev: &mut Eval,
+    toks: &[Tok],
+) -> Option<(Vec<u8>, Callback, i32, Ignore)> {
     let name = ev.get_string(e, toks.first()?);
     let func = crate::tick::user_function(e, ev, toks.get(1)?);
     let start = crate::args::f64_to_i32(ev.get_number(e, toks.get(2)?));
@@ -979,17 +1056,30 @@ fn priority_query(e: &mut Engine, ev: &mut Eval, toks: &[Tok]) -> Option<(Vec<u8
         ev.error_text("Cannot use reserved priority 0 for this function.".to_string());
         return None;
     }
-    let ignore = toks.get(3).map_or(0, |t| ev.get_form(e, t));
-    Some((name, func, start, ignore))
+    let mut ignore = Ignore {
+        script_form: toks.get(3).map_or(0, |t| ev.get_form(e, t)),
+        ..Ignore::default()
+    };
+    if let Some(t) = toks.get(4) {
+        let id = ev.get_array_id(e, t);
+        ignore.plugins = strings_of(e, id);
+    }
+    if let Some(t) = toks.get(5) {
+        let id = ev.get_array_id(e, t);
+        ignore.handlers = strings_of(e, id);
+    }
+    Some((name, Callback::new(func), start, ignore))
 }
 
 // Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), EventManager.h: IsEventHandlerFirstOrLast.
-fn first_or_last(
+/// Whether `func` is the first (or last) handler from `start` on, the ignored ones passed over;
+/// false when it is not at `start`.
+pub fn first_or_last(
     e: &mut Engine,
     name: &[u8],
-    func: u32,
+    func: &Callback,
     start: i32,
-    ignore: u32,
+    ignore: &Ignore,
     first: bool,
 ) -> bool {
     let Some(at) = events::find(e, name) else {
@@ -1016,7 +1106,7 @@ fn first_or_last(
         if should_ignore(e, &x.callback, ignore) {
             continue;
         }
-        if x.callback.script != func {
+        if !x.callback.same_func(func) {
             return false;
         }
         if x.priority == start {
@@ -1030,7 +1120,7 @@ fn is_event_handler_first(e: &mut Engine, w: &[u32]) -> Ret {
     run(e, w, |e, _, ev, toks| {
         let (name, func, start, ignore) = priority_query(e, ev, &toks)?;
         Some(f64::from(u8::from(first_or_last(
-            e, &name, func, start, ignore, true,
+            e, &name, &func, start, &ignore, true,
         ))))
     })
 }
@@ -1039,7 +1129,7 @@ fn is_event_handler_last(e: &mut Engine, w: &[u32]) -> Ret {
     run(e, w, |e, _, ev, toks| {
         let (name, func, start, ignore) = priority_query(e, ev, &toks)?;
         Some(f64::from(u8::from(first_or_last(
-            e, &name, func, start, ignore, false,
+            e, &name, &func, start, &ignore, false,
         ))))
     })
 }
@@ -1048,13 +1138,12 @@ fn is_event_handler_last(e: &mut Engine, w: &[u32]) -> Ret {
 // GetHigherOrLowerPriorityEventHandlers.
 /// The other handlers at or above (`higher`) or at or below the function's start priority, by
 /// priority; 0 when the function is not at the start priority.
-#[allow(clippy::too_many_arguments)]
-fn higher_or_lower(
+pub fn higher_or_lower(
     e: &mut Engine,
     name: &[u8],
-    func: u32,
+    func: &Callback,
     start: i32,
-    ignore: u32,
+    ignore: &Ignore,
     modi: u8,
     higher: bool,
 ) -> u32 {
@@ -1081,7 +1170,7 @@ fn higher_or_lower(
         if should_ignore(e, &x.callback, ignore) {
             continue;
         }
-        if x.callback.script != func {
+        if !x.callback.same_func(func) {
             let one = callback_array(e, &x.callback, modi);
             vars::set_element(
                 e,
@@ -1105,7 +1194,7 @@ fn get_higher_priority_event_handlers(e: &mut Engine, w: &[u32]) -> Ret {
         let (name, func, start, ignore) = priority_query(e, ev, &toks)?;
         let modi = vars::script_mod_index(e, a.script);
         Some(f64::from(higher_or_lower(
-            e, &name, func, start, ignore, modi, true,
+            e, &name, &func, start, &ignore, modi, true,
         )))
     })
 }
@@ -1115,7 +1204,7 @@ fn get_lower_priority_event_handlers(e: &mut Engine, w: &[u32]) -> Ret {
         let (name, func, start, ignore) = priority_query(e, ev, &toks)?;
         let modi = vars::script_mod_index(e, a.script);
         Some(f64::from(higher_or_lower(
-            e, &name, func, start, ignore, modi, false,
+            e, &name, &func, start, &ignore, modi, false,
         )))
     })
 }
