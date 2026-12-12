@@ -1638,7 +1638,7 @@ pub struct Device {
     depth_copy: Option<wgpu::TextureView>,
     /// The frame (`presents`) whose SMAA and picture steps ran before the interface
     /// ([`crate::pass_slots`]): that frame's present leaves them out.
-    before_interface_ran: Option<u64>,
+    before_interface: crate::pass_slots::Frames,
     /// Whether a frame's slot before the interface found another target bound (said once).
     before_interface_said: bool,
     /// The HDR seam ([`crate::hdr_combine`]): armed by its word before the HDR step's last pass
@@ -2592,7 +2592,7 @@ impl Device {
             resz: crate::resz::Copy::default(),
             resz_said: Vec::new(),
             depth_copy: None,
-            before_interface_ran: None,
+            before_interface: crate::pass_slots::Frames::default(),
             before_interface_said: false,
             hdr_armed: None,
             hdr_step: None,
@@ -12771,9 +12771,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
     /// bound back buffer, their result copied back into it, once a frame; the frame's present then
     /// leaves them out. Another target bound there: nothing (the present runs them, said once).
     fn before_interface(&mut self) {
-        if !crate::pass_slots::at_present(self.before_interface_ran, self.presents)
-            || !crate::pass_slots::wanted()
-        {
+        if !self.before_interface.open() || !crate::pass_slots::wanted() {
             return;
         }
         let Some(b) = self.back_buffers.first().and_then(|h| self.surface_of(*h)) else {
@@ -12806,7 +12804,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             target.as_image_copy(),
             done.size(),
         );
-        self.before_interface_ran = Some(self.presents);
+        self.before_interface.ran_before_interface();
     }
 
     /// The HDR seam ([`crate::hdr_combine`]): the HDR step's last pass drawn by the port, with the
@@ -12974,6 +12972,8 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         // What the lighting thread made by now: the parts draw with it from the next frame.
         self.collect_lighting(false);
         self.presents += 1;
+        // Whether the slot before the interface left its steps to this present.
+        let steps = self.before_interface.present();
         if let Some(line) = self.gpu_times.as_mut().and_then(GpuTimes::frame) {
             eprintln!("{line}");
         }
@@ -13027,7 +13027,6 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         // ([`crate::pass_slots`]), then those of the present; then a 16-bit back buffer
         // ([`crate::dither`]) is turned into the 8-bit frame: the window's frame and the captures
         // below read the last of them.
-        let steps = crate::pass_slots::at_present(self.before_interface_ran, self.presents);
         let early = back
             .as_ref()
             .filter(|_| steps)
