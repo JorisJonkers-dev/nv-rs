@@ -131,6 +131,29 @@ dependencies (the check says exactly which are missing). A crate in two componen
   jobs, because `engine` depends on nearly everything. So "affected only" helps the other 11 % and the small components; the slow
   path is shortened by the split, not by selection.
 
+## One test binary per typed job
+
+Each typed job runs one fork-owned aggregate test target, `crates/engine/tests/fork_typed_<job>.rs`, that compiles the job's
+upstream `typed_*.rs` files as modules (`#[path = "typed_x.rs"] mod typed_x;`), instead of one test binary per file. The
+upstream files are not changed. A binary per file linked the engine once per file and ran the files one after another,
+each in a process of its own; the aggregate links once and runs all its tests in one libtest pool.
+
+- **Measured locally** (the 23 files of the first native-code job, mbx, Apple M-series): 23 binaries build in 58 s wall
+  (482 s of unit time) and their tests run in 236 s wall (37.5 s of libtest time, the rest is the start of 23 processes);
+  the aggregate builds in 21 s and its 799 tests run in 13 s.
+- **What stays a binary of its own:** a file that names `crate::` (12 files, among them typed_geometry, typed_pathing,
+  typed_trees, typed_magic): inside an aggregate, `crate` is the aggregate, not the file; and typed_lockfree, which runs
+  one of its tests again in a child process by its exact name (`forms::race_child`). The non-typed engine tests stay
+  binaries too (several test process-wide publication and pools), and so do typed_shader, typed_interface (sharded) and
+  typed_havok, each alone in its job.
+- **Test names** gain the file as prefix (`typed_crt::stat::...`); `.fork/linux-skip.txt` matches by substring, so its
+  entries still apply. `components.py` reads an aggregate's modules: the coverage check counts them as in the job, a change
+  to one of the files reaches the job that runs its aggregate, and the timings of `.fork/test-timings.json` still add up per
+  job. A file in two aggregates fails the check. The test-impact map learns the aggregate binaries at the next nightly; until
+  then their jobs select by crate.
+- **A new upstream typed file** lands in a job as a binary of its own (the check names the missing file); add it to the
+  job's aggregate when it does not name `crate::`.
+
 ## Compile once, run sharded
 
 **Opt-in (`archive = true` on a component), and off for `integration`.** Measured on the typed jobs (run 46066259144 against

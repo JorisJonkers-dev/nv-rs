@@ -306,21 +306,21 @@ args = ["-p engine --test typed_shader --test typed_pathing"]
 config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
 [[component.job]]
 name = "typed draw, render, scene queries, game update and setup"
-args = ["-p engine --test typed_draw --test draw_pass_state --test typed_render --test typed_lights --test typed_particles --test typed_multibound --test typed_speedtree --test typed_speedtree_runs --test typed_speedtree_spline --test typed_culling --test typed_fade --test compact_culling --test typed_dispatch --test typed_collision --test typed_game_update --test typed_setup"]
+args = ["-p engine --test fork_typed_draw --test draw_pass_state --test typed_lights --test typed_particles --test typed_multibound --test typed_culling --test compact_culling --test typed_setup"]
 config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
 [[component.job]]
 name = "typed geometry, animation and the CRT"
-args = ["-p engine --test typed_geometry --test typed_navmesh_edges --test typed_animation --test typed_anim_keys --test typed_anim_values --test typed_anim_accum --test typed_crt"]
+args = ["-p engine --test fork_typed_geometry --test typed_geometry"]
 config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
 [[component.job]]
 name = "typed runtime: process, cells, HUD, facegen and save"
 # The five runtime jobs of the old split measured 9.5 to 16 minutes of tests each (run 45675930207, typed_process
 # 390 s of the longest; run 45652900290, about 9.5 min of tests each for the facegen and save jobs).
-args = ["-p engine --test typed_process --test typed_leaves --test typed_lockfree --test typed_facegen_pass --test typed_after_draw --test typed_script_run --test typed_hud --test typed_scripts --test typed_ai_queries --test typed_archives --test typed_cell_refs --test typed_facegen --test typed_facegen_colours --test typed_facegen_coords --test typed_facegen_matrix --test typed_facegen_sizes --test typed_facegen_head --test typed_save --test typed_script_lines --test typed_script_params --test typed_hud_idle"]
+args = ["-p engine --test fork_typed_runtime --test typed_lockfree"]
 config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
 [[component.job]]
 name = "typed AI processes and forms"
-args = ["-p engine --test typed_ai_process --test typed_ai_low_process --test typed_ai_middle_low_process --test typed_ai_process_lists --test typed_ai_actor_frame --test typed_ai_movement --test typed_ai_move --test typed_ai_step --test typed_ai_update --test typed_forms --test typed_form_array --test typed_form_map --test typed_extra_nodes --test typed_s36e3734a7b8ae1e9 --test typed_0086a830 --test typed_004a4020 --test typed_s680707dea67c970e"]
+args = ["-p engine --test fork_typed_ai"]
 config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
 [[component.job]]
 name = "typed interface"
@@ -335,11 +335,11 @@ name = "typed native code from the sync to 0b057a66, part 1"
 # plain f32 and f64 (engine-typed/src/native.rs), and at opt-level 1 for the typed side alone the optimiser's operand
 # order can pick another NaN than the translation's (nv-rs#1240). Two jobs of about 245 s of tests each (489 s in one
 # job before, the longest job of a pull request run), split by the binaries' measured test time.
-args = ["-p engine --test typed_archives_file_queries --test typed_archives_registry --test typed_crt_lowio --test typed_crt_nisystem --test typed_crt_platform --test typed_distant_terrain --test typed_facegen_animation --test typed_facegen_controls --test typed_facegen_keyframe --test typed_facegen_mesh_vectors --test typed_facegen_model_files --test typed_facegen_ninode --test typed_facegen_streambuf --test typed_facegen_text --test typed_facegen_vectors --test typed_forms_unplaced_members --test typed_game_update_tes_helpers --test typed_game_update_tes_settings --test typed_scene_containers --test typed_scene_string_maps --test typed_speedtree_00b23f10 --test typed_speedtree_parts1 --test typed_speedtree_parts2 --test typed_speedtree_rt1 --test typed_trees"]
+args = ["-p engine --test fork_typed_native_1 --test typed_distant_terrain --test typed_trees"]
 [[component.job]]
 name = "typed native code from the sync to 0b057a66, part 2"
 # The second half of the native code above, at opt-level 0 too.
-args = ["-p engine --test typed_ai_steps --test typed_anim_group --test typed_archives_files --test typed_archives_find --test typed_archives_finder --test typed_archives_opening --test typed_archives_search_paths --test typed_archives_tasklets --test typed_crt_locale --test typed_crt_output --test typed_crt_stream --test typed_crt_threads --test typed_facegen_files --test typed_facegen_image --test typed_facegen_iostream --test typed_facegen_manager --test typed_facegen_model --test typed_facegen_morph --test typed_facegen_record_vectors --test typed_gamebryo_animation --test typed_magic --test typed_speedtree_00b1ff50 --test typed_speedtree_frond --test typed_speedtree_rt2 --test typed_speedtree_treeengine"]
+args = ["-p engine --test fork_typed_native_2 --test typed_gamebryo_animation --test typed_magic"]
 
 [[component.job]]
 name = "typed Havok and the engine's own tests"
