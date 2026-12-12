@@ -2,8 +2,10 @@
 # measured nightly with cargo-llvm-cov one test binary at a time. The plan step of fork-build.yml downloads the latest
 # map made on `fork` and runs a job on a pull request only when a changed file is one its tests execute; a missing,
 # old or foreign map, a new file, a Cargo or toolchain change or the label ci:all-tests run everything.
-# Also runs on a pull request that changes the collector, so its first map is made by the pull request's own run
-# (never used by other runs: they read maps of `fork` only).
+# Also runs on a pull request that changes the collector or this workflow, so its first map is made by the pull
+# request's own run (never used by other runs: they read maps of `fork` only). Not on a change to components.py alone:
+# such a run measures every job (about 40 jobs, 243 runner-minutes on the three pull requests that ran it, 11-12 Dec),
+# and the job list it reads is checked by the pipeline's Plan; the nightly measures the new jobs.
 name: Test impact
 
 on:
@@ -14,7 +16,6 @@ on:
     paths:
       - .github/workflows/fork-test-impact.yml
       - scripts/fork/test_impact.py
-      - scripts/fork/components.py
 
 concurrency:
   group: test-impact-${{ github.ref }}
