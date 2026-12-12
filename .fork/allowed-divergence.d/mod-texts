@@ -1,0 +1,3 @@
+crates/engine-fallout-misc/src/lib.rs  # `pub mod fork_plugin_list;` (nv-rs#1318)
+crates/engine-fallout-misc/src/units/fallout_misc/main_p2.rs  # fn_00872430 names a plugin list it cannot open and lines that match no plugin (nv-rs#1318), with tests
+crates/engine-platform/src/files.rs  # the listing off Windows names plugins and archives in one folder whose names differ only in case (fork_platform::note_case_twins, nv-rs#1318), with a test

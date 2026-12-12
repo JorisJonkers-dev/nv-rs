@@ -37,9 +37,9 @@ pub mod constructor;
 pub mod high_process;
 pub mod task_queue;
 
-/// This family's bit: what each `typed_call!` of it names. Id 42:
-/// one no family of the fork or of upstream's open work uses.
-pub const FAMILY: FamilyId = FamilyId::new(42);
+/// This family's bit: what each `typed_call!` of it names. Id 200, the first of the fork's
+/// numbers (`engine_core::typed::FORK_FAMILIES_FROM`), which upstream's families never take.
+pub const FAMILY: FamilyId = FamilyId::new(200);
 
 /// `NV_TYPED=process_fields`.
 pub static PROCESS_FIELDS: Family = Family {

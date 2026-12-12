@@ -3,3 +3,6 @@ crates/nvse/src/decompile_tests.rs  # a test of `analyzer_line`
 crates/nvse/src/plugins.rs  # the message ids `EventListDestroyed` and `PostQueryPlugins`, for the plugin host's listeners (crates/plugin-host)
 crates/nvse/src/vars.rs  # `kMessage_EventListDestroyed` to the plugins before an event list is destroyed, and its test
 crates/nvse/src/functions.rs  # xNVSE's own `DeleteEventList` sends only the pointer-sized message
+crates/nvse/src/call_sites.rs  # the form removal seams also clear the form extra data (`kFormDeletion`, `kTrashedReference`)
+crates/nvse/src/lib.rs  # the form extra data module, made at install
+crates/nvse/src/lambda.rs  # `DeleteAllForParentScript`, for the data interface's `GetFunc` 6

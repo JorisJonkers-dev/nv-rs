@@ -12,8 +12,8 @@ Real threads for this change stay off by default until the race campaign below p
 ## Tests that run anywhere
 
 ```
-flock ~/.cache/nv-workers/cargo.lock ~/.local/bin/capped 10G env CARGO_BUILD_JOBS=2 CARGO_TARGET_DIR=$HOME/.cache/cargo-targets/nv-rs-gw cargo test -p engine-core --test late_ai_stepped
-flock ~/.cache/nv-workers/cargo.lock ~/.local/bin/capped 10G env CARGO_BUILD_JOBS=2 CARGO_TARGET_DIR=$HOME/.cache/cargo-targets/nv-rs-gw cargo test -p engine-core --test late_ai_real
+flock ~/.cache/nv-workers/cargo.lock ~/.local/bin/capped 10G env CARGO_BUILD_JOBS=2 CARGO_TARGET_DIR=$HOME/.cache/cargo-targets/nv-rs-gw cargo test -p engine-core --test fork_seams late_ai_stepped
+flock ~/.cache/nv-workers/cargo.lock ~/.local/bin/capped 10G env CARGO_BUILD_JOBS=2 CARGO_TARGET_DIR=$HOME/.cache/cargo-targets/nv-rs-gw cargo test -p engine-core --test fork_seams late_ai_real
 ```
 
 Both binaries build their inputs from scratch: registered stand-ins for the tasks and made-up guest words. The stepped test compares the posted and inline bodies' calls, words, x87 control word, virtual clock, bytes written and stop stack. The real-threads test checks that the body runs on a helper, that a diagnostic, a busy pool or the parallel bones pass keeps it on the caller, that a later three-helper fork still runs on all three, and that the words survive. The stepped test also covers a refused post and a join that finds no job.

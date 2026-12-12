@@ -508,6 +508,9 @@ pub fn fn_00e88750(e: &mut Engine, this: Ptr) -> bool {
 /// gets the byte, and a value different from the cached one (+0x120 + 8 * state) goes to the
 /// device's `SetRenderState` and is cached.
 pub fn fn_00e88780(e: &mut Engine, this: Ptr, state: u32, value: u32, _unused_2: u32, lock: u8) {
+    // Fork: with the depth range reversed the depth function is turned round first, as LOD Flicker
+    // Fix's hook of this slot does (`shaders.reversed_depth`, nv-rs#533).
+    let value = engine_core::reversed_depth::render_state(state, value);
     let base = this.addr();
     let locked = base.wrapping_add(0x920).wrapping_add(state);
     if e.mem.u8(locked) != 0 {
@@ -1411,6 +1414,25 @@ mod b051_tests {
         e.call(0x00e8_88e0, &args![state, 0x22u32]);
         assert_eq!(e.mem.u32(state + 0x10e8), 0);
         assert_eq!(calls(&e, 0x75ac).last().unwrap(), &vec![device, 0]);
+    }
+
+    /// nv-rs#533: with the depth range reversed (`shaders.reversed_depth`) the depth function goes to
+    /// the device and the cache turned round (LOD Flicker Fix's hook of this slot); other states and
+    /// the game's own range are unchanged.
+    #[test]
+    fn fn_00e88780_turns_the_depth_function_round_when_reversed() {
+        let (mut e, state, device) = engine();
+        e.call(0x00e8_8780, &args![state, 23u32, 4u32, 0u32, 0u32]);
+        {
+            let _on = engine_core::reversed_depth::for_this_thread(true);
+            e.call(0x00e8_8780, &args![state, 23u32, 2u32, 0u32, 0u32]);
+            e.call(0x00e8_8780, &args![state, 7u32, 2u32, 0u32, 0u32]);
+        }
+        assert_eq!(
+            calls(&e, 0x74e4),
+            vec![vec![device, 23, 4], vec![device, 23, 5], vec![device, 7, 2]]
+        );
+        assert_eq!(e.mem.u32(state + 0x120 + 8 * 23), 5);
     }
 
     #[test]

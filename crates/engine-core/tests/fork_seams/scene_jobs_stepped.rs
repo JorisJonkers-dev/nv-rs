@@ -1,13 +1,12 @@
 //! The scene job seam with stepped threads (`engine_core::real_threads`): a scene update is never
 //! posted, whatever the switch says, so a stepped frame keeps the game's own order and a repeatable
 //! recording stays byte-identical. The frame path's post-or-do pattern then updates on the caller.
-//! One scene helper per process, so this binary holds one run.
+//! One scene helper per process, so the test runs in a process of its own
+//! (`in_own_process!`).
 
 use engine_core::real_threads;
 use engine_core::Engine;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
-
-engine_core::assemble!();
 
 /// The word the scene update advances, in guest memory.
 const VALUE: u32 = 0x0300_0000;
@@ -35,6 +34,7 @@ fn frame_update(e: &mut Engine) {
 
 #[test]
 fn with_stepped_threads_the_scene_update_stays_on_the_caller() {
+    in_own_process!();
     real_threads::scene_jobs_set_for_tests(false);
     assert!(!real_threads::scene_posted(), "no job at the start");
 

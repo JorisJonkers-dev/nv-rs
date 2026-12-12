@@ -66,6 +66,8 @@ pub mod slots;
 #[cfg(test)]
 mod condition_locks_tests;
 #[cfg(test)]
+mod fork_command_tests;
+#[cfg(test)]
 mod saveload_tests;
 #[cfg(test)]
 mod switch_tests;

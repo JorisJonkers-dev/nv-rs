@@ -379,7 +379,8 @@ Not in the table: host's other tests, `water_clip_plane`, `xinput_pad` (Windows 
   `engine-bs`; `backend_gap_diff` needs the decomp backend peer; `diff_reference_peer` is the protected control
   (`scripts/fork/private_integrity.py`). None needs `engine-core` or `engine-typed` alone.
 - **`engine-core`'s fork binaries (`bhk_thread_stepped`, `late_ai_*`, `loader_job_stepped`, `scene_jobs_*`): keep.**
-  One helper per process, so one run per binary is the design; as unit tests they would share the helper.
+  One helper per process, so one run per process is the design; as unit tests they would share the helper. (Later the
+  same day they became one binary, `tests/fork_seams`, each test still in a process of its own: TESTING.md.)
 - **Rendering, formats, the fork's window, log and hitch crates: keep.** A device, a window, a child process or
   process-wide state is what they test; the formats binaries cost under a second and test the public interface.
 - **Duplicate coverage:** the ten tagged engine files run in a Linux typed job, in the Windows aggregator and in the

@@ -191,6 +191,89 @@ pub fn note_opened(path: &Path, file: &std::fs::File) -> bool {
     true
 }
 
+/// The warning for two plugins or archives in one folder whose names differ only in case
+/// (nv-rs#1318): a folder on Windows cannot hold both, so a mod installed twice by a tool that
+/// changed the name's case is a broken install only a case-sensitive file system shows. The game
+/// lists both, and an open of either name takes the one spelt that way, so the plugin can load
+/// twice or the wrong copy of an archive can be read. `None` for other files.
+pub fn case_twin_line(folder: &str, first: &str, second: &str) -> Option<String> {
+    (plugin_or_archive(Path::new(first)) && plugin_or_archive(Path::new(second))).then(|| {
+        format!(
+            "files: {folder} holds {first} and {second}, whose names differ only in case:              Windows cannot hold both, and the game lists both (a plugin may load twice, an              archive be read from either copy): keep one"
+        )
+    })
+}
+
+/// The pairs already named by [`note_case_twins`].
+static TWINS_SAID: std::sync::Mutex<Option<std::collections::HashSet<(String, String)>>> =
+    std::sync::Mutex::new(None);
+
+/// Said by the platform's listing of a folder off Windows: `names` are the listing's entries in
+/// its order, each with its key as Windows compares names; every later entry whose key an
+/// earlier one has is a twin of that one. Prints [`case_twin_line`] once per pair of plugin or
+/// archive names in this process and answers how many lines it printed. The listing is not
+/// changed.
+pub fn note_case_twins(folder: &str, names: &[(Vec<u16>, &str)]) -> usize {
+    let mut first_of: std::collections::HashMap<&[u16], &str> = Default::default();
+    let mut printed = 0;
+    for (key, name) in names {
+        let Some(first) = first_of.get(key.as_slice()).copied() else {
+            first_of.insert(key.as_slice(), name);
+            continue;
+        };
+        let Some(line) = case_twin_line(folder, first, name) else {
+            continue;
+        };
+        let mut said = TWINS_SAID.lock().unwrap_or_else(|p| p.into_inner());
+        if said
+            .get_or_insert_with(Default::default)
+            .insert((format!("{folder}/{first}"), name.to_string()))
+        {
+            eprintln!("{line}");
+            printed += 1;
+        }
+    }
+    printed
+}
+
+/// Whether [`note_case_twins`] named `second` as a twin of `first` in `folder` in this process.
+pub fn twin_named(folder: &str, first: &str, second: &str) -> bool {
+    TWINS_SAID
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .as_ref()
+        .is_some_and(|s| s.contains(&(format!("{folder}/{first}"), second.to_string())))
+}
+
+#[cfg(test)]
+mod case_twin_tests {
+    use super::*;
+
+    fn key(name: &str) -> Vec<u16> {
+        name.to_ascii_uppercase().encode_utf16().collect()
+    }
+
+    #[test]
+    fn plugin_and_archive_twins_are_named_once_and_other_names_never() {
+        let folder = format!("twins-{}", std::process::id());
+        let names = [
+            "Mod.esp",
+            "mod.esp",
+            "Mod.bsa",
+            "MOD.BSA",
+            "readme.txt",
+            "README.TXT",
+            "Other.esm",
+        ];
+        let keyed: Vec<(Vec<u16>, &str)> = names.iter().map(|n| (key(n), *n)).collect();
+        assert_eq!(note_case_twins(&folder, &keyed), 2);
+        assert_eq!(note_case_twins(&folder, &keyed), 0, "once per pair");
+        let line = case_twin_line("Data", "Mod.esp", "mod.esp").unwrap();
+        assert!(line.contains("Data holds Mod.esp and mod.esp"), "{line}");
+        assert!(case_twin_line("Data", "a.txt", "A.txt").is_none());
+    }
+}
+
 #[cfg(test)]
 mod empty_data_tests {
     use super::*;

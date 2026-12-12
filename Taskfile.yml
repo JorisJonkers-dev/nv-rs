@@ -58,6 +58,13 @@ tasks:
   catalogue:
     desc: Rewrite the coverage catalogue's reference lists and pins (.fork/catalogue/ref, sources.toml) from the pinned sources, write the evidence files tally reads, and run `tally check` (needs tally on PATH; docs/fork/CATALOGUE.md)
     cmds:
+      # The two tools are workspaces of their own, so no cargo call here makes the root's `target`. With mbx (the
+      # shared build cache) a plain `mkdir` would leave a real folder where mbx keeps its link: adopt it first, so
+      # the evidence is written through the link. Without mbx, or when `target` exists, this is a plain `mkdir`.
+      - |
+        if [ ! -e target ] && [ ! -L target ] && command -v mbx >/dev/null 2>&1; then
+          mkdir target && mbx adopt . >/dev/null
+        fi
       - mkdir -p target/catalogue
       - cargo run --locked --quiet --release --manifest-path scripts/ledger/Cargo.toml -- --tsv target/catalogue/ledger.tsv >/dev/null
       - git checkout -- docs/LEDGER.md
