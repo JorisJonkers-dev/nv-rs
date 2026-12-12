@@ -192,6 +192,7 @@ scripts/vorbis-record/
 crates/engine-core/src/lamp_distance.rs
 crates/engine-core/src/land_lights.rs
 crates/engine-core/src/loose_shaders.rs
+crates/engine-core/src/depth_resolve.rs
 crates/engine-core/src/reversed_depth.rs
 crates/engine-typed/src/draw/land_extra.rs
 crates/engine-core/src/typed/form_array.rs
@@ -228,6 +229,10 @@ crates/nvse/src/form_extra_data_tests.rs
 crates/nvse/src/lambda_tests.rs
 crates/nvse/src/handover.rs
 crates/nvse/src/handover_tests.rs
+# The plugin INI keys table and its reporting (#508).
+crates/nvse/src/plugin_ini.rs
+crates/nvse/src/plugin_ini_tests.rs
+crates/nvse/data/plugin_ini_keys.tsv
 crates/engine-platform/src/fork_read_ahead.rs
 crates/engine-fallout-forms/src/fork_archive_report.rs
 crates/engine-platform/src/fork_missing_assets.rs

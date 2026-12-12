@@ -219,6 +219,58 @@ fn a_form_that_goes_takes_its_data_along() {
     assert!(calls_made().is_empty(), "nothing left");
 }
 
+/// A form that goes on another thread (a stepped loading thread here): its data leave the maps
+/// there, but the plugin's `OnRemoval` and `DeleteThis` run only at the main thread's safe point
+/// (`handover::deliver`), in the order the forms went, once.
+#[test]
+fn a_form_gone_on_another_thread_is_told_on_the_main_thread() {
+    let mut e = engine();
+    let ta = text(&mut e, 0, "A");
+    let a = data(&mut e, 0, ta, 1);
+    let tb = text(&mut e, 1, "B");
+    let b = data(&mut e, 1, tb, 1);
+    let old = AREA + 0x1800;
+    e.mem.set_u32(old, VTABLE);
+    let to = text(&mut e, 2, "Old");
+    e.mem.set_u32(old + LEGACY_NAME, to);
+    add(&mut e, FORM, a, false);
+    add(&mut e, FORM, old, true);
+    add(&mut e, OTHER_FORM, b, false);
+
+    e.kernel.threads.current = 1;
+    assert!(!crate::handover::on_main_thread(&e));
+    remove_for_form(&mut e, OTHER_FORM, reason::TRASHED_REFERENCE);
+    remove_for_form(&mut e, FORM, reason::FORM_DELETION);
+    assert!(
+        calls_made().is_empty(),
+        "no plugin code off the main thread"
+    );
+    assert_eq!(
+        get_all(&mut e, FORM, 0, false),
+        0,
+        "gone from the maps at once"
+    );
+    assert_eq!(get_all(&mut e, FORM, 0, true), 0);
+    assert_eq!([count(&e, a), count(&e, b), count(&e, old)], [1, 1, 1]);
+    crate::handover::deliver(&mut e);
+    assert!(calls_made().is_empty(), "delivered on the main thread only");
+
+    e.kernel.threads.current = 0;
+    crate::handover::deliver(&mut e);
+    assert_eq!(
+        calls_made(),
+        [
+            ("OnRemoval", vec![b, OTHER_FORM, reason::TRASHED_REFERENCE]),
+            ("DeleteThis", vec![b]),
+            ("OnRemoval", vec![a, FORM, reason::FORM_DELETION]),
+            ("DeleteThis", vec![a]),
+            ("DeleteThis", vec![old]),
+        ]
+    );
+    crate::handover::deliver(&mut e);
+    assert!(calls_made().is_empty(), "once");
+}
+
 /// The legacy kind: its name is its field, `GetAll` writes plain pointers (none held), removal
 /// tells nothing (its `OnRemoval` is not virtual).
 #[test]

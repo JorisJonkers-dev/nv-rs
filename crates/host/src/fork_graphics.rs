@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 pub mod ao;
 pub mod display;
 pub mod light;
+pub mod lod_flicker_fix;
 pub mod post;
 pub mod shaders;
 pub mod shadows;
@@ -148,13 +149,6 @@ impl Levels {
     }
 }
 
-/// Whether the settings ask for `shaders.reversed_depth` (taken only with `shaders.loose`).
-fn reversed_depth_asked(r: &Resolved) -> bool {
-    r.module("shaders")
-        .expect("built in")
-        .toggle("reversed_depth")
-}
-
 /// The light balance's shares as `f32` bits (the original's), read by the sky's sun light once a
 /// frame ([`ambient_shares`]) and set at start and by the overlay ([`set_ambient_shares`]).
 static AMBIENT: [AtomicU32; 9] = [
@@ -264,6 +258,7 @@ pub fn profile_file(game_ini: &Path) -> Option<PathBuf> {
 /// choice and the lines to log.
 pub fn start(
     choice: &Choice,
+    data: &Path,
     env: impl Fn(&str) -> Option<String>,
 ) -> Result<(Choice, Vec<String>), String> {
     let profile = crate::fixes::is_play_run(&env)
@@ -296,7 +291,14 @@ pub fn start(
             .map(|n| format!("nv-rs: graphics settings: {n}")),
     );
     let started = choice.clone();
-    let (choice, levels) = apply(choice.clone(), &r);
+    let (choice, mut levels) = apply(choice.clone(), &r);
+    // nv-rs#1331: reversed depth only with the LOD Flicker Fix pack's shaders among the loose ones.
+    if levels.shaders.loose_shaders {
+        let missing = lod_flicker_fix::missing(&data.join("Shaders").join("Loose"));
+        let (shaders, line) = lod_flicker_fix::gate(levels.shaders, &missing);
+        levels.shaders = shaders;
+        lines.extend(line);
+    }
     // The overlay (F10) edits the same settings while the game runs and writes them to the file
     // read (or, in a play run without one, the profile's).
     let path = read.file.as_ref().map(|(p, _)| p.clone()).or(profile);
@@ -318,9 +320,11 @@ pub fn start(
     engine::loose_shaders::set(levels.shaders.loose_shaders);
     engine::reversed_depth::set(levels.shaders.reversed_depth);
     d3d9_wgpu::scene_light::reversed_depth::set(levels.shaders.reversed_depth);
-    if reversed_depth_asked(&r) && !levels.shaders.reversed_depth {
+    engine_core::depth_resolve::set(levels.shaders.depth_resolve);
+    let shaders = r.module("shaders").expect("built in");
+    if shaders.toggle("depth_resolve") && !levels.shaders.depth_resolve {
         lines.push(
-            "nv-rs: graphics: shaders.reversed_depth needs shaders.loose (LOD Flicker Fix's shaders); the depth range stays the game's"
+            "nv-rs: graphics: shaders.depth_resolve needs shaders.reversed_depth; Depth Resolve's changes stay off"
                 .to_string(),
         );
     }
@@ -543,8 +547,10 @@ mod tests {
             },
             display: display::Levels { vsync: None },
             shaders: shaders::Levels {
+                loose_asked: false,
                 loose_shaders: false,
                 reversed_depth: false,
+                depth_resolve: false,
             },
         }
     }

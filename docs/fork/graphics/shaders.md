@@ -25,10 +25,36 @@ greater, less-equal and greater-equal trade places), and the projection's depth 
 perspective and orthographic: the far plane at 0, the near plane at 1). The port's own steps that read the scene's depth
 (ambient occlusion, the sun shadows' screen pass) read it back in the game's range. Like the plugin it needs Shader
 Loader: the LOD Flicker Fix pack's loose shaders draw the sky and other far shapes at the reversed far plane, so the
-setting is taken only with `loose` on (one log line says so otherwise). Off by default and under every preset; applies
+setting turns `loose` on too (owner's decision, 2026-12-12). The game's own shaders under the reversed range draw a broken
+picture (nv-rs#1331: fog over most of an exterior, near objects washed out), so the start checks that every one of the
+pack's 242 shaders (LOD Flicker Fix - NVSE 1.2.1, Nexus mod 91705; `host::fork_graphics::lod_flicker_fix`) is in the data
+folder's `Shaders\Loose`, names compared without case: with any missing the setting (and `depth_resolve`) is left out
+and one log line names the missing ones. The whole pack there with reversed depth off is said too (it draws wrongly
+the other way round). Loose files only: a pack packed into an archive is not seen by this check. Off by default and under every preset; applies
 from the next start. In the graphics atlas it is the capability "Far-view behaviour" (`far-behave`).
 
 | Setting | Values | Original | Applies |
 | --- | --- | --- | --- |
 | `loose` | `false`, `true` | `false` | next start |
-| `reversed_depth` | `false`, `true`; taken only with `loose` | `false` | next start |
+| `reversed_depth` | `false`, `true`; turns `loose` on | `false` | next start |
+| `depth_resolve` | `false`, `true`; taken only with `reversed_depth` | `false` | next start |
+
+`depth_resolve` (nv-rs#520, `engine_core::depth_resolve`) is **partial**: one of Depth Resolve's changes is built, and
+the game's shaders do not get the scene's depth from it yet. It is the engine half of the NVSE plugin Depth Resolve (its DLL is read,
+not loaded; its shaders need Shader Loader and the reversed depth's LOD Flicker Fix pack, which `reversed_depth` turns on). The plugin makes the game's depth
+readable: the scene's depth is copied into an `INTZ` texture (the layer's RESZ copy, "Readable depth" in [GRAPHICS.md](../GRAPHICS.md)) and the passes
+that read depth take it from there. This first part makes the plugin's one change to the world draw that does not depend on
+that texture: the water pass's first-person block (`00870bd0`: the `jne` at `00870eb3` becomes `jmp 00870ee8`, so the block
+with `008746d0` and `00874b50` does not run and its stage flag stays clear). Read from the plugin's `NVSEPlugin_Load`, which
+writes that patch. Off by default and under every preset; taken only with `reversed_depth` (one log line says so otherwise);
+applies from the next start. In the graphics atlas it is the capability "Readable depth" (`depth-read`), `partial` in the catalogue (the
+module's `PARTIAL`) until the `INTZ` texture's seams below exist.
+
+Left out, each because the change needs the depth texture or a part of the plugin not yet read: the depth texture answer
+`00b54090` and its `INTZ` texture with a copy of the vtable of `BSD3DTexture` (the plugin's `GetDepthTexture`; the texture
+is not made yet), the depth-of-field depth pass `00875e40` (the plugin calls `00b6b790` in its place, not
+`BSRenderedTexture::StopOffscreen` `00b6b260`) and the depth-of-field parameters (vtable `010bc410`, the constant
+`(-1e8, near, far - near, near * far)` of the world camera), which both read the depth texture, and the accumulator's order
+(`00b65ae0` and `00b65c60`, the plugin's replacement finish `10004b60` with its post-depth effect list and the removal of the
+final alpha render at `00b65c43` and `00b65c4c`), which the plugin's own lists feed. The accumulator's `je` at `00b64057` is
+not one of the plugin's patches and is not made.

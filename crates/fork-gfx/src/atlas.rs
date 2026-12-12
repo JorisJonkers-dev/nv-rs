@@ -56,7 +56,8 @@ mod tests {
     }
 
     /// The coverage catalogue's graphics items (`.fork/catalogue/gfx/features.toml`) are made from the
-    /// atlas: every capability a setting declares is an item `implemented`, titled as in the
+    /// atlas: every capability a setting declares is an item `implemented` (`partial` when a module lists it
+    /// in its `PARTIAL`), titled as in the
     /// catalogue's reference list, in that list's order; nothing else is an item (the rest stay
     /// `missing`, the group's default). `NV_BLESS=1 cargo test -p fork-gfx the_catalogue_s_graphics`
     /// writes the items.
@@ -70,6 +71,14 @@ mod tests {
             .iter()
             .flat_map(|(_, ids)| ids.iter().map(|id| id.replace('-', "_")))
             .collect();
+        let partial: BTreeSet<String> = crate::builtin::partial()
+            .iter()
+            .map(|id| id.replace('-', "_"))
+            .collect();
+        assert!(
+            partial.is_subset(&declared),
+            "a partial capability is declared"
+        );
         let mut items = String::new();
         let mut listed = BTreeSet::new();
         for line in reference.lines().skip(1) {
@@ -79,8 +88,13 @@ mod tests {
             };
             if declared.contains(id) {
                 listed.insert(id.to_string());
+                let status = if partial.contains(id) {
+                    "partial"
+                } else {
+                    "implemented"
+                };
                 items.push_str(&format!(
-                    "\n[[item]]\nid = \"{id}\"\ntitle = \"{title}\"\nstatus = \"implemented\"\n"
+                    "\n[[item]]\nid = \"{id}\"\ntitle = \"{title}\"\nstatus = \"{status}\"\n"
                 ));
             }
         }

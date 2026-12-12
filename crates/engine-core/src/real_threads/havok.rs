@@ -149,6 +149,9 @@ pub fn join_havok(e: &mut Engine) -> bool {
         }
         s.go = true;
     }
+    // The job may ask for a shared extension slot this engine holds (an extender's site on its
+    // path): give them back while waiting (nv-rs#1339).
+    crate::extend::release_for_join(&e.extend);
     h.start.notify_all();
     let mut s = guard(&h.state);
     while !s.finished {
@@ -235,6 +238,9 @@ fn run_havok_helper(engine: SendEngine, h: &'static HavokHelper) {
         } else {
             Vec::new()
         };
+        // What the job took of the shared extension slots goes back before the poster goes on,
+        // or its next use of one waits for this idle thread for ever (nv-rs#1339).
+        release_job_slots();
         {
             let mut s = guard(&h.state);
             if clock.is_some() {

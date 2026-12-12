@@ -76,36 +76,41 @@ everything above 1 is cut off. `neutral` is Khronos' PBR Neutral tone mapper (it
 from 0.76, desaturation 0.15; colours below the knee only lose the black offset of up to 0.04); `aces` is Krzysztof
 Narkowicz' fit of the ACES film curve, `x (2.51 x + 0.03) / (x (2.43 x + 0.59) + 0.14)` clamped to 0..1, applied to the
 step's colour as it is (no exposure factor of the port's); `reinhard` is `x / (1 + x)` per channel. The curves were made
-for linear light; the step's colour is the game's own, display-encoded values scaled by its exposure, and is used as it
-is (no evidence what the game's step works in). They therefore change the whole picture, not the highlights only:
-`reinhard` maps 1 to 0.5, so it is darker. With the game's HDR off (the byte at `011f941e`, `bDoHighDynamicRange`) the
-setting has no effect. Tests: the curves' maths (black stays black, each rises toward white, PBR Neutral keeps the darks
-and compresses peaks under 1), the pass with each curve on the GPU against the Rust maths within 1.5 8-bit steps, the
-presets (`game` in every one) and the host's reading. Owed: the picture in the game; cost: one full-screen pass in place
-of the game's while a curve is chosen, not measured with `nv-rs-scene bench` (the pull request says why).
+for linear light, and the step's colour holds the game's display-encoded values scaled by its exposure, so a curve works
+on linear light: the colour goes through the sRGB curve (IEC 61966-2-1, continued past 1) to linear light, through the
+curve, and back. They still change the whole picture, not the highlights only: `neutral` takes its black offset of up to
+0.04 from every tone, `aces` lifts the middle tones, `reinhard` maps every tone below. With the game's HDR off (the byte at
+`011f941e`, `bDoHighDynamicRange`) the setting has no effect. Tests: the curves' maths (black stays black, each rises
+toward white, PBR Neutral keeps the darks and compresses peaks under 1), the conversion to linear light and back
+(`a_curve_works_on_linear_light_and_gives_display_values`), the pass with each curve on the GPU against the Rust maths
+within 1.5 8-bit steps, the presets (`game` in every one) and the host's reading. Owed: the picture in the game; cost: one
+full-screen pass in place of the game's while a curve is chosen, not measured with `nv-rs-scene bench` (the pull request
+says why).
 
-No preset chooses a curve, `modern` neither (decided 2026-12-12 from these numbers; the rule was: a curve only if the
-light the game clips keeps detail and mid-grey moves by less than a step an eye sees, about one unit of CIE lightness
-L\*). The pass drawn on the GPU (Metal) into an 8-bit target, a grey ramp from 0 to 4 times white, no bloom, plain grade:
+No preset chooses a curve, `modern` neither (decided 2026-12-12; measured again with the curves on linear light the same
+day; the rule: a curve only if the light the game clips keeps detail and mid-grey moves by less than a step an eye sees,
+about one unit of CIE lightness L\*). The pass drawn on the GPU (Metal) into an 8-bit target, a grey ramp from 0 to 4
+times white, no bloom, plain grade:
 
 | Curve | 0.18 comes out as (8-bit) | 0.5 comes out as | Change of L\* at 0.5 | Different codes for 1 to 4 | Codes at 1, 2, 4 |
 | --- | --- | --- | --- | --- | --- |
 | `game` | 46 | 128 | 0 | 1 | 255, 255, 255 |
-| `neutral` | 36 | 117 | -4.35 | 30 | 222, 245, 251 |
-| `aces` | 68 | 157 | +11.15 | 44 | 205, 233, 248 |
-| `reinhard` | 39 | 85 | -17.44 | 77 | 128, 170, 204 |
+| `neutral` | 15 | 116 | -4.74 | 16 | 240, 254, 255 |
+| `aces` | 35 | 154 | +10.02 | 24 | 232, 253, 255 |
+| `reinhard` | 45 | 117 | -4.35 | 64 | 188, 235, 251 |
 
-Every curve keeps the detail above white, and every curve moves mid-grey by more than four visible steps: `neutral`
-takes its black offset of 0.04 (10 of 255) from every tone, because the step's values are display values, not the linear
-light the curve was made for. The five pictures in `docs/fork/images/` (the game's finished 8-bit frames, 1024 wide) through
-the same pass say the same: as they are, `neutral` changes the pixels the game does not clip by 2.6 to 4.4 L\* on average
-(`aces` 1.4 to 9.9, `reinhard` 0.6 to 14.8) and has nothing to win, since under 1% of a frame is at white; at twice the
-brightness, where the game's pass puts 39% to 48% of the three daylight frames at white, `neutral` keeps 9 to 15 times as
-many different colours there (9065 against 1016, 19219 against 1276, 10879 against 758) and still moves the rest by 4.3 to
-4.7 L\* on average. The test `every_curve_keeps_the_highlights_and_moves_mid_grey_visibly` holds the ramp's result and
-fails when a curve stops moving mid-grey visibly; the pictures' numbers come from the ignored test
-`pictures_through_each_curve` (raw 8-bit RGB files in `NV_TONE_PICTURES`). A curve that could be a preset's would have to
-leave the tones under its knee where they are (no offset), which none of the three does.
+Every curve keeps some detail above white, and every curve moves mid-grey by more than four visible steps, on linear
+light as on the display values (there `neutral` was -4.35, `aces` +11.15, `reinhard` -17.44): the curves themselves move
+it (PBR Neutral's black offset, the ACES fit's lift, Reinhard's division), not the space they work in. On linear light
+`neutral` also darkens the shadows more (0.18 to 15 of 255) and reaches white sooner. The five pictures in
+`docs/fork/images/` (the game's finished 8-bit frames, 1024 wide) through the same pass: as they are, the pixels the game
+does not clip move by 3.2 to 8.3 L\* on average under `neutral`, 3.3 to 6.5 under `aces` and 0.02 to 4.5 under `reinhard`
+(up to 23.8 for a pixel); at twice the brightness, where the game's pass puts 39% to 48% of the three daylight frames at
+white, `neutral` keeps 6 to 12 times as many different colours there (6273 against 1022, 14951 against 1260, 8053 against
+741) and moves the rest by 4.8 to 7.0 L\* on average. The test `every_curve_keeps_the_highlights_and_moves_mid_grey_visibly`
+holds the ramp's result and fails when a curve stops moving mid-grey visibly; the pictures' numbers come from the ignored
+test `pictures_through_each_curve` (raw 8-bit RGB files in `NV_TONE_PICTURES`). A curve that could be a preset's would
+have to leave the tones under its knee where they are (no offset, no lift), which none of the three does.
 
 `bloom` (nv-rs#635, atlas `bloom`) goes into the same pass at the HDR seam: the game adds its bloom as
 `max(bloom * 0.5 / m, 0)` (see "Pass slots"); the port multiplies that term by the setting, before the tone curve and the

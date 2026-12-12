@@ -17,9 +17,9 @@
 //! masks them), denormals-are-zero and flush-to-zero. Also built: `rcpps`/`rsqrtps` (the
 //! correctly rounded value, inside the processor's error bound), `maskmovdqu`, `fxsave`/`fxrstor`
 //! ([`Cpu::fxsave`]) and SSE3 (`haddps`/`haddpd`, `hsubps`/`hsubpd`, `addsubps`/`addsubpd`,
-//! `movsldup`/`movshdup`/`movddup`, `lddqu`; `fisttp` is the x87's). Not built (they stop the
-//! call): the MMX register forms (no `0x66` prefix on an integer opcode; `cpuid` says there is no
-//! MMX), `clflush`, `monitor`/`mwait` and SSSE3 and later.
+//! `movsldup`/`movshdup`/`movddup`, `lddqu`; `fisttp` is the x87's) and the MMX register forms
+//! ([`mmx`]: no `0x66` prefix on an integer opcode). Not built (they stop the call): `clflush`,
+//! `monitor`/`mwait` and SSSE3 and later.
 
 use super::*;
 
@@ -27,7 +27,7 @@ use super::*;
 pub const MXCSR_DEFAULT: u32 = 0x1f80;
 
 /// The SSE state of one thread.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sse {
     pub xmm: [u128; 8],
     pub mxcsr: u32,
@@ -327,7 +327,7 @@ impl Cpu {
             _ => P::N,
         };
         if !has(op2, p) {
-            return None;
+            return self.step_mmx(e, op2, p, start);
         }
         Some(self.sse(e, op2, p, start))
     }
@@ -987,6 +987,13 @@ fn int_op(op2: u32, d: u128, s: u128) -> Option<u128> {
     };
     Some(r)
 }
+
+#[path = "x86_mmx.rs"]
+mod mmx;
+
+#[cfg(test)]
+#[path = "x86_mmx_tests.rs"]
+mod mmx_tests;
 
 #[cfg(test)]
 #[path = "x86_sse_tests.rs"]
