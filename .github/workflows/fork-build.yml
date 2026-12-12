@@ -156,6 +156,9 @@ jobs:
       MBX: ${{ ((matrix.os == 'ubuntu-latest' && matrix.cache == 'integration') || (matrix.os == 'windows-latest' && matrix.cache == 'group-medium crates')) && '1' || '' }}
       MBX_CACHE_EXPORT_GROUP: ${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}
       MBX_GC_AUTO: '0'
+      # Linked test binaries stay out of the store: each links the whole engine (150 to 370 MB), and with them a typed job's
+      # bundle was 3.3 to 13 GB (the cold run of nv-rs#1268); relinking a binary costs seconds.
+      MBX_CACHE_LINKS: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
