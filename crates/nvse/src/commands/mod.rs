@@ -34,6 +34,9 @@ pub mod scripting_more;
 pub mod string;
 pub mod ui;
 pub mod weapons;
+// Fork-owned tests (docs/fork/divergence.d/xnvse-command-tests.md).
+#[cfg(test)]
+mod fork_tests;
 
 use crate::args::{extract_args_ex, Arg};
 use crate::table::Command;
