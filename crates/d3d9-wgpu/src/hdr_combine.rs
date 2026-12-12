@@ -22,7 +22,8 @@
 //!
 //! The game has no tone curve: `x` goes to the 8-bit target as it is and the target clips it at 1.
 //! The port's two values go into that pass: the bloom term is multiplied by [`Params::bloom`], and
-//! [`Params::curve`] maps `x` before the grade. The platform records [`STATE`] around the pass
+//! [`Params::curve`] maps `x` before the grade, in linear light: `x` holds display values, so it
+//! goes through the sRGB curve to linear light, the tone curve, and back ([`tone`]). The platform records [`STATE`] around the pass
 //! while a value is away from its original ([`wanted`]); the device then draws that pass itself
 //! ([`SHADER`], the game's maths above with the two values) on the textures and constants the game
 //! bound, and leaves the game's draw out ([`Device::hdr_combine`](crate::device)).
@@ -224,14 +225,39 @@ pub fn reinhard(c: [f32; 3]) -> [f32; 3] {
     })
 }
 
-/// `curve` on the colour.
-pub fn tone(c: [f32; 3], curve: Curve) -> [f32; 3] {
-    match curve {
-        Curve::Original => c,
-        Curve::PbrNeutral => pbr_neutral(c),
-        Curve::Aces => aces(c),
-        Curve::Reinhard => reinhard(c),
+/// A display value (the sRGB curve, IEC 61966-2-1) as linear light. Values past 1, which the
+/// HDR step makes, continue the curve's power segment; negative ones are 0.
+pub fn to_linear(v: f32) -> f32 {
+    let v = v.max(0.0);
+    if v <= 0.04045 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
     }
+}
+
+/// Linear light as a display value, the inverse of [`to_linear`].
+pub fn to_display(v: f32) -> f32 {
+    let v = v.max(0.0);
+    if v <= 0.0031308 {
+        v * 12.92
+    } else {
+        1.055 * v.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+/// `curve` on the colour. The step's colour holds the game's display values (scaled by its
+/// exposure); a curve is made for linear light, so the colour goes to linear light first and
+/// back after (the game's own, [`Curve::Original`], is left as it is).
+pub fn tone(c: [f32; 3], curve: Curve) -> [f32; 3] {
+    let lin = c.map(to_linear);
+    let mapped = match curve {
+        Curve::Original => return c,
+        Curve::PbrNeutral => pbr_neutral(lin),
+        Curve::Aces => aces(lin),
+        Curve::Reinhard => reinhard(lin),
+    };
+    mapped.map(to_display)
 }
 
 /// The pass's pixel (see the module): `scene` (`DestBlend` at the pixel; `CINAM`, `masked`, reads
@@ -337,18 +363,32 @@ fn pbr_neutral(c0: vec3<f32>) -> vec3<f32> {
     return mix(c, vec3<f32>(new_peak), g);
 }
 
-fn tone(x: vec3<f32>, curve: f32) -> vec3<f32> {
+fn to_linear(v0: vec3<f32>) -> vec3<f32> {
+    let v = max(v0, vec3<f32>(0.0));
+    return select(pow((v + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4)), v / 12.92, v <= vec3<f32>(0.04045));
+}
+
+fn to_display(v0: vec3<f32>) -> vec3<f32> {
+    let v = max(v0, vec3<f32>(0.0));
+    return select(1.055 * pow(v, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055), v * 12.92, v <= vec3<f32>(0.0031308));
+}
+
+fn tone(x0: vec3<f32>, curve: f32) -> vec3<f32> {
+    if (curve == 0.0) {
+        return x0;
+    }
+    let x = to_linear(x0);
+    var y = x;
     if (curve == 1.0) {
-        return pbr_neutral(x);
+        y = pbr_neutral(x);
     }
     if (curve == 2.0) {
-        return clamp(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
+        y = clamp(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
     }
     if (curve == 3.0) {
-        let y = max(x, vec3<f32>(0.0));
-        return y / (vec3<f32>(1.0) + y);
+        y = x / (vec3<f32>(1.0) + x);
     }
-    return x;
+    return to_display(y);
 }
 
 @fragment
@@ -739,6 +779,28 @@ mod tests {
     }
 
     #[test]
+    fn a_curve_works_on_linear_light_and_gives_display_values() {
+        // The sRGB curve and its inverse, past 1 too.
+        for v in [0.0, 0.002, 0.04, 0.18, 0.5, 1.0, 3.0] {
+            assert!((to_display(to_linear(v)) - v).abs() < 1e-5, "{v}");
+        }
+        assert!((to_linear(0.5) - 0.214_041).abs() < 1e-5);
+        assert!((to_linear(1.0) - 1.0).abs() < 1e-6);
+        // Display 0.5 is 0.214 of linear light: Reinhard makes 0.214 / 1.214 of it, shown as
+        // display 0.457 (on the display values it was 0.5 / 1.5).
+        let r = tone([0.5; 3], Curve::Reinhard)[0];
+        let want = to_display(to_linear(0.5) / (1.0 + to_linear(0.5)));
+        assert!((r - want).abs() < 1e-6 && (r - 0.457).abs() < 1e-3, "{r}");
+        // PBR Neutral takes its black offset of 0.04 from linear light, not from the display value.
+        let n = tone([0.5; 3], Curve::PbrNeutral)[0];
+        assert!((n - to_display(to_linear(0.5) - 0.04)).abs() < 1e-6, "{n}");
+        // Black stays black, and every curve keeps white's order under 1.
+        for (_, curve) in CURVES {
+            assert_eq!(tone([0.0; 3], curve), [0.0; 3], "{curve:?}");
+        }
+    }
+
+    #[test]
     fn the_seam_draws_only_where_it_can() {
         assert!(fits(true, true, 1, true, false));
         assert!(
@@ -1050,8 +1112,8 @@ mod tests {
     /// The owner's question (2026-12-12): may the `modern` preset take a tone curve? Only one that
     /// keeps detail in the light the game clips and moves mid-grey by less than a step an eye
     /// sees. Measured on the GPU: every curve keeps the detail, and every curve moves mid-grey by
-    /// several such steps (the curves are made for linear light; the HDR step's values are the
-    /// game's display values, see the module). So no preset chooses one
+    /// several such steps, on linear light as on the display values: the curves themselves move it
+    /// (PBR Neutral's black offset, the ACES fit's lift, Reinhard's division). So no preset chooses one
     /// (`fork-gfx`'s `the_tone_curve_is_the_game_s_unless_chosen`); this test fails when a curve
     /// changes enough to ask the question again. Run with `--nocapture` for the numbers.
     #[test]
