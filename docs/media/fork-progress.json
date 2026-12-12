@@ -72,8 +72,8 @@
     "extenders.xnvse.built": 654,
     "extenders.xnvse.reference": 654,
     "extenders.xnvse.tested": 501,
-    "features.declared": 7,
-    "features.done": 7,
+    "features.declared": 13,
+    "features.done": 13,
     "features.reference": 92,
     "native.families": 47,
     "native.stage2_families": 3,
@@ -1282,9 +1282,27 @@
         ]
       },
       {
+        "id": "color-grade",
+        "settings": [
+          "post.saturation"
+        ]
+      },
+      {
         "id": "ao",
         "settings": [
           "ao.enabled"
+        ]
+      },
+      {
+        "id": "sharpen",
+        "settings": [
+          "post.sharpen"
+        ]
+      },
+      {
+        "id": "cinematic",
+        "settings": [
+          "post.grain"
         ]
       },
       {
@@ -1312,9 +1330,27 @@
         ]
       },
       {
+        "id": "far-behave",
+        "settings": [
+          "textures.precise_depth"
+        ]
+      },
+      {
         "id": "aniso",
         "settings": [
           "textures.anisotropy"
+        ]
+      },
+      {
+        "id": "present-mode",
+        "settings": [
+          "display.vsync"
+        ]
+      },
+      {
+        "id": "frame-pacing",
+        "settings": [
+          "display.frame_limit"
         ]
       }
     ],
@@ -1327,16 +1363,13 @@
       "preset-import",
       "location-presets",
       "hdr-tonemap",
-      "color-grade",
       "adaptation",
       "bloom",
       "ssil",
       "dof",
       "aa",
-      "sharpen",
       "godrays",
       "lens",
-      "cinematic",
       "motion-blur",
       "screen-fx",
       "upscale",
@@ -1361,7 +1394,6 @@
       "fog",
       "imagespace",
       "object-swap",
-      "far-behave",
       "hires-ui",
       "rt-accel",
       "rt-shadows",
@@ -1382,8 +1414,6 @@
       "xess",
       "neural-render",
       "render-scale",
-      "present-mode",
-      "frame-pacing",
       "latency",
       "window-mode",
       "photo-mode",
