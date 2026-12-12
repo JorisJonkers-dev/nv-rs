@@ -24,7 +24,9 @@
 
 use crate::fixes::Fix;
 use engine::prelude::*;
-use engine::units::fallout_interface::itemmodmenu::{item_mod_menu_do_click, stewie_after_mod_refresh};
+use engine::units::fallout_interface::itemmodmenu::{
+    item_mod_menu_do_click, stewie_after_mod_refresh,
+};
 
 /// `ItemModMenu::DoClick` (Xbox PDB).
 pub const DO_CLICK: u32 = 0x0078_38a0;
