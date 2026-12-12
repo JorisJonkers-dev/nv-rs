@@ -600,6 +600,24 @@ pub const HUNG: i32 = -99;
 pub const GUARD_STOPPED: i32 = -98;
 /// A sweep's observer asked it to stop between places and the tool ended the engine.
 pub const CANCELLED: i32 = -97;
+/// The wall-clock limit of one start ran out and the tool stopped the engine ([`StartEnd::TimedOut`]).
+pub const TIMED_OUT: i32 = -96;
+
+/// The default wall-clock limit of one `run` start (seconds): a start that is still going after it is stopped. The
+/// place timeout (`NV_SCENE_TIMEOUT_S`) is checked inside the engine's frame, so an engine that stops making frames
+/// (a deadlock, nv-rs#1339) never reaches it; this limit is the tool's own clock. Generous: a slow cold start of five
+/// places takes about ten minutes.
+pub const WALL_LIMIT_S: u64 = 1800;
+/// The environment variable that changes [`WALL_LIMIT_S`] (`--wall-limit` wins; 0 turns the limit off).
+pub const WALL_LIMIT_ENV: &str = "NV_RS_SCENE_WALL_LIMIT_S";
+
+/// The wall-clock limit of a `run` start: `NV_RS_SCENE_WALL_LIMIT_S` when it is a number, else [`WALL_LIMIT_S`].
+pub fn wall_limit_from_env() -> u64 {
+    std::env::var(WALL_LIMIT_ENV)
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(WALL_LIMIT_S)
+}
 
 /// How an engine start ended.
 #[derive(Clone, Debug, PartialEq)]
@@ -610,6 +628,12 @@ pub enum StartEnd {
     /// The memory guard stopped the start (the card's use neared its cap, the session was in trouble, or the engine
     /// refused an allocation past its budget): the reason. The bench runs are halted until `guard clear-halt`.
     Stopped(String),
+    /// The start ran past its wall-clock limit (seconds) and the tool stopped it, after writing the engine's thread
+    /// stacks to the file named when a stack tool was found.
+    TimedOut {
+        limit_s: u64,
+        stacks: Option<PathBuf>,
+    },
 }
 
 struct Opts<'a> {
@@ -620,6 +644,8 @@ struct Opts<'a> {
     resolution: &'a str,
     env: Vec<(String, String)>,
     stall_s: u64,
+    /// The wall-clock limit of the start in seconds (0: none).
+    wall_s: u64,
     progress: Option<&'a Path>,
     /// Called with each place's name as the engine finishes it; `true` ends the start (between places).
     on_place: Option<&'a (dyn Fn(&str) -> bool + Sync)>,
@@ -829,6 +855,119 @@ impl MemSeen {
     }
 }
 
+/// The processes of a start: the scope's (when it runs in one), else the child and the processes below it.
+fn start_pids(mem: &MemSeen, child: &std::process::Child) -> Vec<u32> {
+    if let Some(procs) = mem
+        .dir
+        .as_ref()
+        .and_then(|d| std::fs::read_to_string(d.join("cgroup.procs")).ok())
+    {
+        let pids: Vec<u32> = procs
+            .lines()
+            .filter_map(|l| l.trim().parse().ok())
+            .collect();
+        if !pids.is_empty() {
+            return pids;
+        }
+    }
+    let mut pids = vec![child.id()];
+    let mut at = 0;
+    // `pgrep -P` names the children of one process; a wrapper (`--wrap`, a shell) puts the engine a level or two down.
+    while at < pids.len() && pids.len() < 64 {
+        let parent = pids[at];
+        at += 1;
+        let Ok(out) = std::process::Command::new("pgrep")
+            .arg("-P")
+            .arg(parent.to_string())
+            .output()
+        else {
+            break;
+        };
+        pids.extend(
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .filter_map(|l| l.trim().parse::<u32>().ok()),
+        );
+    }
+    pids
+}
+
+/// The stack tools tried for one process, first found first: what each writes is the threads' stacks.
+fn stack_commands(pid: u32) -> Vec<Vec<String>> {
+    let pid = pid.to_string();
+    let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    if cfg!(target_os = "macos") {
+        vec![words(&["sample", &pid, "1", "-file", "/dev/stdout"])]
+    } else if cfg!(target_os = "linux") {
+        vec![
+            words(&["eu-stack", "-p", &pid]),
+            words(&["gdb", "-p", &pid, "-batch", "-ex", "thread apply all bt"]),
+        ]
+    } else {
+        Vec::new()
+    }
+}
+
+/// Runs `cmd` with its output to `out`, stopped after `limit`; true when it ended well.
+fn bounded(cmd: &[String], out: &std::fs::File, limit: std::time::Duration) -> bool {
+    let (Ok(stdout), Ok(stderr)) = (out.try_clone(), out.try_clone()) else {
+        return false;
+    };
+    let Ok(mut c) = std::process::Command::new(&cmd[0])
+        .args(&cmd[1..])
+        .stdin(std::process::Stdio::null())
+        .stdout(stdout)
+        .stderr(stderr)
+        .spawn()
+    else {
+        return false;
+    };
+    let t = std::time::Instant::now();
+    loop {
+        match c.try_wait() {
+            Ok(Some(st)) => return st.success(),
+            Ok(None) if t.elapsed() < limit => {
+                std::thread::sleep(std::time::Duration::from_millis(50))
+            }
+            _ => {
+                let _ = c.kill();
+                let _ = c.wait();
+                return false;
+            }
+        }
+    }
+}
+
+/// Writes the thread stacks of a start's processes to `path` with the platform's stack tool (`sample` on macOS,
+/// `eu-stack` or `gdb` on Linux), each tool stopped after 30 s. The file when one process's stacks were written.
+fn record_stacks(pids: &[u32], path: &Path) -> Option<PathBuf> {
+    use std::io::Write;
+    let mut file = std::fs::File::create(path).ok()?;
+    let mut any = false;
+    for &pid in pids {
+        for cmd in stack_commands(pid) {
+            let _ = writeln!(file, "=== {} (process {pid})", cmd.join(" "));
+            if bounded(&cmd, &file, std::time::Duration::from_secs(30)) {
+                any = true;
+                break;
+            }
+        }
+    }
+    any.then(|| path.to_path_buf())
+}
+
+/// Kills processes by id (`kill -KILL`); nothing on a platform without `kill`.
+fn kill_pids(pids: &[u32]) {
+    if pids.is_empty() || !cfg!(unix) {
+        return;
+    }
+    let _ = std::process::Command::new("kill")
+        .arg("-KILL")
+        .args(pids.iter().map(u32::to_string))
+        .stderr(std::process::Stdio::null())
+        .status();
+}
+
 /// Kills an engine start: its whole scope when it runs in one (so the game process goes too), then the child.
 fn kill_start(mem: &MemSeen, child: &mut std::process::Child) {
     if let Some(scope) = mem.dir.as_ref().and_then(|d| d.file_name()) {
@@ -947,12 +1086,35 @@ fn start_one(
     let mut last_moved = std::time::Instant::now();
     let mut last_len = 0u64;
     let mut frames = FrameWatch::default();
+    let launched_at = std::time::Instant::now();
     let status = loop {
         if let Some(st) = child.try_wait().map_err(|e| e.to_string())? {
             break st;
         }
         if let Some(prefix) = &scope_prefix {
             mem.poll(prefix);
+        }
+        // The tool's own clock: an engine that stops making frames never reaches the place timeout it checks itself.
+        if o.wall_s > 0 && launched_at.elapsed().as_secs() >= o.wall_s {
+            let pids = start_pids(&mem, &child);
+            let stacks = record_stacks(&pids, &dir.join("stacks.txt"));
+            // A wrapper's processes below the child (no scope to end them with) go first, the engine among them.
+            let below: Vec<u32> = pids.iter().copied().filter(|&p| p != child.id()).collect();
+            kill_pids(&below);
+            kill_start(&mem, &mut child);
+            say(&format!(
+                "{name}: the time limit of {} s ran out; {}; the engine was stopped",
+                o.wall_s,
+                stacks
+                    .as_ref()
+                    .map_or("no stack tool found for its thread stacks".into(), |p| {
+                        format!("thread stacks in {}", p.display())
+                    })
+            ));
+            return Ok(StartEnd::TimedOut {
+                limit_s: o.wall_s,
+                stacks,
+            });
         }
         if let Some(w) = watch.as_mut() {
             if let Some(why) = w.step(&dir.join("run.log"), &[child.id()]) {
@@ -1059,6 +1221,9 @@ pub struct RunRequest {
     pub jobs: usize,
     /// Small pictures and a short settle: a look at what a change did, not a picture to judge.
     pub quick: bool,
+    /// Seconds one start may take on the wall clock before the tool stops it (0: no limit). Default
+    /// [`wall_limit_from_env`].
+    pub wall_limit_s: u64,
 }
 
 impl RunRequest {
@@ -1070,6 +1235,7 @@ impl RunRequest {
             resolution: "1280x720".into(),
             jobs: 3,
             quick: false,
+            wall_limit_s: wall_limit_from_env(),
         }
     }
 }
@@ -1099,6 +1265,14 @@ pub struct RunResult {
 }
 
 impl RunResult {
+    /// The wall-clock limit that stopped a start, when one did.
+    pub fn timed_out(&self) -> Option<u64> {
+        self.variants.iter().find_map(|v| match &v.end {
+            Ok(StartEnd::TimedOut { limit_s, .. }) => Some(*limit_s),
+            _ => None,
+        })
+    }
+
     /// What the command-line tool prints at the end.
     pub fn summary(&self) -> String {
         let mut s = String::new();
@@ -1122,6 +1296,16 @@ impl RunResult {
                 Ok(StartEnd::Stopped(why)) => {
                     s.push_str(&format!("{}: stopped by the memory guard: {why}\n", v.name))
                 }
+                Ok(StartEnd::TimedOut { limit_s, stacks }) => s.push_str(&format!(
+                    "{}: stopped at the time limit of {limit_s} s; {} (see {})\n",
+                    v.name,
+                    stacks
+                        .as_ref()
+                        .map_or("no thread stacks (no stack tool found)".into(), |p| {
+                            format!("thread stacks in {}", p.display())
+                        }),
+                    v.log.display()
+                )),
                 Err(e) => s.push_str(&format!("{}: {e}\n", v.name)),
             }
         }
@@ -1159,6 +1343,7 @@ pub fn run(req: &RunRequest, launcher: &dyn Launcher, say: Say) -> Result<RunRes
         resolution,
         env: Vec::new(),
         stall_s: 0,
+        wall_s: req.wall_limit_s,
         progress: None,
         on_place: None,
         pictures: true,
@@ -1453,6 +1638,7 @@ fn soak_observed(
         resolution: "1280x720",
         env,
         stall_s: req.stall_s,
+        wall_s: 0,
         progress: req.progress.as_deref(),
         on_place,
         pictures: false,
@@ -1468,6 +1654,7 @@ fn soak_observed(
         StartEnd::Exit(c) => (c, false, None),
         StartEnd::Hung => (HUNG, true, None),
         StartEnd::Stopped(why) => (GUARD_STOPPED, false, Some(why)),
+        StartEnd::TimedOut { .. } => (TIMED_OUT, true, None),
     };
     let secs = t.elapsed().as_secs_f64();
     let dir = req.start.out.join("soak");
@@ -1635,6 +1822,7 @@ pub fn route_bake(
         resolution: "1280x720",
         env,
         stall_s: 0,
+        wall_s: 0,
         progress: None,
         on_place: None,
         pictures: false,
@@ -1649,6 +1837,7 @@ pub fn route_bake(
         StartEnd::Exit(c) => c,
         StartEnd::Hung => HUNG,
         StartEnd::Stopped(_) => GUARD_STOPPED,
+        StartEnd::TimedOut { .. } => TIMED_OUT,
     };
     let rows = match std::fs::read_to_string(&routes) {
         Ok(t) => crate::routes::read_routes_json(&t)?,
@@ -2877,6 +3066,62 @@ done"#;
         assert_eq!(r.failed.len(), 1);
         assert_eq!(r.failed[0].0, "stuck");
         assert!(r.failed[0].1.starts_with("hung"), "{}", r.failed[0].1);
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+
+    /// nv-rs#1339: an engine that stops making frames never reaches the place timeout it checks itself. The tool's own
+    /// clock stops it: the start ends as timed out, its processes (the shell and the one it waits for) are gone, and the
+    /// thread stacks are written when the platform has a stack tool.
+    #[cfg(unix)]
+    #[test]
+    fn a_run_whose_engine_hangs_is_stopped_at_the_wall_clock_limit() {
+        let (t, start) = setup("wall", &["a"]);
+        let pid_file = t.join("engine.pid");
+        let engine: &'static str = Box::leak(
+            format!(
+                "echo $$ > '{}'\nsleep 600 &\necho $! >> '{}'\nwait\n",
+                pid_file.display(),
+                pid_file.display()
+            )
+            .into_boxed_str(),
+        );
+        let mut req = RunRequest::new(start);
+        req.wall_limit_s = 1;
+        let t0 = std::time::Instant::now();
+        let r = run(&req, &Script(engine), &|_| {}).unwrap();
+        assert!(
+            t0.elapsed().as_secs() < 120,
+            "the hung start was not stopped in time"
+        );
+        assert!(!r.ok);
+        assert_eq!(r.timed_out(), Some(1));
+        let Ok(StartEnd::TimedOut { limit_s, stacks }) = &r.variants[0].end else {
+            panic!("{:?}", r.variants[0].end)
+        };
+        assert_eq!(*limit_s, 1);
+        if let Some(p) = stacks {
+            assert!(
+                std::fs::metadata(p).unwrap().len() > 0,
+                "an empty stacks file"
+            );
+        }
+        assert!(
+            r.summary().contains("stopped at the time limit of 1 s"),
+            "{}",
+            r.summary()
+        );
+        for pid in std::fs::read_to_string(&pid_file)
+            .unwrap()
+            .split_whitespace()
+        {
+            let alive = std::process::Command::new("kill")
+                .args(["-0", pid])
+                .stderr(std::process::Stdio::null())
+                .status()
+                .unwrap()
+                .success();
+            assert!(!alive, "process {pid} of the hung start still runs");
+        }
         std::fs::remove_dir_all(&t).unwrap();
     }
 

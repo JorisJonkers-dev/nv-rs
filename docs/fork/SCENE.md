@@ -535,8 +535,15 @@ a last line "sweep: the sweep ended without its summary (killed by signal N)" in
 
 ```
 nv-rs-scene run --viewer BIN --game INSTALL_DIR --places places.toml --out DIR \
-  [--userdata TEMPLATE_DIR] [--variant NAME[=OVERLAY_DIR]]... [--settle N] [--timeout S] [--jobs 3] [--wrap WORD]...
+  [--userdata TEMPLATE_DIR] [--variant NAME[=OVERLAY_DIR]]... [--settle N] [--timeout S] [--wall-limit S] [--jobs 3] [--wrap WORD]...
 ```
+
+`--timeout` (`NV_SCENE_TIMEOUT_S`) is checked by the engine inside its own frame, so an engine that stops making frames (a
+deadlock, nv-rs#1339) never reaches it. `--wall-limit S` is the tool's own clock for each engine start (default 1800 s;
+`NV_RS_SCENE_WALL_LIMIT_S` changes the default, 0 turns it off): at the limit the tool writes the engine's thread stacks to
+`OUT/NAME/stacks.txt` (`sample` on macOS, `eu-stack` or `gdb` on Linux, when one is installed), stops the start (its scope,
+or the started process and the processes below it), reports the variant as stopped at the time limit and ends with exit
+status 4 and one line that says so (1 is a failing variant, 2 a refused request).
 
 Relative paths (`--places`, `--out`, ...) are taken from the current directory. `--game-lock FILE`
 is the shorthand for the wrap words `flock -s FILE` (the shared game lock), `--label NAME [--who NAME]` names the capped scope (the Mission Center
