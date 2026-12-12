@@ -1283,3 +1283,109 @@ fn atoi_as_the_c_runtime() {
     assert_eq!(atoi(b"99999999999"), i32::MAX);
     assert_eq!(atoi(b"-99999999999"), i32::MIN);
 }
+
+thread_local! {
+    static NATIVE_RUNS: RefCell<Vec<(u32, u32, u32)>> = const { RefCell::new(Vec::new()) };
+}
+
+fn stand_in_calls() -> PluginCalls {
+    PluginCalls {
+        native: |e, func, this_obj, params| {
+            let first = e.mem.u32(params);
+            NATIVE_RUNS.with(|r| r.borrow_mut().push((func, this_obj, first)));
+            None
+        },
+        result: |_, _, _, _| Some(true),
+        post: |_, _, _, _| {},
+    }
+}
+
+/// A plugin's handler (a function, not a script) is kept in priority order with the scripts',
+/// runs through the plugin host's call with its arguments, is the same handler only for the same
+/// function, and is not a script for the priority queries; an internal handler needs a defined
+/// event.
+#[test]
+fn native_handlers_sit_among_the_scripts() {
+    let mut e = setup();
+    scripts(&mut e, &[(1, 2)]);
+    set_plugin_calls(&mut e, stand_in_calls());
+    NATIVE_RUNS.with(|r| r.borrow_mut().clear());
+    let native = |f: u32| Callback::native(f, b"Plug", b"Handler");
+    assert!(!set_internal_handler(
+        &mut e,
+        b"NoSuchEventYet",
+        native(0x7000),
+        1
+    ));
+    assert!(set_internal_handler(&mut e, b"LoadGame", native(0x7000), 9));
+    assert!(!set_internal_handler(
+        &mut e,
+        b"LoadGame",
+        native(0x7000),
+        9
+    ));
+    assert!(set_handler(
+        &mut e,
+        b"LoadGame",
+        Callback::new(FN_A),
+        1,
+        None
+    ));
+    let at = find(&mut e, b"LoadGame").unwrap();
+    let arg = crate::table::guest_str(&mut e, b"save");
+    handle_event(&mut e, at, arg, 0, None);
+    NATIVE_RUNS.with(|r| assert_eq!(*r.borrow(), [(0x7000, 0, arg)]));
+    assert_eq!(scripts_run(), [FN_A]);
+
+    use crate::event_commands::{first_or_last, Ignore};
+    let a = Callback::new(FN_A);
+    assert!(!first_or_last(
+        &mut e,
+        b"LoadGame",
+        &a,
+        1,
+        &Ignore::default(),
+        true
+    ));
+    let by_plugin = Ignore {
+        plugins: vec![b"plug".to_vec()],
+        ..Ignore::default()
+    };
+    assert!(first_or_last(&mut e, b"LoadGame", &a, 1, &by_plugin, true));
+    let by_name = Ignore {
+        handlers: vec![b"HANDLER".to_vec()],
+        ..Ignore::default()
+    };
+    assert!(first_or_last(&mut e, b"LoadGame", &a, 1, &by_name, true));
+    let n = Callback::native(0x7000, b"", b"");
+    assert!(first_or_last(
+        &mut e,
+        b"LoadGame",
+        &n,
+        9,
+        &Ignore::default(),
+        true
+    ));
+
+    // Removed by its function alone, at any priority.
+    assert!(remove_handler(
+        &mut e,
+        b"LoadGame",
+        &n,
+        PRIORITY_INVALID,
+        None
+    ));
+    NATIVE_RUNS.with(|r| r.borrow_mut().clear());
+    handle_event(&mut e, at, arg, 0, None);
+    NATIVE_RUNS.with(|r| assert!(r.borrow().is_empty()));
+
+    // The names a query passes over are an array's strings.
+    let list = vars::create_array(&mut e, vars::KEY_NUMBER, true, 0);
+    vars::set_element(&mut e, list, &Key::Number(0.0), Value::Str(b"x".to_vec()));
+    vars::set_element(&mut e, list, &Key::Number(1.0), Value::Number(2.0));
+    vars::set_element(&mut e, list, &Key::Number(2.0), Value::Str(b"y".to_vec()));
+    assert_eq!(
+        crate::event_commands::strings_of(&mut e, list),
+        [b"x".to_vec(), b"y".to_vec()]
+    );
+}
