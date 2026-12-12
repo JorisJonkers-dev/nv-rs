@@ -438,6 +438,29 @@ pub fn set_cull_mode(e: &mut Engine, this: Ptr<NiDX9RenderState>, index: u32, lo
     cache_render_state(e, this.addr(), 0x16, value, 0, lock);
 }
 
+// Typed from 00e887d0
+/// The render state cache's virtual slot 0x5c, `thiscall(cache, source, destination, unread, unread)` (unnamed in the
+/// engine map): the values of render states 0x13 and 0x14 (`D3DRS_SRCBLEND`, `D3DRS_DESTBLEND`), each sent to the
+/// device when it differs from the cached one and cached; no lock is read. The cache is the draw's own state, the
+/// device call goes through the writer as [`set_render_state`]'s does.
+pub fn set_blend_states(
+    e: &mut Engine,
+    this: Ptr<NiDX9RenderState>,
+    source: u32,
+    destination: u32,
+    _unused_2: u32,
+    _unused_3: u32,
+) {
+    for (state, value) in [(0x13u32, source), (0x14, destination)] {
+        let cached = elem_addr(this, NiDX9RenderState::auiRenderStates, state, 8);
+        if capture::main_must_send(e, capture::own_at::<u32>(e, cached) == value) {
+            let device = capture::own_get(e, this, NiDX9RenderState::m_pkD3DDevice9);
+            engine_core::real_threads::device_set_render_state(e, device, state, value);
+        }
+        capture::set_own_at(e, cached, value);
+    }
+}
+
 // Typed from 00e88780
 /// `NiDX9RenderState::SetRenderState` (Gamebryo's name), virtual slot 0x68, `thiscall(cache, state,
 /// value, unused, lock)`: nothing while the state is locked; else the lock byte is stored, and the

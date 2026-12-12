@@ -1,0 +1,4 @@
+crates/engine-typed/src/draw/setups.rs  # the pass set-ups 00b7ad00 and 00b7ce90 typed through the draw packet (nv-rs#811)
+crates/engine-typed/src/draw/mod.rs  # registers the two pass set-ups in the draw family (nv-rs#811)
+crates/engine-typed/src/shader/state.rs  # the render state cache's blend states 00e887d0 typed, the special set-up's slot 0x5c (nv-rs#811)
+crates/engine-typed/src/shader/mod.rs  # registers the blend states in the shader family (nv-rs#811)
