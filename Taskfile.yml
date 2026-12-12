@@ -69,6 +69,10 @@ tasks:
     desc: Scan every commit for secrets
     cmd: gitleaks git --redact --no-banner --config .gitleaks.toml .
 
+  preflight:
+    desc: The fork CI's cheap checks against origin/fork before a push, one line each with the fix (docs/fork/CI.md, "Before a push"); task preflight -- --quick
+    cmd: python3 -I scripts/fork/preflight.py {{.CLI_ARGS}}
+
   check:
     desc: Everything the fork's CI runs on a pull request
     cmds:

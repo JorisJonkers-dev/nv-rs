@@ -1,98 +1,96 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! kNVSE's commands built so far, from the plugin's public name and parameter list and the GECK
-//! Wiki's description (`NOTICE`, `provenance/02-set-actor-animation-path.md`).
+//! kNVSE's script commands built so far.
 //!
+//! Translated from kNVSE (korri123/kNVSE at 0777ffb, `NOTICE`), `commands_animation.cpp`
+//! (`Cmd_SetWeaponAnimationPath_Execute`, `Cmd_SetActorAnimationPath_Execute`,
+//! `Cmd_kNVSEReset_Execute`, `OverrideAnimsFromScript`, `GetScriptOrigin`,
+//! `GetDirectoryAnimPaths`) and `commands_animation.h` (the parameter lists). The opcodes are the
+//! plugin's: base `0x3920`, in the order `NVSEPlugin_Load` registers them (`main.cpp`).
+//!
+//! - `SetWeaponAnimationPath weapon firstPerson enable path` (`0x3921`): registers the `.kf` file
+//!   at `path` (or every `.kf` file of the folder, as one batch: those of one group become the
+//!   variants of one set) for the weapon, or with `enable` 0 disables the sets holding them.
+//!   Answers 1 when a file was applied.
 //! - `SetActorAnimationPath firstPerson enable path [pollCondition] [condition]
-//!   [matchBaseAnimGroupId]` (`0x3922`), on an actor reference or on none (every actor): with
-//!   `enable`, loads the `.kf` file at `path` (`ModelLoader::LoadKF`) and puts it on the store's
-//!   stack for the actor (or every actor), the person and the animation group the file names. A
-//!   `path` that does not end in `.kf` is a folder: every `.kf` file in it (loose or archived)
-//!   is set so, one per group. The condition function, when one is given, must return true for
-//!   the actor at each start of the group, and with the poll flag also while the group plays
-//!   (`seam::poll`). Without `enable`, takes the calling mod's overrides of that path off again.
-//!   Answers 1 when an override was set or taken off, else 0.
-//!
-//! No other kNVSE command is built; a script that calls one fails at that line, as without the
-//! plugin.
+//!   [matchBaseAnimGroupId]` (`0x3922`): the same for the calling actor; without one for every
+//!   actor, or with `firstPerson` for the player. The condition script must be true for the
+//!   actor when the group starts (and, polled, while it plays).
+//! - `kNVSEReset` (`0x3925`): every set dropped and the override folders read again.
 
-use crate::store::{Key, Override, Target};
+use crate::registry::{File, Ident, Origin, OriginKind, Source};
 use engine_core::prelude::*;
 use nvse::commands::Read;
 use nvse::table::{self, Param, PluginRecord, Returns};
 use nvse::{handled, CommandArgs};
-use std::collections::BTreeSet;
 
 /// The command names the capabilities file lists, in opcode order.
-pub const COMMAND_NAMES: [&str; 1] = ["SetActorAnimationPath"];
+pub const COMMAND_NAMES: [&str; 5] = [
+    "SetWeaponAnimationPath",
+    "SetActorAnimationPath",
+    "kNVSEReset",
+    "CopyAnimationsToForm",
+    "GetDirectoryFiles",
+];
 
-/// `SetActorAnimationPath`'s opcode: the plugin's base `0x3920` plus 2, its third registration.
+/// The opcodes (the plugin's base `0x3920` plus its registration's place).
+pub const SET_WEAPON_ANIMATION_PATH: u32 = 0x3921;
 pub const SET_ACTOR_ANIMATION_PATH: u32 = 0x3922;
+pub const KNVSE_RESET: u32 = 0x3925;
+/// The builder's commands follow the registered ones from 0x3929 in `CreateCommands`' order.
+pub const COPY_ANIMATIONS_TO_FORM: u32 = 0x3931;
+pub const GET_DIRECTORY_FILES: u32 = 0x394d;
+/// The last opcode of the plugin's table at the pinned version (`kNVSEToggleSetting`).
+pub const LAST_OPCODE: u32 = 0x395a;
 
 /// `kParamType_String`, `kParamType_Integer`, `kParamType_AnyForm`.
 const STRING: u32 = 0x00;
 const INT: u32 = 0x01;
 const ANY_FORM: u32 = 0x3d;
 
-/// The parameter list as the plugin declares it (names, types and which are optional).
-const PARAMS: &[Param] = &[
+const fn p(name: &'static str, kind: u32, optional: bool) -> Param {
     Param {
-        name: "first person",
-        kind: INT,
-        optional: false,
-    },
-    Param {
-        name: "enable",
-        kind: INT,
-        optional: false,
-    },
-    Param {
-        name: "animation path",
-        kind: STRING,
-        optional: false,
-    },
-    Param {
-        name: "poll condition",
-        kind: INT,
-        optional: true,
-    },
-    Param {
-        name: "condition",
-        kind: ANY_FORM,
-        optional: true,
-    },
-    Param {
-        name: "match base anim group id",
-        kind: INT,
-        optional: true,
-    },
+        name,
+        kind,
+        optional,
+    }
+}
+
+/// `kParams_SetWeaponAnimationPath`.
+const WEAPON_PARAMS: &[Param] = &[
+    p("weapon", ANY_FORM, false),
+    p("first person", INT, false),
+    p("enable", INT, false),
+    p("animation path", STRING, false),
 ];
 
-/// The `ModelLoader` singleton pointer and `ModelLoader::LoadKF(name)` (one manual reference on
-/// the model it answers).
-const MODEL_LOADER: u32 = 0x011c_3b3c;
-const MODEL_LOADER_LOAD_KF: u32 = 0x0044_71c0;
-/// The id of a `TESAnimGroup` (group and type bytes).
-const ANIM_GROUP_ID: u32 = 0x0047_d3b0;
-/// `TESForm +0xC`: the form id.
-const FORM_ID: u32 = 0xc;
-/// The longest path handed to the loader (the game's path buffers hold 0x104 bytes).
-const MAX_PATH: usize = 0x103;
-/// `FileFinder::BuildFileList(pattern, path, archive types, list)` (cdecl): the loose and the
-/// archived files matching `pattern`, each named by the directory part of `path` and its file
-/// name, in a new list (0 for none). Type 1: the meshes archives, as `ModelLoader` asks.
-const BUILD_FILE_LIST: u32 = 0x00af_e420;
-const MESH_ARCHIVES: u32 = 1;
-/// What `ModelLoader` gives such a list back with: each name freed (`00401030`), the head taken
-/// off (`0063f7b0`), the emptied list deleted (`004702f0`).
-const MEMORY_FREE: u32 = 0x0040_1030;
-const LIST_REMOVE_HEAD: u32 = 0x0063_f7b0;
-const LIST_DELETE: u32 = 0x0047_02f0;
+/// `kParams_SetActorAnimationPath`.
+const ACTOR_PARAMS: &[Param] = &[
+    p("first person", INT, false),
+    p("enable", INT, false),
+    p("animation path", STRING, false),
+    p("poll condition", INT, true),
+    p("condition", ANY_FORM, true),
+    p("match base anim group id", INT, true),
+];
 
-/// The mod index of the last file in the form's list of files (`TESForm`'s `+0x10`, the file's
-/// index at `+0x40C`), 0xFF for none: the mod an override belongs to.
-fn owning_mod(e: &Engine, form: u32) -> u32 {
+/// `kFormType_TESObjectWEAP`, `kFormType_Script`; `Character`/`Creature`/`PlayerCharacter`.
+const COPY_PARAMS: &[Param] = &[
+    p("from form", ANY_FORM, false),
+    p("to form", ANY_FORM, false),
+];
+
+const DIRECTORY_PARAMS: &[Param] = &[p("sPath", STRING, false), p("archive type", INT, true)];
+
+const FORM_TYPE_WEAPON: u8 = 0x28;
+const FORM_TYPE_SCRIPT: u8 = 0x11;
+const ACTOR_TYPES: [u8; 2] = [0x3b, 0x3c];
+use crate::seam::{FORM_ID, FORM_TYPE, PLAYER_SINGLETON};
+
+/// The name of the last file in the form's list of files (`TESForm +0x10`; a file's name at
+/// `+0x20`), empty for none (`GetModName`).
+fn mod_name(e: &Engine, form: u32) -> Vec<u8> {
     if form == 0 {
-        return 0xff;
+        return Vec::new();
     }
     let mut node = form + 0x10;
     while e.mem.u32(node + 4) != 0 {
@@ -100,166 +98,83 @@ fn owning_mod(e: &Engine, form: u32) -> u32 {
     }
     let file = e.mem.u32(node);
     if file == 0 {
-        0xff
+        Vec::new()
     } else {
-        u32::from(e.mem.u8(file + 0x40c))
+        e.mem.cstr(file + 0x20).to_vec()
     }
 }
 
-/// Whether `path` names one `.kf` file; anything else is a folder of them.
-fn is_kf_file(path: &[u8]) -> bool {
-    path.len() > 3 && path[path.len() - 3..].eq_ignore_ascii_case(b".kf")
+/// `GetScriptOrigin`: `script: <the script's mod>`, or `script: console`.
+fn script_origin(e: &Engine, script: u32) -> Origin {
+    let name = mod_name(e, script);
+    let mut text = b"script: ".to_vec();
+    if name.is_empty() {
+        text.extend_from_slice(b"console");
+    } else {
+        text.extend_from_slice(&name);
+    }
+    Origin::new(OriginKind::Script, &text)
 }
 
-/// `path` as the store keeps it ([`crate::store::normal_path`]) without a trailing `\`, so a
-/// folder given with and without one is the same override.
-fn store_path(path: &[u8]) -> Vec<u8> {
-    let mut p = crate::store::normal_path(path);
-    while p.last() == Some(&b'\\') {
-        p.pop();
+/// `GetDirectoryAnimPaths`: the `.kf` files of a folder relative to `Data\Meshes` (loose and
+/// archived), each named `<folder>\<file>`.
+fn directory_files(e: &mut Engine, folder: &[u8]) -> Vec<Vec<u8>> {
+    let mut f = folder.to_vec();
+    if f.last() == Some(&b'\\') {
+        f.pop();
     }
-    p
+    let pattern = [&b"data\\meshes\\"[..], &f, b"\\*.kf"].concat();
+    let names_from = [&f[..], b"\\*.kf"].concat();
+    crate::files::file_finder(e, &pattern, &names_from, crate::files::MESH_ARCHIVES)
 }
 
-/// The `.kf` files in the folder `folder` (under `Data\Meshes`, loose and in the meshes
-/// archives, as `ModelLoader::BuildKFFileList` searches it, but without handing the folder to the
-/// idle manager): their paths as the loader takes them, sorted, each once. None for a folder too
-/// long for the game's buffers.
-fn folder_files(e: &mut Engine, folder: &[u8]) -> Vec<Vec<u8>> {
-    const ROOT: &[u8] = b"Data\\Meshes\\";
-    const FILES: &[u8] = b"\\*.kf";
-    if folder.is_empty()
-        || folder.contains(&0)
-        || ROOT.len() + folder.len() + FILES.len() > MAX_PATH
-    {
-        return Vec::new();
-    }
-    let pattern = [ROOT, folder, FILES].concat();
-    let names_from = [folder, FILES].concat();
-    let room = (MAX_PATH as u32 + 1 + 3) & !3;
-    let list = e.with_stack(2 * room, |e, at| {
-        let (p, n) = (at.addr(), at.addr() + room);
-        e.mem.write(p, &pattern);
-        e.mem.set_u8(p + pattern.len() as u32, 0);
-        e.mem.write(n, &names_from);
-        e.mem.set_u8(n + names_from.len() as u32, 0);
-        e.call(BUILD_FILE_LIST, &args![p, n, MESH_ARCHIVES, 0u32])
-            .u32()
-    });
-    if list == 0 {
-        return Vec::new();
-    }
-    let mut names = BTreeSet::new();
-    let mut node = list;
-    let mut nodes = 0usize;
-    while node != 0 {
-        let item = e.mem.u32(node);
-        if item != 0 {
-            names.insert(crate::store::normal_path(&e.mem.cstr(item)));
-        }
-        node = e.mem.u32(node + 4);
-        nodes += 1;
-    }
-    // Given back as the game gives its own lists back; at most once per node, whatever the list.
-    for _ in 0..nodes {
-        if e.mem.u32(list) == 0 && e.mem.u32(list + 4) == 0 {
-            break;
-        }
-        let item = e.mem.u32(list);
-        if item != 0 {
-            e.call(MEMORY_FREE, &args![item]);
-        }
-        e.call(LIST_REMOVE_HEAD, &args![list]);
-    }
-    e.call(LIST_DELETE, &args![list, 1u32]);
-    names.into_iter().filter(|n| is_kf_file(n)).collect()
-}
-
-/// The `KFModel` of the file at `path`, with the manual reference the load takes; 0 when there is
-/// none or the path is too long.
-fn load_kf(e: &mut Engine, path: &[u8]) -> u32 {
-    if path.is_empty() || path.len() > MAX_PATH || path.contains(&0) {
-        return 0;
-    }
-    let loader: u32 = e.global(MODEL_LOADER);
-    if loader == 0 {
-        return 0;
-    }
-    let size = (path.len() as u32 + 4) & !3;
-    e.with_stack(size, |e, name| {
-        e.mem.write(name.addr(), path);
-        e.mem.set_u8(name.addr() + path.len() as u32, 0);
-        e.call(MODEL_LOADER_LOAD_KF, &args![loader, name]).u32()
-    })
-}
-
-/// The model of the `.kf` file `file` and the id of the group it names, with the load's manual
-/// reference; none (and no reference kept) when it cannot be loaded or names no group.
-fn load_with_group(e: &mut Engine, file: &[u8]) -> Option<(u32, u16)> {
-    let kf = load_kf(e, file);
-    if kf == 0 {
-        return None;
-    }
-    let group = e.call(crate::seam::KF_MODEL_ANIM_GROUP, &args![kf]).u32();
-    if group == 0 {
-        e.call(crate::KF_MODEL_RELEASE, &args![kf]);
-        return None;
-    }
-    Some((kf, e.call(ANIM_GROUP_ID, &args![group]).u16()))
-}
-
-/// Sets the overrides of `path` (as [`store_path`] keeps it) for `target` and person: the file,
-/// or each file of the folder, loaded, its group read, put on top of its stack under `path`. In
-/// a folder, the first file in name order that names a group is that group's; the others of the
-/// same group are not set. Whether one was set.
-fn enable_path(
+/// `OverrideAnimsFromScript`: a file (a path with an extension) or the files of a folder, as one
+/// batch; whether any was applied.
+fn from_script(
     e: &mut Engine,
-    target: Target,
-    first_person: bool,
-    owner: u32,
     path: &[u8],
-    condition: u32,
-    poll: bool,
+    source: &Source,
+    first_person: bool,
+    enable: bool,
 ) -> bool {
-    // The loader is handed the paths as the store keeps them (lower case, `\` separators).
-    let files = if is_kf_file(path) {
+    let paths = if !crate::names::extension(path).is_empty() {
         vec![path.to_vec()]
     } else {
-        folder_files(e, path)
+        directory_files(e, path)
     };
-    let mut groups = BTreeSet::new();
-    for file in files {
-        let Some((kf, id)) = load_with_group(e, &file) else {
-            continue;
-        };
-        if !groups.insert(id) {
-            e.call(crate::KF_MODEL_RELEASE, &args![kf]);
-            continue;
-        }
-        if condition != 0 {
-            crate::save_condition(e, condition);
-        }
-        let key = Key {
-            target,
-            first_person,
-            group: id,
-        };
-        crate::enable(
-            e,
-            key,
-            Override {
-                owner,
-                path: path.to_vec(),
-                kf,
-                condition,
-                poll,
-            },
-        );
-    }
-    !groups.is_empty()
+    let files: Vec<File> = paths
+        .into_iter()
+        .map(|path| File { path, first_person })
+        .collect();
+    crate::register(e, source, &files, enable) != 0
 }
 
-/// `SetActorAnimationPath` on a script line.
+/// `SetWeaponAnimationPath`.
+fn set_weapon_animation_path(e: &mut Engine, w: &[u32]) -> Ret {
+    let a = CommandArgs::new(w);
+    a.set_result(e, 0.0);
+    let read = Read::of(e, &a);
+    if !read.ok {
+        return handled(true);
+    }
+    let weapon = read.form(0);
+    if weapon == 0 || e.mem.u8(weapon + FORM_TYPE) != FORM_TYPE_WEAPON {
+        return handled(true);
+    }
+    let first_person = read.int(1, 0) != 0;
+    let enable = read.int(2, 0) != 0;
+    let path = read.text(3);
+    let source = Source {
+        ident: Some(Ident::form(e.mem.u32(weapon + FORM_ID))),
+        origin: Some(script_origin(e, a.script)),
+        ..Source::default()
+    };
+    let done = from_script(e, &path, &source, first_person, enable);
+    a.set_result(e, f64::from(u8::from(done)));
+    handled(true)
+}
+
+/// `SetActorAnimationPath`.
 fn set_actor_animation_path(e: &mut Engine, w: &[u32]) -> Ret {
     let a = CommandArgs::new(w);
     a.set_result(e, 0.0);
@@ -269,26 +184,125 @@ fn set_actor_animation_path(e: &mut Engine, w: &[u32]) -> Ret {
     }
     let first_person = read.int(0, 0) != 0;
     let enable = read.int(1, 0) != 0;
-    let path = store_path(&read.text(2));
+    let path = read.text(2);
     let poll = read.int(3, 0) != 0;
-    let condition = read.form(4);
-    let target = if a.this_obj == 0 {
-        Target::Every
+    let mut condition = read.form(4);
+    let match_base = read.int(5, 0) != 0;
+    let actor = if a.this_obj != 0 {
+        if !ACTOR_TYPES.contains(&e.mem.u8(a.this_obj + FORM_TYPE)) {
+            return handled(true);
+        }
+        a.this_obj
+    } else if first_person {
+        // First person can only be the player.
+        e.global::<u32>(PLAYER_SINGLETON)
     } else {
-        Target::Actor(e.mem.u32(a.this_obj + FORM_ID))
+        0
     };
-    let owner = owning_mod(e, a.script);
-    let done = if enable {
-        enable_path(e, target, first_person, owner, &path, condition, poll)
-    } else {
-        crate::disable_path(e, target, first_person, owner, &path) > 0
+    if condition != 0 && e.mem.u8(condition + FORM_TYPE) != FORM_TYPE_SCRIPT {
+        condition = 0;
+    }
+    let source = Source {
+        ident: Some(if actor != 0 {
+            Ident::form(e.mem.u32(actor + FORM_ID))
+        } else {
+            Ident::EVERYONE
+        }),
+        condition,
+        poll,
+        match_base,
+        origin: Some(script_origin(e, a.script)),
+        ..Source::default()
     };
+    let done = from_script(e, &path, &source, first_person, enable);
     a.set_result(e, f64::from(u8::from(done)));
     handled(true)
 }
 
+/// `kNVSEReset`.
+fn knvse_reset(e: &mut Engine, _: &[u32]) -> Ret {
+    crate::reset(e);
+    handled(true)
+}
+
+// Translated from kNVSE (korri123/kNVSE at 0777ffb), commands_animation.cpp: CopyAnimationsToForm.
+/// `CopyAnimationsToForm from to`: every set of `from`'s id copied for `to`'s (`Overrides::
+/// CopyForm`); 1 when `from` had any.
+fn copy_animations_to_form(e: &mut Engine, w: &[u32]) -> Ret {
+    let a = CommandArgs::new(w);
+    a.set_result(e, 0.0);
+    let read = Read::of(e, &a);
+    if !read.ok {
+        return handled(true);
+    }
+    let (from, to) = (read.form(0), read.form(1));
+    if from == 0 || to == 0 {
+        return handled(true);
+    }
+    let (from, to) = (e.mem.u32(from + FORM_ID), e.mem.u32(to + FORM_ID));
+    let mut groups = std::collections::BTreeMap::new();
+    let paths = e.ext::<crate::State>().registry.form_files(from);
+    for path in paths {
+        if let std::collections::btree_map::Entry::Vacant(slot) = groups.entry(path) {
+            let g = crate::files::group_of(e, slot.key());
+            slot.insert(g);
+        }
+    }
+    let copied = e
+        .ext::<crate::State>()
+        .registry
+        .copy_form(from, to, &mut |p| {
+            groups
+                .get(p)
+                .copied()
+                .unwrap_or(crate::names::group::INVALID)
+        });
+    crate::sync_count(e);
+    a.set_result(e, f64::from(u8::from(copied)));
+    handled(true)
+}
+
+// Translated from kNVSE (korri123/kNVSE at 0777ffb), commands_animation.cpp: GetDirectoryFiles.
+/// `GetDirectoryFiles path [archive types]`: the files the game's file finder lists for `path`
+/// (under `data\` unless it starts there), loose and in the archives of the given types (all by
+/// default), as an array of texts named from `path`'s folder.
+fn get_directory_files(e: &mut Engine, w: &[u32]) -> Ret {
+    let a = CommandArgs::new(w);
+    a.set_result(e, 0.0);
+    let read = Read::of(e, &a);
+    if !read.ok {
+        return handled(true);
+    }
+    let path = read.text(0);
+    let archive_types = read.int(1, ARCHIVE_TYPE_ALL);
+    let real = if path.len() >= 5 && path[..5].eq_ignore_ascii_case(b"data\\") {
+        path.clone()
+    } else {
+        [&b"data\\"[..], &path].concat()
+    };
+    let names = crate::files::file_finder(e, &real, &path, archive_types);
+    let modi = nvse::vars::script_mod_index(e, a.script);
+    let id = nvse::vars::create_array(e, nvse::vars::KEY_NUMBER, true, modi);
+    for (i, name) in names.into_iter().enumerate() {
+        nvse::vars::set_element(
+            e,
+            id,
+            &nvse::vars::Key::Number(i as f64),
+            nvse::vars::Value::Str(name),
+        );
+    }
+    a.set_result(e, f64::from(id));
+    handled(true)
+}
+
+/// `ARCHIVE_TYPE_ALL`.
+const ARCHIVE_TYPE_ALL: u32 = 0xffff;
+
 /// A parameter list in the built-ins' data (12 bytes a parameter: name, type, optional).
 fn guest_params(e: &mut Engine, params: &[Param]) -> u32 {
+    if params.is_empty() {
+        return 0;
+    }
     let at = table::alloc(e, 12 * params.len() as u32);
     for (i, param) in params.iter().enumerate() {
         let name = table::guest_str(e, param.name.as_bytes());
@@ -300,29 +314,80 @@ fn guest_params(e: &mut Engine, params: &[Param]) -> u32 {
     at
 }
 
-/// Registers the built commands at their opcodes: the table grown to reach them, each record with
-/// its name, parameters and execute.
-pub fn install(e: &mut Engine) {
-    table::grow_to(e, SET_ACTOR_ANIMATION_PATH + 1);
-    let execute = table::execute_address(SET_ACTOR_ANIMATION_PATH);
-    e.register(execute, set_actor_animation_path);
-    let params = guest_params(e, PARAMS);
-    table::add_plugin_record(
-        e,
-        SET_ACTOR_ANIMATION_PATH,
-        &PluginRecord {
-            name: COMMAND_NAMES[0],
-            short: "",
-            needs_ref: false,
-            param_count: PARAMS.len() as u16,
-            params,
-            execute,
-            eval: 0,
-            flags: 0,
-            expression: false,
+/// One command of the table.
+struct Command {
+    opcode: u32,
+    name: &'static str,
+    params: &'static [Param],
+    execute: AbiFn,
+    returns: Returns,
+}
+
+fn commands() -> Vec<Command> {
+    vec![
+        Command {
+            opcode: SET_WEAPON_ANIMATION_PATH,
+            name: "SetWeaponAnimationPath",
+            params: WEAPON_PARAMS,
+            execute: set_weapon_animation_path,
             returns: Returns::Default,
         },
-    );
+        Command {
+            opcode: SET_ACTOR_ANIMATION_PATH,
+            name: "SetActorAnimationPath",
+            params: ACTOR_PARAMS,
+            execute: set_actor_animation_path,
+            returns: Returns::Default,
+        },
+        Command {
+            opcode: KNVSE_RESET,
+            name: "kNVSEReset",
+            params: &[],
+            execute: knvse_reset,
+            returns: Returns::Default,
+        },
+        Command {
+            opcode: COPY_ANIMATIONS_TO_FORM,
+            name: "CopyAnimationsToForm",
+            params: COPY_PARAMS,
+            execute: copy_animations_to_form,
+            returns: Returns::Default,
+        },
+        Command {
+            opcode: GET_DIRECTORY_FILES,
+            name: "GetDirectoryFiles",
+            params: DIRECTORY_PARAMS,
+            execute: get_directory_files,
+            returns: Returns::Array,
+        },
+    ]
+}
+
+/// Registers the built commands at their opcodes: the table grown to the plugin's block, each
+/// record with its name, parameters and execute.
+pub fn install(e: &mut Engine) {
+    table::grow_to(e, LAST_OPCODE + 1);
+    for c in commands() {
+        let execute = table::execute_address(c.opcode);
+        e.register(execute, c.execute);
+        let params = guest_params(e, c.params);
+        table::add_plugin_record(
+            e,
+            c.opcode,
+            &PluginRecord {
+                name: c.name,
+                short: "",
+                needs_ref: false,
+                param_count: c.params.len() as u16,
+                params,
+                execute,
+                eval: 0,
+                flags: 0,
+                expression: false,
+                returns: c.returns,
+            },
+        );
+    }
 }
 
 #[cfg(test)]

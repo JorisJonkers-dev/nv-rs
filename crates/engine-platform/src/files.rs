@@ -3315,6 +3315,8 @@ fn open_or_make(
         if not_the_runs(e) {
             match asked {
                 HostOpen::Opened(real, host) => {
+                    // Fork: an empty plugin or archive (a damaged installation) is named once.
+                    super::fork_platform::note_opened(&real, &host);
                     state!(e).disk.player.insert(path.clone(), real);
                     e.kernel.last_error = if disposition == OPEN_ALWAYS {
                         ERROR_ALREADY_EXISTS
