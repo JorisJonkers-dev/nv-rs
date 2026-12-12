@@ -1,0 +1,2 @@
+crates/d3d9-wgpu/src/lib.rs  # the fork module vsync (graphics setting display.vsync, nv-rs#833)
+crates/d3d9-wgpu/src/window.rs  # the present-mode preference takes display.vsync over NV_PRESENT when the player chose one (nv-rs#833)

@@ -97,8 +97,15 @@ pub struct Format {
     pub opaque: bool,
 }
 
-/// The wgpu format of a Direct3D 9 one, or `None` for one the layer does not provide.
+/// The wgpu format of a Direct3D 9 one, or `None` for one the layer does not provide. With
+/// [`precise_depth`] on, the 24-bit depth formats are made 32-bit float ([`deep`]).
 pub fn format(d3d: u32) -> Option<Format> {
+    let f = game(d3d)?;
+    Some(if precise_depth::on() { deep(f) } else { f })
+}
+
+/// The wgpu format of a Direct3D 9 one as the layer makes it without fork settings.
+fn game(d3d: u32) -> Option<Format> {
     use d3dfmt::*;
     use wgpu::TextureFormat as T;
     let f = |wgpu, upload, fix, bytes, block, depth, opaque| {
@@ -183,6 +190,40 @@ pub mod precise_targets {
     pub fn on() -> bool {
         ON.load(Ordering::Relaxed)
     }
+}
+
+/// Whether the game's 24-bit depth formats are made 32-bit float ([`deep`]): the fork setting
+/// `textures.precise_depth` (nv-rs#831), set by the host before the game makes its device and
+/// depth surfaces, so it applies from the next start. Off by default (the formats as they are).
+pub mod precise_depth {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static ON: AtomicBool = AtomicBool::new(false);
+
+    /// Sets whether the depth surfaces made from now on are 32-bit float.
+    pub fn set(on: bool) {
+        ON.store(on, Ordering::Relaxed);
+    }
+
+    /// Whether they are.
+    pub fn on() -> bool {
+        ON.load(Ordering::Relaxed)
+    }
+}
+
+/// `f` with exact 32-bit float depth (nv-rs#831, the fork setting `textures.precise_depth`), as
+/// DXVK's `d3d9.useD32forD24` does: `D24X8` becomes `Depth32Float` and `D24S8` and `INTZ` become
+/// `Depth32FloatStencil8`. wgpu's `Depth24Plus` formats are 32-bit float on some cards and true
+/// 24-bit on others, so far land can z-fight differently by card; these are float on every
+/// card. Every other format is returned as it is; the game still sees its own format. Needs the
+/// device feature `DEPTH32FLOAT_STENCIL8` (the device turns the setting off without it).
+pub fn deep(f: Format) -> Format {
+    let wgpu = match f.wgpu {
+        wgpu::TextureFormat::Depth24Plus => wgpu::TextureFormat::Depth32Float,
+        wgpu::TextureFormat::Depth24PlusStencil8 => wgpu::TextureFormat::Depth32FloatStencil8,
+        other => other,
+    };
+    Format { wgpu, ..f }
 }
 
 /// Whether the back buffers are made precise ([`precise`]) and shown through the dithered last
@@ -340,6 +381,42 @@ pub fn uploaded_layout(f: &Format, width: u32, height: u32) -> (u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn twenty_four_bit_depth_is_made_float_and_nothing_else() {
+        use wgpu::TextureFormat as T;
+        for (d3d, want) in [
+            (d3dfmt::D24X8, T::Depth32Float),
+            (d3dfmt::D24S8, T::Depth32FloatStencil8),
+            (d3dfmt::INTZ, T::Depth32FloatStencil8),
+        ] {
+            let f = game(d3d).unwrap();
+            let d = deep(f);
+            assert_eq!(d.wgpu, want);
+            assert_eq!(d.wgpu.has_stencil_aspect(), f.wgpu.has_stencil_aspect());
+            assert_eq!(
+                Format { wgpu: f.wgpu, ..d },
+                f,
+                "the game sees its own format"
+            );
+        }
+        let fourccs = [
+            d3dfmt::DXT1,
+            d3dfmt::DXT3,
+            d3dfmt::DXT5,
+            d3dfmt::ATI1,
+            d3dfmt::ATI2,
+            d3dfmt::BC7,
+        ];
+        for d3d in (0..256).chain(fourccs) {
+            if matches!(d3d, d3dfmt::D24X8 | d3dfmt::D24S8) {
+                continue;
+            }
+            if let Some(f) = game(d3d) {
+                assert_eq!(deep(f), f, "format {d3d} stays as it is");
+            }
+        }
+    }
 
     #[test]
     fn eight_bit_colour_targets_are_made_precise_and_nothing_else() {
