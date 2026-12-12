@@ -15,7 +15,7 @@
 //! signalling NaN) cached once in a function-local static; the save/load words and the point
 //! copies are moved. Main and the AI threads run it alike.
 
-use super::{run_009b7a20, run_009b88e0, run_009baee0, FAMILY};
+use super::{run_009b7a20, run_009b88e0, FAMILY};
 use crate::image;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
@@ -513,10 +513,7 @@ pub fn muzzle_flash_construct(
     let projectile = e.get(this, MuzzleFlash::pProjectile);
     let duration = e.call(0x0050_7e10, &args![projectile]).f32();
     e.set(this, MuzzleFlash::fDurationTimer, duration);
-    typed_call!(
-        FAMILY,
-        0x009b_af50,
-        run_009baee0::refresh_model(e, this.cast(), parent_reference)
-    );
+    // Fork: kept on its translation (`crate::kept`), so by address.
+    e.call(0x009b_af50, &args![this, parent_reference]);
     this
 }
