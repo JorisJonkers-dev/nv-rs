@@ -167,6 +167,9 @@ macro_rules! put_renamed {
     (payload, surfaces, $x:expr, $out:ident, $names:ident) => {
         $names.put_handles($x, $out)
     };
+    (payload, packets, $x:expr, $out:ident, $names:ident) => {
+        $names.put_packets($x, $out)
+    };
     ($kind:tt, $n:ident, $x:expr, $out:ident, $names:ident) => {
         put_field!($kind, $x, $out)
     };
@@ -457,6 +460,48 @@ commands! {
     /// (sync) `IDirect3DQuery9::GetData(flags)` after the game's `D3DISSUE_END`. Replies
     /// [`Reply::Query`].
     QueryGetData { query: Handle, flags: u32 },
+
+    // Kept draw records ([`crate::Kept`], the renderer's items): a draw's own commands kept by the
+    // backend and carried out again by number. Added after every other command, so a file written
+    // before them still reads ([`crate::wire::OLDER_LIST_HASH`]).
+
+    /// The commands that follow, up to and including the next draw (`DrawPrimitive`,
+    /// `DrawIndexedPrimitive`), are record `id`'s: carried out as they come and kept; record
+    /// `forget` (0: none) is dropped. `check` 1: they are the old form of a check run's item (the
+    /// `DrawItem` with `check` 1 just before them): a replay of the items keeps them without
+    /// carrying them out.
+    RecordNext { device: Handle, id: u32, forget: u32, check: u32 },
+    /// Record `id`'s commands carried out again, in order, each `SetConstants` with its registers
+    /// taken in turn from `constants`. `check` 1: a check run's item beside its old form, carried
+    /// out only by a replay of the items.
+    DrawItem { device: Handle, id: u32, check: u32, constants: payload },
+    /// The records `ids` (words) dropped.
+    ForgetRecords { device: Handle, ids: payload },
+
+    // Patched items (the renderer design's item form, A.4): a record drawn with no command of its
+    // set-up at all. Added after the kept records' first three, so a file written with those still
+    // reads ([`crate::wire::ITEMS_LIST_HASH`]).
+
+    /// The `count` commands that follow (state sets: [`crate::kept::is_state`]) are the states record
+    /// `id` sets first when drawn as a [`Cmd::DrawPatched`]: what its set-up's setter calls leave,
+    /// each sent whether or not the device held it already. Kept by [`crate::Kept`], never carried
+    /// out (right after the record's draw the device holds them already). `id` must be the record
+    /// made last; otherwise they are taken and dropped. More than [`crate::kept::MOST_COMMANDS`]: none
+    /// is taken, and the sets that follow are carried out as ordinary ones.
+    KeepStates { device: Handle, id: u32, count: u32 },
+    /// Record `id` drawn with no command of its set-up: the states it keeps ([`Cmd::KeepStates`])
+    /// set, its own commands carried out with their own registers, then `patches` set just before
+    /// its draw: words, one patch after another, each the `SetConstants` kind, first register,
+    /// register count and the registers as `SetConstants` takes them (the registers that follow
+    /// the camera, the sun and the lamps). `check` as [`Cmd::DrawItem`]'s.
+    DrawPatched { device: Handle, id: u32, check: u32, patches: payload },
+
+    // A native section's packets (`crate::native`, the Direct3D 9 removal's stage 1): the world draw
+    // recorded without the device model, its draws and the state they changed, handed over at once.
+    // Added after every other command, so a file written before it still reads
+    // ([`crate::wire::PATCHED_LIST_HASH`]).
+
+    Packets { device: Handle, packets: payload },
 }
 
 impl Cmd<Data<'_>> {
@@ -552,6 +597,19 @@ impl Cmd<Data<'_>> {
             Cmd::UploadSurface {
                 row, rows, data, ..
             } => exact("data", data, u64::from(*row) * u64::from(*rows)),
+            Cmd::DrawItem { constants, .. } => whole("constants", constants, 4),
+            Cmd::ForgetRecords { ids, .. } => whole("ids", ids, 4),
+            Cmd::DrawPatched { patches, .. } => {
+                crate::kept::patches_check(&patches.bytes()).map_err(|why| format!("{name}: {why}"))
+            }
+            Cmd::Packets { packets, .. } => crate::native::entries(&packets.bytes())
+                .find_map(Result::err)
+                .map_or(Ok(()), |bad| {
+                    Err(format!(
+                        "{name}: a packet that cannot be read at byte {}",
+                        bad.at
+                    ))
+                }),
             _ => Ok(()),
         }
     }

@@ -156,6 +156,36 @@ pub fn cell_of(pos: [f64; 3]) -> (i32, i32) {
     )
 }
 
+/// Frames of a look that turn the player once around; the rest of the frames are steps.
+pub const LOOK_TURN_SHARE: f64 = 0.6;
+/// Units the player takes a frame in the steps of a look.
+pub const LOOK_STEP_UNITS: f64 = 5.0;
+
+/// Where a look puts the player at `frame` (0 based) of `total`: `(heading in degrees, position, what it is doing)`.
+/// The first [`LOOK_TURN_SHARE`] of the frames turn the player once around from `heading`, standing at `pos`; the
+/// rest walk along the way it faces, [`LOOK_STEP_UNITS`] a frame. The heading is the game's: 0 faces +y, clockwise.
+pub fn look_pose(
+    frame: u32,
+    total: u32,
+    heading: f64,
+    pos: [f64; 3],
+) -> (f64, [f64; 3], &'static str) {
+    let total = f64::from(total.max(1));
+    let turn_frames = (total * LOOK_TURN_SHARE).floor().max(1.0);
+    let frame = f64::from(frame);
+    if frame < turn_frames {
+        let h = (heading + 360.0 * (frame + 1.0) / turn_frames).rem_euclid(360.0);
+        return (h, pos, "turning");
+    }
+    let dist = (frame - turn_frames + 1.0) * LOOK_STEP_UNITS;
+    let r = heading.to_radians();
+    (
+        heading.rem_euclid(360.0),
+        [pos[0] + dist * r.sin(), pos[1] + dist * r.cos(), pos[2]],
+        "walking",
+    )
+}
+
 /// The point `dist` units along the polyline `path` (a loop: past its end it starts again from the first point, which
 /// the last point is joined to); the first point for a path of one point or no length.
 pub fn path_point(path: &[[f64; 3]], dist: f64) -> Option<[f64; 3]> {
@@ -915,6 +945,34 @@ path = [[0, 0, 0], [10.5, 0, 0]]
         assert!(PlaceFile::parse(&format!("{base}camera = [5, 6]\n"))
             .unwrap_err()
             .contains("three numbers"));
+    }
+
+    #[test]
+    fn a_look_turns_once_around_then_walks_the_way_it_faces() {
+        let at = [10.0, 20.0, 5.0];
+        // 10 frames: 6 turn (60 degrees a frame), 4 walk.
+        let (h, p, what) = look_pose(0, 10, 90.0, at);
+        assert_eq!((what, p), ("turning", at));
+        assert!((h - 150.0).abs() < 1e-9, "{h}");
+        let (h, p, what) = look_pose(5, 10, 90.0, at);
+        assert_eq!((what, p), ("turning", at));
+        assert!(
+            (h - 90.0).abs() < 1e-9,
+            "a full turn ends where it began: {h}"
+        );
+        // Facing 90 is +x: the steps go that way.
+        let (h, p, what) = look_pose(6, 10, 90.0, at);
+        assert_eq!(what, "walking");
+        assert!((h - 90.0).abs() < 1e-9);
+        assert!(
+            (p[0] - 15.0).abs() < 1e-9 && (p[1] - 20.0).abs() < 1e-6 && p[2] == 5.0,
+            "{p:?}"
+        );
+        let (_, p, _) = look_pose(9, 10, 90.0, at);
+        assert!((p[0] - 30.0).abs() < 1e-9, "{p:?}");
+        // One frame still turns, and no frames do not divide by zero.
+        assert_eq!(look_pose(0, 1, 0.0, at).2, "turning");
+        assert_eq!(look_pose(0, 0, 0.0, at).2, "turning");
     }
 
     #[test]

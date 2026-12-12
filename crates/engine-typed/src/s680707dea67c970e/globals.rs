@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Three one-byte globals the shared engine parts hand out through `cdecl` getters. Each
+//! translation loads one byte from its exe address and returns it; there is no call tree, no float
+//! maths and no write, so each typed function is the same load at the same address.
+
+use engine_core::Engine;
+
+/// The Havok step flag (`011dea2a`).
+const HAVOK_STEP_FLAG: u32 = 0x011d_ea2a;
+/// The scene flag (`01189184`).
+const SCENE_FLAG: u32 = 0x0118_9184;
+/// The interface draw flag (`011f91a4`).
+const INTERFACE_DRAW_FLAG: u32 = 0x011f_91a4;
+
+// Typed from 00525420
+/// The byte at `011dea2a` (`cdecl`, no arguments).
+pub fn havok_step_flag(e: &mut Engine) -> u8 {
+    e.global::<u8>(HAVOK_STEP_FLAG)
+}
+
+// Typed from 008705c0
+/// The byte at `01189184` (`cdecl`, no arguments).
+pub fn scene_flag(e: &mut Engine) -> u8 {
+    e.global::<u8>(SCENE_FLAG)
+}
+
+// Typed from 008709f0
+/// The byte at `011f91a4` (`cdecl`, no arguments).
+pub fn interface_draw_flag(e: &mut Engine) -> u8 {
+    e.global::<u8>(INTERFACE_DRAW_FLAG)
+}

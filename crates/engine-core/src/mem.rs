@@ -110,8 +110,10 @@
 //!   ([`PLATFORM_AREA`]): the code addresses of its COM objects and procedures (DirectInput,
 //!   DirectSound, DirectShow, Direct3D 9, NVAPI, `GetProcAddress` answers, from 0x7E000000),
 //!   module handles (0x7E100000..0x7E130000), the Bink state page (0x7E140000, mapped), the
-//!   D3DX handles (from 0x7E300000, never mapped) and the render helpers' TLS blocks and stacks
-//!   ([`HELPER_AREA`], 0x7E400000..0x7E800000, mapped when the helpers are made); then the
+//!   native Direct3D 9 resources' trapping table (0x7E150000, mapped with the first resource
+//!   object), the D3DX handles (from 0x7E300000, never mapped) and the render helpers' TLS
+//!   blocks and stacks ([`HELPER_AREA`], 0x7E400000..0x7E800000, mapped when the helpers are
+//!   made); then the
 //!   built-in script extenders' code
 //!   addresses ([`EXTENDER_CODE`], 0x7E800000..0x7F000000) and the built-ins' static data
 //!   ([`BUILTIN_DATA`], 0x7F000000..0x80000000: command tables, their strings and parameter
@@ -640,6 +642,55 @@ pub struct HeapStats {
     pub peak: u32,
 }
 
+/// Where the store log's marks are ([`Mem::store_log_mark`]): the last 16 bytes of the space, which the
+/// game never maps, so no write the log notes is there.
+pub const STORE_LOG_MARK: u32 = 0xffff_fff0;
+
+/// The mark kind of a write made while the store log was paused ([`Mem::store_log_pause`]): its bytes are the
+/// address and the length, little-endian (where it wrote, not what).
+pub const STORE_LOG_QUIET: u32 = 0xf;
+
+/// The read audit's state ([`Mem::read_audit_begin`]): the pages turned to [`TOUCH`]; the pauses in force and the
+/// reads noted.
+struct ReadAudit {
+    turned: Vec<u32>,
+    log: Mutex<(u32, Vec<(u32, u32)>)>,
+}
+
+/// The store log's state ([`Mem::store_log_begin`]).
+struct StoreLog {
+    /// Pauses in force ([`Mem::store_log_pause`]): nothing is noted while above 0.
+    paused: u32,
+    /// The range left out (the caller's scratch).
+    skip: (u32, u32),
+    /// The writes noted, in order: address and bytes (a run of writes that continue each other is
+    /// kept as one).
+    writes: Vec<(u32, Vec<u8>)>,
+}
+
+impl StoreLog {
+    fn note(&mut self, addr: u32, bytes: &[u8]) {
+        let end = u64::from(addr) + bytes.len() as u64;
+        if addr >= self.skip.0 && end <= u64::from(self.skip.1) {
+            return;
+        }
+        if self.paused > 0 {
+            // Paused: only where it wrote, as a mark ([`STORE_LOG_QUIET`]).
+            let mut at = addr.to_le_bytes().to_vec();
+            at.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+            self.writes.push((STORE_LOG_MARK + STORE_LOG_QUIET, at));
+            return;
+        }
+        if let Some((at, run)) = self.writes.last_mut() {
+            if u64::from(*at) + run.len() as u64 == u64::from(addr) && run.len() < 4096 {
+                run.extend_from_slice(bytes);
+                return;
+            }
+        }
+        self.writes.push((addr, bytes.to_vec()));
+    }
+}
+
 pub struct Mem {
     /// The guest space: one block of host address space, guest address `a` at host address
     /// `base + a`, and just below `base`, in the same block, the table of mapped pages ([`Space`],
@@ -682,6 +733,11 @@ pub struct Mem {
     track: Option<std::sync::Arc<track::Track>>,
     /// The touch census ([`Mem::enable_touch`], `mem/touch.rs`); `None` in normal runs.
     touch: Option<Box<touch::Touch>>,
+    /// The store log ([`Mem::store_log_begin`]): every write of guest memory through this view while it
+    /// is on, in order; `None` in normal runs (behind the one flag every store tests).
+    store_log: Option<Box<std::sync::Mutex<StoreLog>>>,
+    /// The read audit ([`Mem::read_audit_begin`]): the pages it turned to [`TOUCH`] and the reads noted since.
+    read_audit: Option<Box<ReadAudit>>,
     /// The sizes the C runtime's heap blocks and the game's memory manager's were asked for
     /// (`malloc`, `realloc`, `__calloc_crt`, `MemoryManager::Allocate`), as `HeapSize` answers
     /// them for `_msize` ([`Mem::alloc_asked`]). Kept with the heap so one lock covers both
@@ -1286,6 +1342,8 @@ impl Mem {
             other_diag: false,
             track: None,
             touch: None,
+            store_log: None,
+            read_audit: None,
             asked: HashMap::new(),
             pools: thread_heap_from_env().then(|| std::sync::Arc::new(pools::Tables::new())),
             pool_stocks: None,
@@ -1320,6 +1378,8 @@ impl Mem {
             other_diag: false,
             track: None,
             touch: None,
+            store_log: None,
+            read_audit: None,
             asked: HashMap::new(),
             pools: None,
             pool_stocks: None,
@@ -1925,6 +1985,139 @@ impl Mem {
             if let Some(t) = self.track.as_deref() {
                 t.note(addr, len);
             }
+            if self.store_log.is_some() {
+                self.log_written(addr, len);
+            }
+        }
+    }
+
+    /// [`Mem::note_written`] for the store log: the bytes just written, read back.
+    #[cold]
+    #[inline(never)]
+    fn log_written(&self, addr: u32, len: u32) {
+        if let Some(log) = self.store_log.as_deref() {
+            let mut bytes = vec![0u8; len as usize];
+            if self.try_read(addr, &mut bytes).is_ok() {
+                lock(log).note(addr, &bytes);
+            }
+        }
+    }
+
+    /// Starts the store log: from now on every write of guest memory through this view (stores of
+    /// every width, [`Mem::write`], [`Mem::zero`], `map`) is noted in order, except into
+    /// `[skip_from, skip_to)` (the caller's own scratch, as a thread's stack for locals below its
+    /// top); while paused ([`Mem::store_log_pause`]) only where, as a [`STORE_LOG_QUIET`] mark. Interlocked
+    /// words and frees are not noted.
+    /// A tool of the kept draw records (the typed draw code), off in normal runs.
+    pub fn store_log_begin(&mut self, skip_from: u32, skip_to: u32) {
+        self.store_log = Some(Box::new(Mutex::new(StoreLog {
+            paused: 0,
+            skip: (skip_from, skip_to),
+            writes: Vec::new(),
+        })));
+        self.store_diag = true;
+    }
+
+    /// Ends the store log: the writes noted, in order (address, bytes).
+    pub fn store_log_end(&mut self) -> Vec<(u32, Vec<u8>)> {
+        let log = self.store_log.take();
+        self.store_diag = self.other_diag || self.track.is_some();
+        log.map_or_else(Vec::new, |l| {
+            l.into_inner()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .writes
+        })
+    }
+
+    /// Puts a mark into the store log between the writes around it (the owner's own events in the
+    /// writes' order): an entry at address [`STORE_LOG_MARK`] `+ kind` (`kind` below 16) whose bytes are
+    /// `index`, little-endian. Nothing without the log or while it is paused.
+    pub fn store_log_mark(&self, kind: u32, index: u32) {
+        if let Some(log) = self.store_log.as_deref() {
+            let mut l = lock(log);
+            if l.paused == 0 {
+                l.writes
+                    .push((STORE_LOG_MARK + (kind & 0xf), index.to_le_bytes().to_vec()));
+            }
+        }
+    }
+
+    /// Starts the read audit (a tool of the kept draw records' check, slow: one run with stepped threads only): every
+    /// mapped page is turned to [`TOUCH`], so every load and read takes the slow path, where it is noted
+    /// ([`Mem::read_audit_end`]); reads while paused ([`Mem::read_audit_pause`]) are not. Nothing with the touch
+    /// census on (its pages are [`TOUCH`] already).
+    pub fn read_audit_begin(&mut self) {
+        if self.touch.is_some() || self.read_audit.is_some() {
+            return;
+        }
+        let mut turned = Vec::new();
+        for p in 0..PAGES {
+            if self.page_state(p) == MAPPED {
+                self.set_state(p, p + 1, TOUCH);
+                turned.push(p as u32);
+            }
+        }
+        self.read_audit = Some(Box::new(ReadAudit {
+            turned,
+            log: Mutex::new((0, Vec::new())),
+        }));
+    }
+
+    /// Ends the read audit: the pages it turned back to [`MAPPED`] (those still [`TOUCH`]), and the reads noted
+    /// (address, length), in order.
+    pub fn read_audit_end(&mut self) -> Vec<(u32, u32)> {
+        let Some(audit) = self.read_audit.take() else {
+            return Vec::new();
+        };
+        for &p in &audit.turned {
+            let p = p as usize;
+            if self.page_state(p) == TOUCH {
+                self.set_state(p, p + 1, MAPPED);
+            }
+        }
+        audit
+            .log
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .1
+    }
+
+    /// Pauses (`true`) or resumes (`false`) the read audit's notes; pauses nest.
+    pub fn read_audit_pause(&self, pause: bool) {
+        if let Some(audit) = self.read_audit.as_deref() {
+            let mut l = lock(&audit.log);
+            l.0 = if pause {
+                l.0 + 1
+            } else {
+                l.0.saturating_sub(1)
+            };
+        }
+    }
+
+    /// A read of `[a, a + n)` the read audit notes.
+    fn audit_note(&self, a: u32, n: usize) {
+        if let Some(audit) = self.read_audit.as_deref() {
+            let mut l = lock(&audit.log);
+            if l.0 == 0 {
+                l.1.push((a, n as u32));
+            }
+        }
+    }
+
+    /// Whether the store log is on.
+    pub fn store_log_on(&self) -> bool {
+        self.store_log.is_some()
+    }
+
+    /// Pauses (`true`) or resumes (`false`) the store log; pauses nest. Nothing without the log.
+    pub fn store_log_pause(&self, pause: bool) {
+        if let Some(log) = self.store_log.as_deref() {
+            let mut l = lock(log);
+            if pause {
+                l.paused += 1;
+            } else {
+                l.paused = l.paused.saturating_sub(1);
+            }
         }
     }
 
@@ -2270,6 +2463,12 @@ impl Mem {
     /// mapped pages), so a load through it can start before the page's byte is known; it may be
     /// used only once that byte says the page is mapped.
     #[inline(always)]
+    /// The host address of guest address 0, for the backend's linear memory (ADR-0020).
+    #[allow(dead_code)] // Used only by differential-test support.
+    pub(crate) fn guest_base(&self) -> *mut u8 {
+        self.space.base
+    }
+
     fn host_at(&self, a: u32) -> *mut u8 {
         self.space.base.wrapping_add(a as usize)
     }
@@ -2277,6 +2476,50 @@ impl Mem {
     /// Reads `buf.len()` bytes; faults on the first unmapped byte.
     pub fn try_read(&self, addr: u32, buf: &mut [u8]) -> Result<(), Fault> {
         self.read_pages(addr, buf, true)
+    }
+
+    /// Whether the `bytes.len()` bytes at `addr` are `bytes`, compared where they lie (no copy into a buffer first):
+    /// false when they differ or any of them is unmapped. As [`Mem::try_read`] followed by a compare, in one pass;
+    /// a read of a page the touch census marked is counted as [`Mem::try_read`] counts it. A tool of the kept draw
+    /// records (the typed draw code's test that a record's bytes are still the same, once a draw).
+    pub fn same(&self, addr: u32, bytes: &[u8]) -> bool {
+        let mut a = addr;
+        let mut done = 0;
+        while done < bytes.len() {
+            let off = (a as usize) & (PAGE - 1);
+            let n = (PAGE - off).min(bytes.len() - done);
+            let state = self.page_state((a >> PAGE_BITS) as usize);
+            if state != MAPPED {
+                if state != TOUCH {
+                    return false;
+                }
+                self.touch_note(a, n, false);
+            }
+            let want = &bytes[done..done + n];
+            let here = self.host_at(a);
+            let mut i = 0;
+            // Eight bytes at a time, then the rest byte by byte: plain loads, as `read_pages` copies (no reference
+            // into the guest space is made).
+            while i + 8 <= n {
+                // SAFETY: `[a + i, a + i + 8)` lies in the one mapped page `[a, a + n)`; `want` is host memory.
+                let now = unsafe { std::ptr::read_unaligned(here.add(i).cast::<u64>()) };
+                let was = u64::from_ne_bytes(want[i..i + 8].try_into().expect("eight bytes"));
+                if now != was {
+                    return false;
+                }
+                i += 8;
+            }
+            while i < n {
+                // SAFETY: `a + i` lies in the one mapped page `[a, a + n)`.
+                if unsafe { here.add(i).read() } != want[i] {
+                    return false;
+                }
+                i += 1;
+            }
+            done += n;
+            a = a.wrapping_add(n as u32);
+        }
+        true
     }
 
     /// [`Mem::try_read`] for a diagnostic that looks at memory without the touch census counting it
@@ -2574,6 +2817,9 @@ impl Mem {
         }
         if let Some(t) = self.track.as_deref() {
             t.note(a, N as u32);
+        }
+        if let Some(log) = self.store_log.as_deref() {
+            lock(log).note(a, &b);
         }
     }
 
@@ -3044,6 +3290,70 @@ mod tests {
         v
     }
 
+    /// The store log: stores of every width and bulk writes noted in order with their bytes, runs
+    /// that continue each other joined, the skipped range left out, a paused write noted by place only; at its end
+    /// the one flag every store tests is off again.
+    #[test]
+    fn the_store_log_notes_writes_in_order() {
+        let mut m = Mem::new();
+        m.map(0x10000, 0x3000);
+        m.set_u32(0x10000, 1);
+        m.store_log_begin(0x12000, 0x13000);
+        assert!(m.store_log_on() && m.store_diag);
+        m.set_u32(0x10100, 0x1122_3344);
+        m.set_u16(0x10104, 0x5566);
+        m.store_log_mark(1, 7);
+        m.set_u8(0x11000, 7);
+        m.set_u32(0x12010, 9);
+        m.store_log_pause(true);
+        m.set_u32(0x10200, 5);
+        m.store_log_pause(false);
+        m.write(0x11010, &[1, 2, 3]);
+        m.zero(0x11020, 2);
+        let log = m.store_log_end();
+        assert!(!m.store_log_on() && !m.store_diag);
+        assert_eq!(
+            log,
+            [
+                (0x10100, vec![0x44, 0x33, 0x22, 0x11, 0x66, 0x55]),
+                (STORE_LOG_MARK + 1, vec![7, 0, 0, 0]),
+                (0x11000, vec![7]),
+                (
+                    STORE_LOG_MARK + STORE_LOG_QUIET,
+                    vec![0, 2, 1, 0, 4, 0, 0, 0]
+                ),
+                (0x11010, vec![1, 2, 3]),
+                (0x11020, vec![0, 0]),
+            ]
+        );
+        // Off: nothing more is noted.
+        m.set_u32(0x10300, 1);
+        assert!(m.store_log_end().is_empty());
+    }
+
+    /// The read audit: loads of every width and reads noted in order, paused stretches left out; stores still made;
+    /// at its end the pages are plainly mapped again and nothing more is noted.
+    #[test]
+    fn the_read_audit_notes_reads() {
+        let mut m = Mem::new();
+        m.map(0x10000, 0x2000);
+        m.set_u32(0x10100, 7);
+        m.read_audit_begin();
+        assert_eq!(m.u32(0x10100), 7);
+        m.set_u32(0x10200, 9);
+        m.read_audit_pause(true);
+        let _ = m.u16(0x10300);
+        m.read_audit_pause(false);
+        let mut b = [0u8; 3];
+        m.read(0x10ffe, &mut b);
+        let log = m.read_audit_end();
+        assert_eq!(log, [(0x10100, 4), (0x10ffe, 2), (0x11000, 1)]);
+        assert_eq!(m.u32(0x10200), 9);
+        assert_eq!(m.page_state(0x10), MAPPED);
+        let _ = m.u32(0x10100);
+        assert!(m.read_audit_end().is_empty());
+    }
+
     /// The store track: stores of every width, writes, zeroing and the interlocked words mark the
     /// tracked pages they touch (both pages of a store across a page end), and only those; taking
     /// the dirty pages clears them; off, nothing is tested.
@@ -3143,6 +3453,42 @@ mod tests {
         let mut other = Mem::new();
         other.start_sharing();
         assert!(other.enable_track().is_none());
+    }
+
+    /// [`Mem::same`] is [`Mem::try_read`] and a compare: true only when every byte is mapped and equal, across a
+    /// page's end too, for a difference in the eight-byte part, in the tail and in the next page alike.
+    #[test]
+    fn same_compares_in_place_as_a_read_and_compare() {
+        let mut m = Mem::new();
+        m.map(0x0010_0000, 0x2000);
+        let at = 0x0010_0ff3u32;
+        let bytes: Vec<u8> = (0..37u8)
+            .map(|i| i.wrapping_mul(7).wrapping_add(1))
+            .collect();
+        m.write(at, &bytes);
+        assert!(
+            m.same(at, &bytes),
+            "the bytes written, across the page's end"
+        );
+        assert!(m.same(at, &[]), "nothing to compare");
+        assert!(m.same(at + 3, &bytes[3..14]), "a piece of them");
+        for i in [0usize, 7, 8, 12, 13, 14, 36] {
+            let mut other = bytes.clone();
+            other[i] ^= 0x40;
+            assert!(!m.same(at, &other), "byte {i} differs");
+            let mut got = vec![0u8; other.len()];
+            assert_eq!(
+                m.try_read(at, &mut got).is_ok() && got == other,
+                m.same(at, &other),
+                "as a read and compare (byte {i})"
+            );
+        }
+        // Unmapped: the page after the mapped range, and bytes running into it.
+        assert!(!m.same(0x0010_2000, &[0]), "unmapped");
+        let end = 0x0010_1ffc;
+        let tail = [0u8; 8];
+        assert!(!m.same(end, &tail), "running into an unmapped page");
+        assert!(m.same(end, &tail[..4]), "the mapped part alone (zero)");
     }
 
     /// The write watch with the track on: both see a store.

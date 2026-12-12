@@ -23,8 +23,10 @@ import json
 import os
 import queue
 import secrets
+import select
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -115,11 +117,14 @@ class FileLock:
         return self
 
     def __exit__(self, *_):
-        if os.name == "nt":
+        handle = self.handle
+        if handle is None:  # never entered
+            return False
+        if os.name == "nt":  # pragma: no cover - Windows only
             import msvcrt
-            self.handle.seek(0)
-            msvcrt.locking(self.handle.fileno(), msvcrt.LK_UNLCK, 1)
-        self.handle.close()
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        handle.close()
         return False
 
 
@@ -167,6 +172,13 @@ class Config:
                 "build daemon: warning: no memory-cap wrapper found; "
                 "set NV_BUILD_CAPPED to its path to cap build memory"
             )
+        # Number of parallel build slots (default 3, 1 behaves as before)
+        try:
+            self.slots = int(env.get("NV_BUILD_SLOTS", "3"))
+        except ValueError:
+            self.slots = 3
+        if self.slots < 1:
+            self.slots = 1
 
     def rustc_wrapper(self):
         """sccache when installed, an explicit override always, nothing when disabled."""
@@ -176,22 +188,30 @@ class Config:
             return self.wrapper
         return ""
 
-    def command(self, argv):
+    def command(self, argv, slot_index=0):
         command = list(self.flock)
         if self.flock:
-            command.append(self.lock)
+            if self.slots > 1:
+                command.append(self.lock + f".{slot_index}")
+            else:
+                command.append(self.lock)
         command += self.capped
         if self.capped:
             command.append(self.mem)
         return command + self.cargo + [str(arg) for arg in argv]
 
-    def build_env(self, base, passed):
+    def target_dir_for_slot(self, slot_index):
+        if self.slots > 1:
+            return self.target_dir + f"-slot{slot_index}"
+        return self.target_dir
+
+    def build_env(self, base, passed, slot_index=0):
         env = {key: value for key, value in base.items() if key in PASS_ENV}
         for key, value in passed.items():
             if key in PASS_ENV:
                 env[key] = value
         env["CARGO_BUILD_JOBS"] = self.jobs
-        env["CARGO_TARGET_DIR"] = self.target_dir
+        env["CARGO_TARGET_DIR"] = self.target_dir_for_slot(slot_index)
         env.pop("RUSTC_WRAPPER", None)
         if self.rustc_wrapper():
             env["RUSTC_WRAPPER"] = self.rustc_wrapper()
@@ -206,6 +226,7 @@ class Config:
             "sccache_dir": self.sccache_dir, "cargo": self.cargo,
             "flock": bool(self.flock), "capped": bool(self.capped),
             "warnings": list(self.warnings),
+            "slots": self.slots,
         }
 
 
@@ -213,42 +234,154 @@ def pass_env(env):
     return {key: value for key, value in env.items() if key in PASS_ENV}
 
 
-def handle(stream, req, config, stats, stop):
-    """Run one queued request; one worker thread calls this, so cargo never overlaps."""
+STATS_LOCK = threading.Lock()
+
+
+def new_stats():
+    """The counters the daemon keeps, shared by its slot threads under STATS_LOCK."""
+    return {"active": 0, "max_active": 0, "completed": 0, "failed": 0, "served": [],
+            "slot_active": {}, "slot_max_active": {}, "job_starts": [], "job_ends": [], "queued": 0, "dropped": 0}
+
+
+def close_quietly(*handles):
+    """Close each handle; closing a buffered stream flushes it, which fails when the client has gone."""
+    for handle in handles:
+        try:
+            handle.close()
+        except (OSError, ValueError):
+            pass
+
+
+def send_if_connected(stream, message):
+    """Send a frame; False when the client has gone (closed connection, closed stream)."""
+    try:
+        send_frame(stream, message)
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def stop_build(proc):
+    """Stop a build and everything it started: the wrappers (flock, the memory cap) and the cargo under them run in
+    the build's own process group, and a wrapper does not pass a signal on. The group is signalled even when the
+    first wrapper has already exited: what it started may still run (and hold the output pipe). While a member lives
+    the group's id cannot be reused; an empty group is not an error."""
+    try:
+        if os.name == "nt":
+            if proc.poll() is None:
+                proc.terminate()
+        else:
+            os.killpg(proc.pid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def client_gone(probe):
+    """Whether the client's end of the connection is closed: readable, with nothing to read. Clients send their one
+    request and never shut down their sending side (`request` closes the whole connection when it is done), so an
+    end of stream means the client has gone."""
+    try:
+        return probe.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT) == b""
+    except BlockingIOError:
+        return False  # nothing to read after all
+    except OSError:
+        return True  # reset by the client
+
+
+def watch_client(conn, proc, finished, poll=1.0):
+    """Stop the build when its client goes, even while the build prints nothing (a test that hangs), until
+    `finished` is set. The watch works on its own duplicate of the socket, so the connection's descriptor being
+    closed or reused when the build ends never reaches it. Not on Windows, where a build stops at its next line of
+    output, as before."""
+    if conn is None or os.name == "nt":
+        return
+    try:
+        probe = conn.dup()
+    except OSError:
+        return  # no descriptor left: the build stops at its next line of output
+
+    def watch():
+        try:
+            while not finished.is_set():
+                readable, _, _ = select.select([probe], [], [], poll)
+                if readable and client_gone(probe):
+                    stop_build(proc)
+                    return
+                if readable:
+                    finished.wait(poll)  # the client sent something it should not: look again later
+        finally:
+            probe.close()
+
+    threading.Thread(target=watch, daemon=True).start()
+
+
+def handle(stream, req, config, stats, stop, slot_index=0, conn=None):
+    """Run one queued request; a worker thread calls this for its slot. `conn` is the client's socket, watched so a
+    build whose client has gone is stopped."""
     kind = req.get("kind")
     if kind == "status":
-        send_frame(stream, {"kind": "done", "exit": 0,
-                            "status": dict(stats, config=config.describe())})
+        with STATS_LOCK:
+            snapshot = json.loads(json.dumps(dict(stats, config=config.describe())))
+        send_if_connected(stream, {"kind": "done", "exit": 0, "status": snapshot})
         return
     if kind == "stop":
         stop.set()
-        send_frame(stream, {"kind": "done", "exit": 0})
+        send_if_connected(stream, {"kind": "done", "exit": 0})
+        return
+    # A client that is already gone gets no build: the first frame tells (clients ignore a frame they do not know).
+    if not send_if_connected(stream, {"kind": "start"}):
+        with STATS_LOCK:
+            stats["dropped"] += 1
         return
     label = str(req.get("label") or "client")
-    stats["served"] = stats["served"][-99:] + [label]
-    stats["active"] += 1
-    stats["max_active"] = max(stats["max_active"], stats["active"])
+    with STATS_LOCK:
+        stats["served"] = stats["served"][-99:] + [label]
+        stats["active"] += 1
+        stats["max_active"] = max(stats["max_active"], stats["active"])
+        running = stats["slot_active"].get(slot_index, 0) + 1
+        stats["slot_active"][slot_index] = running
+        stats["slot_max_active"][slot_index] = max(stats["slot_max_active"].get(slot_index, 0), running)
+        started = time.time()
+        queued_at = req.get("queued_at")
+        waited = (max(0.0, started - queued_at)
+                  if isinstance(queued_at, (int, float)) and not isinstance(queued_at, bool) else None)
+        stats["job_starts"] = stats["job_starts"][-199:] + [
+            {"label": label, "slot": slot_index, "start": started, "waited": waited}]
     for warning in config.warnings:
-        send_frame(stream, {"kind": "out", "data": warning + "\n"})
+        send_if_connected(stream, {"kind": "out", "data": warning + "\n"})
+    if waited is not None:
+        # In the client's output, so a caller reads its queue time without asking a busy daemon.
+        send_if_connected(stream, {"kind": "out", "data": f"build daemon: waited {waited:.1f}s in the queue\n"})
     code = 2
     try:
         argv = req.get("argv") or []
         cwd = str(req.get("cwd") or Path.cwd())
-        env = config.build_env(os.environ, req.get("env") or {})
-        proc = subprocess.Popen(config.command(argv), cwd=cwd, env=env,
+        env = config.build_env(os.environ, req.get("env") or {}, slot_index)
+        proc = subprocess.Popen(config.command(argv, slot_index), cwd=cwd, env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                text=True, errors="replace", bufsize=1)
-        for line in proc.stdout:
-            send_frame(stream, {"kind": "out", "data": line})
-        code = proc.wait()
+                                text=True, errors="replace", bufsize=1, start_new_session=os.name != "nt")
+        finished = threading.Event()
+        watch_client(conn, proc, finished)
+        try:
+            for line in proc.stdout or ():
+                if not send_if_connected(stream, {"kind": "out", "data": line}):
+                    stop_build(proc)  # nobody reads this build any more: free the slot
+                    break
+            code = proc.wait()
+        finally:
+            finished.set()
     except Exception as exc:
-        send_frame(stream, {"kind": "out", "data": f"build daemon: {exc}\n"})
+        send_if_connected(stream, {"kind": "out", "data": f"build daemon: {exc}\n"})
     finally:
-        stats["active"] -= 1
-        stats["completed"] += 1
-        if code != 0:
-            stats["failed"] += 1
-        send_frame(stream, {"kind": "done", "exit": code})
+        with STATS_LOCK:
+            stats["job_ends"] = stats["job_ends"][-199:] + [
+                {"label": label, "slot": slot_index, "end": time.time()}]
+            stats["active"] -= 1
+            stats["slot_active"][slot_index] -= 1
+            stats["completed"] += 1
+            if code != 0:
+                stats["failed"] += 1
+        send_if_connected(stream, {"kind": "done", "exit": code})
 
 
 def serve():
@@ -268,7 +401,7 @@ def serve():
     write_state(runtime, state)
     jobs = queue.Queue()
     stop = threading.Event()
-    stats = {"active": 0, "max_active": 0, "completed": 0, "failed": 0, "served": []}
+    stats = new_stats()
 
     def reader(conn):
         try:
@@ -277,32 +410,44 @@ def serve():
             req = recv_frame(stream)
             if req is None or req.get("token") != state["token"]:
                 if req is not None:
-                    send_frame(stream, {"kind": "done", "exit": 2,
-                                        "error": "build daemon token rejected"})
-                stream.close()
-                conn.close()
+                    send_if_connected(stream, {"kind": "done", "exit": 2, "error": "build daemon token rejected"})
+                close_quietly(stream, conn)
                 return
+            if req.get("kind") in ("status", "stop"):
+                # Answered here, not queued: a busy or stuck worker must not hide the daemon's state.
+                handle(stream, req, config, stats, stop)
+                close_quietly(stream, conn)
+                return
+            with STATS_LOCK:
+                stats["queued"] += 1
             jobs.put((conn, stream, req))  # the worker closes both when done
         except (OSError, ValueError):
             conn.close()
 
-    def worker():
+    def worker(slot_index):
         while not stop.is_set() or not jobs.empty():
             try:
                 conn, stream, req = jobs.get(timeout=0.2)
             except queue.Empty:
                 continue
+            with STATS_LOCK:
+                stats["queued"] -= 1
             try:
-                handle(stream, req, config, stats, stop)
-            except OSError:
-                pass
+                handle(stream, req, config, stats, stop, slot_index, conn)
+            except Exception as exc:  # one request must never end the worker
+                try:
+                    print(f"build daemon: request failed: {exc!r}", file=sys.stderr, flush=True)
+                except (OSError, ValueError):
+                    pass  # the log is gone too: the worker still must not end
             finally:
                 jobs.task_done()
-                stream.close()
-                conn.close()
+                close_quietly(stream, conn)
 
-    worker_thread = threading.Thread(target=worker, daemon=True)
-    worker_thread.start()
+    worker_threads = []
+    for i in range(config.slots):
+        t = threading.Thread(target=worker, args=(i,), daemon=True)
+        t.start()
+        worker_threads.append(t)
     try:
         while not stop.is_set():
             try:
@@ -314,7 +459,8 @@ def serve():
             threading.Thread(target=reader, args=(conn,), daemon=True).start()
     finally:
         listener.close()
-        worker_thread.join(timeout=30)
+        for t in worker_threads:
+            t.join(timeout=30)
         (runtime / STATE).unlink(missing_ok=True)
 
 
@@ -394,6 +540,7 @@ def submit(argv, cwd=None, label=None, env=None):
         "kind": "build", "token": state["token"], "argv": list(argv),
         "cwd": str(cwd or Path.cwd()),
         "label": str(label or env.get("NV_BUILD_LABEL", "client")),
+        "queued_at": time.time(),
         "env": pass_env(env),
     }
     return int(request(state, message).get("exit", 1))
@@ -439,7 +586,7 @@ def main(argv):
             print("a cargo command is required", file=sys.stderr)
             return 2
         return submit(args)
-    print(__doc__.strip(), file=sys.stderr)
+    print((__doc__ or "").strip(), file=sys.stderr)
     return 2
 
 

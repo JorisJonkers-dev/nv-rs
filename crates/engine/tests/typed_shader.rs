@@ -25,6 +25,9 @@ use engine_typed::shader::{
 };
 use engine_typed::{crt, culling, pathing, render};
 
+#[path = "typed_shader/tasks.rs"]
+mod tasks;
+
 /// The stand-in virtual functions, one per slot, and the table of what each answers.
 const VT_FN: u32 = 0x00ff_2000;
 const RETS: u32 = 0x0300_0000;
@@ -215,8 +218,11 @@ fn stand_ins_all(e: &mut Engine, render: bool, dispatch: bool, draw: bool) {
             ret(0)
         });
     }
-    // The shadow-pass test: odd types.
-    e.register(0x00b6_30f0, |_, a| ret(a[0] & 1));
+    // The shadow-pass test (the draw family's: stood in with its other members, real where a test names it): odd
+    // types.
+    if draw {
+        e.register(0x00b6_30f0, |_, a| ret(a[0] & 1));
+    }
     if !render {
         e.register(0x00b7_dde0, |_, _| ret(0));
     }
@@ -805,6 +811,10 @@ fn shared(d: Diff) -> Diff {
         .goes_by_address(DRAW_LISTS)
         // draw_f's helpers: off until its gate, so by address, as in play; run in typed_draw.
         .goes_by_address(DRAW_F_HELPERS)
+        // The draw family's shadow-pass test and a lighting property's fade, the dispatch family's node pool
+        // lock and the CRT's `_isnan`: by address (the stand-ins or translations here) unless a test names their
+        // family.
+        .goes_by_address(&[0x00b6_30f0, 0x00b6_6b80, 0x0040_fbf0, 0x00ec_75b1])
         .max_calls(MAX_CALLS)
         .max_cases(160)
 }
@@ -2409,6 +2419,9 @@ fn group_append() {
 
 // The accumulator and the shaders' set-ups.
 
+/// Word 6: the thread's batch renderer holds its own `AddPass` (`00b99c90`) in slot 0x8c (0), or
+/// another function there (1, the slot's stand-in): the typed accumulator calls
+/// `add_to_group` for the first and goes through the slot, as the translation does, for the second.
 #[test]
 fn process_commands() {
     Diff::new(entry!(
@@ -2423,6 +2436,7 @@ fn process_commands() {
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1, 4, 14]),
         Input::F32,
+        Input::Of(&[0, 1]),
     ])
     .translation_calls_plainly(&[
         0x00b9_9840,
@@ -2453,6 +2467,10 @@ fn process_commands() {
         set(e, a + 0x168, 2);
         let bound = e.mem.u32(w.geometry + 0x20);
         set(e, bound + 8, bits(c, 5));
+        if c.word(6) != 0 {
+            let other = vtable(e, &[]);
+            set(e, w.br, other);
+        }
         vec![a, w.geometry, w.geometry + 0x9c, w.property, w.shader]
     })
     .run()
@@ -2494,6 +2512,8 @@ fn register_object() {
         e.mem.set_u8(w.skin + 0x3c, (c.word(1) & 1) as u8);
         set(e, w.acc + 0x19c, c.word(1));
         set(e, 0x011f_9f84, 0x00b6_4020);
+        // Mode 2: the item list's generic register function, answered in place.
+        set(e, 0x011f_9f88, 0x00b6_5a90);
         vec![w.acc, geometry]
     })
     .run()
@@ -2767,6 +2787,111 @@ fn world_view_constants() {
     .setup(|e, c| world_view_words(e, c, play))
     .run()
     .assert_same();
+}
+
+/// Every word the world-view product is made from: the transform's thirteen, the renderer's view
+/// matrix's sixteen and the world origin's three.
+const PRODUCT_WORDS: usize = 32;
+
+/// `D3DXMatrixMultiplyTranspose` as the platform layer has it, at its import slot.
+fn real_multiply_transpose(e: &mut Engine) {
+    e.register(
+        engine_core::d3dx_direct::MATRIX_MULTIPLY_TRANSPOSE,
+        |e, a| {
+            ret(engine_platform::d3dx::matrix_multiply_transpose(
+                e,
+                Ptr::new(a[0]),
+                Ptr::new(a[1]),
+                Ptr::new(a[2]),
+            ))
+        },
+    );
+}
+
+fn product_word(w: &W, index: u32) -> u32 {
+    match index {
+        0..=12 => w.transform + 4 * index,
+        13..=28 => w.renderer + 0xa00 + 4 * (index - 13),
+        _ => 0x011f_474c + 4 * (index - 29),
+    }
+}
+
+/// The world-view constants' words, after the same call was made once and then the word `moved` of the
+/// product's was changed. [`Diff`] makes an engine for each run and a kept answer is for one engine, so
+/// without the first call nothing is ever kept and no case can see an old answer. The product is the
+/// real one and the uploaded registers are folded into a mark: the stand-ins the other tests have write
+/// no product and keep no upload, so a wrong matrix would not show.
+fn warm_world_view_words(e: &mut Engine, moved: u32) -> (Vec<u32>, W) {
+    let w = world(e);
+    real_multiply_transpose(e);
+    e.register(VT_FN + 0x178, folded_constants);
+    // Plain values, so that a changed word changes the product.
+    for index in 0..PRODUCT_WORDS as u32 {
+        set(
+            e,
+            product_word(&w, index),
+            (1.25f32 + index as f32).to_bits(),
+        );
+    }
+    let this = e.mem.alloc(0x20);
+    set(e, this + 0x18, w.renderer);
+    acc::set_world_view_constants(e, this, 0, w.transform);
+    set(e, RETS + 0x784, 0);
+    set(e, product_word(&w, moved), 100.5f32.to_bits());
+    (vec![this, 0, w.transform], w)
+}
+
+/// A kept world-view product is not used again once any word it was made from changed, the world
+/// origin's too: it moves with the camera, and parts of objects stayed behind on the screen while the
+/// key left it out.
+#[test]
+fn world_view_constants_follow_each_word_that_changes_after_a_draw() {
+    let all: &'static [u32] = Box::leak(
+        (0..PRODUCT_WORDS as u32)
+            .collect::<Vec<_>>()
+            .into_boxed_slice(),
+    );
+    Diff::new(entry!(
+        0x00b7_c750,
+        acc::set_world_view_constants(u32, u32, u32)
+    ))
+    .common()
+    .other_threads()
+    .inputs(&[Input::Of(all)])
+    .translation_calls_plainly(&[])
+    .float_sweep(0)
+    .setup(|e, c| warm_world_view_words(e, c.word(0)).0)
+    .run()
+    .assert_same();
+}
+
+/// The memo check makes a kept product again, and finds nothing while the product follows its words.
+#[test]
+fn the_memo_check_finds_no_old_world_view_product() {
+    for moved in 0..PRODUCT_WORDS as u32 {
+        let mut e = Engine::new();
+        let (words, w) = warm_world_view_words(&mut e, moved);
+        let errors = engine_core::memo_check::capture(|| {
+            for _ in 0..2 {
+                acc::set_world_view_constants(&mut e, words[0], words[1], w.transform);
+            }
+        });
+        assert_eq!(errors, Vec::<String>::new(), "word {moved}");
+    }
+}
+
+/// The control: the memo check reports a product that is not what its words make.
+#[test]
+fn the_memo_check_reports_an_old_world_view_product() {
+    let mut e = Engine::new();
+    let (words, w) = warm_world_view_words(&mut e, 31);
+    acc::set_world_view_constants(&mut e, words[0], words[1], w.transform);
+    acc::spoil_kept_products_for_tests();
+    let errors = engine_core::memo_check::capture(|| {
+        acc::set_world_view_constants(&mut e, words[0], words[1], w.transform);
+    });
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].contains("the world-view product gave an old answer"));
 }
 
 #[test]
@@ -4235,6 +4360,9 @@ impl Geometry for Diff {
             ])
             // The first active light's getters (the draw family's, their own tests).
             .goes_by_address(&[0x00b7_0590, 0x00b7_0600])
+            // The draw family's shadow-pass test and a lighting property's fade, the dispatch family's node pool lock and
+            // the CRT's `_isnan`, as in `shared`.
+            .goes_by_address(&[0x00b6_30f0, 0x00b6_6b80, 0x0040_fbf0, 0x00ec_75b1])
             .goes_by_address(DRAW_LISTS)
             .goes_by_address(DRAW_F_HELPERS)
             .max_calls(MAX_CALLS)
@@ -4289,6 +4417,66 @@ fn setup_geometry_constants() {
     .max_cases(240)
     .run()
     .assert_same();
+}
+
+/// A geometry set up once, plain or skinned, so that its inverse and its product are kept.
+fn warm_geometry(skinned: bool) -> (Engine, Geo) {
+    let mut e = Engine::new();
+    let g = geometry_shape(
+        &mut e,
+        &Shape {
+            skinned,
+            ..Shape::plain()
+        },
+    );
+    real_multiply_transpose(&mut e);
+    set_up(&mut e, &g);
+    (e, g)
+}
+
+fn set_up(e: &mut Engine, g: &Geo) {
+    geometry::setup_geometry_constants(e, Ptr::new(g.shader), Ptr::new(g.block));
+}
+
+/// A geometry's kept inverse is not used again once a word of its transform or of the world origin (the
+/// camera's position) changed. The skinned inverse is made from the origin alone, the plain one from
+/// the transform, so both kinds are set up. Only the inverse: a world-view product with the origin left
+/// out of its key passes here, and [`world_view_constants_follow_each_word_that_changes_after_a_draw`]
+/// is the test that fails on it.
+#[test]
+fn the_kept_inverse_follows_each_word_that_changes_after_a_draw() {
+    for skinned in [false, true] {
+        for moved in 0..16u32 {
+            let (mut e, g) = warm_geometry(skinned);
+            let at = match moved {
+                0..=12 => g.transform() + 4 * moved,
+                _ => 0x011f_474c + 4 * (moved - 13),
+            };
+            set(&mut e, at, 100.5f32.to_bits());
+            let errors = engine_core::memo_check::capture(|| set_up(&mut e, &g));
+            assert_eq!(
+                errors,
+                Vec::<String>::new(),
+                "skinned {skinned}, word {moved}"
+            );
+        }
+    }
+}
+
+/// The control: the memo check reports an inverse that is not what its words make.
+#[test]
+fn the_memo_check_reports_an_old_inverse() {
+    for skinned in [false, true] {
+        let (mut e, g) = warm_geometry(skinned);
+        geometry::spoil_kept_inverses_for_tests();
+        let errors = engine_core::memo_check::capture(|| set_up(&mut e, &g));
+        assert!(
+            errors
+                .iter()
+                .any(|line| line.contains("the inverse transform gave an old answer")),
+            "skinned {skinned}: {errors:?}"
+        );
+    }
 }
 
 #[test]
@@ -5651,11 +5839,23 @@ fn scene_draw() {
             acc_slots(e, d.w.acc, c.word(2) != 0);
             set(e, d.w.acc + 0x19c, c.word(4));
             held(e, d.w.acc, c.word(3));
+            // The stand-in finish (slot 0xac) marks the frame's pass it runs in.
+            e.register(VT_FN + 0xac, scene_finish);
             let camera = if c.word(1) != 0 { d.w.camera } else { 0 };
             vec![camera, d.w.acc]
         })
         .run()
         .assert_same();
+}
+
+/// The accumulator's stand-in slot 0xac for [`scene_draw`]: the frame's pass it runs in (port-added:
+/// the extra scenes' pass, `engine_core::native_draw::pass_now`; 1 + its number, 0 for none) folded
+/// into a mark (`RETS + 0x7e8`), then [`slot_answer`].
+fn scene_finish(e: &mut Engine, a: &[u32]) -> Ret {
+    let pass = engine_core::native_draw::pass_now().map_or(0, |p| p.index() as u32 + 1);
+    let h = e.mem.u32(RETS + 0x7e8).wrapping_mul(31).wrapping_add(pass);
+    set(e, RETS + 0x7e8, h);
+    slot_answer::<0xac>(e, a)
 }
 
 #[test]
@@ -6115,6 +6315,8 @@ fn render_next_alpha() {
         dalpha::render_next_alpha(Ptr<_>, u32, u32, u32, f32)
     ))
     .draw_common_at(0x00b9_af60)
+    // `_isnan` of the current distance (the CRT family's): direct.
+    .family(&crt::CRT)
     .inputs(&[
         Input::Of(TWO_WAYS),
         Input::Of(&[0, 1]),
@@ -8903,10 +9105,14 @@ fn tall_grass_shadow_setup() {
         engine_typed::draw::tall_grass::shadow_setup(Ptr<_>, u32, u32)
     ))
     .draw_common_at(0x00ba_a850)
+    .ignore_calls(&[MATRIX_MULTIPLY_IMPORT])
     .main_thread(0)
     .inputs(GRASS_LIGHTS)
     .setup(|e, c| {
         let words = grass_point_words(e, c);
+        // This path reaches the typed multiply, so the translation's import stands the measured
+        // product in place of the light stand-ins' word mix; only that call moves.
+        matrix_multiply_stand_in(e);
         let transform = e.mem.alloc(0x34);
         for k in 0..13u32 {
             set(e, transform + 4 * k, play(0x3f00_0000 + 0x4_0000 * k));
@@ -11260,6 +11466,61 @@ fn the_hand_off_draws_as_the_cut_on_one_thread() {
             "a serial frame cut with the packet off"
         );
         let _ = second(&mut e, &w);
+        capture::set_thread_mode(None);
+    }
+}
+
+/// A frame whose second half copies the water reflection (+0x38 set, a pass of the types 0x288..0x2ce listed) is not
+/// handed to the drawing thread, and POISON's serial cut after the refusal opens no packet (nv-rs#1002): the image-space effect
+/// the copy runs reads the rendering pass, the current pass and the held targets from guest memory, where the packet
+/// owns them. The same frame without the copy is handed off.
+#[test]
+fn a_reflection_copy_frame_is_not_handed_to_the_drawing_thread() {
+    let setup = |e: &mut Engine, copies: bool| {
+        let d = draw_world(e);
+        acc_slots(e, d.w.acc, true);
+        set(e, d.w.acc + 0x19c, 0);
+        held(e, d.w.acc, 1);
+        for g in [d.w.geometry, d.w.skinned] {
+            set(e, g + 4, 1);
+        }
+        set(e, d.w.acc + 0x18c, 2);
+        e.mem.set_u8(d.w.acc + 0x38, u8::from(copies));
+        active_lists(e, &d, 2);
+        let camera = full_camera(e, &d.w);
+        vec![camera, d.w.acc, 1]
+    };
+    for mode in [capture::Mode::On, capture::Mode::Poison] {
+        statics::set_forced(true);
+        capture::set_thread_mode(Some(mode));
+        let mut e = Engine::new();
+        let w = setup(&mut e, true);
+        assert!(
+            cut::cut_for_thread(&mut e, w[0], Ptr::new(w[1]), true).is_none(),
+            "{mode:?}: a frame that copies the reflection was handed off"
+        );
+        assert!(
+            !capture::is_open(&e),
+            "{mode:?}: the refused cut left a packet open"
+        );
+        let mut e = Engine::new();
+        let w = setup(&mut e, false);
+        assert!(
+            cut::cut_for_thread(&mut e, w[0], Ptr::new(w[1]), true).is_some(),
+            "{mode:?}: a frame without the copy was not handed off"
+        );
+        // The serial cut after the refusal: POISON opens none for the copy's frame, the packet check does.
+        let mut e = Engine::new();
+        let w = setup(&mut e, true);
+        assert!(cut::cut_for_thread(&mut e, w[0], Ptr::new(w[1]), true).is_none());
+        cut::cut(&mut e, w[0], Ptr::new(w[1]));
+        assert_eq!(
+            capture::is_open(&e),
+            mode == capture::Mode::On,
+            "{mode:?}: the serial cut of a copy frame"
+        );
+        let _ = capture::end(&mut e);
+        statics::set_forced(false);
         capture::set_thread_mode(None);
     }
 }
@@ -15729,18 +15990,22 @@ fn acceptance_frame(name: &str, setups: &'static [AcceptanceSetup]) -> FrameResu
         (off, on)
     })
     .join();
-    // The POISON run until it has run with both scribbles (they take turns cut by cut, process-wide, so a test
-    // running beside this one can take a turn): at most four runs; a stop ends them.
+    // The POISON run once with each scribble, each set on the run's own thread (the process's turns are one count
+    // that the tests beside this one take too: REVIEW-1336 nit 1); a stop ends them.
     let mut poisons = Vec::new();
     let mut scribbles = std::collections::BTreeSet::new();
-    for _ in 0..4 {
-        let p = std::thread::spawn(move || acceptance_poison(setups)).join();
+    for scribble in [capture::SCRIBBLE, capture::SCRIBBLE_OTHER] {
+        let p = std::thread::spawn(move || {
+            cut::set_thread_scribble(Some(scribble));
+            acceptance_poison(setups)
+        })
+        .join();
         if let Ok(Some(s)) = p.as_ref().map(|run| run.scribble) {
             scribbles.insert(s);
         }
         let stopped = !matches!(&p, Ok(run) if run.stop.is_none());
         poisons.push(p);
-        if scribbles.len() == 2 || stopped {
+        if stopped {
             break;
         }
     }
@@ -17695,6 +17960,23 @@ fn the_pair_textures_are_read_through_the_packet() {
 
 use engine_typed::draw::camera;
 
+/// The import slot `D3DXMatrixMultiply` jumps through. The translation calls it; the typed helper
+/// works the product out in place, so the case ignores that call and compares the words it writes.
+const MATRIX_MULTIPLY_IMPORT: u32 = 0x00fd_f424;
+
+/// The measured multiply at its import slot, so the translation writes the product the typed helper
+/// writes. Both sides' setup is the same; only the call differs, and the case ignores it.
+fn matrix_multiply_stand_in(e: &mut Engine) {
+    e.register(MATRIX_MULTIPLY_IMPORT, |e, a| {
+        ret(engine_platform::d3dx::matrix_multiply(
+            e,
+            Ptr::new(a[0]),
+            Ptr::new(a[1]),
+            Ptr::new(a[2]),
+        ))
+    });
+}
+
 /// A page mapped when the test world has not mapped it, then `words` written from `at`.
 fn constant_words(e: &mut Engine, at: u32, words: &[u32]) {
     let page = at & !0xfff;
@@ -17713,6 +17995,7 @@ fn set_camera_data() {
         camera::set_camera_data(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>)
     ))
     .draw_common_at(0x00e6_c780)
+    .ignore_calls(&[MATRIX_MULTIPLY_IMPORT])
     .inputs(&[
         // The skip byte, the clip plane's flag, the eye's flag, an orthographic frustum, a flipped render state.
         Input::Of(TWO_WAYS),
@@ -17763,14 +18046,7 @@ fn set_camera_data() {
             }
             ret(a[0])
         });
-        e.register(0x00fd_f424, |e, a| {
-            let (m, n) = (words_at(e, a[1], 16), words_at(e, a[2], 16));
-            for k in 0..16u32 {
-                let word = m[k as usize] ^ (n[((5 * k + 3) % 16) as usize] & 0xff);
-                e.mem.set_u32(a[0] + 4 * k, word);
-            }
-            ret(a[0])
-        });
+        matrix_multiply_stand_in(e);
         set(e, RETS + 0x4c, c.word(4));
         set(e, RETS + 0x8c, c.word(5));
         set(e, RETS + 0x90, 720);
@@ -17842,6 +18118,7 @@ fn set_defined_constant() {
         ) -> u32
     ))
     .draw_common_at(0x00e8_3db0)
+    .ignore_calls(&[MATRIX_MULTIPLY_IMPORT])
     .inputs(&[
         // The renderer's constants (every matrix case), the inverse view's rows, the property state's floats, no data,
         // the identity, the skinning array, an unknown constant.
@@ -17919,16 +18196,17 @@ fn set_defined_constant() {
             }
             ret(a[0])
         });
-        for addr in [0x00fd_f424u32, 0x00fd_f410] {
-            e.register(addr, |e, a| {
-                let (m, n) = (words_at(e, a[1], 16), words_at(e, a[2], 16));
-                for k in 0..16u32 {
-                    let word = m[k as usize] ^ (n[((5 * k + 3) % 16) as usize] & 0xff);
-                    e.mem.set_u32(a[0] + 4 * k, word);
-                }
-                ret(a[0])
-            });
-        }
+        // Multiply-transpose keeps its mixing stand-in; plain multiply is the measured product the
+        // typed helper writes, so the translation's product is the same.
+        e.register(0x00fd_f410, |e, a| {
+            let (m, n) = (words_at(e, a[1], 16), words_at(e, a[2], 16));
+            for k in 0..16u32 {
+                let word = m[k as usize] ^ (n[((5 * k + 3) % 16) as usize] & 0xff);
+                e.mem.set_u32(a[0] + 4 * k, word);
+            }
+            ret(a[0])
+        });
+        matrix_multiply_stand_in(e);
         vec![
             map, program, entry, 0, fourth, fifth, 0, properties, 0, 0, 0, 0,
         ]

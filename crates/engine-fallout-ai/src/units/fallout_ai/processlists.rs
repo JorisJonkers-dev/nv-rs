@@ -571,7 +571,7 @@ pub fn fn_0096cb50(e: &mut Engine, this: Ptr<ProcessLists>) {
                 }
             }
             if !handled && ragdoll_ok {
-                fn_0096cc80(e, ragdoll, 1);
+                e.call(0x0096_cc80, &args![ragdoll, 1u32]);
             }
         }
         index = index.wrapping_add(1);
@@ -1028,9 +1028,10 @@ fn update_process_lists_body(e: &mut Engine, this: Ptr<ProcessLists>) {
     }
 
     let dt = frame_time(e);
-    let clock = processlists_get_system_time_clock(e, this);
-    processlists_set_system_time_clock(e, this, (clock as f64 + dt as f64) as f32);
-    let frame_rate = float_to_int(e, 1.0 / dt as f64);
+    let clock = e.call(0x0096_d490, &args![this]).f32();
+    e.call(0x0096_d4b0, &args![this, (clock as f64 + dt as f64) as f32]);
+    // `FLD1`, `FDIVRP` at the main thread's precision (24 bits): a float division, then `_ftol2`.
+    let frame_rate = float_to_int(e, f64::from(1.0 / dt));
     let mut run = true;
     let tail = array_tail(e, mob_process_array(this), 0);
     e.set(this, ProcessLists::iNumberHighActors, tail);
@@ -1055,7 +1056,8 @@ fn update_process_lists_body(e: &mut Engine, this: Ptr<ProcessLists>) {
             e.set(
                 this,
                 ProcessLists::fSecondsPassedNoProcess,
-                ((1.0 - dt as f64) / two + passed as f64) as f32,
+                // Each operation rounded to a float (the main thread's precision).
+                (1.0 - dt) / two as f32 + passed,
             );
             run = false;
         } else {
@@ -1274,7 +1276,7 @@ pub fn fn_0096e150(e: &mut Engine, this: Ptr<ProcessLists>, list: u32, flag: u8)
             continue;
         }
         if flag == 0 {
-            processlists_add_actor_to_temp_change_list(e, this, found);
+            e.call(0x0096_e870, &args![this, found]);
             continue;
         }
         if typed_call!(leaf::FAMILY, 0x0044_0d80, leaf::form_flag_20(e, found))
@@ -4797,7 +4799,7 @@ pub fn fn_00974cb0(e: &mut Engine, this: Ptr<ProcessLists>, worldspace: u32) -> 
     for_each_effect_of_type(e, list, EFFECT_TYPE_011DC804, |e, effect| {
         if effect_worldspace(e, effect) == worldspace {
             let value = e.call(0x0062_1b00, &args![effect]).f32();
-            if value < best_value && fn_00974d90(e, Ptr::new(effect)) == 0 {
+            if value < best_value && e.call(0x0097_4d90, &args![effect]).u8() == 0 {
                 best = effect;
                 best_value = e.call(0x0062_1b00, &args![effect]).f32();
             }
@@ -4828,7 +4830,7 @@ pub fn processlists_find_and_cleanup_weapon_shader_hit_effect(
     let mut found = 0u32;
     for_each_effect_of_type(e, list, EFFECT_TYPE_011DC804, |e, effect| {
         if effect_worldspace(e, effect) == worldspace
-            && fn_00974d90(e, Ptr::new(effect)) != 0
+            && e.call(0x0097_4d90, &args![effect]).u8() != 0
             && !e.call(0x0054_3c30, &args![effect]).bool()
         {
             if typed_call!(leaf::FAMILY, 0x0067_1d10, leaf::word_at_30(e, effect)) == shader
@@ -6025,12 +6027,12 @@ pub fn processlists_rebuild_actors_close_to_player(e: &mut Engine, this: Ptr<Pro
             let distance = e.call(0x0057_23b0, &args![actor, player, 0u32, 0u32]).f32();
             let address = e.call(SETTING_FLOAT_VALUE, &args![0x011c_cf94u32]).u32();
             if distance < e.mem.f32(address) {
-                processlists_insert_actor_close_to_player(e, Ptr::new(PROCESS_LISTS), actor);
+                e.call(0x0096_e3c0, &args![PROCESS_LISTS, actor]);
             }
         }
         index = index.wrapping_add(1);
     }
-    processlists_sort_actors_close_to_player(e, Ptr::new(PROCESS_LISTS));
+    e.call(0x0096_e570, &args![PROCESS_LISTS]);
 }
 
 // Translated from 00977770 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -6389,6 +6391,9 @@ pub fn fn_009781a0(e: &mut Engine, this: Ptr<ProcessLists>) {
 /// argument: the value pushed before it is the second argument of the call
 /// after it, as in the code.
 pub fn fn_009781d0(e: &mut Engine, this: Ptr<ProcessLists>, delta: f32) {
+    // Each call takes the frame time through `FLD`/`FSTP` (slot 0x34c 00978314, `009b17a0` 0097839f,
+    // `00978890` 009783b3): a signalling NaN goes quieted.
+    let delta = x87_quiet(delta);
     let array = mob_process_array(this);
     let mut index = 0u32;
     while index < array_tail(e, array, 0) {
@@ -6657,6 +6662,8 @@ pub fn fn_00978890(e: &mut Engine, this: Ptr<ProcessLists>, delta: f32) {
         if item != 0 {
             remove = e.call(MUZZLE_FLASH_FLAG, &args![item]).u8() == 0;
             let reference = e.call(MUZZLE_FLASH_REFERENCE, &args![item]).u32();
+            // `FLD`/`FSTP` of the frame time (00978917): a signalling NaN goes quieted.
+            let delta = x87_quiet_bits(delta.to_bits());
             e.call(MUZZLE_FLASH_UPDATE, &args![item, delta, reference]);
             if remove {
                 list_remove_value(e, list, item);
@@ -13891,6 +13898,14 @@ mod tests {
             calls(&e, slot(0x170)).last().unwrap(),
             &vec![process, player]
         );
+        // The frame time goes on through `FLD`/`FSTP`: a signalling NaN arrives quieted.
+        e.call_log = Some(vec![]);
+        e.call(0x0097_81d0, &args![lists, 0x7f80_0001u32]);
+        assert_eq!(calls(&e, slot(0x34c)), vec![vec![actor, 0x7fc0_0001, 1]]);
+        assert_eq!(
+            calls(&e, 0x0097_8890),
+            vec![vec![lists.addr(), 0x7fc0_0001]]
+        );
     }
 
     // --- 00978400 .. 00978ea0 -------------------------------------------------
@@ -14138,6 +14153,19 @@ mod tests {
         assert_eq!(
             calls(&e, MUZZLE_FLASH_DELETE),
             vec![vec![f[0], 1], vec![f[2], 1]]
+        );
+    }
+
+    /// `MuzzleFlash::Update` gets the frame time through `FLD`/`FSTP` (00978917): quieted.
+    #[test]
+    fn update_muzzle_flashes_quiets_the_frame_time() {
+        let mut e = fixture();
+        let (lists, f) = flash_world(&mut e);
+        e.call_log = Some(vec![]);
+        e.call(0x0097_8890, &args![lists, 0x7f80_0001u32]);
+        assert_eq!(
+            calls(&e, MUZZLE_FLASH_UPDATE)[0],
+            vec![f[0], 0x7fc0_0001, 5]
         );
     }
 

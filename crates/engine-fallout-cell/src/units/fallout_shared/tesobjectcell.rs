@@ -993,7 +993,7 @@ pub fn tes_object_cell_save(e: &mut Engine, this: Ptr<TESObjectCELL>, file: Ptr)
         return false;
     }
     let mut wanted = false;
-    fn_00541ac0(e, this);
+    e.call(0x0054_1ac0, &args![this]);
     if e.call(FILE_IS_MASTER, &args![file]).bool() || flag_2(e, this.cast()) {
         wanted = true;
     } else {
@@ -1010,7 +1010,7 @@ pub fn tes_object_cell_save(e: &mut Engine, this: Ptr<TESObjectCELL>, file: Ptr)
             }
         }
     }
-    fn_00541ae0(e, this);
+    e.call(0x0054_1ae0, &args![this]);
     if !wanted {
         return false;
     }
@@ -1060,7 +1060,7 @@ pub fn tes_object_cell_save_references(e: &mut Engine, this: Ptr<TESObjectCELL>,
         e.call(NI_ARRAY_CONSTRUCT, &args![array, 0u32, 1u32]);
         e.call(NI_ARRAY_SET_SIZE, &args![array, 0x32u32]);
         e.call(NI_ARRAY_SET_GROW_BY, &args![array, 0x32u32]);
-        fn_00541ac0(e, this);
+        e.call(0x0054_1ac0, &args![this]);
         let mut node = reference_list(e, this.cast());
         while !list_is_end(e, node) {
             let reference = list_item(e, node);
@@ -1096,7 +1096,7 @@ pub fn tes_object_cell_save_references(e: &mut Engine, this: Ptr<TESObjectCELL>,
                 });
             }
         }
-        fn_00541ae0(e, this);
+        e.call(0x0054_1ae0, &args![this]);
         e.call(NI_ARRAY_COMPACT, &args![array]);
         let count = e.call(NI_ARRAY_COUNT, &args![array]).u32() as i32;
         // Selection sort: after pass `i`, element `i` is the one no later
@@ -1718,7 +1718,7 @@ pub fn tes_object_cell_create_duplicate_form(
     if !nav_meshes.is_null() {
         duplicate_nav_meshes(e, this, new_cell, arg);
     }
-    fn_00541ac0(e, this);
+    e.call(0x0054_1ac0, &args![this]);
     e.with_stack(8, |e, list| {
         e.call(LIST_CONSTRUCT, &args![list]);
         let mut node = reference_list(e, cell);
@@ -1736,7 +1736,7 @@ pub fn tes_object_cell_create_duplicate_form(
             }
             node = list_next(e, node);
         }
-        fn_00541ae0(e, this);
+        e.call(0x0054_1ae0, &args![this]);
         let mut node = list;
         while !list_is_end(e, node) {
             let reference = list_item(e, node);
@@ -2433,7 +2433,7 @@ pub fn fn_00544520(e: &mut Engine, this: Ptr<TESObjectCELL>) -> u8 {
 /// Whether bit `bit & 31` of the exterior data's `cLandHideFlags` (a `char`,
 /// sign-extended) is set; false for a cell without exterior data.
 pub fn fn_00544590(e: &mut Engine, this: Ptr<TESObjectCELL>, bit: u32) -> bool {
-    let data: Ptr<ExteriorData> = fn_005445d0(e, this).cast();
+    let data: Ptr<ExteriorData> = e.call(0x0054_45d0, &args![this]).ptr();
     if data.is_null() {
         return false;
     }
@@ -2684,7 +2684,7 @@ pub fn fn_00544bd0(e: &mut Engine, this: Ptr<TESObjectCELL>) -> f32 {
 /// `TESObjectCELL::GetDataX` (Xbox PDB): `iCellX` of the exterior data, 0 for
 /// a cell without it.
 pub fn tes_object_cell_get_data_x(e: &mut Engine, this: Ptr<TESObjectCELL>) -> i32 {
-    let data: Ptr<ExteriorData> = fn_005445d0(e, this).cast();
+    let data: Ptr<ExteriorData> = e.call(0x0054_45d0, &args![this]).ptr();
     if data.is_null() {
         0
     } else {
@@ -2696,7 +2696,7 @@ pub fn tes_object_cell_get_data_x(e: &mut Engine, this: Ptr<TESObjectCELL>) -> i
 /// `TESObjectCELL::GetDataY` (Xbox PDB): `iCellY` of the exterior data, 0 for
 /// a cell without it.
 pub fn tes_object_cell_get_data_y(e: &mut Engine, this: Ptr<TESObjectCELL>) -> i32 {
-    let data: Ptr<ExteriorData> = fn_005445d0(e, this).cast();
+    let data: Ptr<ExteriorData> = e.call(0x0054_45d0, &args![this]).ptr();
     if data.is_null() {
         0
     } else {
@@ -2711,7 +2711,7 @@ pub fn tes_object_cell_set_data_coord(e: &mut Engine, this: Ptr<TESObjectCELL>, 
     if is_interior(e, this.cast()) {
         return;
     }
-    let data: Ptr<ExteriorData> = fn_005445d0(e, this).cast();
+    let data: Ptr<ExteriorData> = e.call(0x0054_45d0, &args![this]).ptr();
     if !data.is_null() {
         e.set(data, ExteriorData::iCellX, x);
         e.set(data, ExteriorData::iCellY, y);
@@ -2742,7 +2742,7 @@ pub fn fn_00544ce0(e: &mut Engine, this: Ptr<TESObjectCELL>) {
         };
         e.set(this, TESObjectCELL::pLoadedData, created);
     }
-    fn_00541ac0(e, this);
+    e.call(0x0054_1ac0, &args![this]);
     // Locals: the queue (a `BSSimpleList`, 8 bytes) and the reference whose
     // address the list calls take.
     e.with_stack(0xc, |e, frame| {
@@ -2786,7 +2786,7 @@ pub fn fn_00544ce0(e: &mut Engine, this: Ptr<TESObjectCELL>) {
                 }
             }
         }
-        fn_00541ae0(e, this);
+        e.call(0x0054_1ae0, &args![this]);
 
         while !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, queue)) {
             let address = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, queue));
@@ -3949,8 +3949,8 @@ pub fn fn_00546b10(e: &mut Engine, this: Ptr<TESObjectCELL>, time: u32, keep: bo
     }
     e.vcall(this.addr(), 0x48, &args![0x4000_0000u32]);
     if !is_interior(e, this.cast()) {
-        let x = tes_object_cell_get_data_x(e, this);
-        let y = tes_object_cell_get_data_y(e, this);
+        let x = e.call(0x0054_4c30, &args![this]).i32();
+        let y = e.call(0x0054_4c60, &args![this]).i32();
         let bit = if (-0x80..=0x7f).contains(&x) && (-0x80..=0x7f).contains(&y) {
             0x2000_0000u32
         } else {
@@ -4318,7 +4318,7 @@ pub fn fn_00547440(e: &mut Engine, this: Ptr<TESObjectCELL>, height: f32) {
 /// `011ca1c4` with the three words of `011f426c`. Returns the value. The
 /// stack word the callers push is never read (`RET 0x4` at `0054757f`).
 pub fn fn_005474b0(e: &mut Engine, this: Ptr<TESObjectCELL>, _unused_argument: u32) -> u32 {
-    fn_00541ac0(e, this);
+    e.call(0x0054_1ac0, &args![this]);
     let guard: u32 = e.global(STATIC_RECORD_GUARD);
     if guard & 1 == 0 {
         e.set_global(STATIC_RECORD_GUARD, guard | 1);
@@ -4331,7 +4331,7 @@ pub fn fn_005474b0(e: &mut Engine, this: Ptr<TESObjectCELL>, _unused_argument: u
     let list = e.call(CELL_EXTRA_DATA_LIST, &args![this]).ptr::<()>();
     let value = e.call(EXTRA_LIST_GET_TYPE_7, &args![list]).u32();
     if value != 0 || is_interior(e, this.cast()) {
-        fn_00541ae0(e, this);
+        e.call(0x0054_1ae0, &args![this]);
         return value;
     }
     // The code also tests its result local, which is still 0 here.
@@ -4342,7 +4342,7 @@ pub fn fn_005474b0(e: &mut Engine, this: Ptr<TESObjectCELL>, _unused_argument: u
             e.set_global(STATIC_RECORD_LAST, result);
         }
     }
-    fn_00541ae0(e, this);
+    e.call(0x0054_1ae0, &args![this]);
     result
 }
 
@@ -5813,8 +5813,15 @@ mod tests {
         assert!(e.call(0x0054_1e80, &args![cell, master]).bool());
         let log = e.call_log.take().unwrap();
         assert_eq!(
-            sequence(&log)[..4],
-            [FORM_FLAG_20, LOCK_ENTER, FILE_IS_MASTER, LOCK_LEAVE]
+            sequence(&log)[..6],
+            [
+                FORM_FLAG_20,
+                0x0054_1ac0,
+                LOCK_ENTER,
+                FILE_IS_MASTER,
+                0x0054_1ae0,
+                LOCK_LEAVE
+            ]
         );
         // Form save (virtual slot 0x2c), then the file takes the form and the
         // group starts: ('GRUP', 0, the cell's id, type 6, 0).
@@ -10286,9 +10293,9 @@ mod tests {
         assert_eq!(e.global::<u32>(STATIC_RECORD_COPY + 4), 0x22);
         assert_eq!(e.global::<u32>(STATIC_RECORD_COPY + 8), 0x33);
         assert_eq!(e.global::<u32>(STATIC_RECORD_LAST), world.addr() + 1);
-        // The lock is held around it.
+        // The lock is held around it (taken through `CellRefLockEnter`, by address).
         let order = sequence(&log);
-        assert_eq!(order.first(), Some(&LOCK_ENTER));
+        assert_eq!(order.first(), Some(&0x0054_1ac0));
         assert_eq!(order.last(), Some(&LOCK_LEAVE));
         // The record is filled once.
         e.mem.set_u32(ZERO_VECTOR, 0x99);

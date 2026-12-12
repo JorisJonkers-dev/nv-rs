@@ -5,10 +5,10 @@
 //! off. The expressions go through the scripts family (on in every run), so the lines reach the
 //! typed evaluator as in play.
 //!
-//! What stands in: the script's header, the casts, the locals' owners and setters, the globals'
-//! set, the console and the logs, the command table and a command's and block type's handler, the
-//! parameter parser, the temporary report string, the reference's changed test and process, and
-//! the CRT's `atol` and `atof`.
+//! The script's header (`00500940`) is the scripts family's own getter. What stands in: the casts,
+//! the locals' owners and setters, the globals' set, the console and the logs, the command table
+//! and a command's and block type's handler, the parameter parser, the temporary report string, the
+//! reference's changed test and process, and the CRT's `atol` and `atof`.
 
 use engine as _;
 use engine_core::extend::{jip_patches, Hook};
@@ -167,7 +167,6 @@ fn world(e: &mut Engine) {
         ret(1)
     });
     e.register(0x0040_13e0, |e, a| ret((e.mem.u32(a[0] + 8) >> 3) & 1));
-    e.register(0x0050_0940, |_, a| ret(a[0] + 0x18));
     e.register(0x0048_3710, |_, _| ret(0));
     e.register(0x005a_bf60, |e, _| ret(e.mem.u32(CONFIG + 0x30)));
     // The locals' deleting destructor (`0041af70`) is the script_lines family's own: its destructor
@@ -415,6 +414,8 @@ impl Common for Diff {
             .family(&crt::CRT)
             .family(&leaf::LEAVES)
             .allow_nan_payloads()
+            // The command record lookup is the game update family's (typed_game_update.rs).
+            .goes_by_address(&[0x005b_1120])
     }
 }
 
@@ -508,6 +509,72 @@ fn script_lines_evaluate_line() {
             7,
             case.word(1),
             case.word(2),
+        ]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The block records' handlers answered in place (`script_blocks::block_test`): `Begin` lines of
+/// block types 0 to 3 whose records hold the exe's handlers (`GameMode` `005c42a0`, `MenuMode`
+/// `005c4240` or JIP LN's routine in its word, `OnActivate` `005ca3f0`, `OnAdd` `005ca200`): the
+/// typed runner reaches the handler the record names, as the translation does, and JIP's word by
+/// its address. The handlers go by address here (this file's world stands in for `00450ff0`, a
+/// game update member, so that family is not named); typed_game_update.rs compares their
+/// bodies. The extenders' seams on or off, with or without a reference, the action flags' and
+/// the menu mode test's answers either way.
+#[test]
+fn script_lines_evaluate_line_block_handlers() {
+    Diff::new(entry!(
+        0x005e_1550,
+        runner::run_line(Ptr<_>, Ptr<_>, i32, Ptr<_>, Ptr<_>, u32, Ptr<_>, u32, bool, bool) -> bool
+    ))
+    .common()
+    // The block handlers (the game update family's).
+    .goes_by_address(&[0x005c_42a0, 0x005c_4240, 0x005c_a3f0, 0x005c_a200])
+    .inputs(&[
+        Input::Of(&[0, 1, 2, 3]),
+        Input::Flag,
+        Input::Flag,
+        Input::Flag,
+        Input::Flag,
+    ])
+    .setup(|e, case| {
+        world(e);
+        extenders(e, case.word(3) != 0);
+        let menu_mode = if case.word(1) != 0 {
+            BLOCK_HANDLER
+        } else {
+            0x005c_4240
+        };
+        for (kind, handler) in [0x005c_42a0, menu_mode, 0x005c_a3f0, 0x005c_a200]
+            .into_iter()
+            .enumerate()
+        {
+            e.mem.set_u32(BLOCK_TYPES + kind as u32 * 0x28 + 8, handler);
+        }
+        // The parser is the family's own (`script_lines`, by address from the handlers): with no
+        // parameter list or the world's, it reads a count of 0 and answers true. The action flags
+        // and the menu mode test answer the case's flag.
+        e.mem.set_u32(ANSWER_BLOCK, case.word(4));
+        e.register(0x0041_b3a0, |e, a| {
+            e.mem.set_u32(SEEN + 0x14, a[0] ^ a[1]);
+            ret(e.mem.u32(ANSWER_BLOCK))
+        });
+        e.register(0x0041_b470, |e, a| {
+            e.mem.set_u32(SEEN + 0x18, a[0] ^ a[1].rotate_left(5));
+            ret(0)
+        });
+        e.register(0x0070_2360, |e, _| ret(e.mem.u32(ANSWER_BLOCK)));
+        let kind = case.word(0) as u8;
+        let code = [0u8, 0, 0, 0, kind, 0, 4, 0, 0, 0];
+        let w = script_world(e, &code, false);
+        let reference = if case.word(2) != 0 { form(e, 0x3b) } else { 0 };
+        let length = e.mem.alloc(4);
+        e.mem.set_u32(length, 6);
+        let skip = e.mem.alloc(4);
+        vec![
+            w.runner, w.script, 0x10, reference, length, 4, skip, 7, 0, 0,
         ]
     })
     .run()
@@ -778,6 +845,76 @@ fn script_lines_data_is_read_where_the_runner_says() {
     world(&mut e);
     let w = script_world(&mut e, b"\x11\x00\x00\x00", false);
     assert_eq!(e.mem.u32(w.script + 0x30), w.data);
+}
+
+/// A busy runner reads its running script's word once: here the asked script's name (the first of
+/// the log line's two) clears the word, as another thread finishing that script in the same runner
+/// did (a loading thread's action list beside main's run, the speed-20000 trip, 2026-11-26). The
+/// exe reads the word again and would read through 0; the log line names the script that was
+/// running, and nothing runs. Both the action list's build and the line loop.
+#[test]
+fn script_lines_busy_runner_reads_the_running_script_once() {
+    const RUNNER_OF_TEST: u32 = CONFIG + 0xc0;
+    const LOGGED: u32 = CONFIG + 0xc4;
+    const CLEARING_NAME_FN: u32 = 0x00ff_3050;
+    const ASKED_NAME: u32 = 0x0050_1000;
+    let mut e = Engine::new_untyped_for_test();
+    world(&mut e);
+    e.register(CLEARING_NAME_FN, |e, _| {
+        let runner = e.mem.u32(RUNNER_OF_TEST);
+        e.mem.set_u32(runner + 0x14, 0);
+        ret(ASKED_NAME)
+    });
+    e.register(0x005b_5e40, |e, a| {
+        e.mem.set_u32(LOGGED, a[1]);
+        e.mem.set_u32(LOGGED + 4, a[2]);
+        ret(0)
+    });
+    let w = script_world(&mut e, b"\x11\x00\x00\x00", false);
+    // The asked script's own vtable: the form vtable with the clearing name.
+    let vtable = e.mem.alloc(0x140);
+    for slot in (0..0x140).step_by(4) {
+        let f = e.mem.u32(FORM_VTABLE + slot);
+        e.mem.set_u32(vtable + slot, f);
+    }
+    e.mem.set_u32(vtable + 0x130, CLEARING_NAME_FN);
+    e.mem.set_u32(w.script, vtable);
+    let running = form(&mut e, 0x11);
+    e.mem.set_u32(RUNNER_OF_TEST, w.runner);
+    let busy = |e: &mut Engine| {
+        e.mem.set_u32(w.runner + 0x14, running);
+        e.mem.set_u32(LOGGED, 0);
+        e.mem.set_u32(LOGGED + 4, 0);
+    };
+
+    busy(&mut e);
+    assert!(!runner::build_action_list(
+        &mut e,
+        Ptr::new(w.runner),
+        Ptr::new(w.script),
+        Ptr::NULL,
+        Ptr::new(w.locals),
+    ));
+    assert_eq!(e.mem.u32(LOGGED), 0x0050_0000, "the running script's name");
+    assert_eq!(e.mem.u32(LOGGED + 4), ASKED_NAME);
+    assert_eq!(e.mem.u32(w.runner + 0x14), 0, "not taken");
+
+    busy(&mut e);
+    assert!(!runner::run_lines(
+        &mut e,
+        Ptr::new(w.runner),
+        Ptr::new(w.script),
+        Ptr::NULL,
+        Ptr::new(w.locals),
+        Ptr::new(0x0070_0000),
+        false,
+        1,
+        0,
+        0.5,
+    ));
+    assert_eq!(e.mem.u32(LOGGED), 0x0050_0000, "the running script's name");
+    assert_eq!(e.mem.u32(LOGGED + 4), ASKED_NAME);
+    assert_eq!(e.mem.u32(w.runner + 0x14), 0, "not taken");
 }
 
 // ---- The game's own compiled scripts (opt-in) ---------------------------------------------------

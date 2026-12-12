@@ -223,6 +223,9 @@ pub fn hk_quaternion_set_mul(
 /// so the stored and retained pointer is the one the source holds by then.
 pub fn hk_ref_counted_pointer_assign(e: &mut Engine, this: Ptr, source: Ptr) -> Ptr {
     let old = e.mem.u32(this.addr());
+    // A detached world draw may own this slot (a shader's counted pointer): main's assignment decides it, also when it
+    // leaves the value as it was (nv-rs#992).
+    engine_core::own_view::note_write(e, this.addr(), 4);
     // 00c663db: `CMP EDI,[EBX]`, the source word is only compared here.
     if old != e.mem.u32(source.addr()) {
         if old != 0 {
@@ -1987,7 +1990,7 @@ pub fn fn_00c68b50(e: &mut Engine, this: Ptr, item: Ptr) {
         return;
     }
     if e.mem.u32(this.addr()) == 0 {
-        hk_ref_counted_pointer_assign(e, this, item);
+        e.call(0x00c6_63d0, &args![this, item]);
         return;
     }
     let node = e.call(HEAP_ALLOC, &args![HEAP_SINGLETON, 8u32]).u32();
@@ -2002,7 +2005,7 @@ pub fn fn_00c68b50(e: &mut Engine, this: Ptr, item: Ptr) {
     let second = e.mem.u32(this.addr() + 4);
     e.mem.set_u32(node + 4, second);
     e.mem.set_u32(this.addr() + 4, node);
-    hk_ref_counted_pointer_assign(e, this, item);
+    e.call(0x00c6_63d0, &args![this, item]);
 }
 
 // Translated from 00c68bc0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2256,7 +2259,7 @@ pub fn bs_simple_list_ni_pointer_bhk_action_remove(e: &mut Engine, this: Ptr, it
                 if second != 0 {
                     let after = e.mem.u32(second + 4);
                     e.mem.set_u32(this.addr() + 4, after);
-                    hk_ref_counted_pointer_assign(e, this, Ptr::new(second));
+                    e.call(0x00c6_63d0, &args![this, second]);
                     e.mem.set_u32(second + 4, 0);
                     fn_00c68ae0(e, Ptr::new(second));
                     e.call(HEAP_FREE, &args![HEAP_SINGLETON, second]);
@@ -2866,12 +2869,7 @@ fn move_body_to_other(e: &mut Engine, node: Ptr, other: Ptr, collision: u32, bod
         write_vector(e, vector, rotated);
         e.call(TRANSFORM_POSITION, &args![transformed, transform, vector]);
         e.call(QUATERNION_FROM_TRANSFORM, &args![quaternion, transform]);
-        hk_quaternion_set_mul(
-            e,
-            Ptr::new(product),
-            Ptr::new(body + 0x20),
-            Ptr::new(quaternion),
-        );
+        e.call(0x00c6_6320, &args![product, body + 0x20, quaternion]);
         let rotation = read_vector(e, body + 0x20);
         let moved = read_vector(e, transformed);
         let result = rotate_by_quaternion(rotation, moved, bias, true);

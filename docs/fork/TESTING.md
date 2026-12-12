@@ -56,6 +56,16 @@ endings do not affect the hash.
 
 ### What the private run executes
 
+The private run also drives every typed family's `Diff` cases against the local backend. It derives the suite names
+from `.fork/components.toml`, sets `NV_BACKEND_LIBRARY` for those commands, and requires the built library and its
+sibling `exports.tsv` (both made by `scripts/fork/decomp_backend.py` under `.decomp-backend/`). `Diff` attaches the
+peer to every case in that process; public CI, without the variable, runs as before. The harness prints one
+`backend-pass:` or `backend-fail:` line per function, and `scripts/fork/backend_evidence.py` writes them into
+`scripts/ledger/function_evidence.tsv`: a pass raises the function's `reference_level` to "translation and backend",
+a mismatch records one of `real`, `float-only`, `uninitialised read`, `hang` or `fault`. The planted-bug control in
+`diff_reference_peer.rs` also runs against the backend. `scripts/fork/tests/test_backend_evidence.py` and
+`scripts/fork/tests/test_private_run.py` check the wiring without a backend.
+
 The commands of `scripts/fork/private_run.py` cover every test that uses the data gate: the `require_data` tests in
 `engine-core`, `engine-havok`, `host` and `diff_reference_peer.rs`, including the five `#[ignore]` recorded-table
 tests of `engine-core` (selected by their shared name with `--ignored`). They also run the ignored private-input
@@ -74,6 +84,7 @@ asked for; they never print a gate `skipped:` line that could be mistaken for a 
 - `crates/nvse/src/docs_tests.rs` — needs `NV_XNVSE_DLL`, the shipped `nvse_1_4.dll`.
 - `crates/nvse/src/newlang/compile_tests.rs` — needs `NV_XNVSE_NEW_COMPILER_TESTS`, a folder of xNVSE's own compiler tests.
 - `crates/engine/tests/jip_call_arity.rs` — needs `NV_PROBE`, a sweep's address list rather than game data.
+- `crates/engine/tests/typed_navmesh_edges.rs` — its `real_navmeshes` test (ignored) needs `NV_DATA`, the player's own `FalloutNV.esm`; the private run does not drive it.
 - `crates/engine-platform/src/vorbisfile.rs` — needs `NV_VORBIS_TEST_DIR`, a folder of the game's `.ogg` files.
 
 `scripts/fork/tests/test_private_run.py` builds a small tree from scratch to prove that each group is covered, that a

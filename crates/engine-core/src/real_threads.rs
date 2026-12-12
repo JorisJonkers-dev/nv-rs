@@ -55,7 +55,8 @@
 //! naming the thread. **Diagnostics force stepped threads** (R6): a trace, a recording, a profile,
 //! the heap census, the touch census, a watch, a per-call hook: [`start`] refuses and the run goes
 //! on stepped. Three run with real threads: the block check (`NV_BLOCK_CHECK`; it sees allocations
-//! and frees, each named with its thread, not stores), `NV_REAL_DUMP` ([`dump_threads`]) and
+//! and frees, each named with its thread, not stores), `NV_REAL_DUMP` ([`dump_threads`]; with
+//! `NV_HANG_DUMP=SECS` also printed when main begins no frame for SECS seconds, [`watch_for_hangs`]) and
 //! `NV_LOCK_STATS` (each frame's waits for the locks, [`LockStats`]).
 //!
 //! **Page-table changes.** Mapping pages is safe while other threads run (the page is committed
@@ -78,7 +79,7 @@ use crate::ptr::Ptr;
 use crate::thread_host::{RunState, Signalled, ThreadHost, MAIN_THREAD_ID};
 use crate::Engine;
 use std::cell::Cell;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -89,6 +90,11 @@ pub(crate) use sync::{handle_closed, sync_object, take_all_sync};
 mod havok;
 pub use havok::{
     havok_post_ready, havok_posted, join_havok, on_havok_helper, post_havok, HavokJob,
+};
+
+mod loader;
+pub use loader::{
+    join_loader, loader_post_ready, loader_posted, on_loader_helper, post_loader, LoaderJob,
 };
 
 /// The kept pages over the limit that make the host hand them back at a frame's end (64 MB): a
@@ -818,6 +824,8 @@ pub struct World {
     fls_in_use: Box<[AtomicBool]>,
     /// `NV_REAL_DUMP` (a diagnostic): every thread's record, for [`dump_threads`].
     dump: Option<Dump>,
+    /// Frames main has begun ([`Ctx::frame_begins`]): `NV_HANG_DUMP`'s watchdog ([`watch_for_hangs`]) reads it.
+    frames: AtomicU64,
 }
 
 impl World {
@@ -854,6 +862,7 @@ impl World {
             fls_gen: (0..FLS_INDEXES).map(|_| AtomicU32::new(0)).collect(),
             fls_in_use: (0..FLS_INDEXES).map(|_| AtomicBool::new(false)).collect(),
             dump: dump_from_env().then(Dump::default),
+            frames: AtomicU64::new(0),
         }
     }
 
@@ -1268,6 +1277,7 @@ impl Ctx {
     /// The host hands a frame to main (`thread_host::begin_main_frame`): the kernel lock it took
     /// at the last frame's end goes back.
     pub(crate) fn frame_begins(&self, host_holds: bool) {
+        self.world.frames.fetch_add(1, Ordering::Relaxed);
         if let Some(s) = lock_stats() {
             s.frame_begins();
         }
@@ -1458,10 +1468,17 @@ pub fn start(e: &mut Engine) -> Result<(), String> {
     // too (threads made at start-up wait for it at their first platform call).
     world.kernel.lock(world);
     world.held_from_start.store(true, Ordering::SeqCst);
+    if let Some(secs) = hang_dump_secs() {
+        watch_for_hangs(world, secs);
+    }
     for i in 1..e.kernel.threads.list.len() {
         if e.kernel.threads.list[i].suspend_count == 0 {
             start_thread(e, i);
         }
+    }
+    // The scene helper's thread and area are made here, not at the first post inside a frame.
+    if scene_switch_on() {
+        SCENE.get_or_init(|| make_scene_helper(e, world));
     }
     Ok(())
 }
@@ -1595,6 +1612,19 @@ fn run_thread(engine: SendEngine, world: &'static World, i: usize, start: u32, p
     world.kernel.unlock();
 }
 
+/// The function a call at `addr` reaches on this engine: what is registered there, or, for a function
+/// real threads wrapped in a lock, the function behind the wrapper: the kernel lock's ([`locked_call`],
+/// what the threads' start wraps) or the device lock's ([`device_call`], what a device function
+/// registered after the start gets, as the game's device's are). `None` when nothing plain is
+/// registered there. (The layer's test of its own create slots, REVIEW-1303 low 3.)
+pub fn registered_behind_lock(e: &Engine, addr: u32) -> Option<AbiFn> {
+    let f = e.registered_fn(addr)?;
+    if crate::abi::same_fn(f, locked_call) || crate::abi::same_fn(f, device_call) {
+        return e.real.as_ref()?.locked.device(addr);
+    }
+    Some(f)
+}
+
 /// A platform function under the kernel lock: the one registered at the called address
 /// ([`Ctx::locked`]), with the thread's last-error code in the kernel table while it runs.
 fn locked_call(e: &mut Engine, args: &[u32]) -> Ret {
@@ -1717,6 +1747,18 @@ pub fn device_guard(e: &Engine) -> Option<DeviceGuard> {
     Some(DeviceGuard(world, std::marker::PhantomData))
 }
 
+/// The device lock for a call that stands in for one of the device's own functions (the native
+/// resources' creations, counts, locks, unlocks and descriptions, `native_draw`'s `Resources`),
+/// held until the guard drops, taken as [`device_call`] takes it for the function it replaces
+/// (REVIEW-1319 low 3): inside a world-draw half the half's hold is taken, or given up when another
+/// thread waits for the lock ([`direct_hold`]), and a suspended thread parks before it takes the
+/// lock (not while it holds it). So a waiting thread (an IO or loading thread's device call) gets
+/// the lock between main's calls as it did at the old slots. `None` without real threads.
+pub fn device_call_guard(e: &Engine) -> Option<DeviceGuard> {
+    let world = e.real.as_ref()?.world;
+    Some(device_call_lock(e, world))
+}
+
 /// Runs `f`, pure work inside a kernel-locked platform function that reaches no platform state
 /// and no game memory (D3DX's texture translation, on its own copy of the file), with the kernel
 /// lock given back meanwhile, so other threads' platform calls go on; then takes it again with
@@ -1762,6 +1804,55 @@ pub fn kernel_lock_free_probe(e: &Engine) -> impl Fn() -> bool + Send + 'static 
         Some(w) => w.kernel.owner.load(Ordering::SeqCst) == 0,
         None => true,
     }
+}
+
+/// Tests: another OS thread that takes the device lock of `e`'s run once (waiting while another thread holds it) and
+/// gives it back; the channel answers once it has it. `None` without real threads.
+#[cfg(any(test, feature = "test-support"))]
+pub fn device_taker_for_tests(
+    e: &Engine,
+) -> Option<(std::sync::mpsc::Receiver<()>, std::thread::JoinHandle<()>)> {
+    let world = e.real.as_ref()?.world;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let h = std::thread::spawn(move || {
+        world.device.lock(world);
+        let _ = tx.send(());
+        world.device.unlock();
+    });
+    Some((rx, h))
+}
+
+/// Tests: until a thread waits for the device lock of `e`'s run (false after five seconds, or without real threads).
+#[cfg(any(test, feature = "test-support"))]
+pub fn device_waited_for_tests(e: &Engine) -> bool {
+    let Some(world) = e.real.as_ref().map(|r| r.world) else {
+        return false;
+    };
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while world.device.waiters.load(Ordering::SeqCst) == 0 {
+        if std::time::Instant::now() > deadline {
+            return false;
+        }
+        std::thread::yield_now();
+    }
+    true
+}
+
+/// Tests: `f` registered at `addr` by another game thread's engine, as [`registered`] hands it over (the run's list
+/// and count of late registrations), with nothing done on `e`'s thread: `e` takes it at its next look
+/// ([`sync_registered`]). Nothing without real threads.
+#[cfg(any(test, feature = "test-support"))]
+pub fn register_on_another_thread_for_tests(e: &Engine, addr: u32, f: AbiFn) {
+    let Some(world) = e.real.as_ref().map(|r| r.world) else {
+        return;
+    };
+    std::thread::spawn(move || {
+        let mut late = guard(&world.late);
+        late.push((addr, f));
+        world.late_count.store(late.len(), Ordering::Release);
+    })
+    .join()
+    .expect("the other thread's registration");
 }
 
 /// [`without_kernel_lock_mut`] only when this thread holds the kernel lock once (a platform function the game called
@@ -1937,6 +2028,8 @@ pub(crate) fn registered(e: &mut Engine, addr: u32, f: AbiFn) {
     late.push((addr, f));
     r.late_seen = late.len();
     r.world.late_count.store(late.len(), Ordering::Release);
+    drop(late);
+    native_look_again();
 }
 
 /// Takes the functions other engines registered since this one last looked; answers whether
@@ -1952,6 +2045,10 @@ pub(crate) fn sync_registered(e: &mut Engine) -> bool {
     let any = !new.is_empty();
     for (addr, f) in new {
         install(e, addr, f);
+    }
+    // Only a registration changes what the device entry's look found (the slots' functions).
+    if any {
+        native_look_again();
     }
     any
 }
@@ -2846,7 +2943,64 @@ const RECORD_STACK: usize = 64;
 /// read from a freed thread-local storage index is reported ([`stale_tls`]). Read once.
 fn dump_from_env() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("NV_REAL_DUMP").is_some())
+    *ON.get_or_init(|| std::env::var_os("NV_REAL_DUMP").is_some() || hang_dump_secs().is_some())
+}
+
+/// `NV_HANG_DUMP=SECS` (a diagnostic, off unless set; `0` or `off` is off, a value that is no number 10 s): the
+/// records of `NV_REAL_DUMP` are kept, and a watchdog thread ([`watch_for_hangs`]) prints [`dump_threads`] when main
+/// has begun no frame for SECS seconds, and once more SECS later if still none: a freeze then says where every game
+/// thread is, what it waits for and who holds it. Read once. Keeping those records makes the game
+/// much slower and can change when a freeze shows; it is deliberately no test variable (a play run
+/// keeps the player's settings). Its dumps share the run's limit of three with the stop dumps.
+fn hang_dump_secs() -> Option<u64> {
+    static SECS: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    *SECS.get_or_init(|| hang_secs(std::env::var("NV_HANG_DUMP").ok().as_deref()))
+}
+
+/// [`hang_dump_secs`]'s reading of the switch's value.
+fn hang_secs(value: Option<&str>) -> Option<u64> {
+    match value?.trim() {
+        "" | "0" | "off" => None,
+        v => Some(v.parse::<u64>().unwrap_or(10).max(1)),
+    }
+}
+
+/// Whether `still` seconds without a new frame print a dump ([`watch_for_hangs`]): `secs` and `2 * secs` after the
+/// last frame, and only once main has begun a first one (the start-up before it can be long).
+fn hang_dump_due(frames: u64, still: u64, secs: u64) -> bool {
+    frames > 0 && (still == secs || still == 2 * secs)
+}
+
+/// `NV_HANG_DUMP`'s watchdog: a thread of its own that looks at main's frame count once a second and, when it has
+/// not moved for `secs` seconds (and `2 * secs`), prints [`dump_threads`]. Nothing else: it changes no state and
+/// takes no lock but the dump's own brief ones.
+fn watch_for_hangs(world: &'static World, secs: u64) {
+    let watch = move || {
+        let mut seen = world.frames.load(Ordering::Relaxed);
+        let mut still = 0u64;
+        loop {
+            std::thread::sleep(Duration::from_secs(1));
+            let now = world.frames.load(Ordering::Relaxed);
+            if now != seen {
+                seen = now;
+                still = 0;
+                continue;
+            }
+            still += 1;
+            if hang_dump_due(now, still, secs) {
+                dump_threads(
+                    world,
+                    &format!("NV_HANG_DUMP: no frame for {still} s; main has begun {now} frames"),
+                );
+            }
+        }
+    };
+    if let Err(err) = std::thread::Builder::new()
+        .name("hang watch".into())
+        .spawn(watch)
+    {
+        eprintln!("NV_HANG_DUMP: the watchdog thread did not start ({err})");
+    }
 }
 
 /// The records of every game thread ([`World::dump`]).
@@ -2966,6 +3120,16 @@ pub(crate) fn dump_threads(w: &World, why: &str) {
         .map(|list| list.clone())
         .unwrap_or_default();
     let mut out = format!("real threads: dump ({why})\n");
+    for (name, lock) in [("kernel", &w.kernel), ("device", &w.device)] {
+        if lock.owner.load(Ordering::Relaxed) != 0 {
+            let thread = lock.holder.load(Ordering::Relaxed);
+            let call = call_words(w, lock.holder_call.load(Ordering::Relaxed));
+            let site = site_words(lock.holder_site.load(Ordering::Relaxed));
+            out.push_str(&format!(
+                "  the {name} lock: held by thread {thread} (0: main or the host); call [{call}]; site [{site}]\n"
+            ));
+        }
+    }
     for r in &records {
         let depth = r.depth.load(Ordering::Relaxed) as usize;
         let stack: Vec<u32> = (0..depth.min(RECORD_STACK))
@@ -3042,11 +3206,11 @@ const HELPER_ID_BASE: u32 = 0x0001_0000;
 /// thread's (the thread list holds a few dozen), so `SuspendThread` of a game thread never finds it.
 const HELPER_INDEX_BASE: usize = 1000;
 
-/// The most helpers a pool can have: the slots of [`crate::mem::HELPER_AREA`] but the last two,
-/// the drawing helper's ([`DRAW_SLOT`]) and the Havok helper's.
+/// The most helpers a pool can have: the slots of [`crate::mem::HELPER_AREA`] but the last three,
+/// the scene helper's ([`SCENE_SLOT`]), the Havok helper's and the drawing helper's ([`DRAW_SLOT`]).
 pub const MOST_HELPERS: usize = ((crate::mem::HELPER_AREA.end - crate::mem::HELPER_AREA.start)
     / crate::mem::HELPER_SLOT) as usize
-    - 2;
+    - 3;
 
 /// Whether a pool of `helpers` fits the helper area beside the drawing helper's slot (one helper
 /// at least).
@@ -3138,6 +3302,18 @@ pub fn fork_join(e: &mut Engine, helpers: usize, job: HelperJob<'_>) -> bool {
 /// fewer than `helpers` helpers, or on none.
 pub fn fork_join_first(e: &mut Engine, helpers: usize, job: HelperJob<'_>) -> bool {
     fork(e, helpers, job, false)
+}
+
+/// Whether the helper pool has been made (by any caller). A caller that needs only a few helpers
+/// uses this to avoid being the one that fixes the pool's size at its own small count.
+pub fn pool_made() -> bool {
+    POOL.get().is_some()
+}
+
+/// Whether a [`fork_join`] is in flight now. A caller that would otherwise stop with the
+/// one-caller-at-a-time panic asks first and does its work itself instead.
+pub fn pool_busy() -> bool {
+    POOL.get().is_some_and(|p| p.busy.load(Ordering::SeqCst))
 }
 
 /// [`fork_join`] (`every`: each helper runs the job) or [`fork_join_first`].
@@ -3404,16 +3580,19 @@ fn run_helper(
 // stack for locals are the last slot of `HELPER_AREA` ([`DRAW_SLOT`]), which the pool never takes.
 // ---------------------------------------------------------------------------------------------
 
-/// The drawing helper's slot of [`crate::mem::HELPER_AREA`]: the last one, past the pool's and
-/// the Havok helper's.
+/// The drawing helper's slot of [`crate::mem::HELPER_AREA`]: the last one, past the pool's, the
+/// scene helper's and the Havok helper's.
 const DRAW_SLOT: u32 =
     (crate::mem::HELPER_AREA.end - crate::mem::HELPER_AREA.start) / crate::mem::HELPER_SLOT - 1;
 // The area's last slot, and no pool slot: the drawing helper's TLS block and stack are nobody
 // else's, and nothing past the area (the extenders' code begins there).
+/// The scene helper's slot: the one past the pool's, before the Havok helper's and the drawing
+/// helper's.
+const SCENE_SLOT: u32 = DRAW_SLOT - 2;
 const _: () = assert!(
     crate::mem::HELPER_AREA.start + (DRAW_SLOT + 1) * crate::mem::HELPER_SLOT
         == crate::mem::HELPER_AREA.end
-        && MOST_HELPERS as u32 <= DRAW_SLOT
+        && MOST_HELPERS as u32 == SCENE_SLOT
 );
 /// The id the drawing helper answers `GetCurrentThreadId` with, and its thread index: past the
 /// pool's.
@@ -3802,10 +3981,351 @@ fn draw_stopped(world: &'static World, e: &Engine, payload: &(dyn std::any::Any 
     world.kernel.unlock();
 }
 
+// ---------------------------------------------------------------------------------------------
+// The scene helper (nv-rs#950): the scene-graph update main ran inline are posted here and joined
+// before main fixes the camera and visibility and before the draw. Off by default, real threads only: stepped frames
+// keep the game's order and their recordings byte-identical (ADR-0015). A job forwards the game's calls; the typed
+// families they reach are `Threads::Both` and follow ADR-0014's float rule (f64, rounded at each float store).
+// ---------------------------------------------------------------------------------------------
+
+/// `NV_SCENE_JOBS`, read once: 0 unset, 1 off, 2 on.
+static SCENE_JOBS: AtomicU8 = AtomicU8::new(0);
+const SCENE_OFF: u8 = 1;
+const SCENE_ON: u8 = 2;
+/// The id and thread index the scene helper answers `GetCurrentThreadId` with, past the pool's and
+/// the drawing helper's.
+const SCENE_ID: u32 = DRAW_ID + 1;
+const SCENE_INDEX: usize = DRAW_INDEX + 1;
+
+/// A job for [`post_scene`]: run once on the scene helper's engine.
+pub type SceneJob = Box<dyn FnOnce(&mut Engine) + Send>;
+
+struct SceneHelper {
+    state: Mutex<SceneState>,
+    start: Condvar,
+    done: Condvar,
+    kernel: usize,
+    world: Option<usize>,
+}
+
+#[derive(Default)]
+struct SceneState {
+    posted: bool,
+    job: Option<SceneJob>,
+    finished: bool,
+    control_word: u16,
+    panic: Option<Box<dyn std::any::Any + Send>>,
+    /// The stopped job's calls, innermost last, for the join to report as the poster's own.
+    stop_stack: Vec<u32>,
+}
+
+impl SceneHelper {
+    fn assert_same_run(&self, kernel: usize, world: Option<usize>) {
+        assert!(
+            self.kernel == kernel && self.world == world,
+            "post_scene: the scene helper belongs to another run; one run per process may post"
+        );
+    }
+}
+
+static SCENE: std::sync::OnceLock<&'static SceneHelper> = std::sync::OnceLock::new();
+
+thread_local! {
+    /// This OS thread is the scene helper.
+    static SCENE_HELPER: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether this OS thread is the scene helper.
+pub fn on_scene_helper() -> bool {
+    SCENE_HELPER.with(Cell::get)
+}
+
+#[cold]
+fn read_scene_switch() -> u8 {
+    let value = std::env::var("NV_SCENE_JOBS").unwrap_or_default();
+    let m = if value
+        .split(',')
+        .any(|p| p.trim() == "1" || p.trim() == "on")
+    {
+        SCENE_ON
+    } else {
+        SCENE_OFF
+    };
+    if m == SCENE_ON {
+        println!("NV_SCENE_JOBS=1: the scene update on the nv-scene helper with real threads");
+    }
+    SCENE_JOBS.store(m, Ordering::Relaxed);
+    m
+}
+
+/// Whether the scene-job switch is on (read once from the environment, here at start-up).
+fn scene_switch_on() -> bool {
+    let mode = match SCENE_JOBS.load(Ordering::Relaxed) {
+        0 => read_scene_switch(),
+        m => m,
+    };
+    mode == SCENE_ON
+}
+
+/// Sets the switch for tests that cannot set the environment before its first read.
+#[doc(hidden)]
+pub fn scene_jobs_set_for_tests(on: bool) {
+    SCENE_JOBS.store(if on { SCENE_ON } else { SCENE_OFF }, Ordering::Relaxed);
+}
+
+/// Posts `job` to the scene helper and answers whether it was taken. With real threads it starts at once; main goes on
+/// and joins it before the camera and visibility passes and before the draw ([`join_scene`]). Answers false, and the
+/// caller does the work itself, when the switch is off, with stepped threads, on a helper, while a typed family runs
+/// dual, while a per-call diagnostic is on or while an earlier job is not joined yet. One helper per process.
+pub fn post_scene(e: &mut Engine, job: SceneJob) -> bool {
+    let mode = match SCENE_JOBS.load(Ordering::Relaxed) {
+        0 => read_scene_switch(),
+        m => m,
+    };
+    if mode != SCENE_ON
+        || e.real.is_none()
+        || HELPER.with(Cell::get)
+        || on_draw_helper()
+        || on_scene_helper()
+        || on_havok_helper()
+        || e.typed_any_dual()
+        || diagnostic_on(e).is_some()
+    {
+        return false;
+    }
+    let world = e.real.as_ref().expect("real threads checked above").world;
+    let world_id = Some(world as *const World as usize);
+    if let Some(s) = SCENE.get() {
+        s.assert_same_run(e.kernel.id(), world_id);
+        if guard(&s.state).posted {
+            return false;
+        }
+    }
+    if !e.mem.is_shared() {
+        if !e.mem.can_share() {
+            return false;
+        }
+        e.kernel.leak();
+        e.device.leak();
+        e.mem.start_sharing();
+    }
+    let control_word = crate::units::crt::x87_control_word(e);
+    let s = *SCENE.get_or_init(|| make_scene_helper(e, world));
+    s.assert_same_run(e.kernel.id(), world_id);
+    {
+        let mut state = guard(&s.state);
+        if state.posted {
+            return false;
+        }
+        state.posted = true;
+        state.finished = false;
+        state.panic = None;
+        state.stop_stack.clear();
+        state.control_word = control_word;
+        state.job = Some(job);
+    }
+    s.start.notify_all();
+    true
+}
+
+/// Whether a job is posted to the scene helper and not joined yet.
+pub fn scene_posted() -> bool {
+    SCENE.get().is_some_and(|s| guard(&s.state).posted)
+}
+
+/// Returns once the posted job has finished. The caller does not count as running game code while it waits and gives
+/// back the kernel and device locks the job's calls take, as a wait on an object gives back the kernel lock.
+pub fn wait_scene(e: &Engine) -> bool {
+    let Some(s) = SCENE.get() else { return false };
+    {
+        let state = guard(&s.state);
+        if !state.posted {
+            return false;
+        }
+        if state.finished {
+            return true;
+        }
+    }
+    let world = e.real.as_ref().map(|r| r.world);
+    let held = world.map(|w| (w.kernel.release_all(), w.device.release_all()));
+    let counted = world.is_some_and(World::leave_guest);
+    let mut state = guard(&s.state);
+    while !state.finished {
+        state = wait(&s.done, state);
+    }
+    drop(state);
+    if let Some(world) = world {
+        if counted {
+            world.enter_guest();
+        }
+        let (kernel, device) = held.unwrap_or_default();
+        world.device.take_again(world, device);
+        world.kernel.take_again(world, kernel);
+    }
+    true
+}
+
+/// [`wait_scene`], then the job is joined (another may be posted) and its panic resumed here.
+/// False when none was posted.
+pub fn join_scene(e: &mut Engine) -> bool {
+    if !wait_scene(e) {
+        return false;
+    }
+    let s = SCENE.get().expect("a job was posted");
+    let (panic, stop_stack) = {
+        let mut state = guard(&s.state);
+        state.posted = false;
+        (state.panic.take(), std::mem::take(&mut state.stop_stack))
+    };
+    if let Some(payload) = panic {
+        // The helper's stack starts at the posted call: appending it reports the same innermost
+        // calls an inline update would have left on the poster's stack.
+        e.call_stack.extend(stop_stack);
+        std::panic::resume_unwind(payload);
+    }
+    true
+}
+
+/// The scene helper and its OS thread, with an engine made on this thread.
+fn make_scene_helper(e: &mut Engine, world: &'static World) -> &'static SceneHelper {
+    let s: &'static SceneHelper = Box::leak(Box::new(SceneHelper {
+        state: Mutex::new(SceneState::default()),
+        start: Condvar::new(),
+        done: Condvar::new(),
+        kernel: e.kernel.id(),
+        world: Some(world as *const World as usize),
+    }));
+    let mut helper = world.context(SCENE_ID, SCENE_INDEX);
+    let area = crate::mem::HELPER_AREA.start + SCENE_SLOT * crate::mem::HELPER_SLOT;
+    helper.place_thread_memory(area, crate::mem::HELPER_SLOT);
+    let engine = SendEngine(Box::new(helper));
+    std::thread::Builder::new()
+        .name("nv-scene".into())
+        .stack_size(THREAD_STACK)
+        .spawn(move || {
+            qos::thread_started();
+            run_scene_helper(engine, world, s)
+        })
+        .expect("the scene helper's thread");
+    s
+}
+
+/// The scene helper's body: waits for each job, runs it on its engine, marks it finished.
+fn run_scene_helper(engine: SendEngine, world: &'static World, s: &'static SceneHelper) {
+    SCENE_HELPER.with(|h| h.set(true));
+    let mut e = engine.0;
+    loop {
+        let (job, control_word) = {
+            let mut state = guard(&s.state);
+            while state.job.is_none() {
+                state = wait(&s.start, state);
+            }
+            (state.job.take().expect("checked above"), state.control_word)
+        };
+        let mark = e.guest_stack_mark();
+        let mut entered = false;
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            sync_registered(&mut e);
+            crate::units::crt::set_x87_control_word(&mut e, control_word);
+            world.enter_guest();
+            entered = true;
+            job(&mut e)
+        }));
+        if entered {
+            world.leave_guest();
+        }
+        let stop_stack = if out.is_err() {
+            if let Err(payload) = &out {
+                scene_stopped(world, &e, &**payload);
+            }
+            let stack = std::mem::take(&mut e.call_stack);
+            e.guest_stack_restore(mark);
+            e.stack_frames.clear();
+            stack
+        } else {
+            Vec::new()
+        };
+        {
+            let mut state = guard(&s.state);
+            if let Err(payload) = out {
+                state.panic = Some(payload);
+                state.stop_stack = stop_stack;
+            }
+            state.finished = true;
+        }
+        s.done.notify_all();
+    }
+}
+
+/// A stop in the scene job (real threads) is the run's, as a game thread's and the drawing helper's
+/// are: named with `nv-scene` and the job's innermost functions, recorded for main and given to
+/// every waiter, so a thread waiting on a lock the job held stops instead of waiting for ever.
+fn scene_stopped(world: &'static World, e: &Engine, payload: &(dyn std::any::Any + Send)) {
+    let text = payload
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
+        .unwrap_or_default();
+    let first = text.lines().next().unwrap_or("");
+    let path: Vec<String> = e
+        .call_stack
+        .iter()
+        .rev()
+        .take(6)
+        .map(|a| format!("{a:08x}"))
+        .collect();
+    let line = if path.is_empty() {
+        format!("{first} (in the scene helper nv-scene)")
+    } else {
+        format!(
+            "{first} (in {}, in the scene helper nv-scene)",
+            path.join(" < ")
+        )
+    };
+    eprintln!("real threads: {line}");
+    world.kernel.lock(world);
+    guard(&world.stopped).get_or_insert(line);
+    world.any_stop.store(true, Ordering::SeqCst);
+    world.wake_all_waiters();
+    world.kernel.unlock();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::args;
+
+    /// A Havok step is posted to `nv-havok` only from the main game thread: the helper cannot
+    /// yield to another game thread, so a step that waits for a lock another thread holds would
+    /// stop the run. From any other game thread the step runs inline.
+    #[test]
+    fn a_havok_step_is_posted_only_from_the_main_thread() {
+        let mut e = Engine::new_untyped();
+        e.kernel.threads.current = 0;
+        assert!(havok_post_ready(&e));
+        assert!(loader_post_ready(&e));
+        e.kernel.threads.current = 17;
+        assert!(!havok_post_ready(&e));
+        // Loader and garbage-collection jobs follow the same rule.
+        assert!(!loader_post_ready(&e));
+    }
+
+    /// `NV_HANG_DUMP`: unset, empty, `0` and `off` are off; a number is its seconds (at least 1); anything else 10 s.
+    /// The watchdog dumps at `secs` and `2 * secs` without a frame, never before main's first frame.
+    #[test]
+    fn hang_dump_reads_its_seconds_and_dumps_twice() {
+        assert_eq!(hang_secs(None), None);
+        assert_eq!(hang_secs(Some("")), None);
+        assert_eq!(hang_secs(Some("0")), None);
+        assert_eq!(hang_secs(Some("off")), None);
+        assert_eq!(hang_secs(Some("15")), Some(15));
+        assert_eq!(hang_secs(Some(" 7 ")), Some(7));
+        assert_eq!(hang_secs(Some("1")), Some(1));
+        assert_eq!(hang_secs(Some("yes")), Some(10));
+        let due: Vec<u64> = (1..=40).filter(|&s| hang_dump_due(5, s, 10)).collect();
+        assert_eq!(due, [10, 20]);
+        assert!(!hang_dump_due(0, 10, 10), "no dump before the first frame");
+    }
 
     /// A device function's slot is its byte offset into the ranges laid end to end: every address
     /// of each range has its own slot, the second range's follow the first's, and an address
@@ -4673,8 +5193,9 @@ mod tests {
         Ret::default()
     }
 
-    /// Set by the holder test once main's own locked call is done: until then its game thread takes the kernel lock
-    /// no more (its exit would take it while main still waits, a second hold).
+    /// Set by the holder tests once main's own locked call is done: until then their game thread takes the kernel
+    /// lock no more (its exit would take it while main still waits, a second hold) and stays alive (main reads its
+    /// processor clock after the wait).
     static MAIN_DONE: AtomicBool = AtomicBool::new(false);
 
     /// The holder test's game thread: calls the platform function whose slot is its parameter, then (without the
@@ -4788,8 +5309,54 @@ mod tests {
         );
     }
 
+    /// How long the section test's owner keeps working once main waits for the section.
+    const SECTION_HOLD: Duration = Duration::from_millis(250);
+
+    /// The section test's busy platform function, called with the section: works under the kernel lock until main
+    /// is counted among the section's waiters (its word at +4, which main's wait raises only once it has started
+    /// timing and read this thread's processor clock), then works on for [`SECTION_HOLD`] and until at least three
+    /// quarters of that stretch was on the processor (where the system tells it; the clock the hitch log reads).
+    /// So main waits that long, with its owner working, however late main came to the section or how busy the
+    /// machine is: no race against a fixed stretch.
+    fn busy_until_main_waits(e: &mut Engine, a: &[u32]) -> Ret {
+        BUSY_STARTED.store(true, Ordering::SeqCst);
+        let (run, me) = (ctx(e).world.run, ctx(e).id);
+        let waiters = e.mem.atomic_u32(a[0] + 4).expect("the section's own words");
+        let limit = Duration::from_millis(STRESS_TIMEOUT_MS.into());
+        let t = std::time::Instant::now();
+        let mut x = 0u64;
+        let mut work = || {
+            for _ in 0..1000 {
+                x = std::hint::black_box(x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1));
+            }
+        };
+        while waiters.load(Ordering::SeqCst) == 0 {
+            assert!(t.elapsed() < limit, "main never waited for the section");
+            work();
+        }
+        let (from, cpu_from) = (
+            std::time::Instant::now(),
+            crate::thread_cpu::cpu_ns(run, me),
+        );
+        loop {
+            work();
+            let held = from.elapsed();
+            let worked = cpu_from
+                .zip(crate::thread_cpu::cpu_ns(run, me))
+                .map(|(before, now)| now.saturating_sub(before));
+            let working = worked.map_or(true, |cpu| u128::from(cpu) * 4 >= held.as_nanos() * 3);
+            // Past the limit it stops anyway: the test's assertions then say what was missing.
+            if (held >= SECTION_HOLD && working) || t.elapsed() >= limit {
+                break;
+            }
+        }
+        Ret::default()
+    }
+
     /// The section test's game thread: enters the section at `p[0]` (`EnterCriticalSection` at `p[1]`), calls the
-    /// busy platform function at `p[2]` holding it, and leaves (`LeaveCriticalSection` at `p[3]`).
+    /// busy platform function at `p[2]` with it while holding it, and leaves (`LeaveCriticalSection` at `p[3]`);
+    /// then (without the lock) it waits for main to have had its turn before it ends: main reads the owner's
+    /// processor time after its wait, and an ended thread's clock is gone on Linux (its `/proc` task with it).
     fn holds_a_section_in_the_busy_function(e: &mut Engine, a: &[u32]) -> Ret {
         let p = a[0];
         let (section, enter, busy, leave) = (
@@ -4799,19 +5366,24 @@ mod tests {
             e.mem.u32(p + 0xc),
         );
         e.call(enter, &args![section]);
-        e.call(busy, &args![0u32]);
+        e.call(busy, &args![section]);
         e.call(leave, &args![section]);
+        while !MAIN_DONE.load(Ordering::SeqCst) {
+            std::thread::yield_now();
+        }
         Ret::default()
     }
 
     /// Main's wait for a game critical section names its owner: the section, the game thread, the platform
     /// function it was in while holding the section, and (where the system tells it) that it was working.
+    /// Handshakes, no race against a clock: the owner holds the section until main waits for it, and lives until
+    /// main has read its processor time.
     #[test]
     fn main_s_long_wait_for_a_section_names_its_owner() {
         let _one = guard(&HOLDER_TESTS);
         let (mut e, slot) = engine_with_imports();
         let busy = slot("D3DPERF_SetOptions");
-        e.register(busy, busy_under_the_lock);
+        e.register(busy, busy_until_main_waits);
         e.register(0x0040_f100, holds_a_section_in_the_busy_function);
         start(&mut e).expect("real threads on");
         ctx(&e).frame_begins(false);
@@ -4830,6 +5402,7 @@ mod tests {
             e.mem.set_u32(p + 4 * i as u32, word);
         }
         BUSY_STARTED.store(false, Ordering::SeqCst);
+        MAIN_DONE.store(false, Ordering::SeqCst);
         let h = e
             .call(
                 slot("CreateThread"),
@@ -4842,6 +5415,7 @@ mod tests {
         let _ = crate::hitch::take_section_holder(e.kernel.id());
         e.call(slot("EnterCriticalSection"), &args![section]);
         e.call(slot("LeaveCriticalSection"), &args![section]);
+        MAIN_DONE.store(true, Ordering::SeqCst);
         let owned = crate::hitch::take_section_holder(e.kernel.id()).expect("a named owner");
         assert_eq!(owned.section, section);
         assert_eq!(owned.call_name, "D3DPERF_SetOptions");
@@ -6039,24 +6613,25 @@ mod tests {
         world.leave_guest();
     }
 
-    /// A pool fits the helper area beside the drawing helper's slot: one helper at least, and no
-    /// more than the slots before the last two (the Havok helper's and the drawing helper's).
+    /// A pool fits the helper area beside the scene helper's, the Havok helper's and the drawing
+    /// helper's slots: one helper at least, and no more than the slots before those three.
     #[test]
-    fn a_pool_fits_beside_the_drawing_helper() {
+    fn a_pool_fits_beside_the_scene_and_drawing_helpers() {
         assert!(pool_fits(1) && pool_fits(MOST_HELPERS));
         assert!(!pool_fits(0) && !pool_fits(MOST_HELPERS + 1));
+        let scene = crate::mem::HELPER_AREA.start + SCENE_SLOT * crate::mem::HELPER_SLOT;
         let draw =
             (crate::mem::HELPER_AREA.end - crate::mem::HELPER_SLOT)..crate::mem::HELPER_AREA.end;
         assert_eq!(
             DRAW_SLOT,
-            MOST_HELPERS as u32 + 1,
-            "the Havok helper has the slot before the drawing helper's"
+            MOST_HELPERS as u32 + 2,
+            "the scene and Havok helpers have the two slots before the drawing helper's"
         );
         assert!(
-            crate::mem::HELPER_AREA.start + MOST_HELPERS as u32 * crate::mem::HELPER_SLOT
-                <= draw.start,
-            "the pool's highest slot ends below the drawing helper's"
+            crate::mem::HELPER_AREA.start + MOST_HELPERS as u32 * crate::mem::HELPER_SLOT == scene,
+            "the pool's highest slot is the scene helper's"
         );
+        assert_eq!(scene + 2 * crate::mem::HELPER_SLOT, draw.start);
     }
 
     /// The drawing helper (one per process, so one test makes it), with real threads: a posted job
@@ -6252,6 +6827,11 @@ thread_local! {
     static DIRECT_WORLD: Cell<Option<&'static World>> = const { Cell::new(None) };
     /// The calls this thread made directly (tests).
     static DIRECT_CALLS: Cell<u64> = const { Cell::new(0) };
+    /// The device-lock probes a direct call made before the geometry hold was taken (tests).
+    static DIRECT_PROBES: Cell<u64> = const { Cell::new(0) };
+    /// How many geometries' device calls this thread has inside a half (0 outside one). The
+    /// world draw's own hold outlives each of them.
+    static GEOMETRY_HALF: Cell<u32> = const { Cell::new(0) };
 }
 
 /// `NV_DRAW_DIRECT`: on unless `0`.
@@ -6275,10 +6855,30 @@ pub fn direct_calls() -> u64 {
     DIRECT_CALLS.with(Cell::get)
 }
 
+/// How many times a direct call has probed the half's device lock (tests). A draw that keeps the
+/// half for a whole geometry probes once, however many device calls it makes.
+#[doc(hidden)]
+pub fn direct_probes() -> u64 {
+    DIRECT_PROBES.with(Cell::get)
+}
+
+/// Whether this thread is inside a geometry's device calls (tests).
+#[doc(hidden)]
+pub fn geometry_half_open() -> bool {
+    GEOMETRY_HALF.with(Cell::get) != 0
+}
+
 /// Whether this thread has direct calls on and holds the device lock for them (tests).
 #[doc(hidden)]
 pub fn direct_holds() -> bool {
     DIRECT.with(Cell::get) == 2
+}
+
+/// Whether this thread has direct calls on, the device lock held for them or not yet (tests: a
+/// native section's pass turns them on, `native_draw::pass`).
+#[doc(hidden)]
+pub fn direct_on_here() -> bool {
+    DIRECT.with(Cell::get) != 0
 }
 
 /// The world draw's halves begin on `e`'s thread: direct calls on with the switch (stepped threads too, where
@@ -6289,6 +6889,7 @@ pub fn direct_begin(_e: &Engine) -> bool {
         return false;
     }
     DIRECT.with(|d| d.set(1));
+    native_look_again();
     true
 }
 
@@ -6304,6 +6905,7 @@ pub fn direct_end() {
     }
     DIRECT.with(|d| d.set(0));
     DIRECT_WORLD.with(|d| d.set(None));
+    native_look_again();
 }
 
 /// One world-draw half's direct calls ([`direct_begin`]), ended ([`direct_end`]) when dropped, also
@@ -6325,6 +6927,44 @@ impl Drop for DirectHalf {
     }
 }
 
+/// One geometry's device calls, inside the world draw's half. The half's hold of the device lock is
+/// kept for the whole geometry: the calls in between do not probe it or take the hold up again. A
+/// guest call that waits still leaves guest code through [`release_direct`], which gives the hold
+/// back as it did before; the later device calls then lock per call. With stepped threads, or
+/// outside a half, nothing changes and each call takes the lock as it did.
+pub struct DeviceHalf(bool);
+
+impl DeviceHalf {
+    /// Marks the device calls that follow as one geometry's. Nests: a geometry drawn inside another
+    /// (a reflection, a first-person pass) leaves the outer one's hold in place.
+    pub fn begin(e: &Engine) -> DeviceHalf {
+        let Some(r) = e.real.as_ref() else {
+            return DeviceHalf(false);
+        };
+        if DIRECT.with(Cell::get) == 0 {
+            return DeviceHalf(false);
+        }
+        // The hold the calls of this geometry share is taken here, at the first of them. From now
+        // until the guard drops, `device_call_lock` only takes the call's own re-entrant hold.
+        // A geometry drawn inside another has no hold of its own to take: re-probing here could run
+        // `direct_hold`'s waiter arm and surrender the outer geometry's hold between two of its
+        // calls. It shares that hold until the outer guard drops, so do not probe again.
+        if GEOMETRY_HALF.with(Cell::get) == 0 {
+            direct_hold(e, r.world);
+        }
+        GEOMETRY_HALF.with(|g| g.set(g.get() + 1));
+        DeviceHalf(true)
+    }
+}
+
+impl Drop for DeviceHalf {
+    fn drop(&mut self) {
+        if self.0 {
+            GEOMETRY_HALF.with(|g| g.set(g.get() - 1));
+        }
+    }
+}
+
 /// The direct calls' hold given back (this thread is about to wait, or gives the kernel lock up
 /// for pure work): only when it is the only hold of the device lock on this thread. Every device
 /// call takes the lock again on top of the hold ([`device_call_lock`]), so depth 1 means no device
@@ -6336,6 +6976,7 @@ fn release_direct(w: &World) {
     {
         w.device.unlock();
         DIRECT.with(|d| d.set(1));
+        native_look_again();
     }
 }
 
@@ -6345,7 +6986,8 @@ fn release_direct(w: &World) {
 /// it), so a nested call never finds depth 1 inside a device function.
 #[inline]
 fn device_call_lock(e: &Engine, world: &'static World) -> DeviceGuard {
-    if DIRECT.with(Cell::get) != 0 {
+    if GEOMETRY_HALF.with(Cell::get) == 0 && DIRECT.with(Cell::get) != 0 {
+        DIRECT_PROBES.with(|p| p.set(p.get() + 1));
         direct_hold(e, world);
     }
     if !world.device.held_here() {
@@ -6366,6 +7008,7 @@ fn direct_hold(e: &Engine, world: &'static World) {
             world.device.lock(world);
             DIRECT.with(|d| d.set(2));
             DIRECT_WORLD.with(|d| d.set(Some(world)));
+            native_look_again();
         }
         2 if world.device.held_here()
             && world.device.depth.load(Ordering::Relaxed) == 1
@@ -6373,6 +7016,7 @@ fn direct_hold(e: &Engine, world: &'static World) {
         {
             world.device.unlock();
             DIRECT.with(|d| d.set(3));
+            native_look_again();
         }
         _ => {}
     }
@@ -6384,6 +7028,24 @@ fn direct_hold(e: &Engine, world: &'static World) {
 /// threads, the switch off).
 #[inline]
 pub fn device_vcall(e: &mut Engine, this: u32, slot: u32, args: &[u32]) -> Ret {
+    if crate::native_draw::ever() {
+        if let Some((addr, r)) = native_ready(e, this, slot) {
+            if let Some(ret) = native_vcall(e, this, slot, args, addr, r) {
+                return ret;
+            }
+        }
+    }
+    device_vcall_usual(e, this, slot, args)
+}
+
+/// [`device_vcall`] the usual way (no native section's taking).
+#[inline]
+fn device_vcall_usual(e: &mut Engine, this: u32, slot: u32, args: &[u32]) -> Ret {
+    let note = note_device_call(e, this, slot, args);
+    if note == Note::Deferred {
+        return crate::abi::RetVal::into_ret(0u32);
+    }
+    let _call = NotedCall::enter(note);
     if DIRECT.with(Cell::get) == 0 || e.diagnosing_direct() {
         return e.vcall(this, slot, args);
     }
@@ -6421,6 +7083,311 @@ fn device_vcall_direct(e: &mut Engine, this: u32, slot: u32, args: &[u32]) -> Re
     let ret = f(e, &words[..=args.len()]);
     e.call_stack.pop();
     ret
+}
+
+// ---------------------------------------------------------------------------------------------
+// A native section's calls taken at the device entry (`measure\dx9-removal` DESIGN.md F, PR 1.1:
+// "routing of the set and draw slots to the context at the device entry"; PR 1.2: the typed draw
+// code's values written straight into the recording context).
+//
+// Inside a section (`crate::native_draw`) whose half holds the device lock (direct calls holding,
+// 2), a call of one of the slots the section takes goes from the typed draw code's device
+// functions ([`device_typed`], [`device_words`], [`device_vcall`]) straight into the section: the
+// layer's direct write for its kind (`native_draw::Direct`) with the call's values as they are,
+// or, when that write declines (a load due, a refusal, an object let go of for good), the layer's
+// function for the slot ([`native_entry_run`]). Everything the usual way does before that
+// function comes to nothing in that state, so it is skipped: the recorder's note (nothing
+// watched), the hold's checks (held, nobody waiting, so nothing given up), the lock taken again,
+// the late registrations (none since this thread's last look), the words and the function looked
+// up by the slot (the same function, its vtable word still the layer's). Anything else (stepped
+// threads, a waiter, a diagnostic, a slot replaced by a mod or registered over) goes the usual way,
+// so the layer's function, its answer and its effects are those of the usual way.
+//
+// The conditions that hold for a whole half are looked at once ([`READY`], at the first call after
+// any of them changed: a section opened or ended, the half's hold taken, given up or given back,
+// the recorder's watch, a registration seen, a test switch), not at every call. Each call tests
+// what another thread can change at any time (a waiter, a registration, a diagnostic of the
+// engine's) and the slot's vtable word (two memory reads), as before.
+// ---------------------------------------------------------------------------------------------
+
+/// [`Ready::state`]: look at the conditions at the next call; not ready (until one changes); ready.
+const LOOK: u8 = 0;
+const NOT_READY: u8 = 1;
+const IS_READY: u8 = 2;
+
+/// This thread's device entry ([`READY`]): what the conditions that hold for a whole half were
+/// found to be at the last look.
+#[derive(Clone, Copy)]
+struct Ready {
+    state: u8,
+    /// The world's registration count at the look (this thread had taken them all then).
+    late: usize,
+    /// Where the layer put its device functions ([`DeviceWriter::code`]).
+    code: u32,
+    /// The slots a section takes (`native_draw::Hooks::own`; a bit for each slot word from 0xb0)
+    /// whose registered function was the layer's own at the look.
+    own: u128,
+    world: Option<&'static World>,
+    hooks: Option<&'static crate::native_draw::Hooks>,
+    /// The layer's direct writes when on (`native_draw::direct_on`): `native_draw::Hooks::direct`,
+    /// or its checked form when `native_draw::check_on` (`native_draw::Hooks::check`).
+    direct: Option<&'static crate::native_draw::Direct>,
+    /// The typed draw code's writer when on ([`device_writer`]): [`device_typed`] takes a
+    /// section's calls only then, as before.
+    writer: Option<&'static DeviceWriter>,
+}
+
+impl Ready {
+    const LOOK: Ready = Ready {
+        state: LOOK,
+        late: 0,
+        code: 0,
+        own: 0,
+        world: None,
+        hooks: None,
+        direct: None,
+        writer: None,
+    };
+}
+
+thread_local! {
+    /// This thread's device entry, looked at once a half ([`native_look`]).
+    static READY: Cell<Ready> = const { Cell::new(Ready::LOOK) };
+}
+
+/// Something the device entry's look sums up changed on this thread: looked at again at the next
+/// device call.
+#[inline]
+pub(crate) fn native_look_again() {
+    READY.with(|r| r.set(Ready::LOOK));
+}
+
+/// The device entry's test of a call of device slot `slot` on `this`: this thread's look (made
+/// again first when something changed) found the half ready and the function registered at the
+/// slot the layer's own; nobody waits for the device lock; nothing was registered since the look;
+/// no per-call diagnostic; the slot's vtable word still the layer's. The slot's address and the
+/// look; `None` otherwise (the usual way).
+#[inline(always)]
+fn native_ready(e: &Engine, this: u32, slot: u32) -> Option<(u32, Ready)> {
+    let mut r = READY.with(Cell::get);
+    if r.state != IS_READY {
+        if r.state == NOT_READY {
+            return None;
+        }
+        r = native_look(e);
+        if r.state != IS_READY {
+            return None;
+        }
+    }
+    let world = r.world?;
+    if r.own & crate::native_draw::slot_bit(slot) == 0
+        || world.device.waiters.load(Ordering::SeqCst) != 0
+        || e.diagnosing_direct()
+        || e.counting_calls()
+    {
+        return None;
+    }
+    if world.late_count.load(Ordering::Acquire) != r.late {
+        // A registration since the look: the usual way takes it, the next call looks again.
+        native_look_again();
+        return None;
+    }
+    // The per-call guard the look stands for (what the usual way's device entry checked at every
+    // call before the look): a change that did not look again is caught here in debug builds.
+    #[cfg(debug_assertions)]
+    native_ready_guard(e, slot, &r, world);
+    let addr = e.mem.u32(e.mem.u32(this).wrapping_add(slot));
+    (addr == r.code.wrapping_add(slot)).then_some((addr, r))
+}
+
+/// Debug builds: the per-call guard the look stands for, at every call [`native_ready`] lets
+/// through: the half holds the device lock (direct calls 2), nothing watched, in a section, the
+/// device entry's taking on, the look's world the engine's, this thread's registrations those of
+/// the look (the same count seen), and the function registered at the slot the layer's own.
+#[cfg(debug_assertions)]
+fn native_ready_guard(e: &Engine, slot: u32, r: &Ready, world: &'static World) {
+    let held = world.device.held_here();
+    let direct = DIRECT.with(Cell::get);
+    let recording = RECORDING.with(Cell::get);
+    let section = crate::native_draw::in_section();
+    let entry = crate::native_draw::entry_on();
+    let same_world = e
+        .real
+        .as_ref()
+        .is_some_and(|c| std::ptr::eq(c.world, world));
+    let late_seen = e.real.as_ref().map(|c| c.late_seen);
+    let own = r.hooks.and_then(|h| (h.own)(slot)).is_some_and(|(f, _)| {
+        e.real.as_ref().is_some_and(|c| {
+            c.locked
+                .device(r.code.wrapping_add(slot))
+                .is_some_and(|g| crate::abi::same_fn(g, f))
+        })
+    });
+    assert!(
+        held && direct == 2
+            && recording == 0
+            && section
+            && entry
+            && same_world
+            && late_seen == Some(r.late)
+            && own,
+        "the device entry's look is stale: device lock held here {held}, direct calls {direct}, \
+         recorder {recording}, in a section {section}, taking on {entry}, the same world \
+         {same_world}, registrations seen {late_seen:?} (at the look {}), the layer's own function \
+         at slot {slot:#x} {own}",
+        r.late
+    );
+}
+
+/// The device entry's look ([`READY`]): inside a section, the device entry's taking on, the half
+/// holding the device lock, nothing watched, and every registration taken; then which slots a
+/// section takes still have the layer's own function registered. Stored for the calls after.
+#[cold]
+#[inline(never)]
+fn native_look(e: &Engine) -> Ready {
+    let ready = native_looked(e).unwrap_or(Ready {
+        state: NOT_READY,
+        ..Ready::LOOK
+    });
+    READY.with(|c| c.set(ready));
+    ready
+}
+
+fn native_looked(e: &Engine) -> Option<Ready> {
+    if !crate::native_draw::in_section()
+        || !crate::native_draw::entry_on()
+        || DIRECT.with(Cell::get) != 2
+        || RECORDING.with(Cell::get) != 0
+    {
+        return None;
+    }
+    let code = DEVICE_WRITER.get()?.code;
+    let hooks = crate::native_draw::hooks()?;
+    let r = e.real.as_ref()?;
+    let world = r.world;
+    if !world.device.held_here() || world.late_count.load(Ordering::Acquire) != r.late_seen {
+        return None;
+    }
+    let mut own = 0u128;
+    for b in 0..128u32 {
+        let slot = 0xb0 + 4 * b;
+        let Some((f, _)) = (hooks.own)(slot) else {
+            continue;
+        };
+        if r.locked
+            .device(code.wrapping_add(slot))
+            .is_some_and(|g| crate::abi::same_fn(g, f))
+        {
+            own |= 1 << b;
+        }
+    }
+    Some(Ready {
+        state: IS_READY,
+        late: r.late_seen,
+        code,
+        own,
+        world: Some(world),
+        hooks: Some(hooks),
+        direct: crate::native_draw::direct_on().then(|| {
+            if crate::native_draw::check_on() {
+                &hooks.check
+            } else {
+                &hooks.direct
+            }
+        }),
+        writer: device_writer(),
+    })
+}
+
+/// The call [`native_ready`] allowed, made by `call`: the device lock one level deeper and the
+/// slot's address on the call stack meanwhile, as the usual way keeps them.
+#[inline(always)]
+fn native_entry_run(e: &mut Engine, addr: u32, call: impl FnOnce(&mut Engine) -> u32) -> Ret {
+    let world = e.real.as_ref().expect("checked by native_ready").world;
+    // Held here: one level deeper, nothing else.
+    world.device.lock(world);
+    let _held = DeviceGuard(world, std::marker::PhantomData);
+    DIRECT_CALLS.with(|c| c.set(c.get() + 1));
+    NATIVE_ENTRY_CALLS.with(|c| c.set(c.get() + 1));
+    e.call_stack.push(addr);
+    let ret = call(e);
+    e.call_stack.pop();
+    crate::abi::RetVal::into_ret(ret)
+}
+
+/// `D3D_OK`, a direct write's answer.
+#[inline(always)]
+fn native_ok() -> Ret {
+    crate::abi::RetVal::into_ret(0u32)
+}
+
+/// [`device_vcall`] of a call [`native_ready`] allowed: written straight in when the slot is one
+/// the direct writes take ([`crate::native_draw::DIRECT_SLOTS`]), else (or when the write
+/// declines) made through the layer's `native_draw::Hooks::entry`; `None` (nothing done) when the
+/// words are not the slot's.
+#[inline(never)]
+fn native_vcall(
+    e: &mut Engine,
+    this: u32,
+    slot: u32,
+    args: &[u32],
+    addr: u32,
+    r: Ready,
+) -> Option<Ret> {
+    let h = r.hooks?;
+    let (_, words) = (h.own)(slot)?;
+    if args.len() != words {
+        return None;
+    }
+    if let Some(d) = r.direct {
+        if crate::native_draw::DIRECT_SLOTS & crate::native_draw::slot_bit(slot) != 0
+            && crate::native_draw::direct_words(d, e, this, slot, args)
+        {
+            return Some(native_ok());
+        }
+    }
+    Some(native_entry_run(e, addr, |e| {
+        (h.entry)(e, this, slot, args)
+    }))
+}
+
+thread_local! {
+    /// The device calls this thread made through the layer's function at the device entry
+    /// ([`native_entry_run`]; the direct writes the layer counts in its section).
+    static NATIVE_ENTRY_CALLS: Cell<u64> = const { Cell::new(0) };
+}
+
+/// How many device calls this thread made through the layer's function at the device entry inside
+/// a native section (the log; tests). The direct writes are counted by the layer.
+#[doc(hidden)]
+pub fn native_entry_calls() -> u64 {
+    NATIVE_ENTRY_CALLS.with(Cell::get)
+}
+
+/// [`device_vcall`] of `slot` with `args`, written straight into a native section through
+/// `direct` when [`native_ready`] allows it ([`native_vcall`]'s steps with the kind's direct
+/// write named by the caller); the usual way otherwise. For the typed draw code's calls of slots
+/// the writer ([`DeviceWriter`]) does not have.
+#[inline(always)]
+fn device_words(
+    e: &mut Engine,
+    this: u32,
+    slot: u32,
+    args: &[u32],
+    direct: impl FnOnce(&mut Engine, &'static crate::native_draw::Direct) -> bool,
+) -> Ret {
+    if crate::native_draw::ever() {
+        if let Some((addr, r)) = native_ready(e, this, slot) {
+            if let Some(h) = r.hooks {
+                debug_assert_eq!((h.own)(slot).map(|o| o.1), Some(args.len()));
+                if r.direct.is_some_and(|d| direct(e, d)) {
+                    return native_ok();
+                }
+                return native_entry_run(e, addr, |e| (h.entry)(e, this, slot, args));
+            }
+        }
+    }
+    device_vcall_usual(e, this, slot, args)
 }
 
 /// The platform layer's Direct3D 9 device functions the world draw calls most, as plain Rust
@@ -6481,7 +7448,9 @@ fn device_writer() -> Option<&'static DeviceWriter> {
 /// patched the vtable, gets the call by its word as before), and the function registered there the
 /// layer's (a wrap of ours registered over it gets the call by address as before). Anything else
 /// takes [`device_vcall`]'s path. Cost of the tests: two memory reads and a compare for the slot,
-/// one pointer compare for the registration.
+/// one pointer compare for the registration. Inside a native section the call is written straight
+/// into it through `direct` when [`native_ready`] allows it, or made through `typed` when that
+/// write declines ([`native_entry_run`]).
 #[inline(always)]
 fn device_typed(
     e: &mut Engine,
@@ -6490,7 +7459,25 @@ fn device_typed(
     args: &[u32],
     pick: fn(&'static DeviceWriter) -> AbiFn,
     typed: impl FnOnce(&mut Engine, &'static DeviceWriter) -> u32,
+    direct: impl FnOnce(&mut Engine, &'static crate::native_draw::Direct) -> bool,
 ) -> Ret {
+    if crate::native_draw::ever() {
+        if let Some((addr, r)) = native_ready(e, this, slot) {
+            if let (Some(w), Some(h)) = (r.writer, r.hooks) {
+                // The function the look found registered at the slot is the writer's.
+                debug_assert!((h.own)(slot).is_some_and(|o| crate::abi::same_fn(o.0, pick(w))));
+                if r.direct.is_some_and(|d| direct(e, d)) {
+                    return native_ok();
+                }
+                return native_entry_run(e, addr, |e| typed(e, w));
+            }
+        }
+    }
+    let note = note_device_call(e, this, slot, args);
+    if note == Note::Deferred {
+        return crate::abi::RetVal::into_ret(0u32);
+    }
+    let _call = NotedCall::enter(note);
     if DIRECT.with(Cell::get) == 0 || e.diagnosing_direct() {
         return e.vcall(this, slot, args);
     }
@@ -6543,6 +7530,7 @@ pub fn device_set_render_state(e: &mut Engine, device: u32, state: u32, value: u
         &[state, value],
         |w| w.render_state.0,
         |e, w| (w.render_state.1)(e, device, state, value),
+        |e, d| (d.render_state)(e, device, state, value),
     )
 }
 
@@ -6562,6 +7550,7 @@ pub fn device_set_stage_state(
         &[stage, kind, value],
         |w| w.stage_state.0,
         |e, w| (w.stage_state.1)(e, device, stage, kind, value),
+        |e, d| (d.stage_state)(e, device, stage, kind, value),
     )
 }
 
@@ -6581,6 +7570,7 @@ pub fn device_set_sampler_state(
         &[sampler, kind, value],
         |w| w.sampler_state.0,
         |e, w| (w.sampler_state.1)(e, device, sampler, kind, value),
+        |e, d| (d.sampler_state)(e, device, sampler, kind, value),
     )
 }
 
@@ -6594,6 +7584,7 @@ pub fn device_set_texture(e: &mut Engine, device: u32, sampler: u32, texture: u3
         &[sampler, texture],
         |w| w.texture.0,
         |e, w| (w.texture.1)(e, device, sampler, texture),
+        |e, d| (d.texture)(e, device, sampler, texture),
     )
 }
 
@@ -6615,6 +7606,7 @@ pub fn device_set_stream_source(
         &[stream, buffer, offset, stride],
         |w| w.stream_source.0,
         |e, w| (w.stream_source.1)(e, device, stream, buffer, offset, stride),
+        |e, d| (d.stream_source)(e, device, stream, buffer, offset, stride),
     )
 }
 
@@ -6634,6 +7626,7 @@ pub fn device_draw_primitive(
         &[kind, start, count],
         |w| w.draw_primitive.0,
         |e, w| (w.draw_primitive.1)(e, device, kind, start, count),
+        |e, d| (d.draw)(e, device, kind, start, count),
     )
 }
 
@@ -6669,6 +7662,18 @@ pub fn device_draw_indexed_primitive(
                 count,
             )
         },
+        |e, d| {
+            (d.draw_indexed)(
+                e,
+                device,
+                kind,
+                base_vertex,
+                min_index,
+                vertices,
+                start_index,
+                count,
+            )
+        },
     )
 }
 
@@ -6689,12 +7694,13 @@ pub fn device_set_vertex_constants(
         &[start, data, count],
         |w| w.vertex_constants.0,
         |e, w| (w.vertex_constants.1)(e, device, start, data, count),
+        |e, d| (d.constants)(e, device, 0, start, data, count),
     )
 }
 
 /// The constant set of device slot `slot` (`start, data, count`) on `device`: the float sets
-/// (0x178 vertex, 0x1b4 pixel) through the writer, the integer and boolean ones by
-/// [`device_vcall`].
+/// (0x178 vertex, 0x1b4 pixel) through the writer, the integer and boolean ones written straight
+/// into a native section ([`device_words`]), any other slot by [`device_vcall`].
 #[inline]
 pub fn device_set_constants(
     e: &mut Engine,
@@ -6707,6 +7713,12 @@ pub fn device_set_constants(
     match slot {
         0x178 => device_set_vertex_constants(e, device, start, data, count),
         0x1b4 => device_set_pixel_constants(e, device, start, data, count),
+        0x180 | 0x188 | 0x1bc | 0x1c4 => {
+            let kind = crate::native_draw::constant_kind(slot).expect("a constant set's slot");
+            device_words(e, device, slot, &[start, data, count], |e, d| {
+                (d.constants)(e, device, kind, start, data, count)
+            })
+        }
         _ => device_vcall(e, device, slot, &[start, data, count]),
     }
 }
@@ -6728,7 +7740,630 @@ pub fn device_set_pixel_constants(
         &[start, data, count],
         |w| w.pixel_constants.0,
         |e, w| (w.pixel_constants.1)(e, device, start, data, count),
+        |e, d| (d.constants)(e, device, 3, start, data, count),
     )
+}
+
+/// A one-word binding of device slot `slot` on `device`: `SetVertexDeclaration` (0x15c), `SetFVF`
+/// (0x164), `SetVertexShader` (0x170), `SetIndices` (0x1a0) or `SetPixelShader` (0x1ac) of
+/// `object`, written straight into a native section ([`device_words`]); any other slot by
+/// [`device_vcall`]. Outside a section exactly [`device_vcall`].
+#[inline]
+pub fn device_set_binding(e: &mut Engine, device: u32, slot: u32, object: u32) -> Ret {
+    match slot {
+        0x15c | 0x164 | 0x170 | 0x1a0 | 0x1ac => {
+            device_words(e, device, slot, &[object], |e, d| {
+                (d.binding)(e, device, slot, object)
+            })
+        }
+        _ => device_vcall(e, device, slot, &[object]),
+    }
+}
+
+/// `SetTransform(state, matrix)` on `device` (the matrix read at `matrix`), written straight into
+/// a native section ([`device_words`]). Outside a section exactly [`device_vcall`].
+#[inline]
+pub fn device_set_transform(e: &mut Engine, device: u32, state: u32, matrix: u32) -> Ret {
+    device_words(e, device, 0xb0, &[state, matrix], |e, d| {
+        (d.transform)(e, device, state, matrix)
+    })
+}
+
+/// A device call the typed draw code made while this thread's recorder was on
+/// ([`device_record_begin`]): the device, the slot (byte offset), the words, and for a call that
+/// passes a structure by address (constants, a matrix, a plane, a viewport) from the caller's stack
+/// for locals the bytes there as they were at the call and which word held the address (one
+/// elsewhere is read again at replay). [`device_replay`] makes it again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeviceCall {
+    pub this: u32,
+    pub slot: u32,
+    pub args: Vec<u32>,
+    pub data: Vec<u8>,
+    pub data_arg: Option<usize>,
+}
+
+thread_local! {
+    /// The calls recorded on this thread while its recorder is on.
+    static RECORDED: std::cell::RefCell<Option<Vec<DeviceCall>>> =
+        const { std::cell::RefCell::new(None) };
+    /// What this thread's device calls and the platform's reaches of the device's state are watched for: the one
+    /// test each makes, 0 when nothing is ([`NOTE`], [`WATCH`], [`DEFER`]; set by [`rewatch`] alone).
+    static RECORDING: Cell<u32> = const { Cell::new(0) };
+    /// Whether the recorder is on ([`device_record_begin`] to [`device_record_end`]), and the pauses in force.
+    static RECORD_ON: Cell<bool> = const { Cell::new(false) };
+    static RECORD_PAUSES: Cell<u32> = const { Cell::new(0) };
+    /// The recorder's pauses when a build's setter or camera call began to be watched ([`device_leaf_watch`]).
+    static LEAF_WATCH: Cell<Option<u32>> = const { Cell::new(None) };
+    /// How deep this thread is in device calls the recorder noted.
+    static IN_CALL: Cell<u32> = const { Cell::new(0) };
+    /// How deep this thread is in the typed draw code's device calls made while [`WATCH`] is on.
+    static IN_TYPED: Cell<u32> = const { Cell::new(0) };
+    /// Whether the device's state was reached outside a noted call while the recorder was on (a call it cannot
+    /// make again: [`note_device_state`]).
+    static UNSEEN: Cell<bool> = const { Cell::new(false) };
+    /// Whether, inside a watched setter or camera call of a build, the device's state was reached outside the typed
+    /// draw code's device calls ([`device_leaf_unseen`]).
+    static LEAF_UNSEEN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// [`RECORDING`]'s bits: the recorder notes the calls (on, not paused); a build's setter or camera call is watched
+/// ([`device_leaf_watch`]); the calls are deferred ([`device_defer_begin`]).
+const NOTE: u32 = 1;
+const WATCH: u32 = 2;
+const DEFER: u32 = 4;
+
+/// [`RECORDING`] from the states it sums up.
+fn rewatch() {
+    let on = RECORD_ON.with(Cell::get);
+    let pauses = RECORD_PAUSES.with(Cell::get);
+    let mut word = 0;
+    if on && pauses == 0 {
+        word |= NOTE;
+    }
+    if on && LEAF_WATCH.with(Cell::get) == Some(pauses) {
+        word |= WATCH;
+    }
+    if DEFER_ON.with(Cell::get) {
+        word |= DEFER;
+    }
+    RECORDING.with(|r| r.set(word));
+    native_look_again();
+}
+
+/// Starts this thread's device call recorder (the kept draw records' build, the typed draw code):
+/// every call through [`device_vcall`] and the writer's functions is noted until
+/// [`device_record_end`]. Starting it again drops what it held.
+pub fn device_record_begin() {
+    IN_CALL.with(|c| c.set(0));
+    IN_TYPED.with(|c| c.set(0));
+    UNSEEN.with(|u| u.set(false));
+    LEAF_UNSEEN.with(|u| u.set(false));
+    RECORDED.with(|r| *r.borrow_mut() = Some(Vec::new()));
+    RECORD_PAUSES.with(|p| p.set(0));
+    LEAF_WATCH.with(|w| w.set(None));
+    RECORD_ON.with(|o| o.set(true));
+    rewatch();
+}
+
+/// Ends this thread's recorder: the calls noted, in order.
+pub fn device_record_end() -> Vec<DeviceCall> {
+    RECORD_ON.with(|o| o.set(false));
+    RECORD_PAUSES.with(|p| p.set(0));
+    LEAF_WATCH.with(|w| w.set(None));
+    rewatch();
+    RECORDED.with(|r| r.borrow_mut().take()).unwrap_or_default()
+}
+
+/// Pauses (`true`) or resumes (`false`) this thread's recorder; pauses nest. Nothing without it.
+pub fn device_record_pause(pause: bool) {
+    if !RECORD_ON.with(Cell::get) {
+        return;
+    }
+    RECORD_PAUSES.with(|p| {
+        p.set(if pause {
+            p.get() + 1
+        } else {
+            p.get().saturating_sub(1)
+        });
+    });
+    rewatch();
+}
+
+/// A build's setter or camera call (the kept draw records' kept calls, which the recorder does not note) begins
+/// (`true`) or ends: while it runs, at the recorder's pauses of its start (a hook pausing again inside it is not
+/// watched), the device's state reached outside the typed draw code's device calls (a call by the vtable from
+/// translated code) is noted for [`device_leaf_unseen`]. Nothing without the recorder.
+pub fn device_leaf_watch(on: bool) {
+    if !RECORD_ON.with(Cell::get) {
+        return;
+    }
+    let pauses = RECORD_PAUSES.with(Cell::get);
+    LEAF_WATCH.with(|w| w.set(on.then_some(pauses)));
+    rewatch();
+}
+
+/// Whether, since [`device_record_begin`], a watched setter or camera call ([`device_leaf_watch`]) reached the
+/// device's state outside the typed draw code's device calls: a replay could not defer that reach
+/// ([`device_defer_begin`]).
+pub fn device_leaf_unseen() -> bool {
+    LEAF_UNSEEN.with(Cell::get)
+}
+
+/// The word of a device call that is the address of a structure, and the structure's bytes:
+/// `Set{Vertex,Pixel}ShaderConstant{F,I,B}` (16, 16 and 4 bytes a register), `SetTransform` (a
+/// matrix), `SetClipPlane` (a plane), `SetViewport`, `SetMaterial`, `SetLight`.
+pub fn device_structure(slot: u32, args: &[u32]) -> Option<(usize, u32)> {
+    let count = |i: usize| args.get(i).copied().unwrap_or(0);
+    match slot {
+        0x178 | 0x180 | 0x1b4 | 0x1bc => Some((1, count(2).saturating_mul(16))),
+        0x188 | 0x1c4 => Some((1, count(2).saturating_mul(4))),
+        0xb0 => Some((1, 64)),
+        0xdc => Some((1, 16)),
+        0xbc => Some((0, 24)),
+        0xc4 => Some((0, 68)),
+        0xcc => Some((1, 104)),
+        _ => None,
+    }
+}
+
+/// What became of a device call at its start ([`note_device_call`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Note {
+    /// Nothing watched: made as ever.
+    Plain,
+    /// Noted by the recorder: made, one of the draw's own calls.
+    Noted,
+    /// Made inside a watched setter or camera call of a build ([`WATCH`]).
+    Typed,
+    /// Deferred ([`device_defer_begin`]): not made now.
+    Deferred,
+}
+
+/// Notes a device call when this thread's recorder is on, or defers it (one thread-local test when nothing is
+/// watched); answers what became of it.
+#[inline(always)]
+fn note_device_call(e: &mut Engine, this: u32, slot: u32, args: &[u32]) -> Note {
+    let watched = RECORDING.with(Cell::get);
+    if watched != 0 {
+        return note_device_call_slow(e, this, slot, args, watched);
+    }
+    Note::Plain
+}
+
+/// A device call running ([`IN_CALL`], or [`IN_TYPED`], one deeper while it does).
+struct NotedCall(Note);
+
+impl NotedCall {
+    #[inline(always)]
+    fn enter(note: Note) -> NotedCall {
+        match note {
+            Note::Noted => IN_CALL.with(|c| c.set(c.get() + 1)),
+            Note::Typed => IN_TYPED.with(|c| c.set(c.get() + 1)),
+            Note::Plain | Note::Deferred => {}
+        }
+        NotedCall(note)
+    }
+}
+
+impl Drop for NotedCall {
+    #[inline(always)]
+    fn drop(&mut self) {
+        match self.0 {
+            Note::Noted => IN_CALL.with(|c| c.set(c.get().saturating_sub(1))),
+            Note::Typed => IN_TYPED.with(|c| c.set(c.get().saturating_sub(1))),
+            Note::Plain | Note::Deferred => {}
+        }
+    }
+}
+
+/// Whether this thread is inside a device call the recorder noted ([`device_record_begin`]) or a
+/// record's replay makes again ([`device_replay`]): the draw's own calls, whose commands
+/// [`crate::draw_items`] may hold. One thread-local read.
+#[inline(always)]
+pub fn in_noted_call() -> bool {
+    IN_CALL.with(Cell::get) != 0
+}
+
+/// Tests: `f` as inside a noted device call ([`in_noted_call`]).
+#[doc(hidden)]
+pub fn as_noted_call_for_tests<R>(f: impl FnOnce() -> R) -> R {
+    let _call = NotedCall::enter(Note::Noted);
+    f()
+}
+
+/// The platform layer reached the device's state (every device function and the resources' do): with the recorder
+/// on and outside a call it noted, that is a call it could not make again (a device call by the vtable from
+/// translated code, a buffer's `Lock`), noted for [`device_record_unseen`]. One thread-local test otherwise.
+#[inline(always)]
+pub fn note_device_state() {
+    let watched = RECORDING.with(Cell::get);
+    if watched != 0 {
+        note_device_state_slow(watched);
+    }
+}
+
+/// [`note_device_state`] while something is watched: a reach outside a noted call while the recorder notes; one
+/// outside the typed draw code's device calls inside a watched setter or camera call ([`device_leaf_unseen`]); any
+/// reach while calls are deferred (it went to the device before the calls deferred so far: [`Deferral::Missed`]).
+#[cold]
+#[inline(never)]
+fn note_device_state_slow(watched: u32) {
+    let in_call = IN_CALL.with(Cell::get) != 0;
+    if watched & NOTE != 0 && !in_call {
+        UNSEEN.with(|u| u.set(true));
+    }
+    if watched & WATCH != 0 && !in_call && IN_TYPED.with(Cell::get) == 0 {
+        LEAF_UNSEEN.with(|u| u.set(true));
+    }
+    if watched & DEFER != 0 {
+        DEFER_HOW.with(|h| h.set(Deferral::Missed));
+    }
+}
+
+/// Whether, since [`device_record_begin`], the device's state was reached outside the calls the recorder noted
+/// ([`note_device_state`]): what it recorded is then not all the device got.
+pub fn device_record_unseen() -> bool {
+    UNSEEN.with(Cell::get)
+}
+
+#[cold]
+#[inline(never)]
+fn note_device_call_slow(
+    e: &mut Engine,
+    this: u32,
+    slot: u32,
+    args: &[u32],
+    mut watched: u32,
+) -> Note {
+    if watched & DEFER != 0 {
+        let own = IN_CALL.with(Cell::get) != 0;
+        if defer(e, this, slot, args, own, None) {
+            return Note::Deferred;
+        }
+        // Not deferrable: what was deferred was made just now, and this call is made after it.
+        watched = RECORDING.with(Cell::get);
+    }
+    if watched & NOTE != 0 {
+        note_call(e, this, slot, args);
+        return Note::Noted;
+    }
+    if watched & WATCH != 0 {
+        return Note::Typed;
+    }
+    Note::Plain
+}
+
+/// The recorder's note of a device call ([`note_device_call`]).
+fn note_call(e: &Engine, this: u32, slot: u32, args: &[u32]) {
+    // A structure on the caller's stack for locals is gone by replay time: its bytes are kept. One elsewhere (the
+    // shader statics, an object) is read again where it is at replay, as the call would read it then.
+    let (data_arg, data) = match device_structure(slot, args) {
+        Some((i, len))
+            if args.get(i).is_some_and(|&p| p != 0 && e.in_locals(p)) && len <= 0x4000 =>
+        {
+            let mut bytes = vec![0u8; len as usize];
+            if e.mem.try_read(args[i], &mut bytes).is_err() {
+                bytes.clear();
+            }
+            (Some(i), bytes)
+        }
+        _ => (None, Vec::new()),
+    };
+    let call = DeviceCall {
+        this,
+        slot,
+        args: args.to_vec(),
+        data,
+        data_arg,
+    };
+    RECORDED.with(|r| {
+        if let Some(v) = r.borrow_mut().as_mut() {
+            // Its place among the writes the store log notes meanwhile, when one is on.
+            e.mem.store_log_mark(DEVICE_CALL_MARK, v.len() as u32);
+            v.push(call);
+        }
+    });
+}
+
+/// The store log mark ([`crate::mem::Mem::store_log_mark`]) a recorded device call leaves, its index in
+/// the recorder's list as the mark's bytes.
+pub const DEVICE_CALL_MARK: u32 = 0;
+
+/// Makes a recorded device call again ([`DeviceCall`]): a structure it passed by address from a
+/// local copy of its bytes; through the writer's function for the slots it has, else
+/// [`device_vcall`]. Its answer.
+pub fn device_replay(e: &mut Engine, call: &DeviceCall) -> Ret {
+    // Deferred ([`device_defer_begin`]) with its kept bytes, no copy to the stack first.
+    if RECORDING.with(Cell::get) & DEFER != 0 {
+        let kept = call
+            .data_arg
+            .filter(|_| !call.data.is_empty())
+            .map(|_| call.data.as_slice());
+        if defer(e, call.this, call.slot, &call.args, true, kept) {
+            return crate::abi::RetVal::into_ret(0u32);
+        }
+    }
+    // The draw's own call again: its commands are the draw's, as at the build ([`in_noted_call`]).
+    let _call = NotedCall::enter(Note::Noted);
+    match call.data_arg {
+        // The words copied to a stack array (no allocation a call), the structure's address in its word.
+        Some(i) if !call.data.is_empty() && call.args.len() <= 16 => {
+            e.with_stack(call.data.len() as u32, |e, local| {
+                e.mem.write(local.addr(), &call.data);
+                let mut words = [0u32; 16];
+                let args = &mut words[..call.args.len()];
+                args.copy_from_slice(&call.args);
+                args[i] = local.addr();
+                device_call_by_slot(e, call.this, call.slot, args)
+            })
+        }
+        Some(i) if !call.data.is_empty() => e.with_stack(call.data.len() as u32, |e, local| {
+            e.mem.write(local.addr(), &call.data);
+            let mut args = call.args.clone();
+            args[i] = local.addr();
+            device_call_by_slot(e, call.this, call.slot, &args)
+        }),
+        _ => device_call_by_slot(e, call.this, call.slot, &call.args),
+    }
+}
+
+/// A device call by its slot: the writer's function where it has one, else [`device_vcall`].
+fn device_call_by_slot(e: &mut Engine, this: u32, slot: u32, a: &[u32]) -> Ret {
+    let w = |i: usize| a.get(i).copied().unwrap_or(0);
+    match (slot, a.len()) {
+        (0xe4, 2) => device_set_render_state(e, this, w(0), w(1)),
+        (0x10c, 3) => device_set_stage_state(e, this, w(0), w(1), w(2)),
+        (0x114, 3) => device_set_sampler_state(e, this, w(0), w(1), w(2)),
+        (0x104, 2) => device_set_texture(e, this, w(0), w(1)),
+        (0x190, 4) => device_set_stream_source(e, this, w(0), w(1), w(2), w(3)),
+        (0x144, 3) => device_draw_primitive(e, this, w(0), w(1), w(2)),
+        (0x148, 6) => device_draw_indexed_primitive(e, this, w(0), w(1), w(2), w(3), w(4), w(5)),
+        (0x178 | 0x1b4, 3) => device_set_constants(e, this, slot, w(0), w(1), w(2)),
+        _ => device_vcall(e, this, slot, a),
+    }
+}
+
+// Deferred device calls (the kept draw records' patched items, `crate::draw_items::patched`).
+//
+// While a record's patched replay runs ([`device_defer_begin`] to [`device_defer_end`]), the typed draw code's device
+// calls are not made: each is kept, in order, with the bytes of the structure it passes (registers, a plane), and
+// answers `D3D_OK` at once. At the record's draw the platform layer either takes them all at once (one update of its
+// model and one patched item) or the caller makes them, in their order, as they would have been made
+// ([`device_deferred_make`]). A call that cannot be deferred (not a state set, a constant upload or a draw: one whose
+// answer or effect the caller could read) makes the calls kept so far, then itself, and ends the deferral
+// ([`Deferral::Made`]); a reach of the device's state outside the calls (a call by the vtable from translated code)
+// is noted ([`Deferral::Missed`]).
+// ---------------------------------------------------------------------------------------------
+
+/// One deferred device call ([`Deferred`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeferredCall {
+    pub this: u32,
+    /// The vtable slot (byte offset).
+    pub slot: u32,
+    args: [u32; 6],
+    len: u8,
+    /// Its structure's bytes in [`Deferred`]'s: from, length.
+    data: (u32, u32),
+    /// One of the draw's own calls (a record's device call made again), not a setter's or a camera set-up's.
+    pub own: bool,
+}
+
+impl DeferredCall {
+    /// Its words as the device function takes them (a structure's word the caller's address).
+    pub fn args(&self) -> &[u32] {
+        &self.args[..usize::from(self.len)]
+    }
+}
+
+/// The device calls deferred on this thread ([`device_defer_begin`]), in order, and the bytes of their structures.
+#[derive(Default)]
+pub struct Deferred {
+    calls: Vec<DeferredCall>,
+    bytes: Vec<u8>,
+    mark: usize,
+}
+
+impl Deferred {
+    /// Each call with its structure's bytes (registers, a plane; empty for none).
+    pub fn calls(&self) -> impl Iterator<Item = (&DeferredCall, &[u8])> + Clone + '_ {
+        self.calls.iter().map(|c| {
+            let from = c.data.0 as usize;
+            (c, &self.bytes[from..from + c.data.1 as usize])
+        })
+    }
+
+    pub fn len(&self) -> usize {
+        self.calls.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.calls.is_empty()
+    }
+
+    /// How many calls came before [`device_defer_mark`] (all when it was not called).
+    pub fn mark(&self) -> usize {
+        self.mark
+    }
+}
+
+/// How a deferral ended ([`device_defer_end`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Deferral {
+    /// Every call kept: the platform layer may take them; else [`device_deferred_make`].
+    Kept,
+    /// A call that cannot be deferred came: the calls kept before it were made then, and every call after it.
+    Made,
+    /// The device's state was reached outside the calls while some were kept: that reach came before them.
+    Missed,
+}
+
+thread_local! {
+    /// True between [`device_defer_begin`] and [`device_defer_end`] while no call ended the deferral.
+    static DEFER_ON: Cell<bool> = const { Cell::new(false) };
+    static DEFER_HOW: Cell<Deferral> = const { Cell::new(Deferral::Kept) };
+    static DEFERRED: std::cell::RefCell<Deferred> = const {
+        std::cell::RefCell::new(Deferred {
+            calls: Vec::new(),
+            bytes: Vec::new(),
+            mark: 0,
+        })
+    };
+}
+
+/// Whether a call (slot, words) can be deferred: the state sets a draw's set-up makes (render, stage and sampler
+/// states, a texture, the declaration or FVF, shaders, a stream source, the indices, a clip plane), the constant
+/// uploads, and the draws; nothing the caller reads an answer or a result of.
+fn deferrable(slot: u32, args: &[u32]) -> bool {
+    matches!(
+        (slot, args.len()),
+        (0xe4, 2)
+            | (0x10c, 3)
+            | (0x114, 3)
+            | (0x104, 2)
+            | (0x15c, 1)
+            | (0x164, 1)
+            | (0x170, 1)
+            | (0x1ac, 1)
+            | (0x190, 4)
+            | (0x1a0, 1)
+            | (0x144, 3)
+            | (0x148, 6)
+            | (0x178 | 0x180 | 0x188 | 0x1b4 | 0x1bc | 0x1c4, 3)
+            | (0xdc, 2)
+    )
+}
+
+/// The most structure bytes one deferred call keeps (as the recorder).
+const DEFER_MOST_BYTES: u32 = 0x4000;
+
+/// This thread's device calls deferred from here ([`Deferred`]) until [`device_defer_end`]; the list starts empty.
+pub fn device_defer_begin() {
+    DEFERRED.with(|d| {
+        let mut d = d.borrow_mut();
+        d.calls.clear();
+        d.bytes.clear();
+        d.mark = 0;
+    });
+    DEFER_HOW.with(|h| h.set(Deferral::Kept));
+    DEFER_ON.with(|o| o.set(true));
+    rewatch();
+}
+
+/// The calls deferred so far came before the mark ([`Deferred::mark`]).
+pub fn device_defer_mark() {
+    DEFERRED.with(|d| {
+        let mut d = d.borrow_mut();
+        d.mark = d.calls.len();
+    });
+}
+
+/// The deferral ends: how ([`Deferral`]). The calls kept stay for [`with_deferred`] and [`device_deferred_make`].
+pub fn device_defer_end() -> Deferral {
+    DEFER_ON.with(|o| o.set(false));
+    rewatch();
+    DEFER_HOW.with(Cell::get)
+}
+
+/// Whether this thread defers its device calls now.
+pub fn device_deferring() -> bool {
+    DEFER_ON.with(Cell::get)
+}
+
+/// `f` with this thread's deferred calls.
+pub fn with_deferred<R>(f: impl FnOnce(&Deferred) -> R) -> R {
+    DEFERRED.with(|d| f(&d.borrow()))
+}
+
+/// Keeps a device call while deferring ([`note_device_call`], [`device_replay`]: `kept` the structure's bytes the
+/// record kept, else they are read where the call passes them, as the call would read them now). False when it
+/// cannot be deferred: then the calls kept so far have just been made and the deferral has ended
+/// ([`Deferral::Made`]), so the caller makes this one after them.
+fn defer(
+    e: &mut Engine,
+    this: u32,
+    slot: u32,
+    args: &[u32],
+    own: bool,
+    kept: Option<&[u8]>,
+) -> bool {
+    let ok = deferrable(slot, args)
+        && DEFERRED.with(|d| {
+            let mut d = d.borrow_mut();
+            let d = &mut *d;
+            let from = d.bytes.len();
+            if let Some((i, len)) = device_structure(slot, args) {
+                match kept {
+                    Some(bytes) if bytes.len() == len as usize => d.bytes.extend_from_slice(bytes),
+                    Some(_) => return false,
+                    None => {
+                        let at = args[i];
+                        if at == 0 || len > DEFER_MOST_BYTES {
+                            return false;
+                        }
+                        d.bytes.resize(from + len as usize, 0);
+                        if e.mem.try_read(at, &mut d.bytes[from..]).is_err() {
+                            d.bytes.truncate(from);
+                            return false;
+                        }
+                    }
+                }
+            }
+            let mut words = [0u32; 6];
+            words[..args.len()].copy_from_slice(args);
+            d.calls.push(DeferredCall {
+                this,
+                slot,
+                args: words,
+                len: args.len() as u8,
+                data: (from as u32, (d.bytes.len() - from) as u32),
+                own,
+            });
+            true
+        });
+    if !ok {
+        DEFER_ON.with(|o| o.set(false));
+        DEFER_HOW.with(|h| {
+            if h.get() == Deferral::Kept {
+                h.set(Deferral::Made);
+            }
+        });
+        rewatch();
+        device_deferred_make(e);
+    }
+    ok
+}
+
+/// Makes this thread's deferred calls, in their order, as they would have been made (a structure from a copy of its
+/// bytes on the stack, the draw's own calls as a record's calls again: [`in_noted_call`]); the list is emptied. Only
+/// with the deferral ended.
+pub fn device_deferred_make(e: &mut Engine) {
+    let mut d = DEFERRED.with(|d| std::mem::take(&mut *d.borrow_mut()));
+    for (c, bytes) in d.calls() {
+        let _call = NotedCall::enter(if c.own { Note::Noted } else { Note::Plain });
+        match device_structure(c.slot, c.args()) {
+            Some((i, _)) => e.with_stack(bytes.len().max(4) as u32, |e, local| {
+                e.mem.write(local.addr(), bytes);
+                let mut words = c.args;
+                words[i] = local.addr();
+                device_call_by_slot(e, c.this, c.slot, &words[..usize::from(c.len)]);
+            }),
+            None => {
+                device_call_by_slot(e, c.this, c.slot, c.args());
+            }
+        }
+    }
+    // The buffers back, emptied, for the next deferral (no allocation a replay).
+    d.calls.clear();
+    d.bytes.clear();
+    d.mark = 0;
+    DEFERRED.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if slot.calls.is_empty() {
+            *slot = d;
+        }
+    });
 }
 
 /// The world draw's hold of the device lock with real threads (`NV_DRAW_DIRECT`): what a wait, a
@@ -6925,6 +8560,37 @@ mod direct_tests {
         assert!(!device_lock_held(&e));
     }
 
+    /// A geometry drawn inside another does not give up the outer geometry's hold, even when a
+    /// thread waits for the device lock at the nested begin: the nested guard shares the hold and
+    /// its calls keep the same order and the same re-entrant depth.
+    #[test]
+    fn a_nested_geometry_half_never_gives_up_the_outer_hold() {
+        let (e, world, _) = real_engine();
+        assert!(direct_begin(&e));
+        let outer = DeviceHalf::begin(&e);
+        device_call_here(&e, world);
+        assert!(direct_holds(), "the outer geometry took the hold");
+
+        let (_got, taker) = device_taker(world);
+        let waiting = until_waiting(world);
+        {
+            let inner = DeviceHalf::begin(&e);
+            assert!(geometry_half_open(), "both geometries are in their half");
+            assert!(direct_holds(), "the nested begin kept the outer hold");
+            // The call still runs on the outer hold (depth 2), not per call (depth 1).
+            device_call_here(&e, world);
+            assert!(direct_holds(), "the hold outlives the nested geometry");
+            drop(inner);
+        }
+        drop(outer);
+        let held_after = direct_holds();
+        direct_end();
+        taker.join().expect("the other thread");
+        assert!(waiting, "the other thread waits for the device lock");
+        assert!(held_after, "the outer geometry kept its hold throughout");
+        assert!(!device_lock_held(&e));
+    }
+
     /// The half's end gives the hold back, and so does a panic inside the half (the drawing code's
     /// guard, [`DirectHalf`]), also with a device call's lock taken when it panics.
     #[test]
@@ -7041,5 +8707,251 @@ mod direct_tests {
         assert!(took, "another thread took the kernel lock meanwhile");
         assert!(!after, "the hold given back first");
         assert!(world.kernel.held_here(), "the kernel lock taken back");
+    }
+}
+
+/// The kept draw records' device recorder ([`device_record_begin`]; review of #1108).
+#[cfg(test)]
+mod recorder_tests {
+    use super::*;
+
+    thread_local! {
+        /// Where the test device's `SetTransform` copies the matrix it was given.
+        static SEEN: Cell<u32> = const { Cell::new(0) };
+    }
+
+    /// TEST DATA: a device's `SetTransform(state, matrix)` (`this` first): copies the 16 words at `matrix` to
+    /// [`SEEN`], and notes that it reached the device's state as the platform's functions do.
+    fn set_transform(e: &mut Engine, a: &[u32]) -> Ret {
+        note_device_state();
+        let matrix = a.last().copied().unwrap_or(0);
+        let seen = SEEN.with(Cell::get);
+        for i in 0..16 {
+            let w = e.mem.u32(matrix + 4 * i);
+            e.mem.set_u32(seen + 4 * i, w);
+        }
+        Ret::default()
+    }
+
+    /// A device whose vtable's `SetTransform` (slot 0xb0) is [`set_transform`]: (engine, device).
+    fn test_device() -> (Engine, u32) {
+        let mut e = Engine::new();
+        SEEN.with(|s| s.set(e.mem.alloc(0x40)));
+        e.register(0x0040_3000, set_transform);
+        let vtable = e.mem.alloc(0x200);
+        e.mem.set_u32(vtable + 0xb0, 0x0040_3000);
+        let device = e.mem.alloc(0x10);
+        e.mem.set_u32(device, vtable);
+        (e, device)
+    }
+
+    /// The structures a call passes by address, by slot: which word and how many bytes.
+    #[test]
+    fn a_calls_structure_is_named_by_its_slot() {
+        let args = [1, 0x5000, 3];
+        for (slot, want) in [
+            (0x178, Some((1, 48))),
+            (0x180, Some((1, 48))),
+            (0x1b4, Some((1, 48))),
+            (0x1bc, Some((1, 48))),
+            (0x188, Some((1, 12))),
+            (0x1c4, Some((1, 12))),
+            (0xb0, Some((1, 64))),
+            (0xdc, Some((1, 16))),
+            (0xbc, Some((0, 24))),
+            (0xc4, Some((0, 68))),
+            (0xcc, Some((1, 104))),
+            (0xe4, None),
+            (0x190, None),
+            (0x184, None),
+        ] {
+            assert_eq!(device_structure(slot, &args), want, "slot {slot:#x}");
+        }
+    }
+
+    /// A call with a structure on the stack for locals is noted with the structure's bytes; replayed, the
+    /// structure comes from those bytes (the local holds other bytes by then) and the call counts as the draw's
+    /// own ([`in_noted_call`]); the device's state reached outside a noted call is noted as unseen, inside one it
+    /// is not, and not while the recorder is paused.
+    #[test]
+    fn the_recorder_notes_a_calls_structure_and_replays_it_from_its_bytes() {
+        let (mut e, device) = test_device();
+        let matrix: [u32; 16] = std::array::from_fn(|i| 100 + i as u32);
+        device_record_begin();
+        e.with_stack(0x40, |e, local| {
+            for (i, w) in matrix.iter().enumerate() {
+                e.mem.set_u32(local.addr() + 4 * i as u32, *w);
+            }
+            device_vcall(e, device, 0xb0, &[256, local.addr()]);
+            for i in 0..16 {
+                e.mem.set_u32(local.addr() + 4 * i, 0xdead);
+            }
+        });
+        assert!(!device_record_unseen(), "inside the noted call");
+        device_record_pause(true);
+        note_device_state();
+        device_record_pause(false);
+        assert!(!device_record_unseen(), "paused");
+        let calls = device_record_end();
+        assert_eq!(calls.len(), 1);
+        let call = &calls[0];
+        assert_eq!(
+            (call.this, call.slot, call.data_arg),
+            (device, 0xb0, Some(1))
+        );
+        assert_eq!(call.data.len(), 64);
+        let seen = SEEN.with(Cell::get);
+        e.mem.set_u32(seen, 0);
+        e.with_stack(0x40, |e, local| {
+            for i in 0..16 {
+                e.mem.set_u32(local.addr() + 4 * i, 0xbeef);
+            }
+            device_replay(e, call);
+        });
+        assert_eq!(
+            std::array::from_fn::<u32, 16, _>(|i| e.mem.u32(seen + 4 * i as u32)),
+            matrix,
+            "the structure from the call's bytes"
+        );
+        assert!(!in_noted_call());
+        device_record_begin();
+        note_device_state();
+        assert!(device_record_unseen(), "outside any noted call");
+        device_record_end();
+    }
+
+    thread_local! {
+        /// The calls the logging device got: (slot, a word: the state, or the first register's first word).
+        static LOG: std::cell::RefCell<Vec<(u32, u32)>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// TEST DATA: a device's `SetRenderState(state, value)`: logs the state.
+    fn render_state(_: &mut Engine, a: &[u32]) -> Ret {
+        note_device_state();
+        LOG.with(|l| l.borrow_mut().push((0xe4, a[1])));
+        Ret::default()
+    }
+
+    /// TEST DATA: a device's `SetVertexShaderConstantF(start, data, count)`: logs the first register's first word.
+    fn vertex_constants(e: &mut Engine, a: &[u32]) -> Ret {
+        note_device_state();
+        let word = e.mem.u32(a[2]);
+        LOG.with(|l| l.borrow_mut().push((0x178, word)));
+        Ret::default()
+    }
+
+    /// [`test_device`] with a logging `SetRenderState` (0xe4), `SetVertexShaderConstantF` (0x178) and `SetTransform`
+    /// (0xb0, logged with word 0).
+    fn logging_device() -> (Engine, u32) {
+        let (mut e, device) = test_device();
+        e.register(0x0040_3100, render_state);
+        e.register(0x0040_3200, vertex_constants);
+        e.register(0x0040_3300, |e, a| {
+            LOG.with(|l| l.borrow_mut().push((0xb0, 0)));
+            set_transform(e, a)
+        });
+        let vtable = e.mem.u32(device);
+        e.mem.set_u32(vtable + 0xe4, 0x0040_3100);
+        e.mem.set_u32(vtable + 0x178, 0x0040_3200);
+        e.mem.set_u32(vtable + 0xb0, 0x0040_3300);
+        LOG.with(|l| l.borrow_mut().clear());
+        (e, device)
+    }
+
+    fn log() -> Vec<(u32, u32)> {
+        LOG.with(|l| std::mem::take(&mut *l.borrow_mut()))
+    }
+
+    /// Deferred calls are not made: each answers at once and is kept in order, a constant upload with its registers
+    /// as they were at the call; made later, they reach the device in their order with those registers. A call that
+    /// cannot be deferred makes the kept ones first, then itself, and every call after it is made at once; a reach
+    /// of the device's state outside the calls is noted.
+    #[test]
+    fn deferred_calls_are_kept_in_order_and_made_as_they_came() {
+        let (mut e, device) = logging_device();
+        let registers = e.mem.alloc(0x10);
+        e.mem.set_u32(registers, 11);
+        device_defer_begin();
+        assert!(device_deferring());
+        device_vcall(&mut e, device, 0xe4, &[7, 1]);
+        device_set_vertex_constants(&mut e, device, 4, registers, 1);
+        e.mem.set_u32(registers, 99);
+        device_defer_mark();
+        device_set_render_state(&mut e, device, 8, 0);
+        assert!(log().is_empty(), "none made");
+        assert_eq!(device_defer_end(), Deferral::Kept);
+        with_deferred(|d| {
+            let calls: Vec<_> = d
+                .calls()
+                .map(|(c, b)| (c.slot, c.args()[0], b.to_vec()))
+                .collect();
+            assert_eq!(
+                calls,
+                [
+                    (0xe4, 7, vec![]),
+                    (
+                        0x178,
+                        4,
+                        [11u32, 0, 0, 0]
+                            .iter()
+                            .flat_map(|w| w.to_le_bytes())
+                            .collect()
+                    ),
+                    (0xe4, 8, vec![]),
+                ]
+            );
+            assert_eq!(d.mark(), 2);
+        });
+        device_deferred_make(&mut e);
+        assert_eq!(
+            log(),
+            [(0xe4, 7), (0x178, 11), (0xe4, 8)],
+            "in order, the registers of the call"
+        );
+        assert!(with_deferred(Deferred::is_empty));
+        // A call that cannot be deferred.
+        device_defer_begin();
+        device_vcall(&mut e, device, 0xe4, &[9, 1]);
+        e.with_stack(0x40, |e, local| {
+            device_vcall(e, device, 0xb0, &[256, local.addr()]);
+        });
+        device_vcall(&mut e, device, 0xe4, &[10, 1]);
+        assert_eq!(log(), [(0xe4, 9), (0xb0, 0), (0xe4, 10)]);
+        assert_eq!(device_defer_end(), Deferral::Made);
+        // A reach of the device's state outside the calls.
+        device_defer_begin();
+        note_device_state();
+        assert_eq!(device_defer_end(), Deferral::Missed);
+        assert_eq!(RECORDING.with(Cell::get), 0, "nothing watched after");
+    }
+
+    /// Inside a build's watched setter or camera call, a device call of the typed draw code reaching the device's
+    /// state is fine; a reach outside such a call (the vtable from translated code) is noted; a hook's own pause
+    /// inside the watched call is not watched; nothing outside the watch.
+    #[test]
+    fn a_watched_leaf_notes_a_reach_outside_the_typed_calls() {
+        let (mut e, device) = logging_device();
+        device_record_begin();
+        device_record_pause(true);
+        device_leaf_watch(true);
+        device_vcall(&mut e, device, 0xe4, &[7, 1]);
+        assert!(!device_leaf_unseen(), "the typed call's reach");
+        device_record_pause(true);
+        note_device_state();
+        device_record_pause(false);
+        assert!(!device_leaf_unseen(), "a hook's pause");
+        note_device_state();
+        assert!(device_leaf_unseen(), "outside the typed calls");
+        device_leaf_watch(false);
+        device_record_pause(false);
+        assert!(!device_record_unseen(), "the leaf's calls are no record's");
+        let calls = device_record_end();
+        assert!(calls.is_empty(), "nothing noted inside the leaf");
+        device_record_begin();
+        assert!(!device_leaf_unseen(), "a new build starts clean");
+        note_device_state();
+        assert!(!device_leaf_unseen(), "not watched");
+        device_record_end();
+        assert_eq!(log(), [(0xe4, 7)]);
     }
 }

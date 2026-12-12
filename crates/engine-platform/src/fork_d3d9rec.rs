@@ -192,6 +192,11 @@ pub fn window_created(
             let _ = MAIN_WINDOW.compare_exchange(0, id, Ordering::Relaxed, Ordering::Relaxed);
             TOPS.lock().unwrap_or_else(|p| p.into_inner()).push(handle);
             KEPT.lock().unwrap_or_else(|p| p.into_inner()).push(window);
+            // `NV_WINDOW_START=minimized` (a benchmark in the background): the window is an icon from the start.
+            if fork_window::starts_minimised(std::env::var("NV_WINDOW_START").ok().as_deref()) {
+                fork_window::set_minimised(id, true);
+                fork_log::info!(target: "window", "the game's window starts minimised (NV_WINDOW_START)");
+            }
             watch_close(id);
             let _device = engine_core::real_threads::device_guard(e);
             real(e).windows.insert(handle, id);
@@ -210,6 +215,8 @@ fn watch_close(id: isize) {
         .name("nv-window-close".into())
         .spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_millis(50));
+            // Sound is off whenever the game's window is minimised, and back with it.
+            crate::sound_out::mute_while_minimised(fork_window::is_minimised(id));
             if d3d9_wgpu::device_lost() {
                 fork_log::fatal!(target: "d3d9", 
                     "NV_D3D9: the graphics device was lost: the run ends (see the line above)"

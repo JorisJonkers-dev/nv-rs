@@ -598,6 +598,8 @@ pub const HUNG: i32 = -99;
 
 /// The exit status [`SoakResult::exit_status`] holds for a start the memory guard stopped.
 pub const GUARD_STOPPED: i32 = -98;
+/// A sweep's observer asked it to stop between places and the tool ended the engine.
+pub const CANCELLED: i32 = -97;
 
 /// How an engine start ended.
 #[derive(Clone, Debug, PartialEq)]
@@ -619,6 +621,8 @@ struct Opts<'a> {
     env: Vec<(String, String)>,
     stall_s: u64,
     progress: Option<&'a Path>,
+    /// Called with each place's name as the engine finishes it; `true` ends the start (between places).
+    on_place: Option<&'a (dyn Fn(&str) -> bool + Sync)>,
     pictures: bool,
     lock: Option<GameLock>,
 }
@@ -639,23 +643,24 @@ fn env_value(env: &[(String, String)], key: &str, default: u32) -> u32 {
 
 /// Appends a table row to the sweep report for each place the engine has soaked since `offset` (the log's bytes already
 /// read); lines not yet complete are left for the next call.
-fn progress_poll(report: &Path, log: &Path, offset: &mut u64) {
+fn progress_poll(report: Option<&Path>, log: &Path, offset: &mut u64) -> Vec<String> {
     use std::io::{Read, Seek, SeekFrom, Write};
     let Ok(mut f) = std::fs::File::open(log) else {
-        return;
+        return Vec::new();
     };
     if f.seek(SeekFrom::Start(*offset)).is_err() {
-        return;
+        return Vec::new();
     }
     let mut buf = Vec::new();
     if f.read_to_end(&mut buf).is_err() {
-        return;
+        return Vec::new();
     }
     let Some(end) = buf.iter().rposition(|b| *b == b'\n') else {
-        return;
+        return Vec::new();
     };
     *offset += end as u64 + 1;
     let mut rows = String::new();
+    let mut names = Vec::new();
     for line in String::from_utf8_lossy(&buf[..end]).lines() {
         let Ok(v) = crate::json_lite::fields(line, &["message"]) else {
             continue;
@@ -663,13 +668,15 @@ fn progress_poll(report: &Path, log: &Path, offset: &mut u64) {
         if let Some(r) = v[0].strip_prefix("scene: soak ") {
             let name = r.split_whitespace().next().unwrap_or("");
             rows.push_str(&format!("| {name} | ok: {r} |\n"));
+            names.push(name.to_string());
         }
     }
-    if !rows.is_empty() {
+    if let (Some(report), false) = (report, rows.is_empty()) {
         if let Ok(mut out) = std::fs::OpenOptions::new().append(true).open(report) {
             let _ = out.write_all(rows.as_bytes());
         }
     }
+    names
 }
 
 /// The cache folder a start runs with: one folder kept between starts (`~/.cache/nv-rs/scene-cache`), so the drawing layer's
@@ -888,10 +895,22 @@ fn start_one(
                 return Ok(StartEnd::Stopped(why));
             }
         }
-        if let Some(report) = o.progress {
-            if progress_clock.elapsed().as_secs() >= 3 {
-                progress_clock = std::time::Instant::now();
-                progress_poll(report, &log_path, &mut progress_at);
+        // The report is appended to every 3 s; a place observer is told as soon as the log says a place is done.
+        if (o.progress.is_some() && progress_clock.elapsed().as_secs() >= 3) || o.on_place.is_some()
+        {
+            progress_clock = std::time::Instant::now();
+            let done = progress_poll(o.progress, &log_path, &mut progress_at);
+            if let Some(hook) = o.on_place {
+                // Every place is reported, even when an earlier one in the same poll asked to stop.
+                let mut stop = false;
+                for n in &done {
+                    stop |= hook(n);
+                }
+                if stop {
+                    kill_start(&mem, &mut child);
+                    say(&format!("{name}: stopped between places on request"));
+                    return Ok(StartEnd::Exit(CANCELLED));
+                }
             }
         }
         if o.stall_s > 0 {
@@ -912,8 +931,12 @@ fn start_one(
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     };
-    if let Some(report) = o.progress {
-        progress_poll(report, &log_path, &mut progress_at);
+    if o.progress.is_some() || o.on_place.is_some() {
+        for n in progress_poll(o.progress, &log_path, &mut progress_at) {
+            if let Some(hook) = o.on_place {
+                hook(&n);
+            }
+        }
     }
     // The run's own memory on the card, as the guard read it ([`crate::guard::own_gpu`]).
     if let Some(w) = watch.as_ref().filter(|w| w.own_peak.0 > 0.0) {
@@ -1056,6 +1079,7 @@ pub fn run(req: &RunRequest, launcher: &dyn Launcher, say: Say) -> Result<RunRes
         env: Vec::new(),
         stall_s: 0,
         progress: None,
+        on_place: None,
         pictures: true,
         lock: req.start.game_lock.clone().map(|path| GameLock {
             path,
@@ -1137,6 +1161,10 @@ pub struct SoakRequest {
     pub progress: Option<PathBuf>,
     /// An overlay folder laid over the game's data.
     pub overlay: Option<PathBuf>,
+    /// Frames the player must stand still after a place loads before its soak starts (default 60).
+    pub settle: u32,
+    /// The soak at each place is a look: the player turns once around and takes a few steps (`NV_SCENE_LOOK`).
+    pub look: bool,
 }
 
 impl SoakRequest {
@@ -1152,6 +1180,8 @@ impl SoakRequest {
             stall_s: 0,
             progress: None,
             overlay: None,
+            settle: 60,
+            look: false,
         }
     }
 }
@@ -1288,6 +1318,17 @@ fn machine_notes() -> String {
 
 /// Starts one engine that visits the places and soaks each; writes `<out>/soak/bench.json`.
 pub fn soak(req: &SoakRequest, launcher: &dyn Launcher, say: Say) -> Result<SoakResult, String> {
+    soak_observed(req, launcher, say, None)
+}
+
+/// [`soak`] that calls `on_place` with each place's name as the engine finishes it; when it returns `true` the engine is
+/// ended before the next place (`exit_status` is [`CANCELLED`]).
+fn soak_observed(
+    req: &SoakRequest,
+    launcher: &dyn Launcher,
+    say: Say,
+    on_place: Option<&(dyn Fn(&str) -> bool + Sync)>,
+) -> Result<SoakResult, String> {
     let t = std::time::Instant::now();
     let mut env = vec![("NV_SCENE_SOAK_FRAMES".to_string(), req.frames.to_string())];
     if let Some(w) = req.warmup {
@@ -1299,17 +1340,21 @@ pub fn soak(req: &SoakRequest, launcher: &dyn Launcher, say: Say) -> Result<Soak
     if req.realtime {
         put(&mut env, "NV_SCENE_REALTIME", "1");
     }
+    if req.look {
+        put(&mut env, "NV_SCENE_LOOK", "1");
+    }
     let mut all_env = env.clone();
     all_env.extend(req.start.env.iter().cloned());
     let opts = Opts {
         kind: if req.exclusive { "bench" } else { "soak" },
         concurrent: 1,
         start: &req.start,
-        settle: 60,
+        settle: req.settle,
         resolution: "1280x720",
         env,
         stall_s: req.stall_s,
         progress: req.progress.as_deref(),
+        on_place,
         pictures: false,
         lock: req.start.game_lock.clone().map(|path| GameLock {
             path,
@@ -1401,6 +1446,20 @@ impl SweepRequest {
         soak.stall_s = 120;
         SweepRequest { soak }
     }
+
+    /// The short look of the Toolbox's stability test: at each place the player turns once around and takes a few
+    /// steps (60 frames, none of them a warm-up), a place is ready after 30 still frames or 90 seconds, and a silent
+    /// log is a hang after 90 seconds. A place passes when the engine gets through that without stopping.
+    pub fn look(start: Start) -> SweepRequest {
+        let mut r = SweepRequest::new(start);
+        r.soak.frames = 60;
+        r.soak.warmup = Some(0);
+        r.soak.look = true;
+        r.soak.settle = 30;
+        r.soak.start.timeout_s = 90;
+        r.soak.stall_s = 90;
+        r
+    }
 }
 
 /// The result of [`sweep`].
@@ -1416,14 +1475,65 @@ pub struct SweepResult {
     pub passed: Vec<(String, String)>,
     /// Place (or `(after the last place)`) and why.
     pub failed: Vec<(String, String)>,
+    /// An observer asked the sweep to stop before every place was visited.
+    pub cancelled: bool,
     pub places: usize,
     pub warnings: u32,
     pub starts: usize,
     pub seconds: f64,
 }
 
+/// What a running sweep tells its observer. `index` counts from 0 over the `total` places of the sweep.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SweepEvent {
+    /// The engine is about to load (or has just moved on to) this place.
+    PlaceStarted {
+        index: usize,
+        total: usize,
+        name: String,
+    },
+    /// The place loaded and held its frames.
+    PlacePassed { index: usize },
+    /// The place stopped, hung or was put back; `log` is the engine's `run.log`. The sweep goes on at the next place.
+    Crashed {
+        index: usize,
+        name: String,
+        log: PathBuf,
+    },
+    /// The sweep is over (every place visited, or stopped on request); the last event.
+    Finished,
+}
+
+/// Watches a sweep. Both methods take `&self` (a channel, a flag set from another thread, a lock): the implementation
+/// brings its own interior mutability.
+pub trait SweepObserver: Sync {
+    fn event(&self, event: SweepEvent);
+    /// Asked between places: `true` ends the sweep (the engine is ended after the place it is on).
+    fn should_stop(&self) -> bool {
+        false
+    }
+}
+
+/// The observer of [`sweep`]: hears nothing, never stops.
+pub struct NoObserver;
+
+impl SweepObserver for NoObserver {
+    fn event(&self, _: SweepEvent) {}
+}
+
 /// Runs the sweep and writes `<out>/sweep.md` as it goes (the report says "in progress" until the summary is written).
 pub fn sweep(req: &SweepRequest, launcher: &dyn Launcher, say: Say) -> Result<SweepResult, String> {
+    sweep_observed(req, launcher, say, &NoObserver)
+}
+
+/// [`sweep`] that tells `observer` about each place as the engine's log reports it, and asks it between places whether
+/// to stop.
+pub fn sweep_observed(
+    req: &SweepRequest,
+    launcher: &dyn Launcher,
+    say: Say,
+    observer: &dyn SweepObserver,
+) -> Result<SweepResult, String> {
     let start = &req.soak.start;
     let all: Vec<String> = crate::PlaceFile::parse(
         &std::fs::read_to_string(&start.places)
@@ -1443,6 +1553,28 @@ pub fn sweep(req: &SweepRequest, launcher: &dyn Launcher, say: Say) -> Result<Sw
     };
     let out = start.out.clone();
     let total = remaining.len();
+    let order = remaining.clone();
+    // Places the observer has been told passed; the place after them is the one the engine is on.
+    let told = std::sync::atomic::AtomicUsize::new(0);
+    let started = |index: usize| {
+        if let Some(name) = order.get(index) {
+            observer.event(SweepEvent::PlaceStarted {
+                index,
+                total,
+                name: name.clone(),
+            });
+        }
+    };
+    let on_place = |_: &str| -> bool {
+        let index = told.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        observer.event(SweepEvent::PlacePassed { index });
+        if observer.should_stop() {
+            return true;
+        }
+        started(index + 1);
+        false
+    };
+    let mut cancelled = false;
     let report = out.join("sweep.md");
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
     std::fs::write(
@@ -1459,6 +1591,10 @@ pub fn sweep(req: &SweepRequest, launcher: &dyn Launcher, say: Say) -> Result<Sw
     let mut starts = 0;
     let t = std::time::Instant::now();
     while !remaining.is_empty() {
+        if observer.should_stop() {
+            cancelled = true;
+            break;
+        }
         starts += 1;
         if starts > total + 1 {
             return Err("the sweep started more engines than it has places: stopped".into());
@@ -1467,13 +1603,18 @@ pub fn sweep(req: &SweepRequest, launcher: &dyn Launcher, say: Say) -> Result<Sw
         one.progress = Some(report.clone());
         one.start.out = out.join(format!("run{starts}"));
         one.start.only = remaining.clone();
-        let r = soak(&one, launcher, say)?;
+        started(told.load(std::sync::atomic::Ordering::SeqCst));
+        let r = soak_observed(&one, launcher, say, Some(&on_place))?;
         warnings += r.scan.warnings;
         let done = r.scan.rows.len().min(remaining.len());
         for (name, row) in remaining.iter().zip(&r.scan.rows) {
             passed.push((name.clone(), row.clone()));
         }
         remaining.drain(..done);
+        if r.exit_status == CANCELLED {
+            cancelled = true;
+            break;
+        }
         if r.ok || remaining.is_empty() {
             if !r.ok {
                 // Every place held its frames, but the engine did not leave cleanly or logged errors.
@@ -1489,6 +1630,12 @@ pub fn sweep(req: &SweepRequest, launcher: &dyn Launcher, say: Say) -> Result<Sw
         }
         let bad = remaining.remove(0);
         let log = r.dir.join("run.log");
+        observer.event(SweepEvent::Crashed {
+            index: told.load(std::sync::atomic::Ordering::SeqCst),
+            name: bad.clone(),
+            log: log.clone(),
+        });
+        told.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         // What the engine said: its error lines (the log's), else the last lines of its output.
         let said = |path: &Path, keep: &dyn Fn(&str) -> bool, n: usize| -> Vec<String> {
             let mut v: Vec<String> = std::fs::read_to_string(path)
@@ -1532,6 +1679,7 @@ pub fn sweep(req: &SweepRequest, launcher: &dyn Launcher, say: Say) -> Result<Sw
             ),
         ));
     }
+    observer.event(SweepEvent::Finished);
     let seconds = t.elapsed().as_secs_f64();
     let mut md = format!(
         "# Sweep of {}\n\n{} of {total} places loaded and held {} frames; {} failed; {warnings} warnings; {starts} engine starts, {seconds:.0} s.\n\n",
@@ -1540,6 +1688,12 @@ pub fn sweep(req: &SweepRequest, launcher: &dyn Launcher, say: Say) -> Result<Sw
         req.soak.frames,
         failed.len(),
     );
+    if cancelled {
+        md.push_str(&format!(
+            "Stopped on request after {} of {total} places.\n\n",
+            passed.len() + failed.len()
+        ));
+    }
     md.push_str("| place | result |\n| --- | --- |\n");
     for (n, row) in &passed {
         md.push_str(&format!("| {n} | ok: {row} |\n"));
@@ -1549,7 +1703,8 @@ pub fn sweep(req: &SweepRequest, launcher: &dyn Launcher, say: Say) -> Result<Sw
     }
     std::fs::write(&report, &md).map_err(|e| e.to_string())?;
     Ok(SweepResult {
-        ok: failed.is_empty(),
+        ok: failed.is_empty() && !cancelled,
+        cancelled,
         report,
         markdown: md,
         passed,
@@ -1603,6 +1758,73 @@ pub fn other_viewers() -> u32 {
         .count() as u32
 }
 
+/// How a bench's game window is: not there, an icon, or the whole screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BenchWindow {
+    /// No window: the game draws offscreen.
+    Headless,
+    /// A window that starts minimised, muted, ignoring input; it can be opened to watch (the default).
+    #[default]
+    Minimized,
+    /// A borderless window over the whole screen, with the frame rate counter on, ignoring input.
+    FullScreen,
+}
+
+impl BenchWindow {
+    /// The mode's word in a summary and on a command line: `headless`, `minimized`, `fullscreen`.
+    pub fn word(self) -> &'static str {
+        match self {
+            BenchWindow::Headless => "headless",
+            BenchWindow::Minimized => "minimized",
+            BenchWindow::FullScreen => "fullscreen",
+        }
+    }
+
+    /// The mode a word names (`full-screen` and `offscreen` too).
+    pub fn parse(word: &str) -> Option<BenchWindow> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "headless" | "offscreen" => Some(BenchWindow::Headless),
+            "minimized" | "minimised" => Some(BenchWindow::Minimized),
+            "fullscreen" | "full-screen" | "full_screen" => Some(BenchWindow::FullScreen),
+            _ => None,
+        }
+    }
+
+    /// What the summary calls the window.
+    fn summary_word(self) -> &'static str {
+        match self {
+            BenchWindow::Headless => "offscreen",
+            other => other.word(),
+        }
+    }
+
+    /// The environment of the game start for this mode. Every mode goes straight to the first place (no main menu, no
+    /// intro movie: the intro and the menu run at a locked 60 fps and measure nothing) and plays no sound (the sound
+    /// device is the null one); the windowed ones also ignore input, so a key or a click cannot disturb the run.
+    fn env(self) -> Vec<(&'static str, &'static str)> {
+        let mut env = vec![("NV_SCENE_MENU", "0"), ("NV_SCENE_INTRO", "0")];
+        match self {
+            BenchWindow::Headless => {}
+            BenchWindow::Minimized => env.extend([
+                // An empty `NV_D3D9_OFFSCREEN` is none: the game makes its window.
+                ("NV_D3D9_OFFSCREEN", ""),
+                ("NV_WINDOW_START", "minimized"),
+                ("NV_WINDOW_INPUT", "off"),
+                ("NV_WINDOW_UNPACED", "1"),
+                ("NV_BORDERLESS", "0"),
+                ("NV_SHOW_FPS", "0"),
+            ]),
+            BenchWindow::FullScreen => env.extend([
+                ("NV_D3D9_OFFSCREEN", ""),
+                ("NV_WINDOW_INPUT", "off"),
+                ("NV_BORDERLESS", "1"),
+                ("NV_SHOW_FPS", "1"),
+            ]),
+        }
+        env
+    }
+}
+
 /// `bench`: a soak on the real clock under the exclusive game lock, with the numbers written to `<out>/soak/bench.json`
 /// and, in the old harness's shape, `<out>/soak/summary.json`, `suite.md` and the suite files in the state folder.
 #[derive(Clone, Debug)]
@@ -1620,6 +1842,10 @@ pub struct BenchRequest {
     pub save_baseline: Option<String>,
     /// Show the change against the stored baseline of this name.
     pub baseline: Option<String>,
+    /// How the game's window is (default: minimised).
+    pub window: BenchWindow,
+    /// A file the run keeps overwriting with the place it is at and its frame rate now (`NV_SCENE_LIVE`).
+    pub live: Option<PathBuf>,
 }
 
 impl BenchRequest {
@@ -1635,6 +1861,8 @@ impl BenchRequest {
             state: None,
             save_baseline: None,
             baseline: None,
+            window: BenchWindow::default(),
+            live: None,
         }
     }
 }
@@ -1700,6 +1928,20 @@ pub fn bench(req: &BenchRequest, launcher: &dyn Launcher, say: Say) -> Result<Be
     soak_req.start.game_lock = Some(req.lock.clone());
     soak_req.exclusive = true;
     soak_req.realtime = true;
+    // The window's environment under what the caller set: the caller's own variables win.
+    for (k, v) in req.window.env() {
+        if !soak_req.start.env.iter().any(|(key, _)| key == k) {
+            soak_req.start.env.push((k.to_string(), v.to_string()));
+        }
+    }
+    if let Some(live) = &req.live {
+        put(
+            &mut soak_req.start.env,
+            "NV_SCENE_LIVE",
+            &live.display().to_string(),
+        );
+    }
+    let start_env = soak_req.start.env.clone();
     let out = soak_req.start.out.clone();
     let suite_name = req.suite.clone().unwrap_or_else(|| "places".into());
     if let Some(name) = &req.suite {
@@ -1725,7 +1967,16 @@ pub fn bench(req: &BenchRequest, launcher: &dyn Launcher, say: Say) -> Result<Be
         name: name.clone(),
         scenario: suite_name.clone(),
         resolution: "1280x720".into(),
-        limiters: crate::bench::limiters_in(|k| std::env::var(k).ok()),
+        // The limits of the game start's environment, then this process's (which the start inherits).
+        limiters: crate::bench::limiters_in(|k| {
+            start_env
+                .iter()
+                .rev()
+                .find(|(key, _)| key == k)
+                .map(|(_, v)| v.clone())
+                .or_else(|| std::env::var(k).ok())
+        }),
+        window: req.window.summary_word().to_string(),
         wall_s: r.seconds,
         noisy,
         exit_status: r.exit_status,
@@ -1905,6 +2156,55 @@ pub fn bench_compare(req: &BenchCompareRequest) -> Result<BenchCompareResult, St
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_bench_window_mode_is_read_by_its_word_and_minimised_is_the_default() {
+        assert_eq!(
+            BenchRequest::new(
+                Start::new("v".into(), "g".into(), "p".into(), "o".into()),
+                "l".into()
+            )
+            .window,
+            BenchWindow::Minimized
+        );
+        for (word, mode) in [
+            ("headless", BenchWindow::Headless),
+            ("Offscreen", BenchWindow::Headless),
+            ("minimized", BenchWindow::Minimized),
+            ("minimised", BenchWindow::Minimized),
+            ("fullscreen", BenchWindow::FullScreen),
+            ("full-screen", BenchWindow::FullScreen),
+        ] {
+            assert_eq!(BenchWindow::parse(word), Some(mode), "{word}");
+        }
+        assert_eq!(BenchWindow::parse("windowed"), None);
+        assert_eq!(BenchWindow::FullScreen.word(), "fullscreen");
+    }
+
+    #[test]
+    fn every_bench_window_mode_skips_the_menu_and_the_intro_and_the_windowed_ones_ignore_input() {
+        let has = |m: BenchWindow, k: &str, v: &str| m.env().contains(&(k, v));
+        for m in [
+            BenchWindow::Headless,
+            BenchWindow::Minimized,
+            BenchWindow::FullScreen,
+        ] {
+            assert!(
+                has(m, "NV_SCENE_MENU", "0") && has(m, "NV_SCENE_INTRO", "0"),
+                "{m:?}"
+            );
+        }
+        assert!(!BenchWindow::Headless
+            .env()
+            .iter()
+            .any(|(k, _)| *k == "NV_D3D9_OFFSCREEN"));
+        let min = BenchWindow::Minimized;
+        assert!(has(min, "NV_D3D9_OFFSCREEN", "") && has(min, "NV_WINDOW_START", "minimized"));
+        assert!(has(min, "NV_WINDOW_INPUT", "off") && has(min, "NV_SHOW_FPS", "0"));
+        let full = BenchWindow::FullScreen;
+        assert!(has(full, "NV_BORDERLESS", "1") && has(full, "NV_SHOW_FPS", "1"));
+        assert!(has(full, "NV_WINDOW_INPUT", "off") && !has(full, "NV_WINDOW_START", "minimized"));
+    }
+
     /// A launcher that starts a shell script in place of the engine: what a caller's own start looks like.
     struct Script(&'static str);
 
@@ -1974,6 +2274,127 @@ done"#;
         assert!((r.timings[0].avg_ms - 5.0).abs() < 1e-9);
         assert_eq!(lines.lock().unwrap()[0], "no cap (a test)");
         assert!(r.dir.join("bench.json").exists());
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+
+    /// Records a sweep's events; says stop once `stop_after` places have passed.
+    struct Recorder {
+        events: std::sync::Mutex<Vec<SweepEvent>>,
+        stop_after: Option<usize>,
+    }
+
+    impl SweepObserver for Recorder {
+        fn event(&self, e: SweepEvent) {
+            self.events.lock().unwrap().push(e);
+        }
+
+        fn should_stop(&self) -> bool {
+            let passed = self
+                .events
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|e| matches!(e, SweepEvent::PlacePassed { .. }))
+                .count();
+            self.stop_after.is_some_and(|n| passed >= n)
+        }
+    }
+
+    fn started(index: usize, name: &str) -> SweepEvent {
+        SweepEvent::PlaceStarted {
+            index,
+            total: 3,
+            name: name.into(),
+        }
+    }
+
+    #[test]
+    fn the_look_sweep_is_short_and_asks_the_engine_for_a_look() {
+        let (_t, start) = setup("sweep-look", &["a"]);
+        let r = SweepRequest::look(start);
+        assert_eq!((r.soak.frames, r.soak.warmup), (60, Some(0)));
+        assert_eq!((r.soak.settle, r.soak.start.timeout_s), (30, 90));
+        assert!(r.soak.look);
+        // The sweep of the release check keeps its long hold.
+        let (_t, start) = setup("sweep-long", &["a"]);
+        let long = SweepRequest::new(start);
+        assert_eq!(
+            (long.soak.frames, long.soak.settle, long.soak.look),
+            (300, 60, false)
+        );
+    }
+
+    #[test]
+    fn a_sweep_tells_its_observer_each_place_and_the_crash() {
+        let (t, mut start) = setup("sweep-events", &["a", "bad", "c"]);
+        start.only = Vec::new();
+        let mut req = SweepRequest::new(start);
+        req.soak.frames = 10;
+        let engine = r#"for p in $(echo "$NV_SCENE_PLACES" | tr ',' ' '); do
+  echo '{"level":"info","message":"scene: sending the player to '$p' from the Menu screen"}' >> "$NV_LOG_JSON"
+  if [ "$p" = bad ]; then echo '{"level":"error","message":"scene: place bad: no cell"}' >> "$NV_LOG_JSON"; exit 70; fi
+  echo '{"level":"info","message":"scene: soak '$p' frames 10 avg_ms 5.00 p99_ms 6.00 max_ms 7.00 low1_fps 150.0"}' >> "$NV_LOG_JSON"
+done"#;
+        let rec = Recorder {
+            events: Default::default(),
+            stop_after: None,
+        };
+        let r = sweep_observed(&req, &Script(engine), &|_| {}, &rec).unwrap();
+        assert!(!r.ok && !r.cancelled);
+        let ev = rec.events.lock().unwrap().clone();
+        let SweepEvent::Crashed { index, name, log } = ev[3].clone() else {
+            panic!("{ev:?}");
+        };
+        assert_eq!((index, name.as_str()), (1, "bad"));
+        assert!(log.ends_with("run.log"));
+        assert_eq!(
+            ev[..3],
+            [
+                started(0, "a"),
+                SweepEvent::PlacePassed { index: 0 },
+                started(1, "bad")
+            ]
+        );
+        assert_eq!(
+            ev[4..],
+            [
+                started(2, "c"),
+                SweepEvent::PlacePassed { index: 2 },
+                SweepEvent::Finished
+            ]
+        );
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+
+    #[test]
+    fn a_sweep_stops_between_places_when_the_observer_says_so() {
+        let (t, mut start) = setup("sweep-stop", &["a", "b", "c"]);
+        start.only = Vec::new();
+        let mut req = SweepRequest::new(start);
+        req.soak.frames = 10;
+        let engine = r#"for p in $(echo "$NV_SCENE_PLACES" | tr ',' ' '); do
+  echo '{"level":"info","message":"scene: soak '$p' frames 10 avg_ms 5.00 p99_ms 6.00 max_ms 7.00 low1_fps 150.0"}' >> "$NV_LOG_JSON"
+  sleep 30
+done"#;
+        let rec = Recorder {
+            events: Default::default(),
+            stop_after: Some(1),
+        };
+        let t0 = std::time::Instant::now();
+        let r = sweep_observed(&req, &Script(engine), &|_| {}, &rec).unwrap();
+        assert!(t0.elapsed().as_secs() < 20, "the engine was not ended");
+        assert!(r.cancelled && !r.ok);
+        assert_eq!(r.passed.len(), 1);
+        assert!(r.failed.is_empty());
+        let ev = rec.events.lock().unwrap().clone();
+        assert_eq!(
+            ev,
+            [
+                started(0, "a"),
+                SweepEvent::PlacePassed { index: 0 },
+                SweepEvent::Finished
+            ]
+        );
         std::fs::remove_dir_all(&t).unwrap();
     }
 

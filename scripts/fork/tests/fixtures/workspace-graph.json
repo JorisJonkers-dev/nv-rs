@@ -254,6 +254,10 @@
      "name": "fork-hitch"
     },
     {
+     "kind": null,
+     "name": "libloading"
+    },
+    {
      "features": [],
      "kind": null,
      "name": "qos"
@@ -1752,7 +1756,9 @@
      "name": "johnnyguitar"
     },
     {
-     "features": [],
+     "features": [
+      "test-support"
+     ],
      "kind": "dev",
      "name": "nvse"
     },

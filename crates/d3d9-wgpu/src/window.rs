@@ -252,6 +252,11 @@ pub(crate) struct Window {
     pub(crate) refused: u64,
 }
 
+/// Whether `NV_WINDOW_UNPACED` asks for frames not shown to go unpaced.
+fn unpaced(value: Option<&str>) -> bool {
+    value.is_some_and(|v| v.trim() == "1")
+}
+
 /// Why no frame was shown ([`Window::frame`]; tests read it through
 /// [`crate::device::Device::frame_not_shown`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -508,6 +513,11 @@ impl Window {
     /// A frame not shown: the game is held until a display refresh has passed since the last one,
     /// as a shown frame waits for the display.
     fn pace(&mut self) {
+        // `NV_WINDOW_UNPACED=1` (a benchmark run minimised): the game runs as fast as the machine allows, so the
+        // frames measured are the game's own and not the display's refresh.
+        if unpaced(std::env::var("NV_WINDOW_UNPACED").ok().as_deref()) {
+            return;
+        }
         let now = Instant::now();
         if let Some(last) = self.paced {
             let since = now.saturating_duration_since(last);
@@ -926,6 +936,14 @@ mod tests {
         assert!(reconfigures_after(NoFrame::Occluded));
         assert!(!reconfigures_after(NoFrame::Minimised));
         assert!(!reconfigures_after(NoFrame::Resting));
+    }
+
+    #[test]
+    fn frames_not_shown_go_unpaced_only_when_asked() {
+        assert!(unpaced(Some("1")));
+        assert!(unpaced(Some(" 1 ")));
+        assert!(!unpaced(Some("0")));
+        assert!(!unpaced(None));
     }
 
     #[test]

@@ -25,7 +25,7 @@ name behind a count, such as the commands that are missing or untested, and the 
 
 **Nobody edits these files.** After every push to `fork`, the workflow `Progress pictures` (`.github/workflows/fork-progress.yml`)
 counts again, with no token. When a file changed, a second job makes a fresh checkout and runs none of the repository's
-code. It copies exactly those six files, a fixed list in the workflow, and commits and pushes them with the App's token,
+code. It copies exactly those seven files (the six progress files and `docs/LEDGER.md`), a fixed list in the workflow, and commits and pushes them with the App's token,
 as `chore(progress): ... [skip ci]`.
 
 ## What each count is, and what proves it
@@ -43,7 +43,7 @@ as `chore(progress): ... [skip ci]`.
   the hand translations.
 - *Stage-2 store*: typed families declared with `stage2: true` (`pub static NAME: Family = Family { ... }`), out of all
   typed families. A stage-2 store means the family's objects can move to host memory.
-- No family moves its objects by default (`NV_TYPED` unset is stage 1), and no limit of the 32-bit address space is
+- Only the lock-free maps move their objects by default (`NV_TYPED` unset is K1 for them, stage 1 for the other typed families), and no limit of the 32-bit address space is
   claimed from these numbers.
 
 **Direct3D 9 on wgpu.** The full lists come from mingw-w64's `d3d9.h` and `d3d9types.h` at a pinned tag.
@@ -98,7 +98,7 @@ The pipeline's job `Progress counts` (in `fork-ci.yml`, part of `Pipeline Comple
 ## Running it
 
 ```sh
-cargo run --release --manifest-path scripts/ledger/Cargo.toml -- --tsv /tmp/ledger.tsv && git checkout -- docs/LEDGER.md
+cargo run --release --manifest-path scripts/ledger/Cargo.toml -- --tsv /tmp/ledger.tsv
 tool="cargo run --release --manifest-path scripts/fork/progress/Cargo.toml --"
 $tool fetch --sources /tmp/progress-sources      # the pinned sources, shallow and sparse
 $tool generate --sources /tmp/progress-sources --ledger /tmp/ledger.tsv

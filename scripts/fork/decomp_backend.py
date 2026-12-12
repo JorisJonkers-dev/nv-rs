@@ -47,6 +47,7 @@ import zipfile
 
 TABLE_ENTRIES = 0x01000000  # the guest's .text VAs all fit below 16 MiB
 GUEST_SIZE = 1 << 32
+MAX_ARITY = 12  # widest export a wrapper is made for; `LibBackend::call` has the same ceiling
 BANNED_SUFFIXES = {".so", ".a", ".lib", ".o", ".obj", ".dylib", ".dll", ".exe", ".pdb", ".wasm", ".cwasm"}
 GENERATED_NAMES = {"mod.c", "mod.h", "wasm-rt-impl.c", "wasm-rt-mem-impl.c"}
 TOOLCHAIN_VERSION = "v1"
@@ -76,7 +77,8 @@ class ToolchainUnavailable(RuntimeError):
     """The clang/wasm2c toolchain is neither installed nor fetchable on this host."""
 
 
-SIZE_T_OPS = re.compile(r"(operator\s+(?:new|delete)(?:\[\])?\s*\((?:[^(),]*, ?)?)unsigned int")
+SIZE_T_OPS = re.compile(r"(operator\s+(?:new|delete)(?:\[\])?\s*\((?:[^(),]*, ?)?)(?:unsigned int|unsigned(?!\s+(?:int|long|short|char|__int64)\b))")
+SIZE_T_FIRST = re.compile(r"(operator\s+(?:new|delete)(?:\[\])?\s*\()(?:unsigned int|unsigned(?!\s+(?:int|long|short|char|__int64)\b))(?=\s+\w+\s*,)")
 NAMED_ENUM = re.compile(r"\benum(\s+)(?!class\b|struct\b)([A-Za-z_]\w*)(\s*)([;{])")
 IMPORT_RE = re.compile(r"/\* import: '([^']+)' '([^']+)' \*/\s*\n\s*([^\n;]+);")
 EXPORT_RE = re.compile(r"/\* export: '([^']+)' \*/\s*\n\s*([^\n;]+);")
@@ -85,9 +87,72 @@ WAT_EXPORT_RE = re.compile(r'\(export\s+"([^"]+)"\s+\(func\s+\$?([\w.]+)\)\)')
 TABLE_BASE_LOCAL_RE = re.compile(r"global\.get\s+\$__table_base\s*\n\s*local\.set\s+(\d+)")
 
 
+# Declarations of MSVC intrinsics that clang already provides as macros or built-ins, and an
+# `extern "C"` operator delete that clang's implicit C++ declaration contradicts.
+INTRINSIC_DECLS = re.compile(
+    r'^[ \t]*extern "C"[ \t]+(?:void\*?[ \t]+(?:__cdecl[ \t]+)?(?:_alloca\(unsigned int\)|_ReadWriteBarrier\((?:void)?\)));[ \t]*$',
+    re.M)
+EXTERN_C_DELETE = re.compile(r'extern "C"([ \t]+void[ \t]+(?:__cdecl[ \t]+)?operator[ \t]+delete)')
+# `__if_not_exists` on a member of an incomplete template is an error in clang; the name it tests
+# is never there, so the guarded include is the intent.
+INCOMPLETE_MEMBER_TEST = re.compile(r"__if_not_exists\((TESDataHandlerArrayType|hkQuaternion)::(?:m_pBase|getImag)\)")
+
+
+# The decomp's non-MSVC `InterlockedIncrement`/`Decrement` definitions collide with the macros
+# winnt.h makes of them; the macros stay and the definitions are renamed out of the way.
+INTERLOCKED_DEF = re.compile(r"^(FNV_FORCEINLINE long )(Interlocked(?:Increment|Decrement))\(", re.M)
+SIZE_T_TYPEDEF = re.compile(r"typedef unsigned int (\w*size_t);")
+# MSVC's `unsigned __w64` is a pointer-sized unsigned type: the CRT's `size_t` under that spelling.
+W64_UNSIGNED_TYPEDEF = re.compile(r"typedef unsigned __w64 (\w+);")
+
+
+# A naked function is all assembly; wasm has no such attribute, and its body becomes the stub.
+NAKED = re.compile(r"__declspec\(naked\)\s*")
+
+
+CRITICAL_SECTION_CALL = re.compile(r"\b(?:Enter|Leave|TryEnter|Initialize|Delete)CriticalSection\(")
+
+
+def cast_critical_sections(text):
+    """Cast the argument of each `EnterCriticalSection(...)` and `LeaveCriticalSection(...)` call.
+
+    The decomp passes an `int[6]`, a `void*` or its own struct; the Win32 prototype takes the
+    struct pointer, which MSVC's own declaration (`void*`) hid. A declaration is left alone.
+    """
+    out, at = [], 0
+    for match in CRITICAL_SECTION_CALL.finditer(text):
+        if match.start() < at:
+            continue
+        line = text[text.rfind("\n", 0, match.start()) + 1:match.start()]
+        if "__stdcall" in line or "WINAPI" in line:
+            continue
+        depth, end = 1, match.end()
+        while end < len(text) and depth:
+            depth += (text[end] == "(") - (text[end] == ")")
+            end += 1
+        if depth:
+            continue
+        out.append(text[at:match.end()])
+        out.append("(struct _RTL_CRITICAL_SECTION*)(" + text[match.end():end - 1] + ")")
+        out.append(")")
+        at = end
+    out.append(text[at:])
+    return "".join(out)
+
+
 def rewrite_source(text):
-    """Apply the two build-copy-only rewrites: CRT size_t spelling and MSVC enum width."""
+    """Apply the build-copy-only rewrites: CRT size_t spelling, MSVC enum width and clang gaps."""
     text = SIZE_T_OPS.sub(lambda m: m.group(1) + "__SIZE_TYPE__", text)
+    # A placement form's first parameter is the size too (the pattern above stops at the second).
+    text = SIZE_T_FIRST.sub(lambda m: m.group(1) + "__SIZE_TYPE__", text)
+    text = INTRINSIC_DECLS.sub("", text)
+    text = cast_critical_sections(text)
+    text = NAKED.sub("", text)
+    text = INTERLOCKED_DEF.sub(r"\1Fnv_\2(", text)
+    text = SIZE_T_TYPEDEF.sub(r"typedef __SIZE_TYPE__ \1;", text)
+    text = W64_UNSIGNED_TYPEDEF.sub(r"typedef __SIZE_TYPE__ \1;", text)
+    text = EXTERN_C_DELETE.sub(r"\1", text)
+    text = INCOMPLETE_MEMBER_TEST.sub(lambda m: "__if_not_exists(%s_never_defined)" % m.group(1), text)
     text = text.replace("typedef unsigned int size_t;", "typedef __SIZE_TYPE__ size_t;")
     return NAMED_ENUM.sub(r"enum\1\2 : int\3\4", text)
 
@@ -107,10 +172,648 @@ def prepare_build_copy(decomp, out):
         if path.is_file() and path.suffix in {".h", ".c", ".cpp", ".hpp"}:
             original = path.read_text(errors="surrogateescape")
             rewritten = rewrite_source(original)
+            if path.suffix in {".c", ".cpp"} or "__asm" in rewritten or "_asm" in rewritten:
+                rewritten, _ = rewrite_inline_asm(rewritten)
+            if path.suffix in {".c", ".cpp"}:
+                rewritten, _ = annotate_function_exports(rewritten)
             if rewritten != original:
                 path.write_text(rewritten, errors="surrogateescape")
                 changed += 1
     return changed
+
+
+# x87 helpers the mingw math.h inlines with `fabs`, `fxam` and `fucom`; wasm has no x87 stack.
+FXAM_HELPER = (
+    "static __inline__ unsigned short __nv_fxam(long double v) {\n"
+    "  unsigned short s = __builtin_signbit(v) ? 0x0200 : 0;\n"
+    "  if (__builtin_isnan(v)) return s | 0x0100;\n"
+    "  if (__builtin_isinf(v)) return s | 0x0500;\n"
+    "  if (v == 0) return s | 0x4000;\n"
+    "  return s | (__builtin_isnormal(v) ? 0x0400 : 0x4400);\n"
+    "}\n"
+    "static __inline__ unsigned short __nv_fucom(long double x, long double y) {\n"
+    "  if (__builtin_isnan(x) || __builtin_isnan(y)) return 0x4500;\n"
+    "  return x > y ? 0 : (x < y ? 0x0100 : 0x4000);\n"
+    "}\n"
+)
+FABS_ASM = re.compile(r'__asm__ __volatile__ \("fabs;" : "=t" \(res\) : "0" \(x\)\);')
+FXAM_ASM = re.compile(r'__asm__ __volatile__ \(\s*"fxam;[^:]*:\s*"=a" \((\w+)\)\s*:\s*"t" \((\w+)\)\s*\);')
+FUCOM_ASM = re.compile(r'__asm__ __volatile__ \("fucom %%st\(1\);"\s*"fnstsw;": "=a" \(retval\) : "t" \(x\), "u" \(y\)\);')
+
+
+def standin_math(text):
+    """The mingw math.h with its x87 inline assembly replaced by the same results in C."""
+    text = FABS_ASM.sub("res = __builtin_fabs(x);", text)
+    text = FXAM_ASM.sub(r"\1 = __nv_fxam(\2);", text)
+    text = FUCOM_ASM.sub("retval = __nv_fucom(x, y);", text)
+    marker = "#ifndef _MATH_H_"
+    at = text.find("#define _MATH_H_")
+    if at >= 0:
+        end = text.index("\n", at) + 1
+        text = text[:end] + FXAM_HELPER + text[end:]
+    return text
+
+
+# MSVC inline assembly (`__asm { ... }` or `__asm mov ...`) has no meaning in wasm. The build copy
+# replaces each block with a call to an in-module stub that traps; a function that still calls the
+# stub after inlining is left out of the exports with the reason recorded (nv-rs#1000).
+ASM_KEYWORD = re.compile(r"(?<![\w])_{1,2}asm(?![\w])")
+ASM_STUB = "__nv_untranslated_asm"
+
+
+def _skip_to_block_end(text, start):
+    """The index just after the `}` that closes the `{` at `start`, or -1 when it never closes."""
+    depth, index, size = 0, start, len(text)
+    while index < size:
+        char = text[index]
+        if text.startswith("//", index):
+            index = text.find("\n", index)
+            if index < 0:
+                return -1
+            continue
+        if text.startswith("/*", index):
+            index = text.find("*/", index)
+            if index < 0:
+                return -1
+            index += 2
+            continue
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return index + 1
+        index += 1
+    return -1
+
+
+def rewrite_inline_asm(text):
+    """Replace every MSVC `__asm` statement or block with a call to the trapping stub."""
+    out, last, count = [], 0, 0
+    for match in ASM_KEYWORD.finditer(text):
+        if match.start() < last:
+            continue
+        line_start = text.rfind("\n", 0, match.start()) + 1
+        prefix = text[line_start:match.start()]
+        if "//" in prefix or prefix.count('"') % 2:
+            continue
+        index = match.end()
+        while index < len(text) and text[index] in " \t":
+            index += 1
+        if index < len(text) and text[index] == "{":
+            end = _skip_to_block_end(text, index)
+            if end < 0:
+                continue
+        else:
+            end = text.find("\n", index)
+            end = len(text) if end < 0 else end
+            following = ASM_KEYWORD.search(text, index, end)
+            if following:
+                end = following.start()
+            brace = text.find("}", index, end)
+            if brace >= 0:
+                end = brace
+        out.append(text[last:match.start()])
+        out.append("%s();" % ASM_STUB)
+        last = end
+        count += 1
+    out.append(text[last:])
+    return "".join(out), count
+
+
+DIAGNOSTIC = re.compile(r"^(?P<file>[A-Za-z]:[^:\n]+|[^\s:][^:\n]*):(?P<line>\d+):\d+: (?P<kind>error|note): (?P<msg>.*)$")
+CONFLICT_MESSAGES = ("conflicting types for", "has a different language linkage",
+                     "functions that differ only in their return type cannot be overloaded",
+                     "with C language linkage conflicts with declaration in global scope")
+DECLARATION_LINE = re.compile(r"^\s*(?:extern\s+\"C\"\s+)?[^{};=]*(?:\([^{};]*\)|\b\w+)\s*;\s*$")
+
+
+def _inside(file, copy):
+    try:
+        return str(Path(file).resolve()).startswith(str(Path(copy).resolve()) + os.sep)
+    except OSError:
+        return False
+
+
+def drop_conflicting_declarations(stderr, copy):
+    """Blank the decomp's own redeclaration of a system function or variable.
+
+    The decomp spells its Win32 and CRT declarations for MSVC, which accepts a different
+    parameter type under C linkage; clang refuses it. When the diagnostic's own line or its note
+    is a one-line declaration in the build copy, that line is blanked (line numbers stay). Only the
+    private copy changes. Returns how many lines were blanked.
+    """
+    groups, current = [], None
+    for line in stderr.splitlines():
+        found = DIAGNOSTIC.match(line)
+        if not found:
+            continue
+        if found["kind"] == "error":
+            current = {"msg": found["msg"], "where": [(found["file"], int(found["line"]))]}
+            groups.append(current)
+        elif current is not None:
+            current["where"].append((found["file"], int(found["line"])))
+    blanked = 0
+    for group in groups:
+        if not any(message in group["msg"] for message in CONFLICT_MESSAGES):
+            continue
+        # When the system header is the one that came second, the decomp's earlier declaration is
+        # replaced by the include, so the code between the two still sees the system's.
+        system_second = not _inside(group["where"][0][0], copy)
+        for file, number in group["where"]:
+            if not _inside(file, copy) or not Path(file).is_file():
+                continue
+            path = Path(file)
+            lines = path.read_text(errors="surrogateescape").split("\n")
+            if not (0 < number <= len(lines)):
+                continue
+            if not DECLARATION_LINE.match(lines[number - 1]):
+                # A declaration after other statements on the line (`typedef X Vec;extern "C" T N[4];`):
+                # blank only the `extern "C"` declaration that names the symbol.
+                name = re.search(r"'(\w+)'", group["msg"])
+                if not name or system_second:
+                    continue
+                pattern = re.compile(r'extern\s+"C"[^;{}]*\b%s\b[^;{}]*;' % re.escape(name.group(1)))
+                changed = pattern.sub("", lines[number - 1], count=1)
+                if changed == lines[number - 1]:
+                    continue
+                lines[number - 1] = changed
+                path.write_text("\n".join(lines), errors="surrogateescape")
+                blanked += 1
+                break
+            lines[number - 1] = "#include <windows.h>" if system_second else ""
+            path.write_text("\n".join(lines), errors="surrogateescape")
+            blanked += 1
+            break
+    return blanked
+
+
+LOCAL_M128_END = re.compile(r"^\s*\}\s*__m128\s*,\s*LocalM128\s*;\s*$")
+RETURN_OVERLOAD_DECLARATION = re.compile(
+    r"^(?P<head>\s*(?:extern\s+\"C\"\s+)?[\w:<>\*&\s]*?\b)(?P<name>\w+)\s*\(\s*\)\s*(?:throw\(\)\s*)?;\s*$")
+
+
+def drop_duplicate_local_m128(stderr, copy):
+    """Blank a second definition of the decomp's `LocalM128` union in the private copy.
+
+    Some units define the type twice (one definition per namespace block) and declare `_mm_setr_ps`
+    with each, so clang sees two functions that differ only in their return type. The definition
+    nearest above the later declaration goes (`typedef union ... } __m128, LocalM128;`, line
+    numbers stay), so both declarations and the code between use the first. Returns how many
+    definitions were blanked.
+    """
+    blanked = 0
+    for line in stderr.splitlines():
+        found = DIAGNOSTIC.match(line)
+        if (not found or found["kind"] != "error"
+                or "differ only in their return type" not in found["msg"]
+                or not _inside(found["file"], copy)):
+            continue
+        path = Path(found["file"])
+        lines = path.read_text(errors="surrogateescape").split("\n")
+        end = next((i for i in range(int(found["line"]) - 1, -1, -1)
+                    if LOCAL_M128_END.match(lines[i])), None)
+        if end is None:
+            continue
+        start = next((i for i in range(end, -1, -1) if lines[i].lstrip().startswith("typedef union")), None)
+        if start is None:
+            continue
+        for i in range(start, end + 1):
+            lines[i] = ""
+        path.write_text("\n".join(lines), errors="surrogateescape")
+        blanked += 1
+        break
+    return blanked
+
+
+def _previous_declaration_is_outside(stderr, found_index, lines, copy):
+    """True when the note after the error at `found_index` names a file outside the build copy."""
+    for line in lines[found_index + 1:]:
+        note = DIAGNOSTIC.match(line)
+        if not note:
+            continue
+        if note["kind"] == "note":
+            return not _inside(note["file"], copy)
+        return False
+    return False
+
+
+def alias_local_m128_to_global(stderr, copy):
+    """Make a unit's `LocalM128` the stand-in's global `__m128` when their declarations collide.
+
+    A unit that defines its own `__m128, LocalM128` union and declares the `_mm_*` functions over it
+    clashes with the stand-in header's declarations of the same C functions (`differ only in their
+    return type`, the previous declaration being in the header). The definition nearest above the
+    first such error is replaced by `typedef ::__m128 __m128, LocalM128;` (line numbers stay), so
+    both declarations agree. Returns how many definitions were replaced.
+    """
+    lines = stderr.splitlines()
+    for index, line in enumerate(lines):
+        found = DIAGNOSTIC.match(line)
+        if (not found or found["kind"] != "error"
+                or "differ only in their return type" not in found["msg"]
+                or not _inside(found["file"], copy)
+                or not _previous_declaration_is_outside(stderr, index, lines, copy)):
+            continue
+        path = Path(found["file"])
+        text = path.read_text(errors="surrogateescape").split("\n")
+        end = next((i for i in range(int(found["line"]) - 1, -1, -1)
+                    if LOCAL_M128_END.match(text[i])), None)
+        if end is None:
+            continue
+        start = next((i for i in range(end, -1, -1) if text[i].lstrip().startswith("typedef union")), None)
+        if start is None:
+            continue
+        for i in range(start, end + 1):
+            text[i] = ""
+        text[start] = "typedef ::__m128 __m128, LocalM128;"
+        path.write_text("\n".join(text), errors="surrogateescape")
+        return 1
+    return 0
+
+
+C_DECLARATION = re.compile(r'^(?P<lead>\s*)extern\s+"C"\s+(?P<rest>[^{};=]*?\b(?P<name>\w+)\s*\([^{};]*\))\s*;\s*$')
+
+
+def _inside_namespace(text, number):
+    """True when line `number` (0-based) sits inside a `namespace` block (a brace count, as the decomp is plain)."""
+    stack = []
+    for line in text[:number]:
+        for position, char in enumerate(line):
+            if char == "{":
+                stack.append(bool(re.search(r"\bnamespace\b", line[:position])))
+            elif char == "}" and stack:
+                stack.pop()
+    return any(stack)
+
+
+def detach_namespaced_c_declaration(stderr, copy):
+    """Turn a namespace's one-line `extern "C"` declaration into a C++ one bound to the same symbol.
+
+    The decomp's merged sources declare the same C function in several namespaces with each
+    section's own types; clang treats them as one function and refuses the second. A declaration in
+    a namespace becomes `T name(args) __asm__("name");`, a function of that namespace that still
+    reaches the same symbol (line numbers stay). The diagnostic's own line or its note is the
+    candidate. Returns how many declarations were changed.
+    """
+    groups, current = [], None
+    for line in stderr.splitlines():
+        found = DIAGNOSTIC.match(line)
+        if not found:
+            continue
+        if found["kind"] == "error":
+            current = {"msg": found["msg"], "where": [(found["file"], int(found["line"]))]}
+            groups.append(current)
+        elif current is not None:
+            current["where"].append((found["file"], int(found["line"])))
+    for group in groups:
+        if not any(m in group["msg"] for m in ("conflicting types for", "differ only in their return type")):
+            continue
+        for file, number in group["where"]:
+            if not _inside(file, copy) or not Path(file).is_file():
+                continue
+            path = Path(file)
+            text = path.read_text(errors="surrogateescape").split("\n")
+            if not 0 < number <= len(text):
+                continue
+            declaration = C_DECLARATION.match(text[number - 1])
+            if not declaration or not _inside_namespace(text, number - 1):
+                continue
+            text[number - 1] = '%s%s __asm__("%s");' % (
+                declaration["lead"], declaration["rest"], declaration["name"])
+            path.write_text("\n".join(text), errors="surrogateescape")
+            return 1
+    return 0
+
+
+def rename_return_overloads(stderr, copy):
+    """Give a redeclaration that differs only in its return type its own name and the same symbol.
+
+    The decomp's merged sources declare one `extern "C"` function (`hkMemoryRouter_getInstance`)
+    again in each section with that section's own return type, which MSVC accepts and clang does
+    not. The later declaration becomes `T name_nvK() __asm__("name");` and the calls below it, up
+    to the next declaration of `name` or the end of the declaration's scope, use the new name, so each section keeps its own type and
+    every one still reaches the same symbol. Line numbers stay. Returns how many were renamed.
+    """
+    renamed = 0
+    done = set()
+    for line in stderr.splitlines():
+        found = DIAGNOSTIC.match(line)
+        if (not found or found["kind"] != "error"
+                or "differ only in their return type" not in found["msg"]
+                or not _inside(found["file"], copy)):
+            continue
+        key = (found["file"], int(found["line"]))
+        if key in done:
+            continue
+        done.add(key)
+        path = Path(found["file"])
+        text = path.read_text(errors="surrogateescape").split("\n")
+        number = int(found["line"]) - 1
+        if not 0 <= number < len(text):
+            continue
+        declaration = RETURN_OVERLOAD_DECLARATION.match(text[number])
+        if not declaration:
+            continue
+        name = declaration["name"]
+        suffix = "_nv%d" % (number + 1)
+        use = re.compile(r"\b%s\b" % re.escape(name))
+        end = len(text)
+        for i in range(number + 1, len(text)):
+            if re.match(r"^\s*(?:extern\s+(?:\"C\"\s+)?)?[\w:<>\*&\s]*\b%s\s*\(\s*\)\s*(?:throw\(\)\s*)?;\s*$"
+                        % re.escape(name), text[i]):
+                end = i
+                break
+        depth = 0
+        for i in range(number + 1, end):
+            depth += text[i].count("{") - text[i].count("}")
+            if depth < 0:  # the declaration's own scope closed
+                end = i
+                break
+        for i in range(number + 1, end):
+            text[i] = use.sub(name + suffix, text[i])
+        text[number] = '%s%s%s() __asm__("%s");' % (
+            declaration["head"], name, suffix, name)
+        path.write_text("\n".join(text), errors="surrogateescape")
+        renamed += 1
+    return renamed
+
+
+FNV_MARKER = re.compile(r"^// @fnv 0x([0-9a-fA-F]{1,8})\b")
+EXPORT_PREFIX = "fnv_"
+SKIPPED_HEADS = ("template", "extern", "struct", "class", "namespace", "union", "enum", "#", "}",
+                 "typedef", "using", "__declspec(thread)", "__declspec(dllimport)")
+
+
+def annotate_function_exports(text):
+    """Give each function the decomp marks with `// @fnv 0xADDR` an export named for its address.
+
+    Clang mangles for Itanium on wasm and the decomp's symbol table holds MSVC names, so a name
+    cannot say which function is which; the marker above each definition does. The line that
+    follows the marker, when it starts a function definition, gets
+    `__attribute__((export_name("fnv_<addr>")))`. A marker over anything else (a template, a
+    declaration, a variable) is left alone. Returns the text and the number of exports named.
+    """
+    lines = text.split("\n")
+    count = 0
+    for index, line in enumerate(lines):
+        found = FNV_MARKER.match(line)
+        if not found:
+            continue
+        head = index + 1
+        while head < len(lines) and (not lines[head].strip() or lines[head].lstrip().startswith("//")):
+            head += 1
+        if head >= len(lines) or lines[head].lstrip().startswith(SKIPPED_HEADS):
+            continue
+        signature = []
+        for probe in lines[head:head + 40]:
+            signature.append(probe)
+            joined = "\n".join(signature)
+            if "{" in joined or ";" in joined:
+                break
+        joined = "\n".join(signature)
+        brace, semi = joined.find("{"), joined.find(";")
+        paren = joined.find("(")
+        if brace < 0 or (0 <= semi < brace) or paren < 0 or paren > brace:
+            continue
+        if "=" in joined[:paren]:
+            continue
+        # A constructor or destructor is emitted twice (complete and base, or deleting), and both
+        # would claim the name.
+        head_text = joined[:brace]
+        if re.search(r"(\w+)::~?\1\s*\(", head_text) or "::~" in head_text:
+            continue
+        address = int(found.group(1), 16)
+        lines[head] = '__attribute__((export_name("%s%08x"))) %s' % (EXPORT_PREFIX, address, lines[head])
+        count += 1
+    return "\n".join(lines), count
+
+
+EXPORT_NAME_ATTRIBUTE = re.compile(r'__attribute__\(\(export_name\("%s([0-9a-f]{8})"\)\)\) ' % EXPORT_PREFIX)
+
+
+def keep_first_export_of_each_address(copy, sources):
+    """Strip the export name from a function whose address an earlier unit already exports.
+
+    Variants of one source (`_o2_variant`, `_rtm_variant`) hold the same function at the same
+    address; a module cannot export one name twice. The first unit named keeps it; the later
+    function is still compiled, and anything inside the module that calls it still reaches it.
+    Returns how many export names were removed.
+    """
+    seen, removed = set(), 0
+    for source in sources:
+        path = Path(copy) / source
+        if not path.is_file():
+            continue
+        text = path.read_text(errors="surrogateescape")
+
+        def decide(match):
+            nonlocal removed
+            if match.group(1) in seen:
+                removed += 1
+                return ""
+            seen.add(match.group(1))
+            return match.group(0)
+
+        updated = EXPORT_NAME_ATTRIBUTE.sub(decide, text)
+        if updated != text:
+            path.write_text(updated, errors="surrogateescape")
+    return removed
+
+
+def wat_function_bodies(wat):
+    """Map each function's index to its WAT text; the module's functions are `(func (;N;) ...)`."""
+    bodies = {}
+    for part in re.split(r"\n  \(func (?=\(;)", wat)[1:]:
+        found = re.match(r"\(;(\d+);\)", part)
+        if found:
+            bodies[int(found.group(1))] = part
+    return bodies
+
+
+def wat_exports(wat):
+    """Export field to function index."""
+    return {field: int(index) for field, index in
+            re.findall(r'\(export "([^"]+)" \(func (\d+)\)\)', wat)}
+
+
+def wat_got_globals(wat):
+    """The GOT imports as {global index: (kind, field)}."""
+    return {int(index): (kind, field) for kind, field, index in
+            re.findall(r'\(import "GOT\.(mem|func)" "([^"]+)" \(global \(;(\d+);\)', wat)}
+
+
+def exports_left_out(wat, unresolved=()):
+    """Why a function the module exports cannot be called, keyed by the export's field.
+
+    A function that calls the asm stub holds x86 inline assembly (the stub traps). One that reads
+    a GOT global the decomp's symbol table has no address for would read a zero binding. Either is
+    left out of the exports, with the reason.
+    """
+    bodies, exports = wat_function_bodies(wat), wat_exports(wat)
+    reasons = {}
+    stub = exports.get(ASM_STUB)
+    unresolved_index = {index: field for index, (_, field) in wat_got_globals(wat).items()
+                        if field in set(unresolved)}
+    for field, function in exports.items():
+        body = bodies.get(function, "")
+        if stub is not None and function != stub and re.search(r"call %d(?!\d)" % stub, body):
+            reasons[field] = "contains x86 inline assembly that has no wasm translation"
+            continue
+        for index, name in unresolved_index.items():
+            if re.search(r"global\.get %d(?!\d)" % index, body):
+                reasons[field] = "uses %s, which has no address in the decomp's symbol table" % name
+                break
+    return reasons
+
+
+# The SSE intrinsics the decomp declares and calls (`extern "C" LocalM128 _mm_add_ps(...)`), as plain
+# functions over MSVC's `__m128` layout, linked into the module. The arithmetic is IEEE single
+# precision, so add, sub, mul, div, min, max, sqrt and the compares are exact; `rcp` and `rsqrt`
+# return the processor's 12-bit estimate from the tables of `engine-core`'s `estimate` module
+# (`ESTIMATE_TABLES`, read from that file at build time), and `getcsr` reports the default control
+# state.
+
+# The estimate model of `crates/engine-core/src/estimate.rs` in C, over the tables of
+# `estimate/tables.rs`: the result depends on the exponent and the top 12 mantissa bits only.
+ESTIMATE_TABLES = Path(__file__).resolve().parents[2] / "crates/engine-core/src/estimate/tables.rs"
+ESTIMATE_MODEL = r"""
+#define NV_SIGN 0x80000000u
+#define NV_EXP 0x7f800000u
+#define NV_MAN 0x007fffffu
+static unsigned int nv_from_entry(unsigned short entry, unsigned int sign, int shift) {
+  int exponent = (int)(entry >> 12) + 120 + shift;
+  if (exponent < 1) return sign;
+  return sign | ((unsigned int)exponent << 23) | ((unsigned int)(entry & 0xfff) << 11);
+}
+static unsigned int nv_rcp_bits(unsigned int x) {
+  unsigned int sign = x & NV_SIGN, exponent = x & NV_EXP;
+  if (exponent == NV_EXP) return (x & NV_MAN) ? (x | 0x00400000u) : sign;
+  if (exponent == 0) return sign | NV_EXP;
+  int field = (int)(exponent >> 23);
+  return nv_from_entry(nv_rcp_table[(x & NV_MAN) >> 11], sign, 127 - field);
+}
+static unsigned int nv_rsqrt_bits(unsigned int x) {
+  unsigned int sign = x & NV_SIGN, exponent = x & NV_EXP;
+  if (exponent == NV_EXP) return (x & NV_MAN) ? (x | 0x00400000u) : (sign ? 0xffc00000u : 0);
+  if (exponent == 0) return sign | NV_EXP;
+  if (sign) return 0xffc00000u;
+  int field = (int)(exponent >> 23);
+  int odd = field & 1;
+  int half = odd ? 0 : 4096, reference = odd ? 127 : 128;
+  return nv_from_entry(nv_rsqrt_table[half + ((x & NV_MAN) >> 11)], 0, (reference - field) / 2);
+}
+"""
+
+
+def estimate_source(tables=None):
+    """The C that answers `_mm_rcp_*` and `_mm_rsqrt_*` as the measured processor does."""
+    text = Path(tables or ESTIMATE_TABLES).read_text()
+    out = []
+    for name, count in (("RCP", 4096), ("RSQRT", 8192)):
+        match = re.search(r"const %s: \[u16; (\d+)\] = \[(.*?)\];" % name, text, re.S)
+        if not match or int(match.group(1)) != count:
+            raise ValueError("estimate tables: %s table not found with %d entries" % (name, count))
+        values = re.findall(r"0x[0-9a-fA-F]+", match.group(2))
+        if len(values) != count:
+            raise ValueError("estimate tables: %s has %d entries, not %d" % (name, len(values), count))
+        out.append("static const unsigned short nv_%s_table[%d] = {%s};\n"
+                   % (name.lower(), count, ",".join(values)))
+    return "".join(out) + ESTIMATE_MODEL
+
+
+SSE_SOURCE = r"""
+typedef union __attribute__((aligned(16))) { float f[4]; unsigned int u[4]; unsigned long long q[2]; } m128;
+#define OP(name, expr) m128 name(m128 a, m128 b) { m128 r; \
+  for (int i = 0; i < 4; i++) r.f[i] = (expr); return r; }
+#define OPS(name, expr) m128 name(m128 a, m128 b) { m128 r = a; \
+  { int i = 0; r.f[0] = (expr); } return r; }
+#define BITS(name, expr) m128 name(m128 a, m128 b) { m128 r; \
+  for (int i = 0; i < 4; i++) r.u[i] = (expr); return r; }
+#define CMP(name, test) m128 name(m128 a, m128 b) { m128 r; \
+  for (int i = 0; i < 4; i++) r.u[i] = (test) ? 0xffffffffu : 0; return r; }
+#define CMPS(name, test) m128 name(m128 a, m128 b) { m128 r = a; \
+  { int i = 0; r.u[0] = (test) ? 0xffffffffu : 0; } return r; }
+OP(_mm_add_ps, a.f[i] + b.f[i])  OPS(_mm_add_ss, a.f[i] + b.f[i])
+OP(_mm_sub_ps, a.f[i] - b.f[i])  OPS(_mm_sub_ss, a.f[i] - b.f[i])
+OP(_mm_mul_ps, a.f[i] * b.f[i])  OPS(_mm_mul_ss, a.f[i] * b.f[i])
+OP(_mm_div_ps, a.f[i] / b.f[i])  OPS(_mm_div_ss, a.f[i] / b.f[i])
+OP(_mm_min_ps, a.f[i] < b.f[i] ? a.f[i] : b.f[i])
+OP(_mm_max_ps, a.f[i] > b.f[i] ? a.f[i] : b.f[i])
+OPS(_mm_min_ss, a.f[i] < b.f[i] ? a.f[i] : b.f[i])
+OPS(_mm_max_ss, a.f[i] > b.f[i] ? a.f[i] : b.f[i])
+BITS(_mm_and_ps, a.u[i] & b.u[i])  BITS(_mm_andnot_ps, ~a.u[i] & b.u[i])
+BITS(_mm_or_ps, a.u[i] | b.u[i])   BITS(_mm_xor_ps, a.u[i] ^ b.u[i])
+CMP(_mm_cmpeq_ps, a.f[i] == b.f[i])  CMP(_mm_cmplt_ps, a.f[i] < b.f[i])
+CMP(_mm_cmple_ps, a.f[i] <= b.f[i])  CMP(_mm_cmpgt_ps, a.f[i] > b.f[i])
+CMP(_mm_cmpge_ps, a.f[i] >= b.f[i])  CMP(_mm_cmpneq_ps, !(a.f[i] == b.f[i]))
+CMPS(_mm_cmpeq_ss, a.f[i] == b.f[i]) CMPS(_mm_cmplt_ss, a.f[i] < b.f[i])
+CMPS(_mm_cmple_ss, a.f[i] <= b.f[i]) CMPS(_mm_cmpgt_ss, a.f[i] > b.f[i])
+CMPS(_mm_cmpge_ss, a.f[i] >= b.f[i]) CMPS(_mm_cmpneq_ss, !(a.f[i] == b.f[i]))
+m128 _mm_sqrt_ps(m128 a) { m128 r; for (int i = 0; i < 4; i++) r.f[i] = __builtin_sqrtf(a.f[i]); return r; }
+m128 _mm_sqrt_ss(m128 a) { m128 r = a; r.f[0] = __builtin_sqrtf(a.f[0]); return r; }
+m128 _mm_rcp_ps(m128 a) { m128 r; for (int i = 0; i < 4; i++) r.u[i] = nv_rcp_bits(a.u[i]); return r; }
+m128 _mm_rcp_ss(m128 a) { m128 r = a; r.u[0] = nv_rcp_bits(a.u[0]); return r; }
+m128 _mm_rsqrt_ps(m128 a) { m128 r; for (int i = 0; i < 4; i++) r.u[i] = nv_rsqrt_bits(a.u[i]); return r; }
+m128 _mm_rsqrt_ss(m128 a) { m128 r = a; r.u[0] = nv_rsqrt_bits(a.u[0]); return r; }
+void _mm_stream_ps(float* p, m128 a) { p[0] = a.f[0]; p[1] = a.f[1]; p[2] = a.f[2]; p[3] = a.f[3]; }
+void _mm_prefetch(const char* p, int hint) { (void)p; (void)hint; }
+m128 _mm_setzero_ps(void) { m128 r = {{0, 0, 0, 0}}; return r; }
+m128 _mm_set_ps1(float v) { m128 r = {{v, v, v, v}}; return r; }
+m128 _mm_set1_ps(float v) { m128 r = {{v, v, v, v}}; return r; }
+m128 _mm_set_ps(float w, float z, float y, float x) { m128 r = {{x, y, z, w}}; return r; }
+m128 _mm_setr_ps(float x, float y, float z, float w) { m128 r = {{x, y, z, w}}; return r; }
+m128 _mm_set_ss(float v) { m128 r = {{v, 0, 0, 0}}; return r; }
+m128 _mm_load_ss(const float* p) { m128 r = {{*p, 0, 0, 0}}; return r; }
+m128 _mm_load_ps(const float* p) { m128 r = {{p[0], p[1], p[2], p[3]}}; return r; }
+m128 _mm_loadu_ps(const float* p) { m128 r = {{p[0], p[1], p[2], p[3]}}; return r; }
+m128 _mm_load_ps1(const float* p) { m128 r = {{*p, *p, *p, *p}}; return r; }
+m128 _mm_load1_ps(const float* p) { m128 r = {{*p, *p, *p, *p}}; return r; }
+void _mm_store_ss(float* p, m128 a) { *p = a.f[0]; }
+void _mm_store_ps(float* p, m128 a) { p[0] = a.f[0]; p[1] = a.f[1]; p[2] = a.f[2]; p[3] = a.f[3]; }
+void _mm_storeu_ps(float* p, m128 a) { p[0] = a.f[0]; p[1] = a.f[1]; p[2] = a.f[2]; p[3] = a.f[3]; }
+float _mm_cvtss_f32(m128 a) { return a.f[0]; }
+int _mm_movemask_ps(m128 a) { return (a.u[0] >> 31) | ((a.u[1] >> 31) << 1) | ((a.u[2] >> 31) << 2) | ((a.u[3] >> 31) << 3); }
+m128 _mm_move_ss(m128 a, m128 b) { m128 r = a; r.f[0] = b.f[0]; return r; }
+m128 _mm_unpacklo_ps(m128 a, m128 b) { m128 r = {{a.f[0], b.f[0], a.f[1], b.f[1]}}; return r; }
+m128 _mm_unpackhi_ps(m128 a, m128 b) { m128 r = {{a.f[2], b.f[2], a.f[3], b.f[3]}}; return r; }
+m128 _mm_movelh_ps(m128 a, m128 b) { m128 r = {{a.f[0], a.f[1], b.f[0], b.f[1]}}; return r; }
+m128 _mm_movehl_ps(m128 a, m128 b) { m128 r = {{b.f[2], b.f[3], a.f[2], a.f[3]}}; return r; }
+m128 _mm_shuffle_ps(m128 a, m128 b, int m) {
+  m128 r = {{a.f[m & 3], a.f[(m >> 2) & 3], b.f[(m >> 4) & 3], b.f[(m >> 6) & 3]}}; return r; }
+unsigned int _mm_getcsr(void) { return 0x1f80; }
+void _mm_setcsr(unsigned int v) { (void)v; }
+"""
+
+
+# MSVC's built-in `__m128` and the intrinsics a unit calls without declaring them, spelled as
+# the compiler's own header does: `<xmmintrin.h>` and the fallback header a unit gets when clang
+# does not know the type (`sse_types.h`). `_INCLUDED_MM2` is the guard the decomp's own copies of
+# the union test, so the type is defined once either way. The functions are those of `nv_sse.c`.
+SSE_DECLS = (
+    "#ifndef _INCLUDED_MM2\n#define _INCLUDED_MM2\n"
+    "#define _MM_SHUFFLE(z, y, x, w) (((z) << 6) | ((y) << 4) | ((x) << 2) | (w))\n"
+    "union __declspec(intrin_type) __declspec(align(16)) __m128 {\n"
+    "  float m128_f32[4]; unsigned __int64 m128_u64[2]; };\n"
+    "#ifdef __cplusplus\nextern \"C\" {\n#endif\n"
+    + "".join("__m128 %s(__m128, __m128);\n" % name for name in (
+        "_mm_add_ps _mm_sub_ps _mm_mul_ps _mm_div_ps _mm_min_ps _mm_max_ps _mm_add_ss _mm_sub_ss "
+        "_mm_mul_ss _mm_div_ss _mm_min_ss _mm_max_ss _mm_and_ps _mm_andnot_ps _mm_or_ps _mm_xor_ps "
+        "_mm_cmpeq_ps _mm_cmplt_ps _mm_cmple_ps _mm_cmpgt_ps _mm_cmpge_ps _mm_cmpneq_ps "
+        "_mm_cmpeq_ss _mm_cmplt_ss _mm_cmple_ss _mm_cmpgt_ss _mm_cmpge_ss _mm_cmpneq_ss "
+        "_mm_move_ss _mm_unpacklo_ps _mm_unpackhi_ps _mm_movelh_ps _mm_movehl_ps").split())
+    + "".join("__m128 %s(__m128);\n" % name for name in (
+        "_mm_sqrt_ps _mm_sqrt_ss _mm_rcp_ps _mm_rcp_ss _mm_rsqrt_ps _mm_rsqrt_ss").split())
+    + "__m128 _mm_setzero_ps(void);\n__m128 _mm_set_ps1(float);\n__m128 _mm_set1_ps(float);\n"
+    "__m128 _mm_set_ps(float, float, float, float);\n__m128 _mm_setr_ps(float, float, float, float);\n"
+    "__m128 _mm_set_ss(float);\n__m128 _mm_load_ss(const float*);\n__m128 _mm_load_ps(const float*);\n"
+    "__m128 _mm_loadu_ps(const float*);\n__m128 _mm_load_ps1(const float*);\n"
+    "__m128 _mm_load1_ps(const float*);\nvoid _mm_store_ss(float*, __m128);\n"
+    "void _mm_store_ps(float*, __m128);\nvoid _mm_storeu_ps(float*, __m128);\n"
+    "void _mm_stream_ps(float*, __m128);\nfloat _mm_cvtss_f32(__m128);\nint _mm_movemask_ps(__m128);\n"
+    "__m128 _mm_shuffle_ps(__m128, __m128, int);\nvoid _mm_prefetch(const char*, int);\n"
+    "#ifdef __cplusplus\n}\n#endif\n#endif\n"
+)
 
 
 def make_standins(out, tools):
@@ -132,19 +835,60 @@ def make_standins(out, tools):
         intrin = (Path(mingw) / "psdk_inc" / "intrin-impl.h").read_text(errors="surrogateescape")
         intrin = intrin.replace('#define __buildint(a) __asm__ __volatile__("int {$}" #a :)',
                                 "#define __buildint(a) __builtin_trap()")
-        intrin = "\n".join(line for line in intrin.split("\n")
-                           if not re.match(r"\s*(?:__INTRINSICS_USEINLINE|__build\w*\(.*\)\s*;?\s*$)", line))
+        # The x86 barrier asm names `eax`, which wasm has no register for; a fence is the same ordering.
+        # A unit calls `::_ReadWriteBarrier()`; the macro's asm cannot take the scope operator, so
+        # the name is the function `nv_runtime.c` defines (a fence).
+        intrin = intrin.replace(
+            '#define _ReadWriteBarrier() __asm__ __volatile__ ("" ::: "memory")\n', "")
+        intrin = re.sub(r"#define __buildmemorybarrier\(\) \\\n\{ \\\n.*?\n\}\n",
+                        "#define __buildmemorybarrier() { __atomic_thread_fence(__ATOMIC_SEQ_CST); }\n",
+                        intrin, flags=re.S)
+        # A definition the header marks for inlining is emitted by every unit that includes it; a
+        # weak one lets the units link together instead of dropping all but the first. A marker
+        # that precedes an asm wrapper (`__build...`) has nothing to attach to and goes.
+        lines, kept = intrin.split("\n"), []
+        for number, line in enumerate(lines):
+            if re.match(r"\s*(?:__MINGW_EXTENSION\s+)?__INTRINSICS_USEINLINE\s*$", line):
+                follows_wrapper = number + 1 < len(lines) and re.match(r"\s*__build\w*\(", lines[number + 1])
+                if not follows_wrapper:
+                    kept.append("__attribute__((__weak__))")
+            elif not re.match(r"\s*(?:__INTRINSICS_USEINLINE|__build\w*\(.*\)\s*;?\s*$)", line):
+                kept.append(line)
+        intrin = "\n".join(kept)
         (standins / "psdk_inc" / "intrin-impl.h").write_text(intrin)
-    vector = ("#pragma once\n"
-              "typedef float __m128 __attribute__((__vector_size__(16), __aligned__(16)));\n"
-              "typedef long long __m128i __attribute__((__vector_size__(16), __aligned__(16)));\n"
-              "typedef double __m128d __attribute__((__vector_size__(16), __aligned__(16)));\n"
-              "typedef long long __m64 __attribute__((__vector_size__(8), __aligned__(8)));\n")
+        math = Path(mingw) / "math.h"
+        if math.is_file():
+            (standins / "math.h").write_text(standin_math(math.read_text(errors="surrogateescape")))
+    # The decomp spells its own `__m128` union and declares the `_mm_*` functions it calls; the
+    # headers stay empty so clang's x86-only ones are not used, and nv_sse.c defines the functions.
+    # `intrin.h` stays empty: windows.h includes it, and a unit that declares its own
+    # `extern "C" LocalM128 _mm_add_ps(...)` would then see two spellings. The headers a unit
+    # includes to get the intrinsics define them.
+    (standins / "intrin.h").write_text("#pragma once\n")
     for name in ("xmmintrin.h", "emmintrin.h", "pmmintrin.h", "immintrin.h", "mmintrin.h",
-                 "intrin.h", "x86intrin.h"):
-        (standins / name).write_text(vector)
+                 "x86intrin.h"):
+        (standins / name).write_text("#pragma once\n" + SSE_DECLS)
     (standins / "wasm_prelude.h").write_text(
         "#pragma once\nextern \"C\" unsigned long __readfsdword(unsigned long);\n")
+    # Included in every unit: the stub the rewritten `__asm` blocks call, and the barrier clang
+    # reads as an intrinsic that mingw's empty intrin.h stand-in no longer provides.
+    (standins / "nv_asm.h").write_text(
+        "#pragma once\n"
+        + "".join("#ifndef %s\n#define %s\n#endif\n" % (n, n) for n in (
+            "_In_", "_In_opt_", "_Out_", "_Out_opt_", "_Inout_", "_Inout_opt_", "_Ret_maybenull_",
+            "_Success_(x)", "_Check_return_"))
+        + "#ifdef __cplusplus\nextern \"C\" {\n#endif\n"
+        "__attribute__((noreturn, noinline)) void %s(void);\n"
+        "#ifdef __cplusplus\n}\n#endif\n"
+        "#ifdef __cplusplus\nextern \"C\" {\n#endif\n"
+        "void _ReadWriteBarrier(void);\nunsigned int _mm_getcsr(void);\nvoid _mm_setcsr(unsigned int);\n"
+        "#ifdef __cplusplus\n}\n#endif\n"
+        % ASM_STUB)
+    # MSVC's built-in `__m128`, for units that use it without declaring it.
+    (standins / "sse_types.h").write_text("#pragma once\n" + SSE_DECLS)
+    (standins / "nv_runtime.c").write_text(
+        "__attribute__((noreturn, noinline)) void %s(void) { __builtin_trap(); }\n"
+        "void _ReadWriteBarrier(void) { __atomic_signal_fence(__ATOMIC_SEQ_CST); }\n%s" % (ASM_STUB, estimate_source() + SSE_SOURCE))
     return standins
 
 
@@ -489,17 +1233,22 @@ def rewrite_addresses(wat, addresses):
     return "".join(out), count
 
 
-def wasm_flags(copy, standins, tools, cxx=False):
+def wasm_flags(copy, standins, tools, cxx=False, sse_types=False):
     flags = ["--target=wasm32-unknown-unknown", "-mms-bitfields", "-fshort-wchar",
              "-fms-extensions", "-fms-compatibility", "-fms-compatibility-version=19",
              "-nostdlib", "-Wno-everything", "-O2", "-fPIC", "-flto", "-D_WIN32",
              "-DWIN32", "-D__i386__", "-D_M_IX86=600", "-D_X86_", "-D__GNUC__=4",
-             "-D__GNUC_MINOR__=2", "-isystem", str(standins)]
-    if tools.get("mingw"):
-        flags += ["-isystem", tools["mingw"]]
+             "-D__GNUC_MINOR__=2", "-fno-builtin-_InterlockedIncrement",
+             "-fno-builtin-_InterlockedDecrement", "-include", str(standins / "nv_asm.h"),
+             "-isystem", str(standins)]
+    # libc++ first: its stddef.h and friends wrap the next header on the path, mingw's included.
     if cxx and tools.get("libcxx"):
         flags += ["-isystem", tools["libcxx"], "-D_LIBCPP_HAS_NO_THREADS",
                   "-include", str(standins / "wasm_prelude.h")]
+    if tools.get("mingw"):
+        flags += ["-isystem", tools["mingw"]]
+    if sse_types:
+        flags += ["-include", str(standins / "sse_types.h")]
     flags += ["-I", str(copy / "include"), "-I", str(copy / "src")]
     if tools.get("resource"):
         flags += ["-resource-dir", tools["resource"]]
@@ -507,17 +1256,42 @@ def wasm_flags(copy, standins, tools, cxx=False):
 
 
 def compile_unit(tools, copy, standins, source, obj, cxx=False):
+    """Compile one unit to wasm, repairing what clang refuses in the private copy and trying again.
+
+    Two repairs: a declaration of the decomp's that contradicts the system header's is blanked
+    (`drop_conflicting_declarations`), and a unit that uses MSVC's built-in `__m128` without
+    declaring it gets the stand-in type. The loop stops when a round changes nothing.
+    """
     path = copy / source
     if not path.is_file():
         return False, "source not found in build copy"
     compiler = tools["cxx"] if cxx else tools["clang"]
-    result = run([compiler, *wasm_flags(copy, standins, tools, cxx), "-c", path, "-o", obj])
-    if result.returncode:
-        for line in result.stderr.splitlines():
-            if "error:" in line:
-                return False, line.split("error:", 1)[1].strip()[:240]
-        return False, (result.stderr.strip().splitlines() or ["clang failed"])[-1][:240]
-    return True, ""
+    sse_types, result, attempts = False, None, []
+    for _ in range(12):
+        result = run([compiler, *wasm_flags(copy, standins, tools, cxx, sse_types),
+                      "-c", path, "-o", obj])
+        if not result.returncode:
+            return True, ""
+        attempts.append(result)
+        blanked = (alias_local_m128_to_global(result.stderr, copy)
+                   or detach_namespaced_c_declaration(result.stderr, copy)
+                   or rename_return_overloads(result.stderr, copy)
+                   or drop_duplicate_local_m128(result.stderr, copy)
+                   or drop_conflicting_declarations(result.stderr, copy))
+        # The stand-in type is the last repair: a blanked declaration can clear the same error.
+        wants_sse = (not blanked and not sse_types
+                     and ("unknown type name '__m128'" in result.stderr
+                          or "no type named '__m128'" in result.stderr
+                          or "use of undeclared identifier '_mm_" in result.stderr))
+        sse_types = sse_types or wants_sse
+        if not blanked and not wants_sse:
+            break
+    # Report the attempt that got furthest: the stand-in type can make a unit worse.
+    result = min(attempts, key=lambda r: r.stderr.count("error:"))
+    for line in result.stderr.splitlines():
+        if "error:" in line:
+            return False, line.split("error:", 1)[1].strip()[:240]
+    return False, (result.stderr.strip().splitlines() or ["clang failed"])[-1][:240]
 
 
 def declaration(declaration_text):
@@ -577,12 +1351,45 @@ def collect_symbols(manifest, units):
     return symbols
 
 
+ADDRESS_NAME = re.compile(r"(?:^|[^0-9A-Za-z])(?:DAT|PTR|FUN|str|g|s|u|LAB|BYTE|DWORD|WORD|PTR_DAT|PTR_FUN)_(?:[A-Za-z]*_)?"
+                          r"([0-9a-f]{8})(?![0-9A-Za-z])")
+
+
+def itanium_identifiers(name):
+    """The length-prefixed identifiers of an Itanium name, or the name itself when it has none."""
+    found, index = [], 0
+    while True:
+        match = re.compile(r"(\d+)").search(name, index)
+        if not match:
+            break
+        size = int(match.group(1))
+        start = match.end()
+        if size == 0 or start + size > len(name):
+            index = match.end()
+            continue
+        found.append(name[start:start + size])
+        index = start + size
+    return found or [name]
+
+
 def symbol_address(symbols, name):
-    """Resolve an export or GOT name to a number, including its literal _name key."""
+    """Resolve an export or GOT name to a number, including its literal _name key.
+
+    Besides the symbol tables: `fnv_<addr>` is an export the build named for its address, and the
+    decomp spells its globals and functions with the address (`DAT_01017130`, `FUN_00c877b0`),
+    also inside an Itanium name (`_ZN12fnv_00b13c1012DAT_01017130E`).
+    """
+    found = re.fullmatch(EXPORT_PREFIX + r"([0-9a-f]{8})", name)
+    if found:
+        return int(found.group(1), 16)
     for key in (name, name.lstrip("?_"), name.lstrip("?"), "_" + name, name.upper()):
         if key in symbols:
             value = symbols[key]
             return int(value, 0) if isinstance(value, str) else int(value)
+    for identifier in reversed(itanium_identifiers(name)):
+        found = ADDRESS_NAME.fullmatch(identifier) or ADDRESS_NAME.search(identifier)
+        if found and re.fullmatch(r"[0-9a-f]{8}", found.group(1)):
+            return int(found.group(1), 16)
     return None
 
 
@@ -594,17 +1401,28 @@ def export_manifest(exports, units, symbols=None):
         va = symbol_address(symbols, entry["name"])
         arity = len(entry["params"])
         result.append({**entry, "address": va, "wrapper": "decomp_call_%d" % index,
-                       "arity": arity if arity <= 5 and all(p in {"u32", "f32", "int", "unsigned int"}
+                       "arity": arity if arity <= MAX_ARITY and all(p in {"u32", "f32", "int", "unsigned int"}
                                                             for p in entry["params"]) else None})
     return result
 
 
-def got_values(globals_, func_globals, symbols):
-    """Bind every GOT.mem and GOT.func name, refusing a silent zero binding."""
+def unmangle(name):
+    """A wasm2c identifier back to the module's field name: `0x5F` is `_`, `0x2E` is `.`."""
+    return re.sub(r"0x([0-9A-Fa-f]{2})", lambda m: chr(int(m.group(1), 16)), name)
+
+
+def got_values(globals_, func_globals, symbols, lenient=False):
+    """Bind every GOT.mem and GOT.func name, refusing a silent zero binding.
+
+    With `lenient` an unresolved name is bound to zero and returned in a third list, so the build
+    can leave out the exports that read it instead of stopping.
+    """
     mem = [symbol_address(symbols, name) for name in globals_]
     funcs = {name: symbol_address(symbols, name) for name in func_globals}
     unresolved = ([name for name, value in zip(globals_, mem) if value is None]
                   + [name for name, value in funcs.items() if value is None])
+    if lenient:
+        return ([value or 0 for value in mem], {k: v or 0 for k, v in funcs.items()}, unresolved)
     if unresolved:
         raise RuntimeError("unresolved GOT symbol(s): " + ", ".join(unresolved))
     return mem, funcs
@@ -637,7 +1455,7 @@ def exports_from_units(units):
 
 
 def generate_shim(path, imports, exports, globals_, instantiate, host=None,
-                  func_globals=None, func_values=None):
+                  func_globals=None, func_values=None, startup=None):
     """Write the host side: guest memory, original-address table, GOT and import stubs."""
     host = host or detect_host()
     func_globals = func_globals or []
@@ -652,6 +1470,10 @@ def generate_shim(path, imports, exports, globals_, instantiate, host=None,
              'static struct w2c_env env; static w2c_mod inst; static struct w2c_GOT0x2Emem got;',
              'static struct w2c_GOT0x2Efunc fgot; static unsigned char* guest_base;',
              'static uint32_t decomp_trap_code; static const char* decomp_trap_reason;',
+             '/* The rest of the last call\'s result: EDX (the high word of a u64) and ST0 (a float). */',
+             'static uint32_t decomp_edx; static double decomp_st0;',
+             'uint32_t decomp_last_edx(void) { return decomp_edx; }',
+             'double decomp_last_st0(void) { return decomp_st0; }',
              "/* Trap state and wasm2c's jump buffer are process-global: one caller at a time. */", '']
     for index, name in enumerate(globals_):
         lines.append('u32* w2c_GOT0x2Emem_%s(struct w2c_GOT0x2Emem* g) { return &g->f%d; }'
@@ -683,10 +1505,15 @@ def generate_shim(path, imports, exports, globals_, instantiate, host=None,
                 "wasm_rt_memory_t*" if target == "&e->mem" else "u32*")
             lines.append('%s %s(struct w2c_env* e) { return %s; }' % (ret, name, target))
             continue
-        args = ", ".join("u32 a%d" % i for i in range(len(item["params"])))
-        array = "{" + ", ".join("a%d" % i for i in range(len(item["params"]))) + "}" if item["params"] else "NULL"
-        lines.append('%s(struct w2c_env* e, %s) { (void)e; u32 a[] = %s; return decomp_call_import("%s", a, %d); }'
-                     % (item["decl"].split("(")[0].strip(), args, array, item["field"], len(item["params"])))
+        args = ", ".join("%s a%d" % (kind, i) for i, kind in enumerate(item["params"]))
+        values = ", ".join("(u32)a%d" % i for i in range(len(item["params"])))
+        array = "{" + values + "}" if values else "{0}"
+        call = 'decomp_call_import("%s", a, %d)' % (item["field"], len(item["params"]))
+        result = item.get("result") or "u32"
+        body = ("%s; return;" % call if result == "void"
+                else "return (%s)%s;" % (result, call))
+        lines.append('%s(struct w2c_env* e%s) { (void)e; u32 a[] = %s; %s }'
+                     % (item["decl"].split("(")[0].strip(), ", " + args if args else "", array, body))
     lines += ['', 'int decomp_init(unsigned char* guest, uint64_t size, uint32_t entries,',
               '                 uint32_t* globals, uint32_t nglobals) {',
               '  wasm_rt_init();',
@@ -709,9 +1536,10 @@ def generate_shim(path, imports, exports, globals_, instantiate, host=None,
         instantiate_args += ", &fgot, &env" if func_globals else ", &got, &env"
     elif len(instantiate.split(",")) == 2:
         instantiate_args += ", &env"
-    lines += ['  wasm2c_mod_instantiate(%s);' % instantiate_args,
-              '  w2c_mod_0x5F_wasm_apply_data_relocs(&inst);',
-              '  w2c_mod_0x5F_wasm_call_ctors(&inst);']
+    # A module with no data relocations or constructors does not export these.
+    startup = ("__wasm_apply_data_relocs", "__wasm_call_ctors") if startup is None else startup
+    lines += ['  wasm2c_mod_instantiate(%s);' % instantiate_args]
+    lines += ['  w2c_mod_0x5F%s(&inst);' % name[1:] for name in startup]
     for entry in exports:
         if entry["address"] is not None and entry["arity"] is not None:
             args = "WASM_RT_I32, " * (entry["arity"] + 1)
@@ -733,19 +1561,31 @@ def generate_shim(path, imports, exports, globals_, instantiate, host=None,
     for index, entry in enumerate(exports):
         if entry["arity"] is None:
             continue
-        cast = lambda p: "((union {u32 u; f32 f;}){.u=%s}).f" % p if p == "f32" else p
-        args = ", ".join("%s a%d" % (p, i) for i, p in enumerate(entry["params"]))
-        values = ", ".join(cast("a%d" % i) for i in range(len(entry["params"])))
+        # Every wrapper takes guest words; an f32 parameter is the word's bits.
+        args = ", ".join("u32 a%d" % i for i in range(len(entry["params"])))
+        values = ", ".join(
+            "((union {u32 u; f32 f;}){.u=a%d}).f" % i if kind == "f32" else "a%d" % i
+            for i, kind in enumerate(entry["params"]))
         call = "%s(&inst%s%s)" % (entry["cname"], ", " if values else "", values)
-        result = (call + "; return 0;" if entry["result"] == "void" else
-                  "return ((union {u32 u; f32 f;}){.f=(f32)(%s)}).u;" % call if entry["result"] == "f32"
-                  else "return (u32)(%s);" % call)
+        kind = entry["result"]
+        if kind == "void":
+            body = "%s; return 0;" % call
+        elif kind == "f32":
+            body = ("f32 v = %s; decomp_st0 = (double)v; "
+                    "return ((union {u32 u; f32 f;}){.f=v}).u;" % call)
+        elif kind == "f64":
+            body = "double v = %s; decomp_st0 = v; return 0;" % call
+        elif kind == "u64":
+            body = "uint64_t v = %s; decomp_edx = (u32)(v >> 32); return (u32)v;" % call
+        else:
+            body = "return (u32)(%s);" % call
         lines += ['u32 decomp_call_%d(%s) {' % (index, args),
                   '  wasm_rt_trap_t trap = WASM_RT_SETJMP(g_wasm_rt_jmp_buf);',
                   '  if (trap != WASM_RT_TRAP_NONE) { decomp_trap_code = trap;',
                   '    decomp_trap_reason = wasm_rt_strerror(trap); return 0; }',
                   '  decomp_trap_code = 0; decomp_trap_reason = NULL;',
-                  '  %s }' % result]
+                  '  decomp_edx = 0; decomp_st0 = 0.0;',
+                  '  %s }' % body]
     Path(path).write_text("\n".join(lines) + "\n")
 
 
@@ -779,7 +1619,8 @@ def fallback_shim(path, exports, host=None):
         body = ("%s; return 0;" % call if entry["result"] == "void" else
                 "return ((union {u32 u; f32 f;}){.f=(f32)(%s)}).u;" % call
                 if entry["result"] == "f32" else "return (u32)(%s);" % call)
-        wrappers.append('u32 %s(%s) { %s }' % (entry["wrapper"], params, body))
+        words = ", ".join("u32 a%d" % i for i in range(len(entry["params"])))
+        wrappers.append('u32 %s(%s) { %s }' % (entry["wrapper"], words, body))
     lines = ['#include <stdint.h>', '#include <stdlib.h>', '#include <string.h>']
     lines += guest_memory_source(host).splitlines()
     lines += [
@@ -813,6 +1654,8 @@ def fallback_shim(path, exports, host=None):
         'uint32_t decomp_last_trap_code(void) { return decomp_trap_code; }',
         'const char* decomp_last_trap_reason(void) { return decomp_trap_reason; }',
         'void decomp_clear_trap(void) { decomp_trap_code = 0; decomp_trap_reason = NULL; }',
+        'uint32_t decomp_last_edx(void) { return 0; }',
+        'double decomp_last_st0(void) { return 0.0; }',
         'int decomp_table_has(uint32_t va) {',
         '  return table && va < table_size && table[va] != NULL; }',
         '']
@@ -820,10 +1663,33 @@ def fallback_shim(path, exports, host=None):
     Path(path).write_text("\n".join(lines) + "\n")
 
 
+def read_gap_addresses(path):
+    """The addresses of a `real_gaps.txt`-style list: `<8 hex digits> <file> <result>` lines."""
+    found = []
+    for line in Path(path).read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and re.match(r"[0-9a-fA-F]{8}\b", line):
+            found.append(int(line.split()[0], 16))
+    return found
+
+
+def gap_units(units, addresses):
+    """The sources of the units that define a function at one of `addresses`, in manifest order."""
+    wanted, sources = set(addresses), []
+    for unit in units:
+        held = {address_value(f.get("address")) for f in unit.get("functions", [])}
+        if wanted & held and unit["source"] not in sources:
+            sources.append(unit["source"])
+    return sources
+
+
 def select_units(units, sources=None, limit=None):
     if sources:
-        wanted = set(sources)
-        return [u for u in units if u.get("source") in wanted]
+        by_source = {}
+        for unit in units:
+            by_source.setdefault(unit.get("source"), unit)
+        # In the order asked for: when two units define one symbol, the first named keeps it.
+        return [by_source[source] for source in dict.fromkeys(sources) if source in by_source]
     if limit is None:
         return units
     return units[:limit]
@@ -842,19 +1708,102 @@ def make_report(units, outcomes, library, exports=None, globals_=None, rewrites=
             "exports": exports or [], "globals": globals_ or [], "rewritten_files": rewrites}
 
 
-def write_build_outputs(out, report, exports, globals_, global_values):
-    """Write the report and manifest shared by both build paths."""
+def write_build_outputs(out, report, exports, globals_, global_values, imports=None, symbols=None):
+    """Write the report, manifest and the peer's plain-text address table (nv-rs#928)."""
     (out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     (out / "report.md").write_text(render_report(report))
     (out / "manifest.json").write_text(json.dumps(
         {"library": str(report["library"]), "exports": exports, "globals": globals_,
          "global_values": global_values, "table_entries": TABLE_ENTRIES}, indent=2) + "\n")
+    # The Rust peer reads this table without a JSON dependency. It carries no build output, only
+    # the original addresses the shim already binds.
+    lines = ["# original address, wrapper, arity; generated by decomp_backend.py"]
+    for entry in exports:
+        if entry.get("address") is None or entry.get("arity") is None:
+            continue
+        kind = entry.get("result")
+        lines.append("export %08x %s %d%s" % (entry["address"], entry["wrapper"], entry["arity"],
+                                              " " + kind if kind in ("f32", "f64", "u64") else ""))
+    for item in imports or []:
+        if not item.get("function"):
+            continue
+        address = symbol_address(symbols or {}, item["field"])
+        if address is not None:
+            lines.append("import %s %08x" % (item["field"], address))
+    for address in global_values:
+        lines.append("global %08x" % address)
+    (out / "exports.tsv").write_text("\n".join(lines) + "\n")
+
+
+def link_without_duplicates(tools, objects, runtime, wasm, chosen, outcomes):
+    """Link the units, dropping a later unit that defines a symbol an earlier one already does.
+
+    Variants of one source define the same symbol at different addresses; one module holds one
+    definition. The first unit named keeps it, and each dropped unit is reported with the symbol
+    and the unit that kept it. Returns the objects that were linked.
+    """
+    by_object = {}
+    for unit, outcome in zip(chosen, outcomes):
+        if outcome["ok"]:
+            by_object[outcome["object"]] = (unit, outcome)
+    objects = list(objects)
+    for _ in range(len(objects) + 1):
+        linked = run([tools["wasm_ld"], "--experimental-pic", "-shared",
+                      "--unresolved-symbols=import-dynamic", "--export-all", "--import-memory",
+                      "--max-memory=%d" % GUEST_SIZE, "--lto-O2", "-o", wasm, *objects, runtime])
+        if not linked.returncode:
+            return objects
+        match = re.search(r"duplicate symbol: (.+)\n>>> defined in (\S+)\n>>> defined in (\S+)",
+                          linked.stderr)
+        if not match:
+            raise RuntimeError("wasm-ld: " + linked.stderr.strip()[-500:])
+        symbol, first, second = match.groups()
+        dropped = Path(second).name
+        if dropped not in by_object or dropped == Path(first).name:
+            raise RuntimeError("wasm-ld: " + linked.stderr.strip()[-500:])
+        kept = by_object.get(Path(first).name, ({"source": first}, None))[0]["source"]
+        unit, outcome = by_object[dropped]
+        outcome["ok"] = False
+        outcome["reason"] = "duplicate symbol %s, kept from %s" % (symbol, kept)
+        objects = [o for o in objects if o.name != dropped]
+        if not objects:
+            break
+    raise RuntimeError("wasm-ld: no unit is left after dropping duplicates")
+
+
+def drop_duplicate_exports(tools, out, objects, runtime, wasm, chosen, outcomes):
+    """Drop the later unit when two linked functions end up with one export name.
+
+    The `@fnv` annotation names an export by address; a unit that holds the same address twice
+    (or a variant `keep_first_export_of_each_address` did not see) makes the module invalid. The
+    unit is reported with the name, and the rest is linked again. Returns the objects linked.
+    """
+    reader = wabt_tool(tools, "wasm2wat")
+    if not reader:
+        return objects
+    for _ in range(len(objects)):
+        probe = run([reader, wasm])
+        match = re.search(r'duplicate export "fnv_([0-9a-fA-F]+)"', probe.stderr)
+        if not probe.returncode or not match:
+            return objects
+        marker = re.compile(r"@fnv 0x0*%s\b" % match.group(1).lstrip("0"), re.I)
+        holders = [(unit, outcome) for unit, outcome in zip(chosen, outcomes)
+                   if outcome["ok"] and marker.search(
+                       (Path(out) / "copy" / unit["source"]).read_text(errors="surrogateescape"))]
+        if not holders:
+            return objects
+        unit, outcome = holders[-1]
+        outcome["ok"] = False
+        outcome["reason"] = "duplicate export fnv_%s" % match.group(1)
+        objects = [o for o in objects if o.name != outcome["object"]]
+        objects = link_without_duplicates(tools, objects, runtime, wasm, chosen, outcomes)
+    return objects
 
 
 def build(decomp, out, units=None, limit=None, toolchain=None, download=None,
           compiler=None, allow_fallback=False, force_fallback=False):
     """Build a native library and write report.json/report.md into the output folder."""
-    decomp, out = Path(decomp), Path(out)
+    decomp, out = Path(decomp), Path(out).resolve()
     check_out_path(decomp, out)
     out.mkdir(parents=True, exist_ok=True)
     tools = toolchain if toolchain is not None else find_toolchain(download=download)
@@ -873,22 +1822,41 @@ def build(decomp, out, units=None, limit=None, toolchain=None, download=None,
     rewrites = prepare_build_copy(decomp, out)
     standins = make_standins(out, tools)
     objects, outcomes = [], []
+    keep_first_export_of_each_address(out / "copy", [unit["source"] for unit in chosen])
+    # Repairs to shared headers help the units after them and can break others; each unit is built
+    # in a working copy first, and one that fails is tried again alone in a fresh copy.
+    work, retry = out / "work", out / "retry"
+    for folder in (work, retry):
+        if folder.exists():
+            shutil.rmtree(folder)
+    shutil.copytree(out / "copy", work)
     for index, unit in enumerate(chosen):
         obj = out / ("unit_%04d.o" % index)
-        ok, reason = compile_unit(tools, out / "copy", standins, unit["source"], obj,
-                                  cxx=unit["source"].endswith((".cpp", ".cc", ".cxx")))
+        cxx = unit["source"].endswith((".cpp", ".cc", ".cxx"))
+        ok, reason = compile_unit(tools, work, standins, unit["source"], obj, cxx=cxx)
+        if not ok:
+            if retry.exists():
+                shutil.rmtree(retry)
+            shutil.copytree(out / "copy", retry)
+            ok, reason = compile_unit(tools, retry, standins, unit["source"], obj, cxx=cxx)
         outcomes.append({"ok": ok, "reason": reason, "object": obj.name})
         if ok:
             objects.append(obj)
+    for folder in (work, retry):
+        shutil.rmtree(folder, ignore_errors=True)
     if not objects:
         raise RuntimeError("no unit compiled; nothing to link")
+    runtime = out / "nv_runtime.o"
+    stub = run([tools["clang"], "--target=wasm32-unknown-unknown", "-O2", "-fPIC", "-nostdlib",
+                "-Wno-everything", "-c", standins / "nv_runtime.c", "-o", runtime])
+    if stub.returncode:
+        raise RuntimeError("asm stub: " + stub.stderr.strip()[-500:])
     wasm = out / "mod.wasm"
-    linked = run([tools["wasm_ld"], "--experimental-pic", "-shared", "--unresolved-symbols=import-dynamic",
-                  "--export-all", "--import-memory", "--max-memory=%d" % GUEST_SIZE, "--lto-O2",
-                  "-o", wasm, *objects])
-    if linked.returncode:
-        raise RuntimeError("wasm-ld: " + linked.stderr.strip()[-500:])
-    symbols = collect_symbols(manifest, all_units)
+    objects = link_without_duplicates(tools, objects, runtime, wasm, chosen, outcomes)
+    objects = drop_duplicate_exports(tools, out, objects, runtime, wasm, chosen, outcomes)
+    symbols = collect_symbols({}, chosen)
+    for key, value in collect_symbols(manifest, all_units).items():
+        symbols.setdefault(key, value)
     addresses = dict(symbols)
     for unit in chosen:
         for function in unit.get("functions", []):
@@ -898,7 +1866,13 @@ def build(decomp, out, units=None, limit=None, toolchain=None, download=None,
     wat2wat, wat2wasm = wabt_tool(tools, "wasm2wat"), wabt_tool(tools, "wat2wasm")
     if not wat2wat or not wat2wasm:
         raise RuntimeError("wabt needs wasm2wat and wat2wasm to bind function addresses")
-    text = run([wat2wat, wasm]).stdout
+    disassembled = run([wat2wat, wasm])
+    if disassembled.returncode:
+        raise RuntimeError("wasm2wat: " + disassembled.stderr.strip()[-500:])
+    text = disassembled.stdout
+    # The analysis reads functions and globals by index; the rewrite below reads them by name.
+    indexed = run([wat2wat, "--no-debug-names", wasm])
+    analysed = indexed.stdout if not indexed.returncode else ""
     text, bound = rewrite_addresses(text, addresses)
     addressed = out / "addressed.wat"
     addressed.write_text(text)
@@ -919,11 +1893,23 @@ def build(decomp, out, units=None, limit=None, toolchain=None, download=None,
         elif item["module"] == "GOT.func" and match:
             func_globals.append(match.group(2))
     exports = export_manifest(exports, chosen, symbols)
-    global_values, func_values = got_values(globals_, func_globals, symbols)
+    global_values, raw_funcs, unresolved = got_values(
+        [unmangle(name) for name in globals_], [unmangle(name) for name in func_globals],
+        symbols, lenient=True)
+    func_values = {name: raw_funcs[unmangle(name)] for name in func_globals}
+    # A function that holds x86 `__asm`, or reads a global with no known address, is not exported.
+    reasons = exports_left_out(analysed, unresolved)
+    left_out = [{"name": e["name"], "address": e["address"], "reason": reasons[e["name"]]}
+                for e in exports if e["name"] in reasons and e["address"] is not None]
+    exports = [e for e in exports if e["name"] not in reasons and e["name"] != ASM_STUB]
+    for index, entry in enumerate(exports):
+        entry["wrapper"] = "decomp_call_%d" % index  # the shim numbers the wrappers it writes
     shim = out / "shim.c"
     instantiate = re.search(r"void wasm2c_mod_instantiate\(([^;]+)\);", header).group(1)
+    startup = [name for name in ("__wasm_apply_data_relocs", "__wasm_call_ctors")
+               if "w2c_mod_0x5F%s(" % name[1:] in header]
     generate_shim(shim, imports, exports, globals_, instantiate, host=host,
-                  func_globals=func_globals, func_values=func_values)
+                  func_globals=func_globals, func_values=func_values, startup=startup)
     library = out / host["library_name"]
     runtime_dir = tools["wabt_runtime"]
     includes = []
@@ -939,7 +1925,9 @@ def build(decomp, out, units=None, limit=None, toolchain=None, download=None,
                          dict(zip(globals_, global_values)), rewrites)
     report["bound_function_addresses"] = bound
     report["got_func_values"] = func_values
-    write_build_outputs(out, report, exports, globals_, global_values)
+    report["left_out_of_exports"] = left_out
+    report["unresolved_globals"] = unresolved
+    write_build_outputs(out, report, exports, globals_, global_values, imports, symbols)
     return report
 
 
@@ -1213,6 +2201,7 @@ def main(argv=None):
         sub.add_argument("--decomp", required=True, help="local fnv_decomp checkout")
         sub.add_argument("--unit", action="append", default=[], help="source path to build (repeatable)")
         sub.add_argument("--limit", type=int, help="build only the first N units")
+        sub.add_argument("--gaps", help="a real_gaps.txt: also build the units that hold its addresses")
         sub.add_argument("--out", default=".decomp-backend", help="git-ignored output folder")
         sub.add_argument("--offline", action="store_true", help="do not fetch a missing toolchain")
         if name == "build":
@@ -1226,6 +2215,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
     download = blocked_download if args.command in ("build", "layout") and args.offline else None
     if args.command == "build":
+        if args.gaps:
+            manifest = json.loads((Path(args.decomp) / "build" / "units.json").read_text())
+            args.unit = list(args.unit) + gap_units(manifest.get("units", []),
+                                                    read_gap_addresses(args.gaps))
         report = build(args.decomp, args.out, args.unit, args.limit,
                        download=download, force_fallback=args.cranelift)
         print("compiled %d, skipped %d; library %s" % (

@@ -4,14 +4,18 @@
 //! drops of the lights' dynamic shadow maps (`00b5b060`, `00b5c3c0`).
 //!
 //! The lists stay in guest memory; their items (`NiTListItem`: next, previous, element) are read
-//! and linked in place, as the exe does. What stays by address: the renderer's shadow-map release,
-//! the lights' own updates, the list's add, move and empty, the allocation and the interlocked words.
+//! and linked in place, as the exe does. Typed calls: the shadow-map release (the shader family's),
+//! the fade restart (the lights family's), and the list's add at the head and move (`00c1b4a0`,
+//! `00b702e0`), its empty (`00e74d40`), its move after an item (`00b5a8d0`) and the light's shadow
+//! scene set (`00b5af30`) (the scene node family's). What stays by address: the lights' other
+//! updates, the list's add at the tail, the allocation and the interlocked words.
 //!
 //! **Floats** (main thread only): the sort's fade share `elapsed / time` and `1 - share` are each one
 //! operation stored to a float, so plain `f32` gives the exe's float under the main thread's word.
 
+use crate::{lights, scene_node, shader};
 use engine_core::ptr::Ptr;
-use engine_core::{args, Engine};
+use engine_core::{args, typed_call, Engine};
 
 /// The node's members: `lShadowLightList` (+0xc0, head at +0xc0, tail at +0xc4), its iterator
 /// (+0xcc), the active and fading-in fences (+0xd0, +0xd4) and their fence objects (+0xd8, +0xdc).
@@ -32,19 +36,14 @@ const LIGHT_DYNAMIC_SHADOW_MAP: u32 = 0x10c;
 const LIGHT_SHADOW_SCENE: u32 = 0x128;
 /// `NiAVObject::m_uFlags`.
 const AV_FLAGS: u32 = 0x30;
-/// The renderer object (`011f91a8`) and its shadow-map release (`00b6d4c0`).
+/// The renderer object (`011f91a8`); its shadow-map release is the shader family's (`00b6d4c0`).
 const RENDERER: u32 = 0x011f_91a8;
-const RENDERER_RELEASE_MAP: u32 = 0x00b6_d4c0;
-/// The light's update after its map is dropped (`00b9e770`), its fade restart (`00b9bb10`, a
-/// `float` and a flag) and its set-up as a shadow caster's light (`00b9dcb0`).
+/// The light's update after its map is dropped (`00b9e770`) and its set-up as a shadow caster's
+/// light (`00b9dcb0`); its fade restart is the lights family's (`00b9bb10`).
 const LIGHT_AFTER_DROP: u32 = 0x00b9_e770;
-const LIGHT_RESTART: u32 = 0x00b9_bb10;
 const LIGHT_AS_CASTER: u32 = 0x00b9_dcb0;
-/// The list's `RemoveAll` (`00e74d40`), add at the head (`00c1b4a0`), move before (`00b702e0`) and
-/// add at the tail (`00a5a310`).
-const LIST_REMOVE_ALL: u32 = 0x00e7_4d40;
-const LIST_ADD_HEAD: u32 = 0x00c1_b4a0;
-const LIST_MOVE_BEFORE: u32 = 0x00b7_02e0;
+/// The list's add at the tail (`00a5a310`); its add at the head and move before are the scene node
+/// family's (`00c1b4a0`, `00b702e0`).
 const LIST_ADD_TAIL: u32 = 0x00a5_a310;
 /// The light queues' recursive lock (`011f9ea0`, its count at `011f9ea4`) and its acquire.
 const QUEUE_LOCK: u32 = 0x011f_9ea0;
@@ -122,12 +121,25 @@ pub fn next_shadow_light(e: &mut Engine, this: Ptr) -> u32 {
     iterate(e, iterator, item)
 }
 
+/// An item moved before another by the exe's call (the scene node family's `00b702e0`).
+fn list_move_before(e: &mut Engine, list: u32, item: u32, before: u32) {
+    typed_call!(
+        scene_node::FAMILY,
+        0x00b7_02e0,
+        scene_node::pointer_list::move_before(e, Ptr::new(list), item, before)
+    );
+}
+
 /// The renderer's release of a light's dynamic shadow map, then the inlined `NiPointer` clear.
 fn drop_map(e: &mut Engine, light: u32) {
     let slot = light.wrapping_add(LIGHT_DYNAMIC_SHADOW_MAP);
     let map = e.mem.u32(slot);
     let renderer = e.global::<u32>(RENDERER);
-    e.call(RENDERER_RELEASE_MAP, &args![renderer, map]);
+    typed_call!(
+        shader::FAMILY,
+        0x00b6_d4c0,
+        shader::shadow_maps::give_back_map(e, Ptr::new(renderer), map)
+    );
     let map = e.mem.u32(slot);
     if map != 0 {
         release(e, map);
@@ -167,7 +179,11 @@ pub fn drop_shadow_maps(e: &mut Engine, this: Ptr) {
             drop_map(e, light);
         }
     }
-    e.call(LIST_REMOVE_ALL, &args![list]);
+    typed_call!(
+        scene_node::FAMILY,
+        0x00e7_4d40,
+        scene_node::lists::remove_all(e, Ptr::new(list))
+    );
     e.mem.set_u32(this.addr().wrapping_add(ACTIVE_FENCE), 0);
     e.mem.set_u32(this.addr().wrapping_add(FADING_FENCE), 0);
 }
@@ -187,7 +203,11 @@ pub fn shadow_light_of(e: &mut Engine, this: Ptr, object: u32) -> u32 {
             let ni_light = e.mem.u32(light.wrapping_add(LIGHT_SP_LIGHT));
             let flags = e.mem.u32(ni_light.wrapping_add(AV_FLAGS));
             e.mem.set_u32(ni_light.wrapping_add(AV_FLAGS), flags & !1);
-            e.call(LIGHT_RESTART, &args![light, 1.0f32, 0u32]);
+            typed_call!(
+                lights::FAMILY,
+                0x00b9_bb10,
+                lights::lifetime::set_fade_target(e, Ptr::new(light), 1f32.to_bits(), 0u8)
+            );
             return light;
         }
     }
@@ -198,18 +218,11 @@ pub fn shadow_light_of(e: &mut Engine, this: Ptr, object: u32) -> u32 {
     } else {
         0
     };
-    // `00b5af30`: the `NiPointer` assignment of the object to `spShadowScene`.
-    let slot = light.wrapping_add(LIGHT_SHADOW_SCENE);
-    let old = e.mem.u32(slot);
-    if old != object {
-        if old != 0 {
-            release(e, old);
-        }
-        e.mem.set_u32(slot, object);
-        if object != 0 {
-            engine_core::sync_direct::interlocked_increment(e, object.wrapping_add(4));
-        }
-    }
+    typed_call!(
+        scene_node::FAMILY,
+        0x00b5_af30,
+        scene_node::lists::set_shadow_scene(e, Ptr::new(light), object)
+    );
     e.call(LIGHT_AS_CASTER, &args![light, 1u32]);
     e.with_stack(4, |e, temporary| {
         e.mem.set_u32(temporary.addr(), light);
@@ -272,40 +285,13 @@ fn move_before(e: &mut Engine, list: u32, item: u32, before: u32) {
     e.mem.set_u32(before.wrapping_add(4), item);
 }
 
-/// `00b5a8d0`, which the sort calls: `item` moved to just after `after` (nothing when they are the
-/// same item).
+/// `00b5a8d0`, which the sort calls: `item` moved to just after `after` (the scene node family's).
 fn move_after(e: &mut Engine, list: u32, item: u32, after: u32) {
-    if item == after {
-        return;
-    }
-    if e.mem.u32(head_at(list)) == item {
-        let next = next_of(e, item);
-        e.mem.set_u32(head_at(list), next);
-    }
-    if e.mem.u32(tail_at(list)) == item {
-        let previous = previous_of(e, item);
-        e.mem.set_u32(tail_at(list), previous);
-    }
-    if e.mem.u32(tail_at(list)) == after {
-        e.mem.set_u32(tail_at(list), item);
-    }
-    let next = next_of(e, item);
-    if next != 0 {
-        let previous = previous_of(e, item);
-        e.mem.set_u32(next.wrapping_add(4), previous);
-    }
-    let previous = previous_of(e, item);
-    if previous != 0 {
-        let next = next_of(e, item);
-        e.mem.set_u32(previous, next);
-    }
-    let following = next_of(e, after);
-    e.mem.set_u32(item, following);
-    e.mem.set_u32(item.wrapping_add(4), after);
-    if following != 0 {
-        e.mem.set_u32(following.wrapping_add(4), item);
-    }
-    e.mem.set_u32(after, item);
+    typed_call!(
+        scene_node::FAMILY,
+        0x00b5_a8d0,
+        scene_node::lists::move_after(e, Ptr::new(list), item, after)
+    );
 }
 
 // Typed from 00b5cde0
@@ -327,12 +313,20 @@ pub fn sort_shadow_lights(e: &mut Engine, this: Ptr, argument: u32) {
     ] {
         let current = e.mem.u32(base.wrapping_add(fence));
         if current == 0 {
-            e.call(LIST_ADD_HEAD, &args![list, base.wrapping_add(object)]);
+            typed_call!(
+                scene_node::FAMILY,
+                0x00c1_b4a0,
+                scene_node::pointer_list::add_head(
+                    e,
+                    Ptr::new(list),
+                    Ptr::new(base.wrapping_add(object))
+                )
+            );
             let head = e.mem.u32(list);
             e.mem.set_u32(base.wrapping_add(fence), head);
         } else {
             let head = e.mem.u32(list);
-            e.call(LIST_MOVE_BEFORE, &args![list, current, head]);
+            list_move_before(e, list, current, head);
         }
     }
     let fading = e.mem.u32(base.wrapping_add(FADING_FENCE));
@@ -386,7 +380,7 @@ pub fn sort_shadow_lights(e: &mut Engine, this: Ptr, argument: u32) {
         }
         let fading = e.mem.u32(base.wrapping_add(FADING_FENCE));
         if light == argument {
-            e.call(LIST_MOVE_BEFORE, &args![list, item, fading]);
+            list_move_before(e, list, item, fading);
         } else {
             move_after(e, list, item, fading);
         }

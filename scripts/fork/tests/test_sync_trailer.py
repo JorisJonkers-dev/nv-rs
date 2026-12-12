@@ -37,6 +37,25 @@ class Verdict(unittest.TestCase):
     def test_a_trailer_followed_by_more_text_fails(self):
         self.assertIsNotNone(st.verdict(B, f"Upstream-Commit: {B}\n\nEND_COMMIT_OVERRIDE"))
 
+    def test_a_trailer_before_a_co_author_line_in_the_same_block_passes(self):
+        self.assertIsNone(st.verdict(B, f"Replays upstream.\n\nUpstream-Commit: {B}\nCo-authored-by: Someone <a@b.c>\n"))
+
+    def test_a_trailer_in_an_earlier_paragraph_before_prose_fails(self):
+        error = st.verdict(B, f"Replays upstream.\n\nUpstream-Commit: {B}\n\nNotes on the fix.")
+        self.assertIn(f"Upstream-Commit: {B}", error)
+
+    def test_a_crlf_block_with_a_co_author_line_passes(self):
+        self.assertIsNone(st.verdict(
+            B, f"Replays upstream.\r\n\r\nUpstream-Commit: {B}\r\nCo-authored-by: Someone <a@b.c>\r\n"))
+
+
+class BodyTrailer(unittest.TestCase):
+    def test_the_last_trailer_of_the_block_counts(self):
+        self.assertEqual(st.body_trailer(f"Upstream-Commit: {A}\nUpstream-Commit: {B}\n"), B)
+
+    def test_a_trailer_on_the_last_line_is_still_found(self):
+        self.assertEqual(st.body_trailer(f"Replays upstream.\n\nUpstream-Commit: {B}\n"), B)
+
 
 class NewestReplayed(unittest.TestCase):
     def setUp(self):

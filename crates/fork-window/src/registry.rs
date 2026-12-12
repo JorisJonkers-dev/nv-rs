@@ -244,7 +244,26 @@ pub fn take_input(id: isize) -> Input {
     i.motion = [0; 3];
     // The activation is taken: the game is told once.
     i.reactivated = None;
+    // `NV_WINDOW_INPUT=off` (a benchmark): the window is taken as it is but gives the game nothing.
+    if input_ignored(std::env::var("NV_WINDOW_INPUT").ok().as_deref()) {
+        return Input::default();
+    }
     now
+}
+
+/// Whether `NV_WINDOW_INPUT` (`value`, `None` unset) asks for a window that ignores the keyboard and the mouse: `off`.
+/// The window can still be opened, watched and closed.
+pub fn input_ignored(value: Option<&str>) -> bool {
+    value.is_some_and(|v| v.trim().eq_ignore_ascii_case("off"))
+}
+
+/// Whether `NV_WINDOW_START` (`value`, `None` unset) asks for the game's window to start minimised: `minimized` (or
+/// `minimised`).
+pub fn starts_minimised(value: Option<&str>) -> bool {
+    value.is_some_and(|v| {
+        let v = v.trim();
+        v.eq_ignore_ascii_case("minimized") || v.eq_ignore_ascii_case("minimised")
+    })
 }
 
 /// Whether the player closed window `id` (the host ends the run, as on Windows).
@@ -255,6 +274,14 @@ pub fn close_requested(id: isize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_input_and_start_settings_read_their_words() {
+        assert!(input_ignored(Some("off")) && input_ignored(Some(" OFF ")));
+        assert!(!input_ignored(Some("on")) && !input_ignored(None));
+        assert!(starts_minimised(Some("minimized")) && starts_minimised(Some(" Minimised")));
+        assert!(!starts_minimised(Some("normal")) && !starts_minimised(None));
+    }
 
     #[test]
     fn a_metal_layer_is_known_only_while_its_window_is_registered() {

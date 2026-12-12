@@ -322,10 +322,10 @@ pub fn fn_00457d70(e: &mut Engine, this: Ptr<TES>, show: u8, form: Ptr, force_cl
             close_loading_menu(e);
         } else {
             if e.global::<u32>(LOADING_MENU_DEADLINE) == 0 {
-                let now = fn_00457fe0(e);
+                let now = e.call(0x0045_7fe0, &args![]).u32();
                 e.set_global(LOADING_MENU_DEADLINE, now.wrapping_add(5000));
             }
-            let now = fn_00457fe0(e);
+            let now = e.call(0x0045_7fe0, &args![]).u32();
             if now > e.global::<u32>(LOADING_MENU_DEADLINE) {
                 close_loading_menu(e);
             }
@@ -522,6 +522,9 @@ pub fn tes_set_world_space(e: &mut Engine, this: Ptr<TES>, world_space: Ptr) {
     if world_space.is_null() || e.get(this, TES::pWorldSpace) == world_space {
         return;
     }
+    // The "cell borders in steps" row: the cells a shift left pending come up while `pWorldSpace` still names theirs
+    // (below, `00453940` runs the grid's `DetachAll`).
+    grid_steps_finish(e);
     let setting = e
         .call(
             SETTING_VALUE_ADDRESS_BYTE,
@@ -1628,7 +1631,7 @@ pub fn tes_run_cell_test(e: &mut Engine, this: Ptr<TES>, mode: u32) {
     e.call(0x0095_26a0, &args![1u32]);
     typed_call!(leaf::FAMILY, 0x0040_fbe0, leaf::nothing(e); words 0x0101_7e5cu32);
     e.call(0x0070_37e0, &args![]);
-    let start = fn_00457fe0(e);
+    let start = e.call(0x0045_7fe0, &args![]).u32();
     let handler: u32 = e.global(DATA_HANDLER);
     let mut node = e
         .call(DATA_HANDLER_FIRST_WORLD_SPACE, &args![handler])
@@ -1709,13 +1712,13 @@ pub fn tes_test_cell(e: &mut Engine, _this: Ptr<TES>, cell: Ptr, mode: u32, star
         let form_id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, cell));
         typed_call!(leaf::FAMILY, 0x0040_fbe0, leaf::nothing(e); words 0x0101_7f2cu32, form_id, data_x, data_y, name);
     }
-    let before = fn_00457fe0(e);
+    let before = e.call(0x0045_7fe0, &args![]).u32();
     let player: u32 = e.global(PLAYER_CHARACTER);
     e.call(0x0093_db60, &args![player, 0u32, cell]);
     let io_manager: u32 = e.global(IO_MANAGER);
     e.call(0x0045_6520, &args![io_manager]);
-    let after = fn_00457fe0(e);
-    let total = fn_00457fe0(e).wrapping_sub(start_time);
+    let after = e.call(0x0045_7fe0, &args![]).u32();
+    let total = e.call(0x0045_7fe0, &args![]).u32().wrapping_sub(start_time);
     let hours = total / 3_600_000;
     let rest = total - hours * 3_600_000;
     let minutes = rest / 60_000;
@@ -3310,7 +3313,7 @@ pub fn fn_0045c780(e: &mut Engine, this: Ptr<TES>) {
             } else {
                 e.mem.u8(GRID_FLAGS_FIRST + x * 5 + y)
             };
-            fn_0045c8d0(e, this, x, y, flag);
+            e.call(0x0045_c8d0, &args![this, x, y, u32::from(flag)]);
             y += 1;
         }
         x += 1;
@@ -3335,7 +3338,7 @@ pub fn fn_0045c840(e: &mut Engine, this: Ptr<TES>) {
         let mut y = 0;
         while y < grid_side(e, this) {
             let flag = e.mem.u8(GRID_FLAGS_SECOND + x * 5 + y);
-            fn_0045c9e0(e, this, x, y, flag);
+            e.call(0x0045_c9e0, &args![this, x, y, u32::from(flag)]);
             y += 1;
         }
         x += 1;
@@ -3355,8 +3358,8 @@ fn mark_cell_objects(e: &mut Engine, this: Ptr<TES>, x: u32, y: u32, operation: 
     let mut index = 0;
     while index < 4 {
         let cell = e.mem.u32(slot);
-        let node = fn_0045c9a0(e, Ptr::new(cell), index);
-        let object = if fn_0045bc00(e, Ptr::new(node), 0) != 0 {
+        let node = e.call(0x0045_c9a0, &args![cell, index]).u32();
+        let object = if e.call(0x0045_bc00, &args![node, 0u32]).u32() != 0 {
             let first = e.call(NODE_CHILD_AT, &args![node, 0u32]).u32();
             e.vcall(first, 0x18, &[]).u32()
         } else {
@@ -4351,6 +4354,64 @@ mod tests {
             .filter(|call| call.0 == addr)
             .map(|call| call.1.clone())
             .collect()
+    }
+
+    /// The "cell borders in steps" row: the cells a shift left pending come up before the world space changes
+    /// (`PositionPlayer` reaches it for a loaded exterior target, when `ClearCellsIfTargetNotLoaded` returns early), so
+    /// the grid's `DetachAll` (`00453940`) never meets one whose attach did not run. Here the pending place is looked at
+    /// in the old world space (0x1111) and, with no data handler, passed over.
+    #[test]
+    fn switching_finishes_the_cells_a_border_left_pending_first() {
+        let mut e = Engine::new();
+        map_globals(&mut e);
+        e.set_global(TES_OBJECT, 0x0bee_0000u32);
+        e.map(0x011c_a000, 0x1000);
+        put_setting(&mut e, SETTING_PREEMPTIVELY_UNLOAD_CELLS, 0);
+        put_setting(&mut e, SETTING_GRIDS_TO_LOAD, 5);
+        let tes: Ptr<TES> = e.new_object();
+        e.set(tes, TES::pWorldSpace, Ptr::new(0x1111));
+        returns(&mut e, GET_INTERIOR_CELL, 0);
+        let seen: Log = Rc::default();
+        let looked = seen.clone();
+        e.register_double(GET_WORLD_SPACE, move |e, a| {
+            let world_space = e.mem.u32(a[0] + 0x88);
+            looked.borrow_mut().push(vec![a[0], world_space]);
+            ret(world_space)
+        });
+        noop(
+            &mut e,
+            &[
+                0x0045_3940,
+                0x0052_6270,
+                0x0058_eeb0,
+                0x0045_0d80,
+                0x0070_43c0,
+                0x0070_9d20,
+                0x0045_68c0,
+                0x0052_d3b0,
+                SCOPE_GUARD_CTOR,
+                SCOPE_GUARD_DTOR,
+            ],
+        );
+        ni_pointer_doubles(&mut e);
+        let new_space = Ptr::<()>::new(e.mem.alloc(0x100));
+        returns(&mut e, 0x0067_33e0, 0x3333);
+        let byte = e.mem.alloc(8);
+        returns(&mut e, 0x0045_4b50, byte);
+        returns(&mut e, 0x0070_ec90, 0x7a7a);
+        returns(&mut e, 0x0058_62e0, 0);
+        grid_steps_turn_on(&e);
+        grid_steps_leave_pending(&e, tes.addr(), 0x1111, 0, 0);
+        e.call_log = Some(vec![]);
+        e.call(0x0045_8200, &args![tes, new_space]);
+        let log = e.call_log.take().unwrap();
+        assert_eq!(grid_steps_pending(&e), 0);
+        grid_steps_turn_off(&e);
+        assert_eq!(seen.borrow()[0], vec![tes.addr(), 0x1111]);
+        let first_look = log.iter().position(|c| c.0 == GET_WORLD_SPACE).unwrap();
+        let detach = log.iter().position(|c| c.0 == 0x0045_3940).unwrap();
+        assert!(first_look < detach, "before the grid's DetachAll");
+        assert_eq!(e.get(tes, TES::pWorldSpace), new_space);
     }
 
     #[test]

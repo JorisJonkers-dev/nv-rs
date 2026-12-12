@@ -211,8 +211,24 @@ check "7 stops" '[ $st = 1 ] && printf "%s" "$out" | grep -q -- "--game FOLDER"'
 # 8. --game: checked, remembered; a folder without the game refused.
 out=$(run --game "$T/elsewhere" </dev/null 2>&1); st=$?
 check "8 refused" '[ $st = 1 ] && printf "%s" "$out" | grep -q "no game in"'
+# Both spellings hold a game. The shell has already passed the exact folder as one argument.
+literal="$other "
+cp -R "$other" "$literal"
+out=$(run --game "$literal" </dev/null 2>&1); st=$?
+check "8 literal folder preferred" '[ $st = 0 ] && [ "$(cat "$own/game-folder.txt")" = "$literal" ]'
+# With its master missing, the exact directory must be refused even though the trimmed
+# name still identifies a working installation.
+rm "$literal/Data/FalloutNV.esm"
+out=$(run --game "$literal" </dev/null 2>&1); st=$?
+check "8 incomplete literal folder refused" '[ $st = 1 ] && printf "%s" "$out" | grep -qF "no game in $literal:"'
+check "8 other copy not remembered" '[ "$(cat "$own/game-folder.txt")" = "$literal" ]'
+out=$(run --game "'$other'" </dev/null 2>&1); st=$?
+check "8 pasted quoted folder accepted" '[ $st = 0 ] && [ "$(cat "$own/game-folder.txt")" = "$other" ]'
 out=$(run --game "$other/Data" </dev/null 2>&1); st=$?
 check "8 Data folder taken" '[ $st = 0 ] && [ "$(cat "$own/game-folder.txt")" = "$other/Data" ]'
+
+out=$(run --game "" </dev/null 2>&1); st=$?
+check "8 empty explicit folder refused despite remembered game" '[ $st = 1 ] && printf "%s" "$out" | grep -qF -- "--game needs the game"'
 
 # 9. The program's own stop: its status comes back, with where to report.
 out=$(FAKE_STATUS=1 run </dev/null 2>&1); st=$?
@@ -424,6 +440,49 @@ out=$(env FAKE_FIND="$T/find28.txt" NV_RS_GAME="$game28" $SH "$game28/nv-rs/play
 check "28 status 0" '[ $st = 0 ]'
 check "28 said plainly" 'printf "%s" "$out" | grep -qF "nv-rs is in the game'"'"'s folder"'
 check "28 nothing written in the game's folder" '[ "$(cd "$game28" && find . | sort)" = "$before28" ]'
+
+# 29. --mod-manager (Amethyst): the manager profile; the game's own folder as the manager deployed
+# it (no modgame build); the program told the first appdata record (the manager's plugin list in
+# the game's Proton prefix, Amethyst's plain lines); the script extender plugins not built in named
+# once in the log, the built-in ones not; nothing written in the game's folder or the prefix.
+# --mods with it is refused; with no plugin list found, a plain stop before the game; plain play
+# is as before.
+own29="$T/own29"
+game29="$T/game29"
+local29="$T/pfx29/drive_c/users/steamuser/AppData/Local"
+mkdir -p "$game29/Data/NVSE/Plugins" "$local29/FalloutNV"
+echo x >"$game29/Data/FalloutNV.esm"
+echo x >"$game29/FalloutNV.exe"
+mkdir "$game29/Data/NVSE/Plugins/Backup.dll"
+echo x >"$game29/Data/NVSE/Plugins/kNVSE.dll"
+echo x >"$game29/Data/NVSE/Plugins/jip_nvse.dll"
+echo x >"$game29/Data/NVSE/Plugins/jip_nvse.ini"
+echo x >"$game29/Data/NVSE/Plugins/Example.dll"
+echo x >"$game29/Data/NVSE/Plugins/example.DLL"
+printf 'FalloutNV.esm\nMod One.esp\n' >"$local29/FalloutNV/plugins.txt"
+printf 'own%s%s\ngame%sSteam%s%s\nappdata%s%s\n' "$tab" "$own29" "$tab" "$tab" "$game29" "$tab" "$local29" >"$T/find29.txt"
+outside29() { (cd "$T" && find game29 pfx29 | sort && cksum "$local29/FalloutNV/plugins.txt"); }
+before29=$(outside29)
+out=$(env FAKE_FIND="$T/find29.txt" NV_RS_GAME="$game29" $SH "$pkg/play.sh" --mod-manager </dev/null 2>&1); st=$?
+check "29 status 0" '[ $st = 0 ]'
+check "29 manager profile" 'printf "%s" "$out" | grep -qx "NV_RS_PROFILE=manager"'
+check "29 the manager's plugin list" 'printf "%s" "$out" | grep -qxF "NV_RS_MANAGER_APPDATA=$local29"'
+check "29 plays the game's own folder" 'printf "%s" "$out" | grep -qxF "program args: $game29"'
+check "29 no mods build" '! printf "%s" "$out" | grep -q "^built:" && [ ! -e "$own29/modgame" ]'
+check "29 manager profile saves" 'printf "%s" "$out" | grep -qF "NV_SAVE_OUT=$own29/manager/Documents/My Games/FalloutNV/Saves"'
+check "29 a plugin that can't load, named once in the log" '[ "$(cat "$own29"/logs/game-*.log | grep -c "plugin kNVSE.dll can")" = 1 ]'
+check "29 a directory with a DLL suffix is ignored" '! cat "$own29"/logs/game-*.log | grep -q "Backup.dll"'
+check "29 a built-in plugin not named" '! cat "$own29"/logs/game-*.log | grep -q "jip_nvse"'
+check "29 case variants of one plugin produce one warning" '[ "$(grep -ic "plugin example[.]dll can" "$own29"/logs/game-*.log)" = 1 ]'
+check "29 nothing written in the game's folder or the prefix" '[ "$(outside29)" = "$before29" ]'
+out=$(env FAKE_FIND="$T/find29.txt" NV_RS_GAME="$game29" $SH "$pkg/play.sh" --mods --mod-manager </dev/null 2>&1); st=$?
+check "29 --mods with it refused" '[ $st = 1 ] && printf "%s" "$out" | grep -qF "choose one"'
+printf 'own%s%s\ngame%sSteam%s%s\n' "$tab" "$own29" "$tab" "$tab" "$game29" >"$T/find29b.txt"
+out=$(env FAKE_FIND="$T/find29b.txt" NV_RS_GAME="$game29" $SH "$pkg/play.sh" --mod-manager </dev/null 2>&1); st=$?
+check "29 no plugin list found: a plain stop" '[ $st = 1 ] && printf "%s" "$out" | grep -qF "plugin list was not found" && ! printf "%s" "$out" | grep -q "program args:"'
+out=$(env FAKE_FIND="$T/find29.txt" NV_RS_GAME="$game29" $SH "$pkg/play.sh" </dev/null 2>&1)
+check "29 plain play as before: the game profile, no manager list" 'printf "%s" "$out" | grep -qx "NV_RS_PROFILE=game" && ! printf "%s" "$out" | grep -q "NV_RS_MANAGER_APPDATA" && ! printf "%s" "$out" | grep -q "kNVSE"'
+check "29 nothing written in the game's folder or the prefix, after all" '[ "$(outside29)" = "$before29" ]'
 
 # 24. CI's Linux job (NV_RS_REAL_PROGRAM: the built nv-viewer): the real program takes and refuses
 # the same game folders as the stand-in. Taken, it checks the game's FalloutNV.exe before its

@@ -63,6 +63,8 @@ pub static FIXES: &[Fix] = &[
     THREAD_HEAP,
     crate::half_loaded_move::FIX,
     crate::thread_races::FIX,
+    crate::player_high_process::FIX,
+    crate::grid_shift_wait::FIX,
     TEXTURE_READ_FIRST,
     crate::cell_entry_wait::FIX,
     crate::cell_offsets::FIX,
@@ -74,6 +76,7 @@ pub static FIXES: &[Fix] = &[
     crate::direct_files::FIX,
     DRAW_THREAD,
     HAVOK_REF_COUNTS,
+    GRID_STEPS,
 ];
 
 /// The IO manager's wait for queued loads (`00c3dfa0`: main at a cell border, a load, a save) sleeps
@@ -97,19 +100,30 @@ fn install_io_wait(e: &mut Engine) {
 
 /// Loads finished in small steps: in play the game finishes background loads on main once a frame
 /// (`IOManager::UpdateQueue`, `00c3dbf0`): first the model loader's walk over its queued references
-/// (`00448cc0`, which starts their loads front to back, up to 5 ms), then completed loads for
-/// `iPostProcessMilliseconds` (5 ms), the clock
-/// looked at only after each one. While the loaders are busy (running across cell borders) both
-/// use their whole 5 ms frame after frame. With the row both get [`LOAD_STEPS_MS`] in play (the IO
-/// manager's mode 6); the game's own waits for loads and the loading screens keep the game's
-/// limits. Only while loads are in flight: with the loaders idle the game's own limits come back, so
-/// anything left over is finished. A player's own `iPostProcessMilliseconds` line in `Fallout.ini` or `FalloutPrefs.ini`
-/// wins for the second. The same work in the same order, spread over more frames.
+/// (`00448cc0`, which starts their loads front to back, up to 5 ms), then completed loads until
+/// `iPostProcessMilliseconds` (5 ms) have passed, the clock looked at only after each one. The exe
+/// starts that clock before the walk, so the walk runs inside the same budget. While the loaders
+/// are busy (running across cell borders) the two use the whole 5 ms frame after frame. With the
+/// row, in play (the IO manager's mode 6) and whatever the IO manager's count of loads says (it
+/// reads 0 right after a cell border, when the new references wait for the walk and their finishes
+/// wait in the queue: neither is in that count), the walk and the completed loads together get
+/// [`LOAD_STEPS_MS`] on the game's clock (so while the walk has work a frame finishes one load),
+/// and the backlog after a border drains over about 60 frames (up to about a second for objects at
+/// the grid's edge). A backlog main is not getting through gets a catch-up: when 32 or more finishes
+/// have waited for more than 60 frames in a row and their count has not come down by 32 from its
+/// highest in the last 60 (`run_00c3dbf0::PLAY_CATCH_UP_AFTER`; reasoned for dense mods, a low frame
+/// rate or very fast movement, not seen on the 12-01 routes), the completed loads get their own
+/// clock, started after the model loader's drain and walk, of [`LOAD_STEPS_MS`] plus 1 ms for each
+/// 32 waiting, at most 2 more, until fewer than 32 wait (the hitch log marks each such frame). The
+/// game's own waits for loads and the loading screens keep the game's limits. A player's own
+/// `iPostProcessMilliseconds` line in `Fallout.ini` or `FalloutPrefs.ini` wins for the completed
+/// loads (the game's budget and clock, the walk's 1 ms inside it, no catch-up). The same work in
+/// the same order, spread over more frames.
 pub const LOAD_STEPS: Fix = Fix {
     name: "loads finished in small steps",
     env: "NV_LOAD_STEPS",
     addresses: &[0x00c3_dbf0, 0x0044_8cc0],
-    summary: "while running across cell borders the game finishes its background loads in smaller steps each frame, so frame times jump less; far objects may get their models a few frames later",
+    summary: "while running across cell borders the game finishes its background loads in smaller steps each frame, so frame times jump less; objects at the grid's edge may take up to about a second to appear",
     install: install_load_steps,
 };
 
@@ -153,7 +167,8 @@ fn install_thread_heap(e: &mut Engine) {
     e.mem.enable_thread_heap();
 }
 
-/// The milliseconds a frame [`LOAD_STEPS`] gives each of the two in play.
+/// The milliseconds a frame [`LOAD_STEPS`] gives the walk and the completed loads in play (the
+/// completed loads' own budget in the catch-up, before the backlog's extra).
 pub const LOAD_STEPS_MS: u32 = 1;
 
 /// Whether an INI text sets `iPostProcessMilliseconds` in `[BackgroundLoad]`.
@@ -630,6 +645,28 @@ fn install_havok_ref_counts(e: &mut Engine) {
     engine::units::havok_sdk::hkreferencedobject::lock_free_turn_on(e);
 }
 
+/// Cell borders in steps (OFF in every preset, [`OFF_IN_EVERY_PRESET`], until its in-game check): at a grid shift in
+/// play, the outer ring's new cells have their references attached and their models queued (`0054bcf0`, with the
+/// buffer entry and the 3D update: `TES::GridArrayLoad`'s second loop) over the next grid updates, two cells at the
+/// start of each, in the exe's order, instead of all in the shift's frame (about 5 ms of it in the cellb runs). The
+/// same calls with the same arguments. There is no grid update while a menu is up or time is frozen, so cells pending
+/// when one opens wait until it closes; a straight border leaves up to `uGridsToLoad` cells and a diagonal one up to
+/// twice that less one (9 on the default 5, 21 on 11). Meanwhile the cells are loaded but not attached (load state 5,
+/// which the exe has only inside a grid load): their actors count as in the loaded area, and a reference added to one
+/// gets its 3D at once. The next shift, a grid load, an area switch, a change of world space, any detach of a grid cell, a save and a load finish
+/// them first, so none is detached before its attach (`engine::units::fallout_shared::tes`, "cell borders in steps").
+pub const GRID_STEPS: Fix = Fix {
+    name: "cell borders in steps",
+    env: "NV_GRID_STEPS",
+    addresses: &[],
+    summary: "off in every preset until checked: at a cell border the new cells' objects are brought into the world over the next few grid updates, two cells each (none while a menu is up), so the border frame does less at once",
+    install: install_grid_steps,
+};
+
+fn install_grid_steps(e: &mut Engine) {
+    engine::units::fallout_shared::tes::grid_steps_turn_on(e);
+}
+
 /// UI Organizer built in (`crates/uio`, parts 1 and 2): its lists (`Data\uio\supported.txt` and
 /// `Data\uio\public\*.txt`) put UI mods' additions into the menus, in memory, and every menu file
 /// is read through UIO's reader and parsed by its own XML parser. It changes how every menu file
@@ -705,7 +742,7 @@ fn install_nothing(_: &mut Engine) {}
 
 /// Rows that are off in every preset until the maintainer turns them on: only their own variable or `Fallout.ini`
 /// line turns them on.
-pub const OFF_IN_EVERY_PRESET: &[&str] = &[DRAW_THREAD.env, HAVOK_REF_COUNTS.env];
+pub const OFF_IN_EVERY_PRESET: &[&str] = &[DRAW_THREAD.env, HAVOK_REF_COUNTS.env, GRID_STEPS.env];
 
 /// The rows that register nothing at an exe address: the menu limit paces the uncapped step;
 /// the extender's rows set flags `crates/nvse` reads.
@@ -734,6 +771,7 @@ const NO_ADDRESS: &[&str] = &[
     DEAD_LIGHTS.name,
     THREAD_HEAP.name,
     DRAW_THREAD.name,
+    GRID_STEPS.name,
 ];
 
 /// Menus' frames a second at most when nothing says otherwise (the maintainer, 2026-11-07).
@@ -787,6 +825,11 @@ pub const PLAY_AMBIENT_OCCLUSION: bool = false;
 /// preset (a new look, not a fix). `crates/host/data/game_ini.tsv`'s `bSunShadows` row is held to it
 /// by a test.
 pub const PLAY_SUN_SHADOWS: bool = false;
+/// How the world's still lit objects are drawn (port-added: `engine_core::draw_items`, kept records drawn as the
+/// stream's items) when neither `NV_DRAW_ITEMS` nor `Fallout.ini`'s `sDrawItems` says ([`Choice::draw_items`]): as
+/// the original draws them, in every preset, until the picture proof and the speed check pass.
+/// `crates/host/data/game_ini.tsv`'s `sDrawItems` row is held to it by a test.
+pub const PLAY_DRAW_ITEMS: engine_core::draw_items::Mode = engine_core::draw_items::Mode::Off;
 /// Whether, with the sun shadows on, the sun light comes from the sun disc by day and the moon disc by
 /// night (port-added: `engine_fallout_env`'s `sun::LightFromSky`) when neither `NV_SUN_LIGHT_FROM_SKY`
 /// nor `Fallout.ini`'s `bSunLightFromSky` says ([`Choice::sun_light_from_sky`]): on, so the shadows,
@@ -916,12 +959,14 @@ pub struct Choice {
     /// Whether the new lighting is on (ambient occlusion,
     /// `d3d9_wgpu::scene_light`, Vulkan only): `NV_AO` when set (`1` on, else off); else, in a
     /// launcher's play run, `Fallout.ini`'s `[nv-rs Display] bAmbientOcclusion`; else
-    /// [`PLAY_AMBIENT_OCCLUSION`], off. Not part of any preset.
+    /// [`PLAY_AMBIENT_OCCLUSION`], off. Not part of any preset. On Vulkan the start: Shift+F11 in the
+    /// game switches it and the sun shadows while playing (`d3d9_wgpu::scene_light::Parts`).
     pub ambient_occlusion: bool,
     /// Whether the sun shadows are on (`d3d9_wgpu::sun_shadow`, Vulkan only): `NV_SUN_SHADOWS` when
     /// set (`1` or `debug` on, else off: `1` puts the shadows in the game's own lighting, `debug`
     /// shows an engineers' overlay instead); else, in a launcher's play run, `Fallout.ini`'s `[nv-rs Display] bSunShadows`;
-    /// else [`PLAY_SUN_SHADOWS`], off. Not part of any preset.
+    /// else [`PLAY_SUN_SHADOWS`], off. Not part of any preset. On Vulkan the start: Shift+F11 in the
+    /// game switches them and the ambient occlusion while playing.
     pub sun_shadows: bool,
     /// Whether the sun light comes from the sky's discs (`engine_fallout_env` `sun::LightFromSky`)
     /// while the sun shadows are on: `NV_SUN_LIGHT_FROM_SKY` when set (`1` on, else off); else, in a
@@ -935,6 +980,10 @@ pub struct Choice {
     /// [`PLAY_SUN_SHADOW_CHARACTERS`], on. Used only with [`Choice::sun_shadows`]. Not part of any
     /// preset.
     pub sun_shadow_characters: bool,
+    /// How the world's still lit objects are drawn (`engine_core::draw_items`): `NV_DRAW_ITEMS` when set (`1`,
+    /// `check`, else off); else, in a launcher's play run, `Fallout.ini`'s `[nv-rs Display] sDrawItems`; else
+    /// [`PLAY_DRAW_ITEMS`], as the original. Not part of any preset.
+    pub draw_items: engine_core::draw_items::Mode,
     /// How strong its shade is, from 0.1 (faint) to 1 (all of it): `NV_AO_STRENGTH` when it is a
     /// number; else, in a launcher's play run, `Fallout.ini`'s `[nv-rs Display]
     /// fAmbientOcclusionStrength`; else [`PLAY_AMBIENT_OCCLUSION_STRENGTH`]. Clamped to that range
@@ -963,9 +1012,11 @@ pub struct Choice {
 }
 
 impl Choice {
-    /// Whether the sun light is turned to come from the sky's discs: only with the sun shadows on
-    /// and [`Choice::sun_light_from_sky`] (on by default). With the sun shadows off the game's light
-    /// is the exe's, whatever the key says.
+    /// Whether a game starts with the sun light from the sky's discs: the sun shadows on from the
+    /// start and [`Choice::sun_light_from_sky`] (on by default). It does not decide the install
+    /// (tests read it): on wgpu the light is installed with the key on whatever the start
+    /// (`crate::light_from_sky_wanted`) and turns only while the sun shadows draw, as the player
+    /// switches them; anywhere else the game's light is the exe's.
     pub fn light_from_sky(&self) -> bool {
         self.sun_shadows && self.sun_light_from_sky
     }
@@ -987,6 +1038,7 @@ impl Choice {
             sun_shadows: PLAY_SUN_SHADOWS,
             sun_light_from_sky: PLAY_SUN_LIGHT_FROM_SKY,
             sun_shadow_characters: PLAY_SUN_SHADOW_CHARACTERS,
+            draw_items: PLAY_DRAW_ITEMS,
             ambient_occlusion_strength: PLAY_AMBIENT_OCCLUSION_STRENGTH,
             not_background: PLAY_NOT_BACKGROUND,
             not_background_by: None,
@@ -1153,6 +1205,7 @@ impl Choice {
             sun_shadow_characters: ini
                 .sun_shadow_characters
                 .unwrap_or(PLAY_SUN_SHADOW_CHARACTERS),
+            draw_items: ini.draw_items.unwrap_or(PLAY_DRAW_ITEMS),
             ambient_occlusion_strength: ini.ambient_occlusion_strength.map_or(
                 PLAY_AMBIENT_OCCLUSION_STRENGTH,
                 d3d9_wgpu::scene_light::clamp_strength,
@@ -1246,6 +1299,9 @@ impl Choice {
         }
         if let Some(value) = env("NV_SUN_SHADOWS_CHARACTERS").filter(|v| !v.trim().is_empty()) {
             choice.sun_shadow_characters = value.trim() == "1";
+        }
+        if let Some(value) = env("NV_DRAW_ITEMS").filter(|v| !v.trim().is_empty()) {
+            choice.draw_items = engine_core::draw_items::parse(Some(&value));
         }
         // A number, clamped; anything else leaves the strength as it is.
         if let Some(value) = env("NV_AO_STRENGTH")
@@ -1409,6 +1465,7 @@ const TEST_VARIABLES: &[&str] = &[
     "NV_MOVE_BUDGET_FROM",
     "NV_SOUND_RECORD",
     "NV_REPEATABLE",
+    "NV_LOADER_JOBS",
     "NV_SHOT",
     "NV_FRAME_LOG",
     "NV_LOCK_STATS",
@@ -1591,10 +1648,12 @@ pub fn install(e: &mut Engine, choice: &Choice) {
     }
 }
 
-/// `NV_LOADER_WALK_MS=n` (a measuring switch, off unless set, in every preset): the model loader's
-/// walk over its queued references, run every frame before the IO manager's budget, gives up after
-/// `n` ms in play instead of the exe's 5 ([`fn_00448cc0_limited`]). Unset, 0 or not a number:
-/// nothing registered.
+/// `NV_LOADER_WALK_MS=n` (a measuring switch, off unless set, in every preset, vanilla included):
+/// the model loader's walk over its queued references, run every frame inside the IO manager's
+/// budget (the exe starts its clock before the walk), gives up after `n` ms in play instead of the
+/// exe's 5 ([`fn_00448cc0_limited`]), whatever the IO manager's count says (there is no give-back
+/// to the exe's 5 ms while the count reads 0). Set, it wins over the loads-in-small-steps row's
+/// 1 ms. Unset, 0 or not a number: nothing registered.
 ///
 /// [`fn_00448cc0_limited`]: engine::units::fallout_shared::modelloader_p3::fn_00448cc0_limited
 pub fn install_loader_walk_limit(e: &mut Engine, value: Option<&str>) -> Option<u32> {
@@ -2468,6 +2527,39 @@ mod tests {
         assert!(asked.show_frame_rate);
     }
 
+    /// The world is drawn as the original draws it in every run and preset unless asked for: `sDrawItems=1` (or
+    /// `check`) in a launcher's play run, or `NV_DRAW_ITEMS` anywhere, which wins; another word can't be used.
+    #[test]
+    fn the_kept_records_are_off_unless_asked_for() {
+        use engine_core::draw_items::Mode;
+        assert_eq!(Choice::vanilla().draw_items, Mode::Off);
+        for preset in ["fixes", "vanilla"] {
+            let file = format!("[nv-rs General]\nsPreset={preset}\n");
+            assert_eq!(with_ini(None, &file, &[]).draw_items, Mode::Off, "{preset}");
+        }
+        assert_eq!(
+            Choice::from_parts(None, no_env).unwrap().draw_items,
+            Mode::Off
+        );
+        let on = "[nv-rs Display]\nsDrawItems=1\n";
+        assert_eq!(with_ini(None, on, &[]).draw_items, Mode::On);
+        let check = "[nv-rs Display]\nsDrawItems=check\n";
+        assert_eq!(with_ini(None, check, &[]).draw_items, Mode::Check);
+        let bad = with_ini(None, "[nv-rs Display]\nsDrawItems=yes\n", &[]);
+        assert_eq!(bad.draw_items, Mode::Off);
+        assert!(bad.ini_note.unwrap().ends_with("sDrawItems=yes"));
+        assert_eq!(
+            with_ini(None, on, &[("NV_SHOT", "x")]).draw_items,
+            Mode::Off
+        );
+        assert_eq!(
+            with_ini(None, on, &[("NV_DRAW_ITEMS", "0")]).draw_items,
+            Mode::Off
+        );
+        let asked = Choice::from_parts(None, env_of(&[("NV_DRAW_ITEMS", "check")])).unwrap();
+        assert_eq!(asked.draw_items, Mode::Check);
+    }
+
     /// The new lighting is off in every run and preset unless asked for: `bAmbientOcclusion=1` in
     /// a launcher's play run, or `NV_AO=1` anywhere, which wins.
     #[test]
@@ -2795,7 +2887,8 @@ bSunShadowsCharacters=0
 
     /// What Linux's and macOS's play.sh exports makes the same play run as Play.exe's plain one
     /// (only `NV_SETTINGS`: Vulkan, play's threads and render thread; review of #687: without
-    /// NV_SETTINGS nothing drew), the whole choice alike, in both profiles. The variables are read
+    /// NV_SETTINGS nothing drew), the whole choice alike, in each profile (`--mod-manager`'s too,
+    /// which adds `NV_RS_MANAGER_APPDATA`, #1122). The variables are read
     /// from play.sh itself with the values it gives them, and must be exactly the ones listed here,
     /// so an export added later is looked at in this test: none may be a test's or a fix's
     /// variable (#763: play.sh exported `NV_PROFILE`, the profiler's switch, and every start ran as
@@ -2803,7 +2896,9 @@ bSunShadowsCharacters=0
     /// goes under the name the program reads (`engine-platform` machine_table::PROFILE_VARIABLE).
     #[test]
     fn play_sh_variables_make_a_play_run_on_vulkan() {
-        use engine_platform::machine_table::{profile_from, PROFILE_VARIABLE};
+        use engine_platform::machine_table::{
+            profile_from, MANAGER_APPDATA_VARIABLE, PROFILE_VARIABLE,
+        };
         let exported = play_sh_exports(PLAY_SH).unwrap();
         let mut names: Vec<&str> = exported.iter().map(|&(n, _)| n).collect();
         names.sort_unstable();
@@ -2814,6 +2909,7 @@ bSunShadowsCharacters=0
                 "NV_PREFS_OUT",
                 "NV_REPORT_DIR",
                 "NV_REPORT_LOG",
+                MANAGER_APPDATA_VARIABLE,
                 PROFILE_VARIABLE,
                 "NV_SAVE_OUT",
                 "NV_SETTINGS",
@@ -2832,7 +2928,7 @@ bSunShadowsCharacters=0
         assert_eq!(plain.renderer, Some(Renderer::Vulkan));
         assert_eq!(plain.threads, PLAY_THREADS);
         assert_eq!(plain.render_thread, PLAY_RENDER_THREAD);
-        for profile in ["game", "mods"] {
+        for profile in ["game", "mods", "manager"] {
             let env = |name: &str| {
                 exported
                     .iter()

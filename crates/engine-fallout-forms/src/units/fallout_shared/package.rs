@@ -698,7 +698,7 @@ pub fn tes_package_tes_package(e: &mut Engine, this: Ptr<TESPackage>) -> Ptr<TES
         );
     }
     e.call(SET_FORM_TYPE, &args![this, 0x49u32]);
-    fn_006709d0(e, this);
+    e.call(0x0067_09d0, &args![this]);
     e.set(this, TESPackage::uiRefCount, 0);
     this
 }
@@ -719,7 +719,7 @@ pub fn fn_006709d0(e: &mut Engine, this: Ptr<TESPackage>) {
     e.call(FN_00673180, &args![this, 0u32]);
     e.set(this, TESPackage::ePROCEDURE_TYPE, -1);
     e.set(this, TESPackage::cPackType, TYPE_NONE as i8);
-    tes_package_set_is_created(e, this, 0);
+    e.call(0x0067_4d70, &args![this, 0u32]);
 }
 
 // Translated from 00670b90 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -759,7 +759,7 @@ pub fn tes_package_create_package(e: &mut Engine, package_type: i32) -> Ptr<TESP
     };
     let package: Ptr<TESPackage> = package.cast();
     if !package.is_null() {
-        tes_package_set_pack_type(e, package, package_type);
+        e.call(0x0067_0fc0, &args![package, package_type as u32]);
     }
     package
 }
@@ -826,13 +826,17 @@ pub fn tes_package_set_pack_type(e: &mut Engine, this: Ptr<TESPackage>, new_type
     // First table: clear what the new type does not keep.
     match new_type {
         0 | 1 | 2 | 8 | 9 | 10 | 11 | 14 | 16 => {
-            tes_package_set_package_second_location(e, this, Ptr::NULL)
+            e.call(0x0067_1e10, &args![this, Object::NULL]);
         }
-        4..=6 | 13 => tes_package_set_package_target(e, this, Ptr::NULL),
-        7 => tes_package_set_package_location(e, this, Ptr::NULL),
+        4..=6 | 13 => {
+            e.call(0x0067_2fc0, &args![this, Object::NULL]);
+        }
+        7 => {
+            e.call(0x0067_1d30, &args![this, Object::NULL]);
+        }
         12 => {
-            tes_package_set_package_target(e, this, Ptr::NULL);
-            tes_package_set_package_second_location(e, this, Ptr::NULL);
+            e.call(0x0067_2fc0, &args![this, Object::NULL]);
+            e.call(0x0067_1e10, &args![this, Object::NULL]);
         }
         _ => {}
     }
@@ -874,7 +878,7 @@ pub fn tes_package_set_pack_type(e: &mut Engine, this: Ptr<TESPackage>, new_type
             build_data(e, this, DIALOGUE_DATA_SIZE, DIALOGUE_DATA_CONSTRUCTOR);
         }
         0x10 => {
-            fn_00671a20(e, this, 1);
+            e.call(0x0067_1a20, &args![this, 1u32]);
             ensure_target(e, this);
             build_data(e, this, USE_WEAPON_DATA_SIZE, USE_WEAPON_DATA_CONSTRUCTOR);
         }
@@ -883,18 +887,18 @@ pub fn tes_package_set_pack_type(e: &mut Engine, this: Ptr<TESPackage>, new_type
 
     e.set(this, TESPackage::iPackageSpecificFlags, 0);
     if new_type == 0xc {
-        fn_00671ad0(e, this, 1);
-        fn_00671b30(e, this, 1);
-        fn_00671b90(e, this, 1);
-        fn_00671bf0(e, this, 1);
-        fn_00671c50(e, this, 1);
-        fn_00671cb0(e, this, 1);
-        fn_00671a70(e, this, 0);
+        e.call(0x0067_1ad0, &args![this, 1u32]);
+        e.call(0x0067_1b30, &args![this, 1u32]);
+        e.call(0x0067_1b90, &args![this, 1u32]);
+        e.call(0x0067_1bf0, &args![this, 1u32]);
+        e.call(0x0067_1c50, &args![this, 1u32]);
+        e.call(0x0067_1cb0, &args![this, 1u32]);
+        e.call(0x0067_1a70, &args![this, 0u32]);
     }
     e.set(this, TESPackage::cPackType, new_type as i8);
-    if new_type == 9 && fn_00672dd0(e, this).is_null() {
+    if new_type == 9 && Object::new(e.call(0x0067_2dd0, &args![this]).u32()).is_null() {
         let location = new_location(e);
-        tes_package_set_package_second_location(e, this, location);
+        e.call(0x0067_1e10, &args![this, location]);
         if !location.is_null() {
             e.call(LOCATION_DELETE, &args![location, 1u32]);
         }
@@ -1017,7 +1021,7 @@ pub fn tes_package_set_package_second_location(
         }
     }
     if pack_type(e, this) == TYPE_USE_WEAPON {
-        let data = tes_package_get_or_create_use_weapon_package_data(e, this);
+        let data = Object::new(e.call(0x0067_2d10, &args![this]).u32());
         replace_location(e, data.addr() + USE_WEAPON_TARGET_LOCATION, location);
     }
 }
@@ -1084,7 +1088,7 @@ pub fn tes_package_get_acquire_radius(
 ) -> bool {
     e.mem.set_f32(radius.addr(), 0.0);
     if pack_type(e, this) == 0xc {
-        let value = fn_00676280(e, this, Ptr::new(argument)) as u32;
+        let value = e.call(0x0067_6280, &args![this, argument]).u32();
         e.mem.set_f32(radius.addr(), value as f64 as f32);
         return true;
     }
@@ -1162,10 +1166,12 @@ pub fn fn_00672b70(e: &mut Engine, this: Ptr<TESPackage>, value: u8) {
 }
 
 // Translated from 00672c40 (decompiled, FalloutNV.exe 1.4.0.525)
-/// Sets `fFov` (+4) of the dialogue data (built when missing).
+/// Sets `fFov` (+4) of the dialogue data (built when missing). The exe moves
+/// the float through `FLD`/`FSTP`, which quiets a signalling NaN.
 pub fn fn_00672c40(e: &mut Engine, this: Ptr<TESPackage>, value: f32) {
     if let Some(data) = dialogue_data_or_create(e, this) {
-        e.mem.set_f32(data + DIALOGUE_FOV, value);
+        let bits = engine_core::x87::x87_quiet_bits(value.to_bits());
+        e.mem.set_u32(data + DIALOGUE_FOV, bits);
     }
 }
 
@@ -1220,13 +1226,13 @@ pub fn tes_package_get_package_search_location(e: &mut Engine, this: Ptr<TESPack
     match pack_type(e, this) {
         0 | 0xc | 0x11 | 0x1c => location_of(e, this),
         2 | 3 | 8 | 0x10 => {
-            let second = fn_00672dd0(e, this);
+            let second = Object::new(e.call(0x0067_2dd0, &args![this]).u32());
             if !second.is_null()
                 && e.call(LOCATION_GET_TYPE, &args![second]).u32() == LOCATION_TYPE_SEVEN
             {
                 location_of(e, this)
             } else {
-                fn_00672dd0(e, this)
+                Object::new(e.call(0x0067_2dd0, &args![this]).u32())
             }
         }
         _ => Ptr::NULL,
@@ -1270,8 +1276,8 @@ pub fn tes_package_init_item(e: &mut Engine, this: Ptr<TESPackage>) {
         let location = location_of(e, this);
         e.call(LOCATION_INIT_ITEM, &args![location, this]);
     }
-    if !fn_00672dd0(e, this).is_null() {
-        let second = fn_00672dd0(e, this);
+    if !Object::new(e.call(0x0067_2dd0, &args![this]).u32()).is_null() {
+        let second = Object::new(e.call(0x0067_2dd0, &args![this]).u32());
         e.call(LOCATION_INIT_ITEM, &args![second, this]);
     }
     if !fn_00671d10(e, this).is_null() {
@@ -1356,7 +1362,7 @@ pub fn tes_package_init_item(e: &mut Engine, this: Ptr<TESPackage>) {
     // Per-type fix-ups of the location and target.
     match pack_type(e, this) {
         9 => {
-            if fn_00674d20(e, this) {
+            if e.call(0x0067_4d20, &args![this]).bool() {
                 let location = location_of(e, this);
                 e.call(LOCATION_SET_TYPE, &args![location, LOCATION_TYPE_SIX]);
             }
@@ -1377,16 +1383,16 @@ pub fn tes_package_init_item(e: &mut Engine, this: Ptr<TESPackage>) {
             if location_of(e, this).is_null() {
                 let made = new_location(e);
                 e.call(LOCATION_SET_TYPE, &args![made, LOCATION_TYPE_SIX]);
-                tes_package_set_package_location(e, this, made);
+                e.call(0x0067_1d30, &args![this, made]);
                 if !made.is_null() {
                     e.call(LOCATION_DELETE, &args![made, 1u32]);
                 }
             }
         }
-        0xe if fn_00674d20(e, this) => {
+        0xe if e.call(0x0067_4d20, &args![this]).bool() => {
             if fn_00671d10(e, this).is_null() {
                 let made = new_target(e);
-                tes_package_set_package_target(e, this, made);
+                e.call(0x0067_2fc0, &args![this, made]);
             }
             let target = fn_00671d10(e, this);
             e.call(TARGET_SET_TYPE, &args![target, 3u32]);
@@ -1598,7 +1604,7 @@ pub fn tes_package_get_second_location_world(
     this: Ptr<TESPackage>,
     actor: Object,
 ) -> Object {
-    let location = fn_00672dd0(e, this);
+    let location = Object::new(e.call(0x0067_2dd0, &args![this]).u32());
     if location.is_null() || location_type(e, location) == 2 {
         if !actor.is_null() {
             return e.call(START_LOCATION_WORLD, &args![actor]).ptr();
@@ -1658,7 +1664,7 @@ pub fn tes_package_get_second_location_cell(
     this: Ptr<TESPackage>,
     actor: Object,
 ) -> Object {
-    let location = fn_00672dd0(e, this);
+    let location = Object::new(e.call(0x0067_2dd0, &args![this]).u32());
     if location.is_null() || location_type(e, location) == 2 {
         if !actor.is_null() {
             return e.call(START_LOCATION_INTERIOR_CELL, &args![actor]).ptr();
@@ -1777,7 +1783,7 @@ pub fn tes_package_get_second_location_coord(
     out: Object,
     actor: Object,
 ) -> Object {
-    let location = fn_00672dd0(e, this);
+    let location = Object::new(e.call(0x0067_2dd0, &args![this]).u32());
     let mut point = default_point(e);
     if location.is_null() || location_type(e, location) == 2 {
         if !actor.is_null() {
@@ -1832,7 +1838,7 @@ pub fn tes_package_get_second_location_coord(
 /// The radius of the second location (`0067f1c0`: its `+0x04` word unless
 /// the location type is 0xff or 1), or 0 without one.
 pub fn fn_00675670(e: &mut Engine, this: Ptr<TESPackage>) -> u32 {
-    let location = fn_00672dd0(e, this);
+    let location = Object::new(e.call(0x0067_2dd0, &args![this]).u32());
     if location.is_null() {
         return 0;
     }
@@ -1846,7 +1852,7 @@ pub fn fn_00675670(e: &mut Engine, this: Ptr<TESPackage>) -> u32 {
 /// process chose (else the actor); 6 the linked reference. Null where the
 /// actor is needed and null.
 pub fn fn_006756a0(e: &mut Engine, this: Ptr<TESPackage>, actor: Object) -> Object {
-    let location = fn_00672dd0(e, this);
+    let location = Object::new(e.call(0x0067_2dd0, &args![this]).u32());
     let mut result = Ptr::NULL;
     if location.is_null() || location_type(e, location) == 2 {
         if !actor.is_null() {
@@ -1887,12 +1893,12 @@ pub fn tes_package_get_search_location_cell(
     this: Ptr<TESPackage>,
     actor: Object,
 ) -> Object {
-    let search = tes_package_get_package_search_location(e, this);
+    let search = Object::new(e.call(0x0067_2f20, &args![this]).u32());
     let own = location_of(e, this);
     if search == own {
-        tes_package_get_location_cell(e, this, actor)
+        e.call(0x0067_5c20, &args![this, actor]).ptr()
     } else {
-        tes_package_get_second_location_cell(e, this, actor)
+        e.call(0x0067_51a0, &args![this, actor]).ptr()
     }
 }
 
@@ -1906,13 +1912,13 @@ pub fn tes_package_get_search_location_coord(
     out: Object,
     actor: Object,
 ) -> Object {
-    let search = tes_package_get_package_search_location(e, this);
+    let search = Object::new(e.call(0x0067_2f20, &args![this]).u32());
     let own = location_of(e, this);
     let point = e.with_stack(12, |e, buffer| {
         let made = if search == own {
-            tes_package_get_location_coord(e, this, buffer, actor)
+            e.call(0x0067_5de0, &args![this, buffer, actor]).ptr::<()>()
         } else {
-            tes_package_get_second_location_coord(e, this, buffer, actor)
+            e.call(0x0067_5360, &args![this, buffer, actor]).ptr::<()>()
         };
         point_at(e, made.addr())
     });
@@ -1928,12 +1934,12 @@ pub fn tes_package_get_search_location_radius(
     this: Ptr<TESPackage>,
     actor: Object,
 ) -> i32 {
-    let search = tes_package_get_package_search_location(e, this);
+    let search = Object::new(e.call(0x0067_2f20, &args![this]).u32());
     let own = location_of(e, this);
     if search == own {
-        fn_00676280(e, this, actor)
+        e.call(0x0067_6280, &args![this, actor]).i32()
     } else {
-        fn_00675670(e, this) as i32
+        e.call(0x0067_5670, &args![this]).i32()
     }
 }
 
@@ -2546,15 +2552,15 @@ fn second_location_test(
     if e.vcall(subject.addr(), SLOT_IS_ACTOR, &args![]).bool() {
         subject_actor = subject;
     }
-    let location = fn_00672dd0(e, this);
+    let location = Object::new(e.call(0x0067_2dd0, &args![this]).u32());
     if location.is_null() {
         return true;
     }
     if location_type(e, location) == 3 && !e.vcall(actor.addr(), SLOT_ACTOR_290, &args![]).bool() {
         return true;
     }
-    let location_world = tes_package_get_second_location_world(e, this, actor);
-    let location_cell_found = tes_package_get_second_location_cell(e, this, actor);
+    let location_world = e.call(0x0067_4fd0, &args![this, actor]).ptr();
+    let location_cell_found = e.call(0x0067_51a0, &args![this, actor]).ptr();
     let subject_cell = match same_place(e, location, subject, location_world, location_cell_found) {
         Place::Immediate => return true,
         Place::Same(cell) => cell,
@@ -2573,7 +2579,7 @@ fn second_location_test(
         return flag != 0;
     }
 
-    let mut radius = fn_00675670(e, this) as i32;
+    let mut radius = e.call(0x0067_5670, &args![this]).i32();
     if radius > 0 {
         furniture_check = 0;
     }
@@ -2586,8 +2592,8 @@ fn second_location_test(
         }
     }
     let mut exact = false;
-    tes_package_get_second_location_coord(e, this, Ptr::new(point), actor);
-    let reference = fn_006756a0(e, this, actor);
+    e.call(0x0067_5360, &args![this, point, actor]);
+    let reference = e.call(0x0067_56a0, &args![this, actor]).ptr();
     if radius == 0 {
         if !reference.is_null() {
             if is_furniture(e, reference) && process_has_point(e, subject) {
@@ -2613,10 +2619,14 @@ fn second_location_test(
     if pack_type(e, this) == 5 && !subject_cell.is_null() {
         let subject_at = e.vcall(subject.addr(), SLOT_POSITION, &args![]).u32();
         let second_height = e.with_stack(12, |e, buffer| {
-            let made = tes_package_get_second_location_coord(e, this, buffer, actor);
+            let made = e.call(0x0067_5360, &args![this, buffer, actor]).ptr::<()>();
             e.mem.f32(made.addr() + 8)
         });
-        let difference = (e.mem.f32(subject_at + 8) as f64 - second_height as f64) as f32;
+        // The exe's x87 subtract under the running thread's control word, stored as a float.
+        let difference = f32::from_bits(engine_core::x87::x87_store32(engine_core::x87::x87_sub(
+            engine_core::x87::x87_load32(e.mem.u32(subject_at + 8)),
+            engine_core::x87::x87_load32(second_height.to_bits()),
+        )));
         let length = e.call(ABSOLUTE_VALUE, &args![difference]).f32();
         let limit: f64 = e.global(DISTANCE_LIMIT);
         if length as f64 > limit {
@@ -2628,8 +2638,12 @@ fn second_location_test(
         && is_furniture(e, reference)
         && process_has_point(e, subject)
     {
-        // The difference is computed and not used.
-        flat_distance_from(e, point, subject);
+        // The difference to the subject's position is worked out and not used (no flat length:
+        // the exe stops at the difference).
+        let subject_at = e.vcall(subject.addr(), SLOT_POSITION, &args![]).u32();
+        e.with_stack(12, |e, difference| {
+            e.call(POINT_DIFFERENCE, &args![point, difference, subject_at]);
+        });
         if subject_actor.is_null() {
             return false;
         }
@@ -2713,8 +2727,8 @@ fn own_location_test(
     {
         return true;
     }
-    let location_world = tes_package_get_location_world(e, this, subject);
-    let location_cell_found = tes_package_get_location_cell(e, this, subject);
+    let location_world = e.call(0x0067_5a50, &args![this, subject]).ptr();
+    let location_cell_found = e.call(0x0067_5c20, &args![this, subject]).ptr();
     match same_place(e, location, subject, location_world, location_cell_found) {
         Place::Immediate => return true,
         Place::Same(_) => {}
@@ -2735,7 +2749,7 @@ fn own_location_test(
         }
     }
 
-    let mut radius = fn_00676280(e, this, subject);
+    let mut radius = e.call(0x0067_6280, &args![this, subject]).i32();
     if skip_radius != 0 {
         radius = 0;
     } else {
@@ -2749,11 +2763,11 @@ fn own_location_test(
         furniture_check = 0;
     }
     let mut exact = false;
-    tes_package_get_location_coord(e, this, Ptr::new(point), subject_actor);
+    e.call(0x0067_5de0, &args![this, point, subject_actor]);
     let reference = if location.is_null() {
         Ptr::NULL
     } else {
-        tes_package_get_location_reference(e, this, subject)
+        e.call(0x0067_6140, &args![this, subject]).ptr()
     };
     if radius == 0 && !location.is_null() {
         if !reference.is_null() {
@@ -2778,7 +2792,7 @@ fn own_location_test(
             radius = 10;
         }
     }
-    if (fn_00676280(e, this, subject) as u32) < 0x15
+    if (e.call(0x0067_6280, &args![this, subject]).i32() as u32) < 0x15
         && !reference.is_null()
         && is_one_of_two_marker_forms(e, reference)
     {
@@ -2891,7 +2905,7 @@ fn actor_at_ref_target(
         return false;
     }
     let mut radius = {
-        let radius = tes_package_get_package_radius_actor_to_ref_target(e, this, actor, 0);
+        let radius = e.call(0x0067_87e0, &args![this, actor, 0u32]).f32();
         float_to_int(e, radius)
     };
     let mut result = false;
@@ -3010,8 +3024,8 @@ pub fn tes_package_is_target_at_location(
     let target = actor_target_reference(e, actor);
     let target_world = world_of_reference(e, target);
     let target_cell = flagged_parent_cell(e, target);
-    let location_world = tes_package_get_location_world(e, this, actor);
-    let location_cell_found = tes_package_get_location_cell(e, this, actor);
+    let location_world = e.call(0x0067_5a50, &args![this, actor]).ptr();
+    let location_cell_found = e.call(0x0067_5c20, &args![this, actor]).ptr();
     let location_cell_found = if !location_cell_found.is_null()
         && !e.call(CELL_FLAG_1, &args![location_cell_found]).bool()
     {
@@ -3039,9 +3053,9 @@ pub fn tes_package_is_target_at_location(
             return flag != 0;
         }
     }
-    let mut radius = fn_00676280(e, this, actor);
+    let mut radius = e.call(0x0067_6280, &args![this, actor]).i32();
     if radius == 0 && !location.is_null() {
-        let reference = tes_package_get_location_reference(e, this, actor);
+        let reference = e.call(0x0067_6140, &args![this, actor]).ptr();
         if !reference.is_null() {
             radius = model_bound_size(e, reference);
         }
@@ -3053,7 +3067,7 @@ pub fn tes_package_is_target_at_location(
     let target_at = e.vcall(target.addr(), SLOT_POSITION, &args![]).u32();
     let length = e.with_stack(12, |e, buffer| {
         e.with_stack(12, |e, difference| {
-            let coord = tes_package_get_location_coord(e, this, buffer, actor);
+            let coord = e.call(0x0067_5de0, &args![this, buffer, actor]).ptr::<()>();
             e.call(POINT_DIFFERENCE, &args![coord, difference, target_at]);
             e.call(FLAT_LENGTH, &args![difference]).f32()
         })
@@ -3080,8 +3094,8 @@ pub fn tes_package_is_target_at_second_location(
     }
     let target_world = world_of_reference(e, target);
     let target_cell = flagged_parent_cell(e, target);
-    let location_world = tes_package_get_location_world(e, this, actor);
-    let location_cell_found = tes_package_get_location_cell(e, this, actor);
+    let location_world = e.call(0x0067_5a50, &args![this, actor]).ptr();
+    let location_cell_found = e.call(0x0067_5c20, &args![this, actor]).ptr();
     let location_cell_found = if !location_cell_found.is_null()
         && !e.call(CELL_FLAG_1, &args![location_cell_found]).bool()
     {
@@ -3097,7 +3111,7 @@ pub fn tes_package_is_target_at_second_location(
     ) {
         return false;
     }
-    let location = fn_00672dd0(e, this);
+    let location = Object::new(e.call(0x0067_2dd0, &args![this]).u32());
     if !location.is_null() {
         let (decided, flag) = e.with_stack(4, |e, flag| {
             let decided = e
@@ -3111,12 +3125,12 @@ pub fn tes_package_is_target_at_second_location(
     }
     let mut radius = radius;
     if radius < 0.0 {
-        let mut worked_out = fn_00675670(e, this) as i32;
+        let mut worked_out = e.call(0x0067_5670, &args![this]).i32();
         if worked_out == 0 {
-            fn_00675670(e, this);
+            e.call(0x0067_5670, &args![this]);
         }
         if worked_out == 0 && !location.is_null() {
-            let reference = fn_006756a0(e, this, actor);
+            let reference = e.call(0x0067_56a0, &args![this, actor]).ptr();
             if !reference.is_null() {
                 worked_out = model_bound_size(e, reference);
             }
@@ -3129,7 +3143,7 @@ pub fn tes_package_is_target_at_second_location(
     let target_at = e.vcall(target.addr(), SLOT_POSITION, &args![]).u32();
     let length = e.with_stack(12, |e, buffer| {
         e.with_stack(12, |e, difference| {
-            let coord = tes_package_get_second_location_coord(e, this, buffer, actor);
+            let coord = e.call(0x0067_5360, &args![this, buffer, actor]).ptr::<()>();
             e.call(POINT_DIFFERENCE, &args![coord, difference, target_at]);
             e.call(FLAT_LENGTH, &args![difference]).f32()
         })
@@ -3266,7 +3280,7 @@ pub fn tes_package_calculate_procedure_type(
             e.call(CRT_SPRINTF, &args![buffer, MESSAGE_INVALID_PACKAGE, text]);
         });
         e.set(this, TESPackage::ePROCEDURE_TYPE, 0);
-        tes_package_set_pack_type(e, this, 6);
+        e.call(0x0067_0fc0, &args![this, 6u32]);
     }
 }
 
@@ -3343,7 +3357,7 @@ fn procedure_type_1(e: &mut Engine, this: Ptr<TESPackage>) -> i32 {
     if target_of(e, this).is_null() {
         return -1;
     }
-    let location = fn_00672dd0(e, this);
+    let location = Object::new(e.call(0x0067_2dd0, &args![this]).u32());
     if !location.is_null()
         && (location_type(e, location) == 6
             || !location_reference(e, location).is_null()
@@ -3565,7 +3579,7 @@ pub fn fn_006780e0(e: &mut Engine, this: Ptr<TESPackage>, actor: Object, flag: u
     }
     if !result.is_null()
         && e.vcall(result.addr(), SLOT_IS_ACTOR, &args![]).bool()
-        && !tes_package_get_is_created(e, this)
+        && !e.call(0x0067_4d40, &args![this]).bool()
     {
         let held = result;
         let player: u32 = e.global(PLAYER);
@@ -3688,7 +3702,7 @@ pub fn tes_package_get_package_radius_actor_to_location(
     second: u8,
 ) -> f32 {
     let location = if second != 0 {
-        fn_00672dd0(e, this)
+        Object::new(e.call(0x0067_2dd0, &args![this]).u32())
     } else {
         location_of(e, this)
     };
@@ -3749,7 +3763,7 @@ pub fn tes_package_get_package_radius_actor_to_ref_target(
 ) -> f32 {
     let mut radius: i32 = 0;
     if second != 0 {
-        fn_00672dd0(e, this);
+        e.call(0x0067_2dd0, &args![this]);
     } else {
         location_of(e, this);
     }
@@ -3821,22 +3835,26 @@ fn actor_reach_adjustment(
     let at = e
         .vcall(actor_as_actor.addr(), SLOT_POSITION, &args![])
         .u32();
-    let eye_height = ((e.mem.f32(at + 8) as f64 + eye) - reach as f64) as f32;
+    // The exe's x87 add and subtract (`FADD double`, `FSUB float`), stored as a float.
+    let eye_height = f32::from_bits(engine_core::x87::x87_store32(engine_core::x87::x87_sub(
+        engine_core::x87::x87_add(engine_core::x87::x87_load32(e.mem.u32(at + 8)), eye),
+        engine_core::x87::x87_load32(reach.to_bits()),
+    )));
     let target_at = e.vcall(target.addr(), SLOT_POSITION, &args![]).u32();
     let target_height = e.mem.f32(target_at + 8);
     if target_height < eye_height {
-        let difference = eye_height as f64 - target_height as f64;
+        let difference = engine_core::x87::x87_sub(f64::from(eye_height), f64::from(target_height));
         let half = e.global::<f64>(TWO);
         let extent = e.with_stack(12, |e, buffer| {
             let at = e.vcall(actor.addr(), SLOT_BOUNDS_1DC, &args![buffer]).u32();
             e.mem.f32(at + 8)
         });
-        if extent as f64 / half > difference {
+        if engine_core::x87::x87_div(f64::from(extent), half) > difference {
             let extent = e.with_stack(12, |e, buffer| {
                 let at = e.vcall(actor.addr(), SLOT_BOUNDS_1DC, &args![buffer]).u32();
                 e.mem.f32(at + 8)
             });
-            let value = extent as f64 / half;
+            let value = engine_core::x87::x87_div(f64::from(extent), half);
             added = added.wrapping_add(e.call(FTOL, &args![value]).i32());
         }
     }
@@ -4910,7 +4928,10 @@ mod tests {
                 PACKAGE_EVENT_ACTION_CONSTRUCTOR,
                 PACKAGE_EVENT_ACTION_CONSTRUCTOR,
                 SET_FORM_TYPE,
+                // The reset and its `SetIsCreated`, called by address.
+                0x0067_09d0,
                 FN_00673180,
+                0x0067_4d70,
                 GET_FORM_ID,
                 IS_DYNAMIC_FORM_ID,
             ]
@@ -5550,6 +5571,16 @@ mod tests {
         let q = package(&mut e, 4);
         e.call(0x00672c40, &args![q, 1.75f32]);
         assert!(e.get(q, TESPackage::pPackData).is_null());
+    }
+
+    /// The exe moves the float through `FLD`/`FSTP`: a signalling NaN is stored quiet.
+    #[test]
+    fn dialogue_fov_setter_quiets_a_signalling_nan() {
+        let mut e = engine();
+        let p = package(&mut e, 0x1c);
+        e.call(0x00672c40, &args![p, f32::from_bits(0x7f80_0001)]);
+        let data = e.get(p, TESPackage::pPackData).addr();
+        assert_eq!(e.mem.u32(data + 4), 0x7fc0_0001);
     }
 
     #[test]
@@ -8365,6 +8396,34 @@ mod second_batch_tests {
         e.mem.set_u8(actor + 0x1f0, 1);
         e.mem.set_u8(target_reference + 0x1f0, 1);
         assert_eq!(call(&mut e, plain, actor), 77.0);
+    }
+
+    #[test]
+    fn reach_adjustment_eye_line_rounds_to_the_threads_precision() {
+        // The eye line is the actor's z 1.0 plus the eye level 2^-24 (`FADD double`) minus the
+        // reach -2^-25 (`FSUB float`), stored as a float. Rounded to 24 bits at each step (the
+        // main thread's word) it is 1.0, not above the target's z 1.0: the bound 10 alone. At 53
+        // bits the sum is 1 + 0.75 of a float step, stored as 1 + 2^-23: above the target by less
+        // than half the actor's extent 2.0, so half of it (1) is added.
+        let saved = crate::x87::control_word();
+        let mut answers = Vec::new();
+        for word in [0x007fu16, 0x027f] {
+            let mut e = world();
+            let (actor, target_reference) = heading(&mut e);
+            let base = e.mem.u32(target_reference + 0x20);
+            let p = package_with(&mut e, 0, None, None);
+            e.mem.set_u8(base + 4, 0x16);
+            e.mem.set_f32(target_reference + 0x21c, 10.0);
+            e.mem.set_f32(actor + 0x214, -(2.0f32).powi(-25));
+            e.mem.set_f32(actor + 0x250, (2.0f32).powi(-24));
+            set_point(&mut e, actor + 0x180, [0.0, 0.0, 1.0]);
+            set_point(&mut e, target_reference + 0x180, [10.0, 0.0, 1.0]);
+            e.mem.set_f32(actor + 0x1a0, 2.0);
+            crate::x87::set_control_word(word);
+            answers.push(e.call(0x006787e0, &args![p, actor, 0u32]).f32());
+            crate::x87::set_control_word(saved);
+        }
+        assert_eq!(answers, vec![10.0, 11.0]);
     }
 
     #[test]

@@ -8,7 +8,7 @@
 use super::layout::Point2;
 use super::{float, get, FAMILY};
 use crate::culling::layout::NiPoint3;
-use crate::native::{float_precision, Real};
+use crate::native::{float_precision, Double, Real, Single};
 use engine_core::ptr::{Field, Ptr};
 use engine_core::typed::leaf;
 use engine_core::{args, typed_call, Engine};
@@ -106,9 +106,9 @@ fn squares_xyz<R: Real>(e: &Engine, p: Ptr<NiPoint3>) -> R {
 #[inline(always)]
 pub(crate) fn squared_xy<S>(e: &Engine, p: Ptr<S>, x: Field<S, f32>, y: Field<S, f32>) -> f32 {
     if float_precision() {
-        squares_xy::<f32, S>(e, p, x, y)
+        float(squares_xy::<Single, S>(e, p, x, y))
     } else {
-        float(squares_xy::<f64, S>(e, p, x, y))
+        float(squares_xy::<Double, S>(e, p, x, y))
     }
 }
 
@@ -116,9 +116,9 @@ pub(crate) fn squared_xy<S>(e: &Engine, p: Ptr<S>, x: Field<S, f32>, y: Field<S,
 #[inline(always)]
 pub(crate) fn squared_xyz(e: &Engine, p: Ptr<NiPoint3>) -> f32 {
     if float_precision() {
-        squares_xyz::<f32>(e, p)
+        float(squares_xyz::<Single>(e, p))
     } else {
-        float(squares_xyz::<f64>(e, p))
+        float(squares_xyz::<Double>(e, p))
     }
 }
 
@@ -198,5 +198,19 @@ pub fn on_circle(
     let y = radius * e.get(this, Point2::y);
     let x = radius * e.get(this, Point2::x);
     new_point(e, out, x, y, 0.0);
+    out
+}
+
+// Typed from 006ab360
+/// The address `this + 0xb4`, nothing read (a shared accessor: the multibound queue's first
+/// item list, a form's `+0xb4` block, the sky's water fog colour).
+pub fn member_b4(_e: &mut Engine, this: Ptr) -> Ptr {
+    this.byte_add(0xb4)
+}
+
+// Typed from 006ab380
+/// Copies the point at `+0x3c` of `this` to `out`, word by word; answers `out`.
+pub fn copy_member_point(e: &mut Engine, this: Ptr, out: Ptr<NiPoint3>) -> Ptr<NiPoint3> {
+    super::copy_point(e, this.byte_add(0x3c).cast(), out);
     out
 }

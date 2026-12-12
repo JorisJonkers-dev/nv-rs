@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Print a Conventional Commit title for one upstream commit.
+"""Print a Conventional Commit title for one upstream commit: `upstream(scope): subject`.
+
+Every replayed commit has the type `upstream`, so release-please lists upstream's changes in a section of
+their own ("Upstream Changes", release-please-config.json) apart from the fork's own features and fixes.
 
 Usage: rewrite_title.py <upstream-sha>     (run inside the fork's clone, upstream remote fetched)
 
@@ -21,6 +24,7 @@ import urllib.request
 
 TYPES = "feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert"
 VALID = re.compile(rf"^({TYPES})(\([a-z0-9._/-]+\))?!?: \S.*$")
+REPLAY_TYPE = "upstream"
 MAX_TITLE = 100
 MODEL = os.environ.get("FORK_TITLE_MODEL", "claude-haiku-5-5")
 PROMPT = (
@@ -137,6 +141,17 @@ def ask(subject: str, body: str, stat: str) -> str | None:
     return out.strip().splitlines()[0].strip() if out.strip() else None
 
 
+def as_upstream(title: str) -> str:
+    """The title with its type replaced by `upstream` (scope and subject kept, a `!` dropped)."""
+    match = VALID.match(title)
+    if not match:
+        raise ValueError(f"not a conventional title: {title!r}")
+    rest = title[match.end(1):]
+    scope = match.group(2) or ""
+    subject = rest[len(scope):].lstrip("!")
+    return f"{REPLAY_TYPE}{scope}{subject}"[:MAX_TITLE].rstrip()
+
+
 def main() -> None:
     sha = sys.argv[1]
     subject = git("log", "-1", "--format=%s", sha).strip()
@@ -147,7 +162,7 @@ def main() -> None:
         if title:
             print(f"rewrite_title: refused model answer {title!r}; using the rule", file=sys.stderr)
         title = fallback(subject)
-    print(title)
+    print(as_upstream(title))
 
 
 if __name__ == "__main__":

@@ -619,15 +619,19 @@ pub fn fn_00870bd0(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
         let inner_width = (width as f64 * factor as f64) as f32;
         let margin = (width as f64 - inner_width as f64) as f32;
         if margins_enabled {
-            e.call(
-                0x00b4_f540,
-                &args![
-                    truncate_low_dword(inner_width),
-                    0u32,
-                    truncate_low_dword(margin),
-                    height
-                ],
-            );
+            // Port-added: the margins' scissor is a native section of the frame's own calls
+            // (`NV_NATIVE_DRAW`; `engine_core::native_draw::pass`).
+            engine_core::native_draw::pass(e, engine_core::native_draw::Pass::Frame, |e| {
+                e.call(
+                    0x00b4_f540,
+                    &args![
+                        truncate_low_dword(inner_width),
+                        0u32,
+                        truncate_low_dword(margin),
+                        height
+                    ],
+                )
+            });
         }
     }
 
@@ -644,7 +648,7 @@ pub fn fn_00870bd0(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
     }
 
     let water_group = e.call(0x004e_bbc0, &args![global_91ac, 4u32]).u32();
-    let water_active = fn_00871220(e, Ptr::new(water_group));
+    let water_active = e.call(0x0087_1220, &args![water_group]).bool();
     let bit_nine = e.call(0x00b8_b390, &args![global_91ac, 9u32]).bool();
     let reference_marker = bit_nine && {
         let world = e.mem.u32(WORLD_OBJECT);
@@ -715,7 +719,7 @@ pub fn fn_00870bd0(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
                 &args![this, byte_flag, frame, renderer, target],
             )
         });
-        if (fn_00871260(e) || e.call(0x005b_ac20, &args![]).bool())
+        if (e.call(0x0087_1260, &args![]).bool() || e.call(0x005b_ac20, &args![]).bool())
             && !e.call(IS_IN_PIPBOY_MENU, &args![]).bool()
         {
             timed(Column::InterfaceEnd, || {
@@ -730,31 +734,7 @@ pub fn fn_00870bd0(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
 
     let margins_time = (margins_wanted != 0).then(|| stage_time::scope(Column::Margins));
     if margins_wanted != 0 {
-        if margins_enabled {
-            e.call(0x00b5_40d0, &args![]);
-        }
-        if e.call(0x004d_e080, &args![]).bool() {
-            let renderer_object = e.call(GET_GLOBAL_011F4748, &args![]).u32();
-            e.vcall(renderer_object, 0xac, &args![0x011a_9bd0u32]);
-            e.with_stack(0x10, |e, color| {
-                let at = color.addr();
-                color_ctor(e, at, 0.0, 0.0, 0.0, 0.0);
-                e.mem.set_f32(at, 0.0);
-                let second: f32 = e.global(0x0102_6994);
-                e.mem.set_f32(at + 4, second);
-                e.mem.set_f32(at + 8, 1.0);
-                e.mem.set_f32(at + 12, 0.0);
-                let renderer_object = e.call(GET_GLOBAL_011F4748, &args![]).u32();
-                e.call(0x0071_48c0, &args![renderer_object, at, 1u32]);
-                let first: f32 = e.global(0x0103_40a4);
-                e.mem.set_f32(at, first);
-                e.mem.set_f32(at + 4, 1.0);
-                e.mem.set_f32(at + 8, 1.0);
-                e.mem.set_f32(at + 12, 0.0);
-                let renderer_object = e.call(GET_GLOBAL_011F4748, &args![]).u32();
-                e.call(0x0071_48c0, &args![renderer_object, at, 1u32]);
-            });
-        }
+        margins_end(e, margins_enabled);
     }
     drop(margins_time);
     timed(Column::WindDown, || {
@@ -762,6 +742,49 @@ pub fn fn_00870bd0(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
             0x0087_6850,
             &args![this, frame, global_91ac, renderer, accumulator],
         )
+    });
+}
+
+/// The end of [`fn_00870bd0`]'s screen margins: the scissor's end (`00b540d0`) when they were set,
+/// and the side bars' two clears when `004de080` says so. Port-added: the scissor's end and the side
+/// bars' clears are a native section of the frame's own calls (`NV_NATIVE_DRAW`;
+/// `engine_core::native_draw::pass`), opened only when one of them runs (REVIEW-1297 nit 5), the
+/// calls in the exe's order.
+fn margins_end(e: &mut Engine, margins_enabled: bool) {
+    use engine_core::native_draw::{pass, Pass};
+    if margins_enabled {
+        pass(e, Pass::Frame, |e| {
+            e.call(0x00b5_40d0, &args![]);
+            if e.call(0x004d_e080, &args![]).bool() {
+                side_bars(e);
+            }
+        });
+    } else if e.call(0x004d_e080, &args![]).bool() {
+        pass(e, Pass::Frame, side_bars);
+    }
+}
+
+/// [`margins_end`]'s side bars: their two clears.
+fn side_bars(e: &mut Engine) {
+    let renderer_object = e.call(GET_GLOBAL_011F4748, &args![]).u32();
+    e.vcall(renderer_object, 0xac, &args![0x011a_9bd0u32]);
+    e.with_stack(0x10, |e, color| {
+        let at = color.addr();
+        color_ctor(e, at, 0.0, 0.0, 0.0, 0.0);
+        e.mem.set_f32(at, 0.0);
+        let second: f32 = e.global(0x0102_6994);
+        e.mem.set_f32(at + 4, second);
+        e.mem.set_f32(at + 8, 1.0);
+        e.mem.set_f32(at + 12, 0.0);
+        let renderer_object = e.call(GET_GLOBAL_011F4748, &args![]).u32();
+        e.call(0x0071_48c0, &args![renderer_object, at, 1u32]);
+        let first: f32 = e.global(0x0103_40a4);
+        e.mem.set_f32(at, first);
+        e.mem.set_f32(at + 4, 1.0);
+        e.mem.set_f32(at + 8, 1.0);
+        e.mem.set_f32(at + 12, 0.0);
+        let renderer_object = e.call(GET_GLOBAL_011F4748, &args![]).u32();
+        e.call(0x0071_48c0, &args![renderer_object, at, 1u32]);
     });
 }
 
@@ -1781,9 +1804,9 @@ pub fn fn_00872b00(e: &mut Engine, this: Ptr) -> u32 {
         e.set_global(0x011f_9fc1, 1u8);
     }
     let first = setting_byte(e, 0x011d_ecd8);
-    fn_00872dd0(e, first, 1);
+    e.call(0x0087_2dd0, &args![first, 1u8]);
     let second = setting_byte(e, 0x011d_eb60);
-    fn_00872df0(e, second);
+    e.call(0x0087_2df0, &args![second]);
     e.set_global(0x011f_94a5, 0u8);
 
     let mut result = 0u32;
@@ -2070,7 +2093,7 @@ fn renderer_color_applies(e: &mut Engine) -> bool {
 /// The field of view the draw routines pass to `SetCameraFOV`.
 fn camera_fov(e: &mut Engine) -> f32 {
     let player = player(e);
-    fn_00874900(e, Ptr::new(player))
+    e.call(0x0087_4900, &args![player]).f32()
 }
 
 /// `SetCameraFOV(root, fov, 0, 0, 0)` then `00b54000(fov)`.
@@ -2207,7 +2230,7 @@ fn sort_and_accumulate_scene(e: &mut Engine, this_addr: u32, target: u32, child:
             }
         } else {
             let indexed_zero = e.call(INDEXED_GLOBAL, &args![0u32]).u32();
-            if fn_00874650(e, Ptr::new(indexed_zero)) != 0 {
+            if e.call(0x0087_4650, &args![indexed_zero]).u8() != 0 {
                 let node = e.call(CHILD_FOR_SLOT, &args![group, 0u32]).u32();
                 push_unflagged(e, list_b, cell, node);
                 let node = e.call(CHILD_FOR_SLOT, &args![group, 1u32]).u32();
@@ -2293,7 +2316,7 @@ fn sort_and_accumulate_scene(e: &mut Engine, this_addr: u32, target: u32, child:
                                     if e.call(0x00c4_f320, &args![target, geometry]).u8() != 0 {
                                         let geometry = e.call(0x0045_c4c0, &args![item]).u32();
                                         if geometry != 0 {
-                                            if fn_00874480(e, Ptr::new(item)) != 0
+                                            if e.call(0x0087_4480, &args![item]).u32() != 0
                                                 && e.call(0x009b_4440, &args![item]).u32() != 0
                                             {
                                                 let shared = typed_call!(
@@ -2319,7 +2342,7 @@ fn sort_and_accumulate_scene(e: &mut Engine, this_addr: u32, target: u32, child:
                 }
             }
             let indexed_zero = e.call(INDEXED_GLOBAL, &args![0u32]).u32();
-            if fn_00874650(e, Ptr::new(indexed_zero)) != 0 {
+            if e.call(0x0087_4650, &args![indexed_zero]).u8() != 0 {
                 let list = e.call(0x007d_6bb0, &args![owner]).u32();
                 let first = pointer_get(e, list);
                 e.mem.set_u32(iter_a, first);
@@ -2372,9 +2395,9 @@ fn sort_and_accumulate_scene(e: &mut Engine, this_addr: u32, target: u32, child:
         let indexed_zero = e.call(INDEXED_GLOBAL, &args![0u32]).u32();
         e.call(0x00b5_e870, &args![indexed_zero, target]);
         let indexed_zero = e.call(INDEXED_GLOBAL, &args![0u32]).u32();
-        if fn_00874670(e, Ptr::new(indexed_zero)).addr() != 0 {
+        if e.call(0x0087_4670, &args![indexed_zero]).u32() != 0 {
             let indexed_zero = e.call(INDEXED_GLOBAL, &args![0u32]).u32();
-            let operations = fn_00874670(e, Ptr::new(indexed_zero)).addr();
+            let operations = e.call(0x0087_4670, &args![indexed_zero]).u32();
             e.call(0x00c4_9850, &args![operations]);
         }
         let accumulator = pointer_get(e, this_addr + MAIN_WORLD_ACCUM);
@@ -2386,7 +2409,7 @@ fn sort_and_accumulate_scene(e: &mut Engine, this_addr: u32, target: u32, child:
         e.call(0x004d_c540, &args![renderer, accumulator]);
         let accumulator = pointer_get(e, this_addr + MAIN_WORLD_ACCUM);
         let indexed_zero = e.call(INDEXED_GLOBAL, &args![0u32]).u32();
-        let operations = fn_00874670(e, Ptr::new(indexed_zero)).addr();
+        let operations = e.call(0x0087_4670, &args![indexed_zero]).u32();
         let system = e.call(GET_MT_SYSTEM, &args![]).u32();
         e.call(
             ADD_ACCUM_TASK,
@@ -2411,10 +2434,10 @@ fn sort_and_accumulate_scene(e: &mut Engine, this_addr: u32, target: u32, child:
         let accumulator = pointer_get(e, this_addr + MAIN_WORLD_ACCUM);
         e.call(0x004a_0fd0, &args![culling, accumulator]);
         let indexed_zero = e.call(INDEXED_GLOBAL, &args![0u32]).u32();
-        let operations = fn_00874670(e, Ptr::new(indexed_zero)).addr();
-        fn_00874460(e, Ptr::new(culling), operations);
+        let operations = e.call(0x0087_4670, &args![indexed_zero]).u32();
+        e.call(0x0087_4460, &args![culling, operations]);
         e.call(ACCUMULATE_SCENE_LIST, &args![child, list_b, culling]);
-        fn_00874460(e, Ptr::new(culling), 0);
+        e.call(0x0087_4460, &args![culling, 0u32]);
         e.call(ACCUMULATE_SCENE_LIST, &args![child, list_c, culling]);
         mt_advance_stage(e, 1, 0x15);
         e.call(LIST_REMOVE_ALL, &args![list_a]);
@@ -2430,7 +2453,7 @@ fn sort_and_accumulate_scene(e: &mut Engine, this_addr: u32, target: u32, child:
 /// objects of `00874690` (`second` false) and of `008746a0` / `008746b0`
 /// (`second` true) as the scene lists.
 fn extra_pass(e: &mut Engine, this_addr: u32, world_target: u32, second: bool) {
-    fn_008746c0(e);
+    e.call(0x0087_46c0, &args![]);
     e.call(GET_GLOBAL_011F9508, &args![]);
     let root = e.call(GET_ROOT, &args![]).u32();
     let target = e.call(GET_SCENE_TARGET, &args![root]).u32();
@@ -2439,27 +2462,27 @@ fn extra_pass(e: &mut Engine, this_addr: u32, world_target: u32, second: bool) {
     let child = e.call(GET_ROOT_CHILD, &args![root_pointer]).u32();
     e.call(0x00b8_03b0, &args![child]);
     let first = if second {
-        fn_008746b0(e)
+        e.call(0x0087_46b0, &args![]).u32()
     } else {
-        fn_00874690(e)
+        e.call(0x0087_4690, &args![]).u32()
     };
     e.call(0x0041_fd00, &args![target, first]);
     let accumulator = pointer_get(e, this_addr + 0x94);
     e.call(0x004a_0fd0, &args![target, accumulator]);
     if second {
-        let middle = fn_008746a0(e);
-        let list = fn_008746b0(e);
+        let middle = e.call(0x0087_46a0, &args![]).u32();
+        let list = e.call(0x0087_46b0, &args![]).u32();
         e.call(ACCUMULATE_SCENE, &args![list, middle, target]);
     } else {
         let middle = e.call(0x005b_ac50, &args![]).u32();
-        let list = fn_00874690(e);
+        let list = e.call(0x0087_4690, &args![]).u32();
         e.call(ACCUMULATE_SCENE, &args![list, middle, target]);
     }
     let accumulator = pointer_get(e, this_addr + 0x94);
     let list = if second {
-        fn_008746b0(e)
+        e.call(0x0087_46b0, &args![]).u32()
     } else {
-        fn_00874690(e)
+        e.call(0x0087_4690, &args![]).u32()
     };
     e.call(0x00b6_c0d0, &args![list, accumulator, 0u32]);
     e.call(0x004a_0fd0, &args![world_target, 0u32]);
@@ -2502,10 +2525,10 @@ pub fn fn_00873200(
     e.mem.set_u8(accumulator + 0x38, (skip_pass == 0) as u8);
     let water = e.call(GET_GLOBAL_011F91AC, &args![]).u32();
     let texture = e.call(0x004e_bbc0, &args![water, 4u32]).u32();
-    let use_texture = skip_pass == 0 && fn_00871220(e, Ptr::new(texture));
+    let use_texture = skip_pass == 0 && e.call(0x0087_1220, &args![texture]).bool();
     let accumulator = pointer_get(e, this_addr + MAIN_WORLD_ACCUM);
     e.mem.set_u8(accumulator + 0x3a, use_texture as u8);
-    let use_texture = skip_pass == 0 && fn_00871220(e, Ptr::new(texture));
+    let use_texture = skip_pass == 0 && e.call(0x0087_1220, &args![texture]).bool();
     let accumulator = pointer_get(e, this_addr + MAIN_FIRST_PERSON_ACCUM);
     e.mem.set_u8(accumulator + 0x3a, use_texture as u8);
 
@@ -2566,7 +2589,9 @@ pub fn fn_00873200(
         }
         if e.global::<u8>(0x011f_94a9) != 0 {
             let root_child = e.call(GET_ROOT_CHILD, &args![root]).u32();
-            timed(Column::CameraMotion, || fn_008744a0(e, root_child));
+            timed(Column::CameraMotion, || {
+                e.call(0x0087_44a0, &args![root_child]);
+            });
         }
         if object != 0 {
             let root_pointer = pointer_get(e, ROOT_POINTER);
@@ -2576,7 +2601,7 @@ pub fn fn_00873200(
                 e.call(0x0064_26a0, &args![object, 1u32, accumulator, root_child])
             });
         }
-        fn_00872dd0(e, 0, 0);
+        e.call(0x0087_2dd0, &args![0u8, 0u8]);
         let node = player_node(e, 1);
         e.call(SET_NODE_FLAG, &args![node, saved_flag as u32]);
         e.call(PROFILE_SCOPE_DTOR, &args![guard]);
@@ -2739,7 +2764,7 @@ pub fn fn_008746d0(e: &mut Engine, this: Ptr, _unused_0: u32) {
             e.call(0x00b9_8380, &args![0u32, 1u32]);
         } else {
             let borrowed = e.call(0x004e_bbc0, &args![water, 4u32]).u32();
-            let texture = fn_008748d0(e, Ptr::new(borrowed));
+            let texture = e.call(0x0087_48d0, &args![borrowed]).u32();
             e.call(0x00b6_b790, &args![]);
             e.vcall(decal, 0xb4, &args![color]);
             e.vcall(decal, 0xb0, &args![0x011f_4998u32]);
@@ -2749,10 +2774,10 @@ pub fn fn_008746d0(e: &mut Engine, this: Ptr, _unused_0: u32) {
         let saved_flag = node_flag(e, node);
         e.call(SET_NODE_FLAG, &args![node, 0u32]);
         let player_value = player(e);
-        let fov = fn_00874900(e, Ptr::new(player_value));
+        let fov = e.call(0x0087_4900, &args![player_value]).f32();
         e.call(SET_CAMERA_FOV, &args![root, fov, 0u32, 0u32, 0u32]);
         let player_value = player(e);
-        let fov = fn_00874900(e, Ptr::new(player_value));
+        let fov = e.call(0x0087_4900, &args![player_value]).f32();
         e.call(0x00b5_4000, &args![fov]);
         let accumulator = pointer_get(e, this.addr() + 0x90);
         e.call(0x004a_0fd0, &args![target, accumulator]);
@@ -2838,7 +2863,7 @@ pub fn fn_008749b0(e: &mut Engine, _this: Ptr) -> u8 {
         let interface = e.call(GET_INTERFACE_OBJECT, &args![]).u32();
         if e.call(0x0055_85e0, &args![interface]).u32() != 0 {
             let interface = e.call(GET_INTERFACE_OBJECT, &args![]).u32();
-            if fn_00874aa0(e, Ptr::new(interface)) != 0 {
+            if e.call(0x0087_4aa0, &args![interface]).u8() != 0 {
                 let target = pointer_get(e, FIRST_PERSON_TARGET_POINTER);
                 let interface = e.call(GET_INTERFACE_OBJECT, &args![]).u32();
                 e.call(
@@ -3115,6 +3140,10 @@ pub fn fn_008750e0(e: &mut Engine, this: Ptr, first: u32, second: u32, third: u3
 ///   the zero vector (`00870790`, `008750e0`);
 /// - the mode field of view, the holder of `overlay_node` (when its flag
 ///   is clear), `006426a0` for it, and the field of view again.
+///
+/// Port-added: everything after the drawing thread's join is one native section of the first
+/// person when the run asks for them (`NV_NATIVE_DRAW`; `engine_core::native_draw::pass`): the
+/// depth-only clear (or JIP's skipped point), the scenes drawn here and the overlay.
 pub fn fn_00875110(
     e: &mut Engine,
     this: Ptr,
@@ -3123,12 +3152,36 @@ pub fn fn_00875110(
     overlay_node: u32,
     target_texture: u32,
 ) {
-    let this_addr = this.addr();
     // The drawing thread's job may still walk the world accumulator (+0x88): the screens' and the overlay's blocks
-    // below accumulate into it. No earlier join covers every frame: the sun query's (`006426a0`) needs a sky, the
-    // water pass's (`008746d0`, `00875e40`) water, and the refraction normals' (`00b63a90`, `00874920`) `005b9b00`
-    // (`measure/draw-thread/PLAN-C.md`, "Latent race in #551"). Off, or with nothing posted, one load.
+    // below accumulate into it, registering passes in the renderers whose pass map, pass group array and active list
+    // the job reads (they are not own blocks: nv-rs#939's census, docs/fork/DRAW-WORKERS.md), and `00b6c0d0` draws
+    // them. The check `00b63a90` no longer joins (nv-rs#939); the refraction normals' (`00874920`, run only when
+    // the check counts something) and the water pass's joins stay (`008746d0`, `00875e40`). Off, or with nothing
+    // posted, one load.
     engine_core::draw_thread::finish_at(e, 0x0087_5110);
+    // The rest as the first person's pass, after the join (no pass opens a section with the drawing thread on).
+    engine_core::native_draw::pass(e, engine_core::native_draw::Pass::FirstPerson, |e| {
+        draw_rest_in(
+            e,
+            this,
+            interface_arg,
+            menu_node,
+            overlay_node,
+            target_texture,
+        );
+    });
+}
+
+/// [`fn_00875110`] after the drawing thread's join.
+fn draw_rest_in(
+    e: &mut Engine,
+    this: Ptr,
+    interface_arg: u32,
+    menu_node: u32,
+    overlay_node: u32,
+    target_texture: u32,
+) {
+    let this_addr = this.addr();
     let root = e.call(GET_ROOT, &args![]).u32();
     let target = e.call(GET_SCENE_TARGET, &args![root]).u32();
     let node = player_node(e, 1);
@@ -3359,7 +3412,7 @@ pub fn fn_00875110(
             let camera = pointer_get(e, this_addr + 0xa0);
             let accumulator = pointer_get(e, this_addr + MAIN_FIRST_PERSON_ACCUM);
             e.call(0x00b6_4570, &args![accumulator, camera, target_texture]);
-            fn_00874b50(e, this, target_texture, 0, 0);
+            e.call(0x0087_4b50, &args![this, target_texture, 0u32, 0u32]);
             e.call(PROFILE_SCOPE_DTOR, &args![guard_b]);
         }
 
@@ -3452,8 +3505,11 @@ pub fn fn_00875bd0(e: &mut Engine, this: Ptr, index: u32) -> u32 {
 /// it is the pipboy. Otherwise accumulates the menu's scene twice (the
 /// vtable slot `0x08` of the menu gives the scene), with the render state
 /// of the pipboy overlay between the two.
+///
+/// Port-added: the draw after the three tests (both scenes and the states between them) is one
+/// native section of a 3D menu when the run asks for them (`NV_NATIVE_DRAW`;
+/// `engine_core::native_draw::pass`).
 pub fn fn_00875bf0(e: &mut Engine, this: Ptr) {
-    let this_addr = this.addr();
     if pointer_get(e, FIRST_PERSON_TARGET_POINTER) != 0 {
         return;
     }
@@ -3466,6 +3522,14 @@ pub fn fn_00875bf0(e: &mut Engine, this: Ptr) {
     if again == pipboy {
         return;
     }
+    engine_core::native_draw::pass(e, engine_core::native_draw::Pass::Menu, |e| {
+        menu_pass_in(e, this)
+    });
+}
+
+/// [`fn_00875bf0`]'s draw, after its tests.
+fn menu_pass_in(e: &mut Engine, this: Ptr) {
+    let this_addr = this.addr();
     let root = e.call(GET_ROOT, &args![]).u32();
     let target = e.call(GET_SCENE_TARGET, &args![root]).u32();
     e.call(0x00c4_f270, &args![target, 1u32]);
@@ -3661,7 +3725,17 @@ pub fn fn_00875fd0(
 /// scene is accumulated into the menu accumulators (`+0x8c`, `+0x98`) and
 /// the transform is put back. `interface_arg` goes to `007148c0`. The
 /// first stack word is not read.
+///
+/// Port-added: the whole draw (the clear, both scenes) is one native section of a 3D menu when the
+/// run asks for them (`NV_NATIVE_DRAW`; `engine_core::native_draw::pass`).
 pub fn fn_008761e0(e: &mut Engine, this: Ptr, _unused_0: u32, interface_arg: u32) {
+    engine_core::native_draw::pass(e, engine_core::native_draw::Pass::Menu, |e| {
+        rendered_menu_pass_in(e, this, interface_arg)
+    });
+}
+
+/// [`fn_008761e0`]'s draw.
+fn rendered_menu_pass_in(e: &mut Engine, this: Ptr, interface_arg: u32) {
     let this_addr = this.addr();
     e.with_stack(0x1a0, |e, frame| {
         let frame = frame.addr();
@@ -3922,7 +3996,7 @@ pub fn fn_00876850(
     e.call(0x00b5_40b0, &args![]);
     e.call(0x00b4_f510, &args![]);
     let borrowed = e.call(0x004e_bbc0, &args![water, 4u32]).u32();
-    fn_00876a00(e, Ptr::new(borrowed));
+    e.call(0x0087_6a00, &args![borrowed]);
     if e.global::<u8>(0x011f_9440) != 0 {
         e.call(0x00ba_d4a0, &args![]);
     }
@@ -3975,7 +4049,7 @@ pub fn fn_00876a00(e: &mut Engine, this: Ptr) {
 pub fn fn_00876a20(e: &mut Engine, this: Ptr, object: u32) {
     let saved: u8 = e.global(0x011a_9604);
     e.set_global(0x011a_9604, 0u8);
-    let held = fn_00874690(e);
+    let held = e.call(0x0087_4690, &args![]).u32();
     e.call(0x004e_9bb0, &args![object, held]);
     let accumulator = pointer_get(e, this.addr() + 0x94);
     e.call(0x00b6_5ec0, &args![accumulator]);
@@ -5937,6 +6011,91 @@ mod tests {
         let (_, log) = r.run(0x00870bd0, &args![this, 0u32, 0u32]);
         assert_eq!(calls_to(&log, 0x00b4_f540), vec![vec![500, 0, 500, 500]]);
         assert_eq!(calls_to(&log, 0x00b5_40d0).len(), 1);
+    }
+
+    /// Port-added (PR 3.2): the margins' scissor (`00b4f540`) and its end (`00b540d0`), and with the
+    /// Eyefinity test the side bars' clears (`007148c0`), each run as a pass of the frame's own
+    /// calls (`engine_core::native_draw::pass`, a native section with `NV_NATIVE_DRAW`); the world
+    /// pass between them is no such pass.
+    #[test]
+    fn plain_world_frame_margins_run_as_passes_of_the_frames_own_calls() {
+        use engine_core::native_draw::{pass_now, Pass};
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let watch = |r: &mut Rig, seen: &Rc<RefCell<Vec<(u32, Option<Pass>)>>>| {
+            for addr in [0x00b4_f540u32, 0x0087_3200, 0x00b5_40d0, 0x0071_48c0] {
+                let seen = seen.clone();
+                r.e.register_double(addr, move |_, _| {
+                    seen.borrow_mut().push((addr, pass_now()));
+                    Ret::default()
+                });
+            }
+        };
+        let frame = Some(Pass::Frame);
+        // The scissor and its end.
+        let (mut r, this, _) = frame_rig(0);
+        r.set(0x0070_9cb0, &[1]);
+        r.set(0x004d_ee10, &[1000]);
+        r.set(0x004d_ee70, &[500]);
+        watch(&mut r, &seen);
+        assert_eq!(pass_now(), None);
+        r.run(0x00870bd0, &args![this, 0u32, 0u32]);
+        assert_eq!(
+            *seen.borrow(),
+            vec![
+                (0x00b4_f540, frame),
+                (0x0087_3200, None),
+                (0x00b5_40d0, frame)
+            ]
+        );
+        // The side bars' two clears (Eyefinity: no scissor).
+        seen.borrow_mut().clear();
+        let (mut r, this, _) = frame_rig(0);
+        r.set(0x0070_9cb0, &[1]);
+        r.set(0x004d_e080, &[1]);
+        let renderer = r.object_with_slots(&[(0xac, 0)]);
+        r.set(GET_GLOBAL_011F4748, &[renderer]);
+        watch(&mut r, &seen);
+        r.run(0x00870bd0, &args![this, 0u32, 0u32]);
+        assert_eq!(
+            *seen.borrow(),
+            vec![
+                (0x0087_3200, None),
+                (0x0071_48c0, frame),
+                (0x0071_48c0, frame)
+            ]
+        );
+        assert_eq!(pass_now(), None, "the passes ended");
+    }
+
+    /// Port-added (REVIEW-1297 nit 5): the margins' end enters its pass only when the scissor's end
+    /// or the side bars run. The Eyefinity test (`004de080`) answering yes first (no scissor) and no
+    /// at the end: no pass at all, its second answer asked outside one; answering no both times: the
+    /// scissor's pass and its end's, the second answer asked inside the end's (the exe asks it once
+    /// there, after `00b540d0`).
+    #[test]
+    fn plain_world_frame_margins_end_enters_no_pass_for_nothing() {
+        use engine_core::native_draw::{pass_now, testing::passes_entered, Pass};
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        for (answers, passes) in [([1u32, 0], 0), ([0, 0], 2)] {
+            let (mut r, this, _) = frame_rig(0);
+            r.set(0x0070_9cb0, &[1]);
+            let watched = seen.clone();
+            let left = Rc::new(RefCell::new(answers.to_vec()));
+            r.e.register_double(0x004d_e080, move |_, _| {
+                watched.borrow_mut().push(pass_now());
+                let mut left = left.borrow_mut();
+                let answer = if left.is_empty() { 0 } else { left.remove(0) };
+                answer.into_ret()
+            });
+            let before = passes_entered();
+            r.run(0x00870bd0, &args![this, 0u32, 0u32]);
+            assert_eq!(
+                passes_entered() - before,
+                passes,
+                "the Eyefinity test answering {answers:?}"
+            );
+        }
+        assert_eq!(*seen.borrow(), vec![None, None, None, Some(Pass::Frame)]);
     }
 
     #[test]
@@ -8867,6 +9026,40 @@ mod tests_second {
         assert_eq!(calls_to(&log, 0x0041_fd00), vec![vec![0x5000, 0x6600]]);
     }
 
+    /// Port-added: the draw after the three tests (both scenes, the states between them) runs as a
+    /// 3D menu's pass (`engine_core::native_draw::pass`, a native section with `NV_NATIVE_DRAW`),
+    /// which ends with the call.
+    #[test]
+    fn menu_pass_runs_as_a_3d_menus_pass() {
+        use engine_core::native_draw::{pass_now, Pass};
+        let (mut r, this) = scene_rig();
+        let menu = r.object_with_slots(&[(8, 0x7a00)]);
+        r.set(GET_CURRENT_RENDERED_MENU, &[menu]);
+        r.set(GET_PIPBOY, &[0x1111]);
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        for addr in [0x00b4_f450u32, 0x00b9_8380, 0x00b6_c0d0] {
+            let seen = seen.clone();
+            r.e.register_double(addr, move |_, _| {
+                seen.borrow_mut().push((addr, pass_now()));
+                Ret::default()
+            });
+        }
+        assert_eq!(pass_now(), None);
+        r.run(0x0087_5bf0, &args![this]);
+        let menu = Some(Pass::Menu);
+        assert_eq!(
+            *seen.borrow(),
+            vec![
+                (0x00b4_f450, menu),
+                (0x00b9_8380, menu),
+                (0x00b6_c0d0, menu),
+                (0x00b4_f450, menu),
+                (0x00b6_c0d0, menu)
+            ]
+        );
+        assert_eq!(pass_now(), None, "the pass ended with the call");
+    }
+
     #[test]
     fn menu_pass_asks_the_menu_scene_without_a_stack_word() {
         let (mut r, this) = scene_rig();
@@ -9071,7 +9264,9 @@ mod tests_second {
     /// JIP's `ToggleDepthClear` seam (0x8751C6): asked only while JIP is installed; its answer
     /// skips the depth clear, no answer leaves it. A skipped clear reaches the port-added point
     /// `engine_core::world_drawn::depth_clear_skipped` in its place, before the rest of the draw
-    /// (the colour, the first-person arms); a clear that runs does not (the clear marks it).
+    /// (the colour, the first-person arms); a clear that runs does not (the clear marks it). The
+    /// point is reached inside the first person's pass (port-added, a native section with
+    /// `NV_NATIVE_DRAW`), so its words land among that section's draws.
     #[test]
     fn frame_pass_depth_clear_asks_jips_seam() {
         const MARK: u32 = 0x7fff_0020;
@@ -9079,6 +9274,8 @@ mod tests_second {
             static ASKED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
             static ANSWER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
             static ARMED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+            static PASS: std::cell::Cell<Option<engine_core::native_draw::Pass>> =
+                const { std::cell::Cell::new(None) };
         }
         // Process-wide once installed: it calls only on this test's thread, while armed.
         fn hook(e: &mut Engine) {
@@ -9100,7 +9297,11 @@ mod tests_second {
             r.e.set_jip_patches(word);
             ASKED.with(|a| a.set(0));
             ANSWER.with(|a| a.set(answer));
-            r.e.register_double(MARK, |_, _| Ret::default());
+            PASS.with(|p| p.set(None));
+            r.e.register_double(MARK, |_, _| {
+                PASS.with(|p| p.set(engine_core::native_draw::pass_now()));
+                Ret::default()
+            });
             r.e.on_site_for_test(0x0087_51c6, |_, _| {
                 ASKED.with(|a| a.set(a.get() + 1));
                 ANSWER.with(|a| a.get()).then_some(0)
@@ -9118,8 +9319,76 @@ mod tests_second {
                 [first, SET_COLOR],
                 "{word:x} {answer}"
             );
+            let pass = (clears == 0).then_some(engine_core::native_draw::Pass::FirstPerson);
+            assert_eq!(PASS.with(std::cell::Cell::get), pass, "{word:x} {answer}");
+            assert_eq!(
+                engine_core::native_draw::pass_now(),
+                None,
+                "ended with the call"
+            );
         }
         ARMED.with(|a| a.set(false));
+    }
+
+    /// Port-added: the rest of the draw runs as the first person's pass
+    /// (`engine_core::native_draw::pass`, a native section with `NV_NATIVE_DRAW`): the depth-only
+    /// clear, the 1st-person block's stage and its scene's draw (`00b6c0d0`) run inside it (the
+    /// drawing thread's join before it), and the pass ends with the call.
+    #[test]
+    fn frame_pass_runs_as_the_first_persons_pass() {
+        use engine_core::native_draw::{pass_now, Pass};
+        let (mut r, this) = scene_rig();
+        r.set(MEMBER_8C_B, &[0x6200]);
+        r.set(GET_MT_SYSTEM, &[0x1234]);
+        // REVIEW-1286 nit 1: every scene the first person draws. The rendered menu (the Pip-Boy's
+        // own, not open as the Pip-Boy menu, so the 1st-person block runs too), a flagged entry
+        // of the 1st-person block's list, and the overlay node (its holder's flag clear).
+        let menu = r.object(0x40);
+        r.set(GET_CURRENT_RENDERED_MENU, &[menu]);
+        r.set(GET_PIPBOY, &[menu]);
+        r.set(IS_IN_RENDERED_MENU, &[1]);
+        r.set(IS_IN_PIPBOY_MENU, &[0]);
+        r.set(GET_MENU_SCREEN, &[0x7100]);
+        r.set(0x00aa_13e0, &[0x2800]);
+        r.set(0x00b6_60d0, &[0x2900]);
+        let block = r.object(0x40);
+        r.set(MEMBER_8C, &[block]);
+        let entry = r.object_with_slots(&[(0xc0, 1), (0x98, 0x7c00)]);
+        let list = r.object(0x40);
+        r.set(0x0043_c490, &[list]);
+        r.set(0x006815c0, &[list]);
+        r.e.mem.set_u32(list, entry);
+        r.set(0x0072_6070, &[0]);
+        r.set(0x0043_b230, &[0xb000]);
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        for addr in [0x0071_48c0u32, 0x00b9_8380, 0x00b6_c0d0, 0x0064_26a0] {
+            let seen = seen.clone();
+            r.e.register_double(addr, move |_, _| {
+                seen.borrow_mut().push((addr, pass_now()));
+                Ret::default()
+            });
+        }
+        assert_eq!(pass_now(), None);
+        r.run(
+            0x0087_5110,
+            &args![this, 0x1000u32, 0x6500u32, 0x9999u32, 0x40u32],
+        );
+        let first = Some(Pass::FirstPerson);
+        // The depth-only clear, the rendered menu's scene, the 1st-person block's stage and its
+        // node's scene, the list's scene, the overlay's scene, the sun's query (`006426a0`).
+        assert_eq!(
+            *seen.borrow(),
+            vec![
+                (0x0071_48c0, first),
+                (0x00b6_c0d0, first),
+                (0x00b9_8380, first),
+                (0x00b6_c0d0, first),
+                (0x00b6_c0d0, first),
+                (0x00b6_c0d0, first),
+                (0x0064_26a0, first)
+            ]
+        );
+        assert_eq!(pass_now(), None, "the pass ended with the call");
     }
 
     #[test]
@@ -9251,6 +9520,41 @@ mod tests_second {
         let (_, log) = r.run(0x0087_5110, &args![this, 0x1000u32, 0u32, 0u32, 0x40u32]);
         assert!(calls_to(&log, ACCUMULATE_SCENE).is_empty());
         assert_eq!(calls_to(&log, 0x00b6_c0d0).len(), 1);
+    }
+
+    /// Port-added: the whole draw (the clear, both scenes) runs as a 3D menu's pass
+    /// (`engine_core::native_draw::pass`, a native section with `NV_NATIVE_DRAW`), which ends with
+    /// the call.
+    #[test]
+    fn menu_background_pass_runs_as_a_3d_menus_pass() {
+        use engine_core::native_draw::{pass_now, Pass};
+        let (mut r, this) = scene_rig();
+        r.set(GET_CURRENT_RENDERED_MENU, &[0x7000]);
+        r.set(0x0055_85e0, &[0x7200]);
+        r.set(GET_MENU_SCREEN, &[0x7300]);
+        r.set(MEMBER_8C, &[0x7400]);
+        let block = r.object(0x40);
+        r.set(0x004a_0d10, &[block]);
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        for addr in [0x0071_48c0u32, 0x00b6_c0d0] {
+            let seen = seen.clone();
+            r.e.register_double(addr, move |_, _| {
+                seen.borrow_mut().push((addr, pass_now()));
+                Ret::default()
+            });
+        }
+        assert_eq!(pass_now(), None);
+        r.run(0x0087_61e0, &args![this, 0u32, 0x1000u32]);
+        let menu = Some(Pass::Menu);
+        assert_eq!(
+            *seen.borrow(),
+            vec![
+                (0x0071_48c0, menu),
+                (0x00b6_c0d0, menu),
+                (0x00b6_c0d0, menu)
+            ]
+        );
+        assert_eq!(pass_now(), None, "the pass ended with the call");
     }
 
     #[test]
@@ -9579,6 +9883,48 @@ mod tests_second {
         );
         assert_eq!(draw_thread::counts(&r.e).serial, 1);
         assert_eq!((FIRST.load(SeqCst), SECOND.load(SeqCst)), (2, 2));
+        draw_thread::turn_off(&mut r.e);
+    }
+
+    /// A job still posted when a world pass starts (a second draw sequence in the frame) is joined by the first half's call
+    /// (`00873200` as the join point), before it draws and exactly once; the job the pass then posts stays
+    /// posted to the pass's end and is joined at OnIdle. Fails if the entry's join is missing or comes after the first
+    /// half, or the pass joins anything else.
+    #[test]
+    fn world_pass_joins_a_job_posted_before_it_at_its_entry_only() {
+        use engine_core::draw_thread::{self, testing};
+        use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
+        static JOINS: AtomicU32 = AtomicU32::new(0);
+        static JOINS_AT_FIRST_HALF: AtomicU32 = AtomicU32::new(u32::MAX);
+        fn count_join(_: &mut Engine) {
+            JOINS.fetch_add(1, SeqCst);
+        }
+        JOINS.store(0, SeqCst);
+        let (mut r, this) = scene_rig();
+        r.e.register_double(0x00b6_ba20, |e, _| {
+            JOINS_AT_FIRST_HALF.store(JOINS.load(SeqCst), SeqCst);
+            testing::mark_posted(e);
+            Ret::default()
+        });
+        draw_thread::turn_on(&r.e, testing::hooks_finishing_with(count_join));
+        testing::mark_posted(&r.e);
+        r.run(0x0087_3200, &args![this, 0u32, 0u32, 0u32, 0u32]);
+        assert_eq!(
+            JOINS_AT_FIRST_HALF.load(SeqCst),
+            1,
+            "joined before the first half"
+        );
+        assert_eq!(JOINS.load(SeqCst), 1, "no other join in the pass");
+        assert!(
+            draw_thread::posted(&r.e),
+            "the pass's own job is still posted"
+        );
+        draw_thread::idle(&mut r.e);
+        assert_eq!(JOINS.load(SeqCst), 2, "the pass's job joined at OnIdle");
+        assert_eq!(
+            draw_thread::joins_by_point(&r.e),
+            [(draw_thread::WORLD_PASS, 1), (draw_thread::ON_IDLE, 1)]
+        );
         draw_thread::turn_off(&mut r.e);
     }
 

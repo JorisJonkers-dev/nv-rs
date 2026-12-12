@@ -10307,7 +10307,7 @@ pub fn middle_high_process_set_been_attacked(
 // Translated from 00923000 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Unnamed in the map: the address of the member at +0xD4 of `this`.
 pub fn fn_00923000(_e: &mut Engine, this: u32) -> u32 {
-    this + 0xd4
+    this.wrapping_add(0xd4)
 }
 
 // Translated from 00922b80 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -10339,8 +10339,9 @@ pub fn middle_high_process_calculate_light_value(
     if !(flag <= e.global::<f64>(ZERO_DOUBLE)) {
         let again = e.vcall(p, 0x50c, &[]).f64();
         let time = e.call(FLOAT_C, &args![GLOBAL_TIME_DATA]).f64();
-        let difference = (again - time) as f32;
-        e.vcall(p, 0x510, &args![x87_quiet(difference).to_bits()]);
+        // `FSUBR double` (00922fc0): the x87's difference (a NaN pair: the larger significand).
+        let difference = x87_store32(x87_sub(again, time));
+        e.vcall(p, 0x510, &args![x87_quiet_bits(difference)]);
         return;
     }
     if typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, p + 0x220)) != 0 {
@@ -10352,8 +10353,11 @@ pub fn middle_high_process_calculate_light_value(
         value = 0.0;
     }
     e.vcall(p, 0x738, &args![x87_quiet(value).to_bits()]);
-    let scaled = (f64::from(value) * e.global::<f64>(HUNDREDTH_DOUBLE)
-        + e.global::<f64>(THREE_DOUBLE)) as f32;
+    // `FMUL` 0.01, `FADD` 3.0 (doubles): two x87 steps at the thread's precision.
+    let scaled = x87_add(
+        x87_mul(f64::from(value), e.global::<f64>(HUNDREDTH_DOUBLE)),
+        e.global::<f64>(THREE_DOUBLE),
+    ) as f32;
     e.vcall(p, 0x510, &args![x87_quiet(scaled).to_bits()]);
 }
 
@@ -10405,9 +10409,11 @@ fn light_sum(e: &mut Engine, p: u32, actor: u32, include_extra: bool) -> f32 {
             let z = e.mem.f32(at + 8);
             let top = e.vcall(actor, 0x1dc, &args![top_buffer]).u32();
             let bottom = e.vcall(actor, 0x1d8, &args![bottom_buffer]).u32();
-            let height = (f64::from(e.mem.f32(top + 8))
-                - f64::from(e.mem.f32(bottom + 8))
-                - e.global::<f64>(ONE_DOUBLE)) as f32;
+            // `FLD`, `FSUB dword`, `FSUB` 1.0 (double): two x87 steps at the thread's precision.
+            let height = x87_sub(
+                x87_sub(x87_m32(e.mem.u32(top + 8)), x87_m32(e.mem.u32(bottom + 8))),
+                e.global::<f64>(ONE_DOUBLE),
+            ) as f32;
             let half = (f64::from(height) / e.global::<f64>(TWO_DOUBLE)) as f32;
             let z = (f64::from(z) + f64::from(half)) as f32;
             let z_bits = z.to_bits();
@@ -10437,7 +10443,7 @@ fn light_sum(e: &mut Engine, p: u32, actor: u32, include_extra: bool) -> f32 {
                     let first_point = e.call(LIGHT_CALL_006377E0, &args![first]).u32();
                     let first_length = point_magnitude(e, first_point);
                     let second = e.call(LIGHT_CALL_004E6540, &args![node]).u32();
-                    let second_point = fn_00923000(e, second);
+                    let second_point = e.call(0x0092_3000, &args![second]).u32();
                     let second_length = point_magnitude(e, second_point);
                     let sum = (f64::from(first_length) + f64::from(second_length)) as f32;
                     e.mem.set_f32(second_sum, sum);
@@ -10528,7 +10534,10 @@ pub fn middle_high_process_update_reparent_weapon(
         let animation = e.vcall(actor, 0x1e4, &[]).u32();
         let bones = e.vcall(actor, 0x1e8, &[]).u32();
         let draw = e.mem.u8(p + 0x135);
-        middle_high_process_reparent_weapon(e, this, draw, bones, animation, actor);
+        e.call(
+            0x0092_3960,
+            &args![this, u32::from(draw), bones, animation, actor],
+        );
     } else {
         e.call(REFERENCE_REMOVE_WEAPON, &args![actor]);
     }
@@ -15440,6 +15449,26 @@ mod tests {
             vec![vec![p.addr(), 3.0f32.to_bits()]]
         );
         assert_eq!(count(&e, PROCESS_SLOTS + 0x738), 0);
+    }
+
+    /// The timer less the frame time is the x87's difference (00922fc0, `FSUBR double`): of a NaN
+    /// pair the larger significand wins.
+    #[test]
+    fn calculate_light_value_runs_the_timer_down_as_the_x87() {
+        let mut e = engine();
+        let p = process(&mut e);
+        let a = actor(&mut e);
+        e.register(PROCESS_SLOTS + 0x50c, |_, _| {
+            ret_f(f64::from(f32::from_bits(0x7fc0_0000)))
+        });
+        e.register(FLOAT_C, |_, _| {
+            ret_f(f64::from(f32::from_bits(0x7fc0_0001)))
+        });
+        middle_high_process_calculate_light_value(&mut e, p, a, 0);
+        assert_eq!(
+            calls(&e, PROCESS_SLOTS + 0x510),
+            vec![vec![p.addr(), 0x7fc0_0001]]
+        );
     }
 
     #[test]

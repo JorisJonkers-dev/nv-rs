@@ -17,7 +17,7 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input, F32_VALUES};
 use engine_core::typed::{leaf, MAIN_THREAD, OTHER_THREADS};
 use engine_core::{entry, Engine};
-use engine_typed::draw::{self, lists, own, packed, packing, shapes, skin, thunks};
+use engine_typed::draw::{self, defined, lists, own, packed, packing, shapes, skin, thunks};
 use engine_typed::draw_f;
 use engine_typed::render::{self, stream};
 use engine_typed::{crt, culling, dispatch, pathing, shader};
@@ -236,7 +236,7 @@ fn stand_ins(e: &mut Engine) {
 }
 
 /// The dispatch family's functions the draw, render and shader families' typed code calls: `compose`,
-/// `invert_non_uniform`, `inverse_4x4`, `normalize`, the RTTI cast and the two immediate renders.
+/// `invert_non_uniform`, `inverse_4x4`, `normalize`, the RTTI cast, the two immediate renders and the node pool's lock.
 const DISPATCH_CALLED: &[u32] = &[
     0x0062_c250,
     0x004b_4880,
@@ -245,6 +245,7 @@ const DISPATCH_CALLED: &[u32] = &[
     0x0065_3290,
     0x00a8_0610,
     0x00a7_1d70,
+    0x0040_fbf0,
 ];
 
 trait Common {
@@ -2170,6 +2171,56 @@ fn matrix_inverse_thunk() {
     .assert_same();
 }
 
+/// The import slot `D3DXMatrixMultiply` jumps through. The translation calls it, and so does the
+/// typed thunk (through `d3dx_direct`, taking the steps of a call by address); the test compares
+/// those calls and the words written.
+const MATRIX_MULTIPLY_IMPORT: u32 = 0x00fd_f424;
+
+/// A word of a matrix built from scratch: the case's floats, unit and zero words, and NaN payloads
+/// whose order of addition the measured DLL distinguishes (the row three products are reversed).
+fn matrix_word(c: &Case, index: usize, other: usize) -> u32 {
+    const NANS: &[u32] = &[0x7fc0_0001, 0xffc0_0002, 0x7fc0_0003];
+    match index % 8 {
+        0 => c.f32(other).to_bits(),
+        1 => ONE,
+        2 => c.f32(1 - other).to_bits(),
+        3 => 0,
+        4 => NANS[index / 8 % NANS.len()],
+        5 => 0x7f80_0000,
+        6 => 0x0000_0001,
+        _ => 0x3f80_0001,
+    }
+}
+
+/// The matrices, the output and the alias choice, all built from scratch. The platform's measured
+/// `D3DXMatrixMultiply` stands in at the import slot for the translation's thunk.
+fn multiply_world(e: &mut Engine, c: &Case) -> Vec<u32> {
+    stand_ins(e);
+    e.register(MATRIX_MULTIPLY_IMPORT, |e, a| {
+        ret(engine_platform::d3dx::matrix_multiply(
+            e,
+            Ptr::new(a[0]),
+            Ptr::new(a[1]),
+            Ptr::new(a[2]),
+        ))
+    });
+    let m1 = e.mem.alloc(0x40);
+    let m2 = e.mem.alloc(0x40);
+    for i in 0..16usize {
+        e.mem
+            .set_u32(m1.wrapping_add(4 * i as u32), matrix_word(c, i, 0));
+        e.mem
+            .set_u32(m2.wrapping_add(4 * i as u32), matrix_word(c, i, 1));
+    }
+    // The output may be either input: both are read before a word of the output is written.
+    let out = match c.word(2) {
+        0 => m1,
+        1 => e.mem.alloc(0x40),
+        _ => m2,
+    };
+    vec![out, m1, m2]
+}
+
 #[test]
 fn matrix_multiply_thunk() {
     Diff::new(entry!(
@@ -2177,12 +2228,51 @@ fn matrix_multiply_thunk() {
         thunks::matrix_multiply(Ptr<()>, Ptr<()>, Ptr<()>) -> Ptr<()>
     ))
     .common()
+    .inputs(&[Input::F32, Input::F32, Input::Of(&[0, 1, 2])])
+    .float_sweep(24)
+    .setup(multiply_world)
+    .run()
+    .assert_same();
+}
+
+/// The constant map's texture-transform setter, in place of the draw family's by-address call.
+#[test]
+fn setup_texture_transform_matrix() {
+    Diff::new(entry!(
+        0x00e8_3550,
+        defined::setup_texture_transform_matrix(Ptr<()>, Ptr<()>, u8, u8, u32)
+    ))
+    .common()
     .inputs(&[
-        Input::Of(THUNK_WORDS),
-        Input::Of(THUNK_WORDS),
-        Input::Of(THUNK_WORDS),
+        Input::Of(&[0, 1]),
+        Input::Of(&[0, 1]),
+        Input::Of(&[0, 1]),
+        Input::Of(&[0, 2, 3, 4, 5]),
     ])
-    .setup(|e, c| thunk_world(e, c, 3))
+    .setup(|e, c| {
+        stand_ins(e);
+        // The two calls at the end go through their import slots on both sides; stand in there.
+        for at in [0x00fd_f428, 0x00fd_f42c] {
+            e.register(at, |e, a| {
+                mark(e, a);
+                ret(a[0])
+            });
+        }
+        let out = e.mem.alloc(0x40);
+        let matrix = if c.word(0) == 0 {
+            0
+        } else {
+            let m = e.mem.alloc(0x40);
+            for i in 0..16u32 {
+                e.mem.set_u32(
+                    m.wrapping_add(4 * i),
+                    c.word(1) ^ i.wrapping_mul(0x9e37_79b9),
+                );
+            }
+            m
+        };
+        vec![out, matrix, c.word(2), c.word(2), c.word(3)]
+    })
     .run()
     .assert_same();
 }
@@ -2662,4 +2752,204 @@ fn lists_pass_in_every_type() {
     .max_cases(240)
     .run()
     .assert_same();
+}
+
+/// `IsShadowPass` (`00b630f0`): the pass types at and beside each end of its three ranges, 0 and the top words.
+#[test]
+fn is_shadow_pass() {
+    Diff::new(entry!(0x00b6_30f0, lists::is_shadow_pass(u32) -> bool))
+        .family(&draw::DRAW)
+        .inputs(&[Input::Of(&[
+            0,
+            1,
+            0x1c3,
+            0x1c4,
+            0x1c5,
+            0x1c7,
+            0x1c8,
+            0x230,
+            0x231,
+            0x233,
+            0x234,
+            0x235,
+            0x283,
+            0x284,
+            0x286,
+            0x287,
+            0x288,
+            0x8000_0284,
+            0xffff_ffff,
+        ])])
+        .run()
+        .assert_same();
+}
+
+/// A shader property's slot 0x10c as the light set-ups take it (`setups::property_fade_of`): with the exe's fade
+/// (`00b66b80`) in the slot, the typed fade called directly (the draw family on) answers what the call through the
+/// slot answers with only the translations (the fade's translation), over the property's flags, its distance and
+/// the fade's near and far distances (`011f9454`, `011f9458`); with another function in the slot (a stand-in
+/// answering three times the distance), both engines answer what that function answers.
+#[test]
+fn property_fade_of_the_slot() {
+    const FADE_NEAR: u32 = 0x011f_9454;
+    const FADE_FAR: u32 = 0x011f_9458;
+    const OTHER_FADE: u32 = VT_FN + 0x10c;
+    let mut by_address = Engine::new_untyped_for_test();
+    let mut direct = Engine::new_untyped_for_test();
+    direct.typed_apply_for_test(&[&draw::DRAW, &leaf::LEAVES], "");
+    assert!(direct.typed_direct(draw::FAMILY, 0x00b6_6b80));
+    let mut properties = Vec::new();
+    for e in [&mut by_address, &mut direct] {
+        e.map(FADE_NEAR & !0xfff, 0x1000);
+        e.register(OTHER_FADE, |e, a| Ret {
+            st0: f64::from(f32::from_bits(e.mem.u32(a[0] + 0x34))) * 3.0,
+            ..Ret::default()
+        });
+        let real = vtable(e, &[(0x10c, 0x00b6_6b80)]);
+        let other = vtable(e, &[]);
+        properties.push([obj(e, 0x40, real), obj(e, 0x40, other)]);
+    }
+    let floats = [
+        0,
+        ONE,
+        HALF,
+        TWO,
+        0x4100_0000,
+        0xbf80_0000,
+        0x8000_0000,
+        0x7f80_0000,
+        0x7fc0_0000,
+        1,
+    ];
+    let mut compared = 0;
+    for flags in [0u32, 1, 3, 0xffff_fffe] {
+        for flags_24 in [0u32, 0x0080_0000, 0xff7f_ffff] {
+            for near in floats {
+                for far in floats {
+                    for distance in floats {
+                        let mut answers = Vec::new();
+                        for (e, of) in [
+                            (&mut by_address, properties[0]),
+                            (&mut direct, properties[1]),
+                        ] {
+                            set(e, FADE_NEAR, near);
+                            set(e, FADE_FAR, far);
+                            let mut answer = Vec::new();
+                            for property in of {
+                                set(e, property + 0x20, flags);
+                                set(e, property + 0x24, flags_24);
+                                set(e, property + 0x34, distance);
+                                answer.push(draw::setups::property_fade_of(e, property).to_bits());
+                            }
+                            answers.push(answer);
+                        }
+                        assert_eq!(
+                            answers[1], answers[0],
+                            "flags {flags:x} {flags_24:x}, near {near:x}, far {far:x}, distance {distance:x}"
+                        );
+                        let other = (f64::from(f32::from_bits(distance)) * 3.0) as f32;
+                        assert_eq!(
+                            answers[0][1],
+                            other.to_bits(),
+                            "the other slot's function, distance {distance:x}"
+                        );
+                        compared += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(compared, 4 * 3 * 1000);
+}
+
+/// REVIEW-1303 low 4, PR 4.2: with the native resources on (`native_draw::testing`'s stand-in layer),
+/// the typed vertex manager's lock and unlock (`lock_vertices`, `unlock_vertices`, what runs in play)
+/// lock, unlock and count a native buffer through the layer: nothing reaches a buffer's own slots
+/// (`LOCK_FN`, the stand-in's `Unlock`), and the bytes the layer's lock handed out are the ones staged.
+#[test]
+fn the_typed_vertex_lock_goes_through_the_layer_for_a_native_buffer() {
+    use engine_core::native_draw::{testing, NewBuffer};
+    let mut e = Engine::new_untyped_for_test();
+    let (manager, _old) = staging_world(&mut e, 0x80, 0);
+    testing::native_on();
+    let vb = NewBuffer {
+        index: false,
+        length: 0x100,
+        usage: 0x208,
+        format: 0x142,
+        pool: 0,
+        shared: 0,
+    };
+    let native = testing::native_buffer(&mut e, vb);
+    let bits = e.mem.u32(native + 8);
+    for i in 0..0x40u32 {
+        set(&mut e, bits + 4 * i, 0x3000_0000 + i);
+    }
+    e.call_log = Some(vec![]);
+    let staged = packing::lock_vertices(&mut e, Ptr::new(manager), native, 0x20, 0x40, 0);
+    assert_ne!(staged, 0, "locked");
+    assert_eq!(e.mem.u32(staged), 0x3000_0008, "the locked bytes staged");
+    assert!(packing::unlock_vertices(&mut e, Ptr::new(manager), native));
+    let log = e.call_log.take().unwrap();
+    engine_core::native_draw::resources_for_tests(None);
+    assert!(
+        !log.iter().any(|c| c.0 == LOCK_FN),
+        "no buffer slot called: {log:x?}"
+    );
+    assert_eq!(
+        testing::taken(),
+        [
+            format!("lock {native:#x} at 0x20, 0x40 bytes, flags 0x0"),
+            format!("unlock {native:#x}"),
+        ]
+    );
+}
+
+/// REVIEW-1303 low 4, PR 4.1's typed sites: with the native resources on (`native_draw::testing`'s
+/// stand-in layer), the renderer's two declarations (`declaration`, `declaration_with_byte`: `00e696a0`,
+/// `00e69790`) and a shader declaration's build (`build_declaration`, `00e76a80`) are made through the
+/// layer, and the build gives its old built one back through the layer (`own::release`): nothing
+/// reaches the device's `CreateVertexDeclaration` (+0x158) or a native object's own table.
+#[test]
+fn the_typed_declarations_are_made_and_given_back_through_the_layer() {
+    use engine_core::native_draw::testing;
+    let mut e = Engine::new_untyped_for_test();
+    // A shader declaration to rebuild (modified, two streams of five entries), its built one native;
+    // its renderer's two declarations not made yet.
+    let declaration = declaration_world(&mut e, 2, 5, &[0, 0xffff_ffff, 3, 0x11, 5], 1, 0, 0);
+    let shader_device = e.mem.u32(declaration + 0x10);
+    let renderer = e.mem.u32(declaration + 8);
+    let device_vt = vtable(&mut e, &[(0x158, CREATE_FN)]);
+    let device = obj(&mut e, 0x10, device_vt);
+    set(&mut e, renderer + 0x288, device);
+    testing::native_on();
+    let built = testing::native_object(&mut e);
+    set(&mut e, declaration + 0x30, built);
+    e.call_log = Some(vec![]);
+    let plain = packed::declaration(&mut e, Ptr::new(renderer));
+    let with_byte = packed::declaration_with_byte(&mut e, Ptr::new(renderer));
+    let rebuilt = packing::build_declaration(&mut e, Ptr::new(declaration));
+    let log = e.call_log.take().unwrap();
+    engine_core::native_draw::resources_for_tests(None);
+    assert!(
+        !log.iter().any(|c| c.0 == CREATE_FN || c.0 == VT_FN + 0x158),
+        "no device creation slot called: {log:x?}"
+    );
+    assert_eq!(e.mem.u32(renderer + 0x280), plain);
+    assert_eq!(e.mem.u32(renderer + 0x284), with_byte);
+    assert_eq!(e.mem.u32(declaration + 0x30), rebuilt);
+    assert_eq!(e.mem.u8(declaration + 0x28), 0, "the modified byte cleared");
+    let taken = testing::taken();
+    let made = |object: u32, of: u32| format!("declaration {object:#x} of {of:#x} from ");
+    assert_eq!(taken.len(), 4, "{taken:?}");
+    assert!(taken[0].starts_with(&made(plain, device)), "{taken:?}");
+    assert!(taken[1].starts_with(&made(with_byte, device)), "{taken:?}");
+    assert_eq!(taken[2], format!("release {built:#x} -> 0"));
+    assert_eq!(
+        taken[3],
+        format!(
+            "declaration {rebuilt:#x} of {shader_device:#x} from {:#x}",
+            e.mem.u32(declaration + 0x2c)
+        )
+    );
 }

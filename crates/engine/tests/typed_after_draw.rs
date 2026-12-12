@@ -11,7 +11,7 @@ use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input};
 use engine_typed::process::{self, after_draw};
-use engine_typed::{animation, dispatch, scene};
+use engine_typed::{animation, collision, dispatch, scene};
 
 const LOG: u32 = 0x0300_0000;
 /// Where the stand-in slot functions live, one per slot.
@@ -139,11 +139,15 @@ fn stand_ins(e: &mut Engine) {
         (0x004a_3a20, logged::<0x05>),
         (0x00ca_2ad0, logged::<0x06>),
         (0x00ca_1410, logged::<0x07>),
-        (0x0062_c430, logged::<0x08>),
         (0x0094_df60, logged::<0x09>),
         (0x009b_17a0, logged::<0x0a>),
         (0x0097_8890, logged::<0x0b>),
         (0x0042_ce10, logged::<0x0c>),
+        // The AI family's process slot bodies and actors' step (by address here).
+        (0x0090_3f90, logged::<0x10>),
+        (0x0092_2b80, logged::<0x11>),
+        (0x0092_3020, logged::<0x12>),
+        (0x0088_7b90, logged::<0x13>),
     ] {
         e.register(addr, f);
     }
@@ -201,11 +205,27 @@ fn level0(e: &mut Engine, kind: u32) -> u32 {
     o
 }
 
+/// The AI family's functions the ragdoll step calls as typed calls (the pending actions, the
+/// expired detection event, the ragdoll controller's flag, the light value, the weapon's reparent,
+/// the muzzle flashes and the explosion's step): by address here, to their stand-ins or their
+/// translations (`typed_ai_step.rs` runs them).
+const AI_BY_ADDRESS: &[u32] = &[
+    0x008b_a600,
+    0x0088_7b90,
+    0x0090_3f90,
+    0x0097_8400,
+    0x0092_2b80,
+    0x0092_3020,
+    0x0097_8890,
+    0x009b_17a0,
+];
+
 /// The families every test of this file runs with (a method, so that each test is one chain from
 /// `Diff::new` to `.assert_same()`).
 trait Common {
     fn common(self) -> Self;
     fn animation_common(self) -> Self;
+    fn islands(self, typed: bool) -> Self;
 }
 
 impl Common for Diff {
@@ -213,6 +233,7 @@ impl Common for Diff {
         self.family(&process::PROCESS)
             .family(&dispatch::DISPATCH)
             .family(&leaf::LEAVES)
+            .goes_by_address(AI_BY_ADDRESS)
             .max_calls(50_000)
     }
 
@@ -221,6 +242,19 @@ impl Common for Diff {
             .family(&animation::ANIMATION)
             .family(&scene::SCENE)
             .family(&engine_typed::multibound::MULTIBOUND)
+            // The flag object's test (the extra data family's, a stand-in here) and the update data's
+            // constructor (the game update family's), which the queued update calls directly.
+            .goes_by_address(&[0x0042_ce10, 0x0043_d410])
+    }
+
+    /// `ConsolidateSimIslands` (`0062c430`, the collision family's): typed (its gathering and the
+    /// array's destructor stand-ins, no bodies; typed_collision.rs runs its loop), or a double.
+    fn islands(self, typed: bool) -> Diff {
+        if typed {
+            self.family(&collision::COLLISION)
+        } else {
+            self.goes_by_address(&[0x0062_c430])
+        }
     }
 }
 
@@ -353,45 +387,125 @@ fn after_draw_merge_detection() {
         .assert_same();
 }
 
+/// The process slots' exe bodies a ragdoll world's processes hold: `HighProcess`' (the expired
+/// detection event, the light value, the weapon's reparent: stand-ins here, by address) for one in
+/// four, the other classes' stubs that do nothing (`00483710`, `004534f0`) for another.
+fn process_slots(i: u32) -> &'static [(u32, u32)] {
+    match i % 4 {
+        0 => &[
+            (0x104, 0x0090_3f90),
+            (0x500, 0x0092_2b80),
+            (0x1d8, 0x0092_3020),
+        ],
+        1 => &[(0x104, 0x0048_3710), (0x1d8, 0x0045_34f0)],
+        _ => &[],
+    }
+}
+
+/// The ragdoll step's world of pattern `k`: the level-0 objects (actors with a ragdoll object and
+/// a process, its slots from [`process_slots`]; some actors' frame step (slot +0x34c) clears their
+/// process word, others hold the AI family's `00887b90` there), the player with a process or not,
+/// the player resting or not.
+fn ragdoll_world(e: &mut Engine, k: u32, player_process: bool, resting: u32) -> u32 {
+    let objects: Vec<u32> = (0..16)
+        .map(|i| {
+            let o = level0(e, (i * 5 + k) % 16);
+            if o != 0 {
+                // A ragdoll object at +0xb0 whose flag byte +0x18 says whether it updates; a
+                // process at +0x68.
+                let ragdoll = e.mem.alloc(0x40);
+                e.mem.set_u8(ragdoll + 0x18, (i % 2) as u8);
+                e.mem.set_u32(o + 0xb0, ragdoll);
+                let p = object(e, process_slots(i + k));
+                e.mem.set_u32(o + 0x68, p);
+                // Some actors' frame step clears their process word, so the second process read
+                // finds none; others' is the AI family's step (a stand-in here, by address).
+                let vt = e.mem.u32(o);
+                match i % 3 {
+                    0 => e.mem.set_u32(vt + 0x34c, CLEARS_PROCESS),
+                    1 => e.mem.set_u32(vt + 0x34c, 0x0088_7b90),
+                    _ => {}
+                }
+            }
+            o
+        })
+        .collect();
+    let player = object(e, &[]);
+    if player_process {
+        let p = object(e, &[]);
+        e.mem.set_u32(player + 0x68, p);
+    }
+    e.mem.set_u32(PLAYER, player);
+    set_logged(e, 0x09, resting);
+    lists(e, &objects)
+}
+
+/// The frame times: a 60th of a second, a signalling NaN (passed on quieted: `FLD`/`FSTP`).
+const DELTAS: [u32; 2] = [0x3c88_8889, 0x7f80_0001];
+
 #[test]
 fn after_draw_ragdoll_step() {
-    Diff::new(entry!(0x0097_81d0, after_draw::ragdoll_step(Ptr<_>, f32)))
-        .common()
-        .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag, Input::Flag])
-        .setup(|e, case: &Case| {
-            stand_ins(e);
-            let objects: Vec<u32> = (0..16)
-                .map(|i| {
-                    let o = level0(e, (i * 5 + case.word(0)) % 16);
-                    if o != 0 {
-                        // A ragdoll object at +0xb0 whose flag byte +0x18 says whether it updates;
-                        // a process at +0x68 or none.
-                        let ragdoll = e.mem.alloc(0x40);
-                        e.mem.set_u8(ragdoll + 0x18, (i % 2) as u8);
-                        e.mem.set_u32(o + 0xb0, ragdoll);
-                        let p = object(e, &[]);
-                        e.mem.set_u32(o + 0x68, p);
-                        // Some actors' frame step (slot +0x34c) clears their process word, so the
-                        // second process read finds none.
-                        if i % 3 == 0 {
-                            let vt = e.mem.u32(o);
-                            e.mem.set_u32(vt + 0x34c, CLEARS_PROCESS);
-                        }
-                    }
-                    o
-                })
-                .collect();
-            let player = object(e, &[]);
-            if case.word(1) == 1 {
-                let p = object(e, &[]);
-                e.mem.set_u32(player + 0x68, p);
-            }
-            e.mem.set_u32(PLAYER, player);
-            set_logged(e, 0x09, case.word(2));
-            vec![lists(e, &objects), 0x3e80_0000]
-        })
-        .run()
-        .assert_same();
+    // `ConsolidateSimIslands` once as a double, once typed (the collision family on).
+    for typed_islands in [false, true] {
+        Diff::new(entry!(0x0097_81d0, after_draw::ragdoll_step(Ptr<_>, f32)))
+            .common()
+            .islands(typed_islands)
+            // The stubs the typed step leaves out (`00483710`, `004534f0`).
+            .ignore_calls(&[0x0048_3710, 0x0045_34f0])
+            .inputs(&[
+                Input::Of(&[0, 1, 2, 3]),
+                Input::Flag,
+                Input::Flag,
+                Input::Of(&DELTAS),
+            ])
+            .setup(move |e, case: &Case| {
+                stand_ins(e);
+                if typed_islands {
+                    // The gathering from the actor's 3D (its +0xac controller is null) leaves the
+                    // array empty; the array's destructor.
+                    e.register(0x00c8_0930, logged::<0x0d>);
+                    e.register(0x0062_9b40, logged::<0x0e>);
+                } else {
+                    e.register(0x0062_c430, logged::<0x08>);
+                }
+                let lists = ragdoll_world(e, case.word(0), case.word(1) == 1, case.word(2));
+                vec![lists, case.word(3)]
+            })
+            .run()
+            .assert_same();
+    }
+}
+
+/// How many times the log holds `tag` (its first word).
+fn count(e: &Engine, tag: u32) -> u32 {
+    let n = e.mem.u32(LOG).min(0x700);
+    (0..n).filter(|i| e.mem.u32(LOG + 4 + 8 * i) == tag).count() as u32
+}
+
+/// Each process body and stub [`process_slots`] puts in a slot, and the actors' step `00887b90` in
+/// slot +0x34c, is reached by some pattern of [`after_draw_ragdoll_step`] (on the translations).
+#[test]
+fn after_draw_ragdoll_step_reaches_the_slot_bodies() {
+    let rows = [
+        ("slot +0x104: 00903f90", 0x10),
+        ("slot +0x500: 00922b80", 0x11),
+        ("slot +0x1d8: 00923020", 0x12),
+        ("slot +0x34c: 00887b90", 0x13),
+    ];
+    let mut taken = [0u32; 4];
+    for k in 0..4 {
+        let mut e = Engine::new_untyped_for_test();
+        stand_ins(&mut e);
+        e.register(0x0062_c430, logged::<0x08>);
+        let lists = ragdoll_world(&mut e, k, false, 0);
+        e.call(0x0097_81d0, &[lists, DELTAS[0]]);
+        for (t, (_, tag)) in taken.iter_mut().zip(rows) {
+            *t += u32::from(count(&e, tag) > 0);
+        }
+    }
+    for ((name, _), n) in rows.iter().zip(taken) {
+        assert!(n > 0, "009781d0: no pattern reaches {name}: {taken:?}");
+    }
 }
 
 /// An animation with its roots (stand-in nodes whose downward slot logs), the pending bit, the limit

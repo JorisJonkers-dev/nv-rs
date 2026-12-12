@@ -75,9 +75,9 @@
     "features.declared": 5,
     "features.done": 5,
     "features.reference": 92,
-    "native.families": 30,
-    "native.stage2_families": 1,
-    "native.typed": 1092
+    "native.families": 45,
+    "native.stage2_families": 3,
+    "native.typed": 5116
   },
   "engine_port": {
     "game_functions": 69459,
@@ -90,9 +90,10 @@
     "library": 16
   },
   "native_64bit": {
-    "typed": 1092,
+    "typed": 5116,
     "translated_by_hand": 47733,
     "families": [
+      "ai",
       "ai_queries",
       "anim_keys",
       "animation",
@@ -104,27 +105,43 @@
       "dispatch",
       "draw",
       "draw_f",
+      "extra_data",
+      "f004a4020",
+      "f0086a830",
       "facegen",
+      "formarray",
+      "formmap",
+      "forms",
+      "game_update",
       "geometry",
+      "havok",
       "hud",
+      "interface",
       "leaves",
       "lights",
       "lockfree",
       "multibound",
+      "navmesh_edges",
       "particles",
       "pathing",
       "process",
       "render",
+      "s36e3734a7b8ae1e9",
+      "s680707dea67c970e",
       "save",
       "scene",
+      "scene_node",
       "script_lines",
       "scripts",
       "setup",
       "shader",
+      "speedtree",
       "topic_order",
       "topic_search"
     ],
     "stage2_families": [
+      "formarray",
+      "formmap",
       "lockfree"
     ]
   },

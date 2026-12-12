@@ -44,6 +44,8 @@ def gate_line(kind, name="some::test", variable="NV_EXE"):
 # refuses a new one until it is added here or to UNCOVERED_DATA_FILES (with a reason in docs/fork/TESTING.md).
 COVERED_DATA_FILES = frozenset({
     "crates/engine-core/src/exe.rs",
+    "crates/engine-core/src/typed/backend_gaps.rs",
+    "crates/engine-core/src/typed/backend_peer.rs",
     "crates/engine-core/src/units/crt/cvt.rs",
     "crates/engine-core/src/units/crt/fdiv.rs",
     "crates/engine-core/src/units/crt/math.rs",
@@ -52,6 +54,8 @@ COVERED_DATA_FILES = frozenset({
     "crates/engine-havok/src/units/havok_sdk/hkalookatiksolver.rs",
     "crates/host/src/lib.rs",
     "crates/host/src/native_inflate.rs",
+    "crates/engine/tests/backend_gap_diff.rs",
+    "crates/engine/tests/diff_reference_peer.rs",
     "crates/engine/tests/havok_bodies.rs",
     "crates/engine/tests/real_scda.rs",
     "crates/engine/tests/typed_archives.rs",
@@ -67,6 +71,7 @@ UNCOVERED_DATA_FILES = {
     "crates/engine-platform/src/vorbisfile.rs": "NV_VORBIS_TEST_DIR",
     "crates/engine/tests/jip_call_arity.rs": "NV_PROBE",
     "crates/host/tests/live_movement_capture.rs": "NV_CAPTURE",
+    "crates/engine/tests/typed_navmesh_edges.rs": "NV_DATA",
     "crates/nvse/src/compiler_tests.rs": "NV_COMPILE_PLUGINS",
     "crates/nvse/src/docs_tests.rs": "NV_XNVSE_DLL",
     "crates/nvse/src/newlang/compile_tests.rs": "NV_XNVSE_NEW_COMPILER_TESTS",
@@ -277,6 +282,22 @@ class WiringTests(unittest.TestCase):
             self.assertFalse(ok)
             self.assertNotIn(str(root), why)
             self.assertIn("judge", why)
+
+    def test_every_typed_family_suite_runs_with_the_backend(self):
+        commands = private_run.backend_commands(self.ROOT)
+        self.assertEqual(len(commands), 3, "ordinary, data-gated typed suites and the real gaps")
+        gaps = commands[2]
+        self.assertIn("typed::backend_gaps", gaps[1])
+        self.assertIn("NV_BACKEND_LIBRARY", gaps[2])
+        self.assertEqual(gaps[2]["NV_BACKEND_GAPS"], "1")
+        argv = commands[0][1]
+        targets = {argv[i + 1] for i, word in enumerate(argv) if word == "--test"}
+        components = (self.ROOT / ".fork" / "components.toml").read_text()
+        expected = set(re.findall(r"--test (typed_[a-z_]+)", components))
+        self.assertEqual(targets, expected)
+        self.assertIn("NV_BACKEND_LIBRARY", commands[0][2])
+        gated = {commands[1][1][i + 1] for i, word in enumerate(commands[1][1]) if word == "--test"}
+        self.assertEqual(gated, {"typed_archives", "typed_script_lines", "typed_scripts"})
 
     def test_every_private_input_test_is_covered_or_documented(self):
         found = set()

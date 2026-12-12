@@ -2,12 +2,17 @@
 //! light that casts shadows), the radius walk and a plain geometry add; the walks test each object's
 //! bound against the light, recurse into a node's children and add the tri-based geometries they
 //! reach to the light's list (`AddTriGeom`), which also hands the light to the geometry's lighting
-//! property. The exe's calls within this group are plain calls, and so are these.
+//! property. The exe's calls within this group are plain calls, and so are these; the geometry
+//! test, the property's light add and the list's add and move are typed calls of the `draw_f` and
+//! scene node families. The objects'
+//! `IsNode` and `IsTriBasedGeom` slots and the light's RTTI slot are answered in place when they hold
+//! the exe's constant bodies ([`slot_word`]).
 
 use super::ShadowSceneLight;
+use crate::{draw_f, scene_node, slot_target};
 use engine_core::ptr::{Field, Ptr};
 use engine_core::types::NiTListItem;
-use engine_core::{args, Engine};
+use engine_core::{args, typed_call, Engine};
 
 /// `NiAVObject` members (Xbox PDB names, PC offsets): `m_kWorldBound` (+0x20, its radius at +0xc),
 /// `m_uFlags` (+0x30), the world translation (+0x8c); `NiNode::m_kChildren`' buffer (+0xa0) and
@@ -29,20 +34,44 @@ const SCENE_NODE: u32 = 0x011f_91c8;
 const LIGHTING_OFFSET: u32 = 0x1e4;
 const RADIUS_FREE_RTTI: u32 = 0x011f_4a68;
 /// `AddTriGeom`'s callees and data: the function-local static `NiPointer` (`011fffe0`, guard bit 0
-/// of `011fffe4`, destructor `00fdce10` given to `_atexit` `00ec658f`), the geometry test
-/// `00b4f580` (on the geometry's +0xc0, with the record at `0126f554`), the property test
-/// `004a2020` (with 0xc), the property's light add `00b71560` (the light and a bound), the list's
-/// add at the head `00c1b4a0` (an `NiPointer`'s address) and move `00b702e0`.
+/// of `011fffe4`, destructor `00fdce10` given to `_atexit` `00ec658f`), the geometry test (the
+/// `draw_f` family's `NiShader::DynamicCast` `00b4f580`, on the geometry's +0xc0, with the record at
+/// `0126f554`), the property test `004a2020` (with 0xc), and the scene node family's property light
+/// add `00b71560` (the light and a bound), list add at the head `00c1b4a0` (an `NiPointer`'s address)
+/// and move `00b702e0`.
 const ADD_STATIC: u32 = 0x011f_ffe0;
 const ADD_GUARD: u32 = 0x011f_ffe4;
 const ADD_STATIC_DESTRUCT: u32 = 0x00fd_ce10;
 const ATEXIT: u32 = 0x00ec_658f;
-const GEOMETRY_TEST: u32 = 0x00b4_f580;
 const GEOMETRY_TEST_RECORD: u32 = 0x0126_f554;
 const PROPERTY_TEST: u32 = 0x004a_2020;
-const PROPERTY_ADD_LIGHT: u32 = 0x00b7_1560;
-const LIST_ADD: u32 = 0x00c1_b4a0;
-const LIST_MOVE: u32 = 0x00b7_02e0;
+/// The exe's bodies the walk finds in those slots, each `thiscall` with no stack words: the object
+/// itself (`006815c0`, `NiNode`'s `IsNode`; `00e68810`, the tri-based geometries' `IsTriBasedGeom`),
+/// 0 (`00acbb70`, the other classes' answer in both), and the lights' `GetRTTI`, each a constant
+/// record: `00a7d790` (`NiPointLight`, `011f4a98`), `00a75c70` (`NiDirectionalLight`, `011f4a68`,
+/// the record the radius test accepts outright) and `00a9b390` (`NiAmbientLight`, `011f5f6c`).
+const ANSWERS_ITSELF: u32 = 0x0068_15c0;
+const GEOMETRY_ANSWERS_ITSELF: u32 = 0x00e6_8810;
+const ANSWERS_ZERO: u32 = 0x00ac_bb70;
+const RTTI_BODIES: [(u32, u32); 3] = [
+    (0x00a7_d790, 0x011f_4a98),
+    (0x00a7_5c70, RADIUS_FREE_RTTI),
+    (0x00a9_b390, 0x011f_5f6c),
+];
+
+/// The word the object's `slot` answers (no stack words): one of the exe's constant bodies above
+/// answered in place, any other target through the vtable.
+#[inline]
+pub(crate) fn slot_word(e: &mut Engine, object: u32, slot: u32) -> u32 {
+    match slot_target(e, object, slot) {
+        ANSWERS_ITSELF | GEOMETRY_ANSWERS_ITSELF => object,
+        ANSWERS_ZERO => 0,
+        target => match RTTI_BODIES.iter().find(|(body, _)| *body == target) {
+            Some(&(_, record)) => record,
+            None => e.vcall(object, slot, &args![]).u32(),
+        },
+    }
+}
 
 /// The bound of an object, or the null bound.
 fn bound_or_null(e: &Engine, object: u32) -> u32 {
@@ -127,7 +156,7 @@ pub fn bound_within_radius(
     } else {
         ni_light
     };
-    if e.vcall(light, SLOT_RTTI, &args![]).u32() == RADIUS_FREE_RTTI {
+    if slot_word(e, light, SLOT_RTTI) == RADIUS_FREE_RTTI {
         return 1;
     }
     let node = e.global::<u32>(SCENE_NODE);
@@ -159,9 +188,11 @@ pub fn add_tri_geom(e: &mut Engine, this: Ptr<ShadowSceneLight>, geometry: u32) 
     }
     let object = e.mem.u32(geometry.wrapping_add(0xc0));
     if object == 0
-        || e.call(GEOMETRY_TEST, &args![object, GEOMETRY_TEST_RECORD])
-            .u32()
-            == 0
+        || typed_call!(
+            draw_f::FAMILY,
+            0x00b4_f580,
+            draw_f::helpers::cast_to_record(e, Ptr::new(object), GEOMETRY_TEST_RECORD)
+        ) == 0
     {
         return;
     }
@@ -192,10 +223,14 @@ pub fn add_tri_geom(e: &mut Engine, this: Ptr<ShadowSceneLight>, geometry: u32) 
     }
     if found != 0 {
         if fence != 0 {
-            e.call(LIST_MOVE, &args![list, found, fence]);
+            typed_call!(
+                scene_node::FAMILY,
+                0x00b7_02e0,
+                scene_node::pointer_list::move_before(e, Ptr::new(list), found, fence)
+            );
         }
         let bound = bound_or_null(e, geometry);
-        e.call(PROPERTY_ADD_LIGHT, &args![property, this, bound]);
+        add_light(e, property, this, bound);
         return;
     }
     if e.call(PROPERTY_TEST, &args![property, 0xcu32]).u8() != 0 && kind != 4 {
@@ -203,9 +238,23 @@ pub fn add_tri_geom(e: &mut Engine, this: Ptr<ShadowSceneLight>, geometry: u32) 
     }
     e.set_global(ADD_STATIC, geometry);
     let bound = bound_or_null(e, geometry);
-    e.call(PROPERTY_ADD_LIGHT, &args![property, this, bound]);
-    e.call(LIST_ADD, &args![list, ADD_STATIC]);
+    add_light(e, property, this, bound);
+    typed_call!(
+        scene_node::FAMILY,
+        0x00c1_b4a0,
+        scene_node::pointer_list::add_head(e, Ptr::new(list), Ptr::new(ADD_STATIC))
+    );
     e.set_global(ADD_STATIC, 0u32);
+}
+
+/// The property's light add (the scene node family's `00b71560`) of the light with a bound.
+#[inline]
+fn add_light(e: &mut Engine, property: u32, this: Ptr<ShadowSceneLight>, bound: u32) {
+    typed_call!(
+        scene_node::FAMILY,
+        0x00b7_1560,
+        scene_node::property::add_light(e, Ptr::new(property), this.addr(), bound)
+    );
 }
 
 /// The children of a node the walks recurse into: not null, a usable bound (or flag 0x800), not
@@ -251,10 +300,10 @@ fn parse_frustum_body(e: &mut Engine, this: Ptr<ShadowSceneLight>, object: u32, 
     {
         return;
     }
-    let node = e.vcall(object, SLOT_IS_NODE, &args![]).u32();
+    let node = slot_word(e, object, SLOT_IS_NODE);
     if node != 0 {
         each_child(e, node, |e, child| parse_frustum(e, this, child));
-    } else if e.vcall(object, SLOT_IS_TRI_BASED_GEOM, &args![]).u32() != 0 {
+    } else if slot_word(e, object, SLOT_IS_TRI_BASED_GEOM) != 0 {
         add_tri_geom(e, this, object);
     }
 }
@@ -280,11 +329,11 @@ fn parse_radius_body(e: &mut Engine, this: Ptr<ShadowSceneLight>, object: u32) {
             return;
         }
     }
-    let node = e.vcall(object, SLOT_IS_NODE, &args![]).u32();
+    let node = slot_word(e, object, SLOT_IS_NODE);
     if node != 0 {
         each_child(e, node, |e, child| parse_radius(e, this, child));
-    } else if e.vcall(object, SLOT_IS_TRI_BASED_GEOM, &args![]).u32() != 0 {
-        let geometry = e.vcall(object, SLOT_IS_TRI_BASED_GEOM, &args![]).u32();
+    } else if slot_word(e, object, SLOT_IS_TRI_BASED_GEOM) != 0 {
+        let geometry = slot_word(e, object, SLOT_IS_TRI_BASED_GEOM);
         add_tri_geom(e, this, geometry);
     }
 }
@@ -298,7 +347,7 @@ pub fn add_object(e: &mut Engine, this: Ptr<ShadowSceneLight>, object: u32) {
     if object == 0 {
         return;
     }
-    let node = e.vcall(object, SLOT_IS_NODE, &args![]).u32();
+    let node = slot_word(e, object, SLOT_IS_NODE);
     let flags = e.mem.u32(object.wrapping_add(FLAGS));
     let parse = node != 0 && flags & 1 == 0 && {
         let bound = e.mem.u32(node.wrapping_add(WORLD_BOUND));
@@ -317,7 +366,7 @@ pub fn add_object(e: &mut Engine, this: Ptr<ShadowSceneLight>, object: u32) {
             return;
         }
     }
-    if e.vcall(object, SLOT_IS_TRI_BASED_GEOM, &args![]).u32() != 0 {
+    if slot_word(e, object, SLOT_IS_TRI_BASED_GEOM) != 0 {
         add_tri_geom(e, this, object);
     }
 }

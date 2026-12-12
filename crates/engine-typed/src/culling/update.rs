@@ -22,14 +22,12 @@ const POOL_ALLOCATE: u32 = 0x00aa_3e40;
 /// `operator new` (`cdecl(size)`) and the bound block's set-up (`thiscall(block, 0x100, 0)`).
 const OPERATOR_NEW: u32 = 0x0040_1000;
 const BOUND_BLOCK_SETUP: u32 = 0x0054_6890;
-/// Whether the world bound changed since the copy (`thiscall(bound, old copy)`, a bool).
-const BOUND_CHANGED: u32 = 0x00a9_2660;
 
 /// `m_uFlags` bits the updates read.
 const FLAG_WORLD_IS_PARENTS: u32 = 0x200;
 const FLAG_BOUND_FIXED: u32 = 0x2000;
 const FLAG_BOUND_FROM_CHILDREN: u32 = 0x0008_0000;
-const FLAG_BOUND_CHANGED: u32 = 0x0040_0000;
+const FLAG_BOUND_UNCHANGED: u32 = 0x0040_0000;
 
 /// The thirteen words of a transform, as `REP MOVSD` copies them.
 #[inline(always)]
@@ -179,14 +177,25 @@ pub fn bound_transform(e: &mut Engine, this: Ptr<NiBound>, transform: Ptr<NiTran
     e.set(this, NiBound::m_fRadius, radius);
 }
 
+// Typed from 00a92660
+/// The bounds' equality (`thiscall(this, other)`, unnamed in the engine map): whether the centre's
+/// three floats and the radius at `this` equal the four at `other`, compared in order as the exe's
+/// x87 compares (a NaN is never equal, minus zero equals zero). Answers 1 or 0.
+pub fn bound_equal(e: &mut Engine, this: Ptr<NiBound>, other: Ptr<NiBound>) -> bool {
+    (0..4u32).all(|k| {
+        let word = |bound: Ptr<NiBound>| bound.addr().wrapping_add(4 * k);
+        e.mem.f32(word(other)) == e.mem.f32(word(this))
+    })
+}
+
 // Typed from 00a80710
 /// `NiGeometry::UpdateWorldBound` (Xbox PDB, `thiscall(geometry)`): keeps a copy of the world bound
 /// (the empty one without), then goes on only with bit 19 of the flags set and bit 13 clear, or when
 /// the copy's radius is zero (a NaN radius stops). Without a bound one comes from the bound pool
 /// (slot 0x78), centred at zero with radius 0. A skinned geometry has its skin update the bound and
 /// moves it by the world transform in place (`00a7fea0`); the others move the model's bound
-/// (`00a7fdd0`). With bit 22 of the flags set, it stays set only when the bound changed
-/// (`00a92660` against the copy).
+/// (`00a7fdd0`). With bit 22 of the flags set, it stays set only when the new world bound equals the
+/// copy (`00a92660`).
 pub fn geometry_update_world_bound(e: &mut Engine, this: Ptr<NiGeometry>) {
     let object = this.cast::<NiAVObject>();
     let bound = e.get(object, NiAVObject::m_kWorldBound);
@@ -235,13 +244,13 @@ pub fn geometry_update_world_bound(e: &mut Engine, this: Ptr<NiGeometry>) {
             typed_call!(FAMILY, 0x00a7_fdd0, bound_update(e, bound, model, world));
         }
         let flags = e.get(object, NiAVObject::m_uFlags);
-        if flags & FLAG_BOUND_CHANGED != 0 {
+        if flags & FLAG_BOUND_UNCHANGED != 0 {
             let bound = e.get(object, NiAVObject::m_kWorldBound);
-            let changed = e.call(BOUND_CHANGED, &args![bound, old]).bool();
-            let flags = if changed {
-                flags | FLAG_BOUND_CHANGED
+            let unchanged = typed_call!(FAMILY, 0x00a9_2660, bound_equal(e, bound, old));
+            let flags = if unchanged {
+                flags | FLAG_BOUND_UNCHANGED
             } else {
-                flags & !FLAG_BOUND_CHANGED
+                flags & !FLAG_BOUND_UNCHANGED
             };
             e.set(object, NiAVObject::m_uFlags, flags);
         }
@@ -347,8 +356,9 @@ pub fn node_update_world_bound(e: &mut Engine, this: Ptr<NiNode>) {
 
 // Typed from 00a69990
 /// `NiPlane::NiPlane` (Xbox PDB, `thiscall(plane, normal, point)`): the normal's words copied, the
-/// constant `(ny*py + nx*px) + nz*pz` from the normal given (not the copy), in `f64` and stored.
-/// Returns the plane, as a constructor does.
+/// constant `(ny*py + nx*px) + nz*pz` from the normal given (not the copy), each of its five x87 steps
+/// rounded as the running thread rounds it (`planes::step`, the same as the frustum planes' copy of
+/// this constructor), and stored. Returns the plane, as a constructor does.
 pub fn plane_through(
     e: &mut Engine,
     this: Ptr<NiPlane>,
@@ -360,13 +370,14 @@ pub fn plane_through(
     copy_float(e, normal, NiPoint3::y, to, NiPoint3::y);
     copy_float(e, normal, NiPoint3::z, to, NiPoint3::z);
     let product = |e: &Engine, f: Field<NiPoint3, f32>| {
-        f64::from(e.get(normal, f)) * f64::from(e.get(point, f))
+        super::planes::step(f64::from(e.get(normal, f)) * f64::from(e.get(point, f)))
     };
     let (y, x, z) = (
         product(e, NiPoint3::y),
         product(e, NiPoint3::x),
         product(e, NiPoint3::z),
     );
-    e.set(this, NiPlane::m_fConstant, narrow((y + x) + z));
+    let step = super::planes::step;
+    e.set(this, NiPlane::m_fConstant, narrow(step(step(y + x) + z)));
     this
 }

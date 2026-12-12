@@ -724,6 +724,19 @@ impl World for EngineWorld<'_> {
         Ok(())
     }
 
+    fn turn_player(&mut self, heading: f64) -> Result<(), String> {
+        let e = &mut *self.engine;
+        let player = e.global::<u32>(PLAYER);
+        if player == 0 {
+            return Err("the game has no player yet".into());
+        }
+        e.call(
+            SET_ANGLE_BASE,
+            &args![player, u32::from(b'Z'), heading as f32],
+        );
+        Ok(())
+    }
+
     fn hold_world(&mut self, on: bool) {
         let main = self.engine.mem.u32(MAIN_POINTER);
         if main != 0 {

@@ -367,9 +367,17 @@ fn node_item(e: &mut Engine, node: Ptr) -> Ptr {
     Ptr::new(e.mem.u32(address))
 }
 
-/// Helper: the `NiTMap` walk the map loops share. `visit` gets the key and
-/// the value of every entry, in the order `006b7f20` gives them.
-fn for_each_map_entry(e: &mut Engine, map: Ptr, mut visit: impl FnMut(&mut Engine, Ptr, Ptr)) {
+/// Helper: the walk of the cell's animated reference map (`map`, in its
+/// loaded data) the map loops share. `visit` gets the key and the value of
+/// every entry, in the order `006b7f20` gives them. Each step reads the
+/// cell's `pLoadedData` again, as the exe does (the visit's virtual calls
+/// may change it).
+fn for_each_map_entry(
+    e: &mut Engine,
+    cell: Ptr<TESObjectCELL>,
+    map: Ptr,
+    mut visit: impl FnMut(&mut Engine, Ptr, Ptr),
+) {
     e.with_stack(12, |e, scratch| {
         let position = scratch.addr();
         let key = scratch.addr() + 4;
@@ -379,6 +387,9 @@ fn for_each_map_entry(e: &mut Engine, map: Ptr, mut visit: impl FnMut(&mut Engin
         while e.mem.u32(position) != 0 {
             e.mem.set_u32(key, 0);
             e.mem.set_u32(value, 0);
+            let map = e
+                .get(cell, TESObjectCELL::pLoadedData)
+                .byte_add(LoadedCellData::AnimatedRefMap.off);
             e.call(MAP_NEXT, &args![map, position, key, value]);
             let (k, v) = (Ptr::new(e.mem.u32(key)), Ptr::new(e.mem.u32(value)));
             visit(e, k, v);
@@ -602,7 +613,7 @@ pub fn fn_00552840(e: &mut Engine, this: Ptr<TESObjectCELL>) {
         let loaded = e.get(this, TESObjectCELL::pLoadedData);
         if !loaded.is_null() {
             let map = loaded.byte_add(LoadedCellData::AnimatedRefMap.off);
-            for_each_map_entry(e, map, |e, _key, value| {
+            for_each_map_entry(e, this, map, |e, _key, value| {
                 if !value.is_null() && e.call(ANIMATED_NODE_OWNER, &args![value]).ptr::<()>() != own
                 {
                     e.vcall(value.addr(), 0xc0, &args![record]);
@@ -1146,7 +1157,7 @@ pub fn fn_00553820(e: &mut Engine, this: Ptr<TESObjectCELL>) {
         return;
     }
     let map = loaded.byte_add(LoadedCellData::AnimatedRefMap.off);
-    for_each_map_entry(e, map, |e, reference, _node| {
+    for_each_map_entry(e, this, map, |e, reference, _node| {
         if !e.vcall(reference.addr(), 0x100, &[]).bool() {
             let base = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, reference));
             if base != 0 {
@@ -1196,7 +1207,7 @@ pub fn tes_object_cell_update_ref_sounds(e: &mut Engine, this: Ptr<TESObjectCELL
 fn update_reference_sound(e: &mut Engine, reference: Ptr) {
     if typed_call!(leaf::FAMILY, 0x0044_0da0, leaf::form_flag_800(e, reference))
         || e.call(REFERENCE_IS_DESTROYED, &args![reference]).bool()
-        || !fn_00553bb0(e, reference)
+        || !e.call(0x0055_3bb0, &args![reference]).bool()
     {
         return;
     }
@@ -1209,7 +1220,7 @@ fn update_reference_sound(e: &mut Engine, reference: Ptr) {
     if form.is_null() {
         return;
     }
-    let chance = fn_00553b60(e, form) as i32;
+    let chance = e.call(0x0055_3b60, &args![form]).u8() as i8 as i32;
     let divisor: f64 = e.global(SOUND_CHANCE_DIVISOR);
     let chance = (chance as f64 / divisor) as f32;
     if !e.call(SOUND_CHANCE_TEST, &args![chance]).bool() {
@@ -1219,7 +1230,7 @@ fn update_reference_sound(e: &mut Engine, reference: Ptr) {
     if e.mem.i8(name) == 0 {
         return;
     }
-    let range = fn_00553b90(e, form) as u32 * 100;
+    let range = e.call(0x0055_3b90, &args![form]).u8() as u32 * 100;
     let source: u32 = e.global(DISTANCE_SOURCE_SINGLETON);
     let distance = e
         .call(REFERENCE_DISTANCE, &args![source, reference, 0u32, 0u32])
@@ -1239,10 +1250,12 @@ fn update_reference_sound(e: &mut Engine, reference: Ptr) {
             e.call(SOUND_HANDLE_FOLLOW, &args![handle, follow]);
         }
         let position = e.vcall(reference.addr(), 0x1f4, &[]).u32();
+        // Each word goes through the x87 onto the stack: a signalling NaN
+        // arrives quiet.
         let (x, y, z) = (
-            e.mem.f32(position),
-            e.mem.f32(position + 4),
-            e.mem.f32(position + 8),
+            x87_quiet(e.mem.f32(position)),
+            x87_quiet(e.mem.f32(position + 4)),
+            x87_quiet(e.mem.f32(position + 8)),
         );
         e.call(SOUND_HANDLE_SET_POSITION, &args![handle, x, y, z]);
         e.call(SOUND_HANDLE_SET_PRIORITY, &args![handle, SOUND_PRIORITY]);
@@ -3672,9 +3685,9 @@ pub fn fn_00558330(e: &mut Engine, cell: Ptr, position: Ptr, config: Ptr) -> boo
 /// no limit was exceeded.
 pub fn fn_00558430(e: &mut Engine, cell: Ptr, position: Ptr, rotation: Ptr, config: Ptr) -> bool {
     let handle = e.call(RENDER_HANDLE, &[]).u32();
-    let node = fn_00558310(e, Ptr::new(handle));
+    let node = e.call(0x0055_8310, &args![handle]).u32();
     e.call(NODE_SET_TRANSLATION, &args![node, position]);
-    let node = fn_00558310(e, Ptr::new(handle));
+    let node = e.call(0x0055_8310, &args![handle]).u32();
     e.call(NODE_SET_ROTATION, &args![node, rotation]);
     // The record is 0x4c bytes; the update record and the word the game's
     // exception state shared with the statistics pointers follow it.
@@ -3683,7 +3696,7 @@ pub fn fn_00558430(e: &mut Engine, cell: Ptr, position: Ptr, rotation: Ptr, conf
         let update = frame.byte_add(0x4c);
         let shared_word = frame.byte_add(0x4c + UPDATE_RECORD_SIZE);
         e.call(UPDATE_RECORD_CONSTRUCT, &args![update, 0.0f32, 0u32, 0u32]);
-        let node = fn_00558310(e, Ptr::new(handle));
+        let node = e.call(0x0055_8310, &args![handle]).u32();
         e.call(CONTROLLER_UPDATE, &args![node, update]);
         let started = e.call(TICK_COUNT, &[]).u32();
         let frame_object: u32 = e.global(RENDER_FRAME_OBJECT);
@@ -3830,11 +3843,11 @@ pub fn tes_object_cell_render_test_cell(e: &mut Engine, cell: Ptr, config: Ptr, 
             0x0068_15c0,
             leaf::same_word(e, saved_rotation)
         );
-        let handle = Ptr::new(e.call(RENDER_HANDLE, &[]).u32());
-        let node = fn_00558310(e, handle);
+        let handle = e.call(RENDER_HANDLE, &[]).u32();
+        let node = e.call(0x0055_8310, &args![handle]).u32();
         let translation = e.call(NODE_LOCAL_TRANSLATION, &args![node]).u32();
         copy_words(e, saved_translation.addr(), translation, 3);
-        let node = fn_00558310(e, handle);
+        let node = e.call(0x0055_8310, &args![handle]).u32();
         let rotation = e.call(NODE_LOCAL_ROTATION, &args![node]).u32();
         copy_words(e, saved_rotation.addr(), rotation, 9);
         if by_reference == 0 {
@@ -3910,12 +3923,12 @@ pub fn tes_object_cell_render_test_cell(e: &mut Engine, cell: Ptr, config: Ptr, 
                 }
             }
         }
-        let node = fn_00558310(e, handle);
+        let node = e.call(0x0055_8310, &args![handle]).u32();
         e.call(NODE_SET_TRANSLATION, &args![node, saved_translation]);
-        let node = fn_00558310(e, handle);
+        let node = e.call(0x0055_8310, &args![handle]).u32();
         e.call(NODE_SET_ROTATION, &args![node, saved_rotation]);
         e.call(UPDATE_RECORD_CONSTRUCT, &args![update, 0.0f32, 0u32, 0u32]);
-        let node = fn_00558310(e, handle);
+        let node = e.call(0x0055_8310, &args![handle]).u32();
         e.call(CONTROLLER_UPDATE, &args![node, update]);
         if !passed {
             e.call(DEBUG_PRINT_LINE, &args![RENDER_FAILED_MESSAGE]);
@@ -9113,11 +9126,15 @@ mod tests {
             addresses(&calls(&e)),
             vec![
                 RENDER_HANDLE,
+                // The first child (`00558310`, by address since it is native).
+                0x0055_8310,
                 SCENE_NODE_CHILD,
                 NODE_SET_TRANSLATION,
+                0x0055_8310,
                 SCENE_NODE_CHILD,
                 NODE_SET_ROTATION,
                 UPDATE_RECORD_CONSTRUCT,
+                0x0055_8310,
                 SCENE_NODE_CHILD,
                 CONTROLLER_UPDATE,
                 TICK_COUNT,

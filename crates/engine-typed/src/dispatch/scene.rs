@@ -64,7 +64,8 @@ pub fn next_controller(e: &mut Engine, this: Ptr) -> u32 {
 /// `NiAVObject::UpdateObjectControllers` (`thiscall(this, data, properties)`): with `properties` set
 /// and flag 0x40000 (`004f0000`), `Update` (vtable +0x90) of each property in the property list
 /// (`+0x24`) that has controllers; then `Update` (vtable +0x94) of each of the object's controllers,
-/// the particles family's for a particle system's update controller.
+/// the particles family's for its controllers (a system's update controller, an emitter controller, a
+/// modifier on/off controller) and the animation family's for its controllers.
 pub fn update_object_controllers(e: &mut Engine, this: Ptr<NiAVObject>, data: Ptr, properties: u8) {
     if properties != 0 && typed_call!(FAMILY, 0x004f_0000, has_property_controllers(e, this)) {
         let list = this.addr().wrapping_add(0x24);
@@ -85,15 +86,13 @@ pub fn update_object_controllers(e: &mut Engine, this: Ptr<NiAVObject>, data: Pt
     }
     let mut controller = typed_call!(FAMILY, 0x0043_b230, first_controller(e, this)).addr();
     while controller != 0 {
-        // A particle system's update controller (`00c271c0`, the particles family) directly; any other
+        // The particles family's controllers (a particle system's update controller, an emitter
+        // controller, a modifier on/off controller) and the animation family's directly; any other
         // controller's `Update` through its vtable.
-        if crate::slot_target(e, controller, 0x94) == 0x00c2_71c0 {
-            typed_call!(
-                crate::particles::FAMILY,
-                0x00c2_71c0,
-                crate::particles::system::update_ctlr(e, Ptr::new(controller), data)
-            );
-        } else {
+        let update = crate::slot_target(e, controller, 0x94);
+        if !crate::particles::emitter_ctlr::update_known(e, controller, update, data.addr())
+            && !crate::animation::controllers::update_known(e, controller, update, data.addr())
+        {
             e.vcall(controller, 0x94, &args![data]);
         }
         controller = typed_call!(
@@ -312,19 +311,20 @@ pub fn update_selected_downward(e: &mut Engine, this: Ptr<NiNode>, data: u32, up
     let fresh = e.mem.u8(data + 5) == 0;
     e.mem.set_u8(data + 4, saved);
     if (flags(e, t) >> 2) & 1 != 0 && fresh {
-        e.vcall(t, 0xb8, &args![data]);
+        crate::scene::walk::world_data(e, this.cast(), data);
     }
     let update_flags = update_flags | (flags(e, t) & 1);
     let count = children_size(e, t);
     update_children(e, t, count, fresh, &mut |e, child| {
         let child_flags = flags(e, child);
         if (child_flags >> 1) & 1 != 0 {
-            let slot = if (child_flags >> 4) & 1 != 0 {
-                0xac
+            // The child's pass through the scene family's slot dispatch: a typed class's as a Rust
+            // call, any other through its vtable.
+            if (child_flags >> 4) & 1 != 0 {
+                crate::scene::walk::rigid(e, child, data, update_flags);
             } else {
-                0xa8
-            };
-            e.vcall(child, slot, &args![data, update_flags]);
+                crate::scene::walk::selected(e, child, data, update_flags);
+            }
         }
     });
 }
@@ -335,11 +335,11 @@ pub fn update_selected_downward(e: &mut Engine, this: Ptr<NiNode>, data: u32, up
 pub fn update_transform_and_bounds(e: &mut Engine, this: Ptr<NiNode>, data: u32) {
     let t = this.addr();
     if (flags(e, t) >> 2) & 1 != 0 {
-        e.vcall(t, 0xb8, &args![data]);
+        crate::scene::walk::world_data(e, this.cast(), data);
     }
     let count = children_size(e, t);
     update_children(e, t, count, true, &mut |e, child| {
-        e.vcall(child, 0xc0, &args![data]);
+        crate::scene::walk::transform_and_bounds(e, child, data);
     });
 }
 

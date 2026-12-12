@@ -219,8 +219,9 @@ pub fn ni_billboard_node_update_downward_pass(
 /// node to the culler's camera (`RotateToCamera` with the word at
 /// `culler + 0xc`), then `NiNode::OnVisible` (`00a5dbe0`).
 pub fn ni_billboard_node_on_visible(e: &mut Engine, this: Ptr<NiBillboardNode>, culler: Ptr) {
-    let camera = Ptr::new(e.mem.u32(culler.addr().wrapping_add(0xc)));
-    ni_billboard_node_rotate_to_camera(e, this, camera);
+    let camera = e.mem.u32(culler.addr().wrapping_add(0xc));
+    // By address, as the typed `OnVisible` (the culling family's) calls it.
+    e.call(0x00a7_de40, &args![this, camera]);
     e.call(0x00a5_dbe0, &args![this, culler]);
 }
 
@@ -479,14 +480,18 @@ pub fn ni_billboard_node_rotate_to_camera(e: &mut Engine, this: Ptr<NiBillboardN
         match mode {
             0 | 3 => {
                 let built = if mode == 3 {
-                    fn_00a7dc40(
-                        e,
-                        camera,
-                        Ptr::new(me.wrapping_add(WORLD_TRANSLATE)),
-                        Ptr::new(o(0x10)),
-                        Ptr::new(o(0x38)),
-                        Ptr::new(o(0x2c)),
+                    // By address, so the typed version (the culling family's) runs when it is on.
+                    e.call(
+                        0x00a7_dc40,
+                        &args![
+                            camera,
+                            me.wrapping_add(WORLD_TRANSLATE),
+                            o(0x10),
+                            o(0x38),
+                            o(0x2c)
+                        ],
                     )
+                    .bool()
                 } else {
                     camera_columns(e, cam, o(0x10), o(0x38), o(0x2c));
                     true
@@ -555,14 +560,18 @@ pub fn ni_billboard_node_rotate_to_camera(e: &mut Engine, this: Ptr<NiBillboardN
             }
             2 | 4 => {
                 let built = if mode == 4 {
-                    fn_00a7dc40(
-                        e,
-                        camera,
-                        Ptr::new(me.wrapping_add(WORLD_TRANSLATE)),
-                        Ptr::new(o(0x2c)),
-                        Ptr::new(o(0x38)),
-                        Ptr::new(o(0x10)),
+                    // By address, so the typed version (the culling family's) runs when it is on.
+                    e.call(
+                        0x00a7_dc40,
+                        &args![
+                            camera,
+                            me.wrapping_add(WORLD_TRANSLATE),
+                            o(0x2c),
+                            o(0x38),
+                            o(0x10)
+                        ],
                     )
+                    .bool()
                 } else {
                     camera_columns(e, cam, o(0x2c), o(0x38), o(0x10));
                     true

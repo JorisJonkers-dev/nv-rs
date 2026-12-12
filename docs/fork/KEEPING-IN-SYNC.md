@@ -41,8 +41,8 @@ sync).
 A squash merge's message is the pull request's description, so a squashed replay keeps its replay point only when
 the description ends with it. A sync was squash-merged without it (#376; #377 recorded the point
 afterwards), and verify-sync, the next replay and the release build then read an older replay point. So every pull
-request whose commits carry `Upstream-Commit:` trailers (the automatic sync and a hand-made one) must end its
-description with the line `Upstream-Commit: <newest replayed sha>`: the Verify sync job checks it
+request whose commits carry `Upstream-Commit:` trailers (the automatic sync and a hand-made one) must carry, in its description's final
+trailer block, the line `Upstream-Commit: <newest replayed sha>`: the Verify sync job checks it
 (`scripts/fork/sync_trailer.py`, also on description edits), and the sync workflow writes it.
 
 A pull request's checks run on GitHub's merge commit of the pull request into `fork`, made when the event came. If
@@ -64,11 +64,15 @@ By hand, from a clean clone: `scripts/fork/replay-upstream.sh`, read the log it 
 
 ### The titles
 
-The title is a type and a subject: `fix(engine-fallout-ai): correct the pathing flag`. With the repository
+The title is `upstream`, a scope and a subject: `upstream(engine-fallout-ai): correct the pathing flag`. Every
+replayed commit has the type `upstream`, so release-please lists upstream's changes under "Upstream Changes",
+apart from the fork's own Features and Bug Fixes (`release-please-config.json`), and the sync check accepts the
+type (`--extra-types upstream`). The scope and subject come from the model or the rule below; the type they
+propose is replaced. With the repository
 secret `ANTHROPIC_API_KEY` a small model (Haiku, set as `FORK_TITLE_MODEL` in the workflow; a few cents a month) proposes it from the
 commit's message and file list. Commit text is untrusted input, so the model has no tools, and its answer
-is used only if it is one line that matches the same pattern as the `commit-msg` hook; otherwise a fixed
-rule is used (`fix`, `add`, `refactor`, ... on the first word, `chore` otherwise). A title is written once,
+is used only if it is one line that is a Conventional Commit of a standard type; otherwise a fixed
+rule is used (it reads `fix`, `add`, `refactor`, ... on the first word; the subject is the same either way). A title is written once,
 when the commit is replayed, and never regenerated, so it cannot drift between runs. The reusable `PR
 title` check then validates every commit in the pull request.
 

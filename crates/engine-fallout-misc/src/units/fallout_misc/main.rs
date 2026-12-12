@@ -2732,11 +2732,11 @@ pub fn fn_0086e650(e: &mut Engine, this: Ptr) {
     if kind == 3 && !other_menu {
         e.call(0x0087_82b0, &args![]);
     }
-    main_on_idle_update_player(e, this);
+    e.call(0x0086_f940, &args![this]);
     let helper = e.call(0x006f_f580, &args![]).u32();
     e.call(0x006f_f860, &args![helper]);
     let running = !byte_flag(e, IN_MENU_FLAG) && !main_flag(e, this, MAIN_FREEZE_TIME);
-    main_on_idle_update_image_space(e, this, running as u8);
+    e.call(0x0086_fd90, &args![this, running as u32]);
 
     refresh_interface_flags(e);
     if byte_flag(e, 0x011d_eefc) {
@@ -2762,7 +2762,7 @@ pub fn fn_0086e650(e: &mut Engine, this: Ptr) {
     fn_0086f260(e, this);
     main_on_idle_poll_controls(e, this);
     let input = e.global::<u32>(0x0120_2d98);
-    e.call(0x00c3_dbf0, &args![input]);
+    engine_core::loader_jobs::update_queue(e, input);
     if fn_0086efa0(e) == 0 {
         if e.call(0x0070_edf0, &args![]).u8() != 0 {
             e.call(0x0078_cfc0, &args![]);
@@ -2797,7 +2797,15 @@ pub fn fn_0086e650(e: &mut Engine, this: Ptr) {
             leaf::word_at_0(e, SCENE_GRAPH_HOLDER)
         );
         let seconds = timer_seconds(e);
-        e.vcall(scene, 0x104, &args![seconds]);
+        // On a refused post the caller does the work: stepped frames keep this order (nv-rs#950).
+        if !engine_core::real_threads::post_scene(
+            e,
+            Box::new(move |e| {
+                e.vcall(scene, 0x104, &args![seconds]);
+            }),
+        ) {
+            e.vcall(scene, 0x104, &args![seconds]);
+        }
         let seconds = timer_seconds(e);
         e.call(0x0086_7a40, &args![CALENDAR, seconds]);
         if processor_count(e) == 1 {
@@ -2828,20 +2836,22 @@ pub fn fn_0086e650(e: &mut Engine, this: Ptr) {
     if fn_0086ef60(e) != 0 {
         e.call(0x00a6_1cd0, &args![]);
     }
-    e.call(0x0086_8850, &args![]);
-    e.call(0x0086_8d10, &args![]);
+    engine_core::loader_jobs::garbage_collector_update(e);
+    engine_core::loader_jobs::garbage_collector_clear_temp_effects(e);
     let paused = byte_flag(e, IN_MENU_FLAG) || main_flag(e, this, MAIN_FREEZE_TIME);
     let scene_data = e.call(SCENE_DATA_GETTER, &args![]).u32();
     e.call(0x0066_52e0, &args![scene_data, paused as u32]);
-    fn_0086fbe0(e, this);
+    e.call(0x0086_fbe0, &args![this]);
     if processor_count(e) == 1 {
-        fn_0086fd70(e, this);
+        e.call(0x0086_fd70, &args![this]);
     }
     e.call(0x0048_3710, &args![this]);
     let object = e.call(0x0049_fef0, &args![]).u32();
     e.call(0x0049_fff0, &args![object]);
     let scene_data = e.call(SCENE_DATA_GETTER, &args![]).u32();
     e.call(0x0071_2e60, &args![scene_data, 0x011a_d840u32]);
+    // Camera and visibility read the scene helper's writes: join before them (nv-rs#950).
+    engine_core::real_threads::join_scene(e);
     if typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, MODE_OBJECT)) != 4 {
         let player = e.global::<u32>(PLAYER_OBJECT);
         let field_of_view = e.call(0x0071_0ab0, &args![player]).f32();
@@ -2876,9 +2886,10 @@ pub fn fn_0086e650(e: &mut Engine, this: Ptr) {
             e.call(0x008c_a070, &args![0x011e_0fe0u32]);
         }
     }
-    fn_0086fc60(e, this);
+    // The animation update stays on this thread: the AI workers started above step actors beside it.
+    e.call(0x0086_fc60, &args![this]);
     if processor_count(e) > 1 && !render_world {
-        fn_0086fd70(e, this);
+        e.call(0x0086_fd70, &args![this]);
         if e.call(IS_IN_MENU_MODE, &args![]).u8() != 0 {
             e.call(0x0070_58e0, &args![]);
         }
@@ -3271,7 +3282,16 @@ pub fn fn_0086f670(e: &mut Engine, _this: Ptr) {
 // Translated from 0086f6a0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `Main::UpdateNonRenderSafeAITasks` (Xbox PDB): resets a dialog menu's timer when a dialog is
 /// open, then updates the process lists, the Pipboy and the task managers for the frame.
+///
+/// With `NV_LATE_AI=1` the body runs on a worker and joins before this call returns, so the frame
+/// tail's next call and the next frame see the same writes at the same place in the run. The switch
+/// is off in every preset (ADR-0015).
 pub fn main_update_non_render_safe_ai_tasks(e: &mut Engine, this: Ptr) {
+    engine_core::late_ai::update(e, this, update_non_render_safe_ai_tasks);
+}
+
+/// The body of the 0086f6a0 translation, in the original's call order.
+fn update_non_render_safe_ai_tasks(e: &mut Engine, this: Ptr) {
     if e.call(0x0070_50d0, &args![]).u8() != 0
         && e.call(0x0070_3d50, &args![]).u8() == 0
         && fn_0086f860(e) == 0
@@ -3431,8 +3451,9 @@ pub fn main_on_idle_update_player(e: &mut Engine, this: Ptr) {
                 0x0046_1bc0,
                 &args![
                     handler,
-                    f32::from_bits(coordinates[0]),
-                    f32::from_bits(coordinates[1]),
+                    // `FLD`/`FSTP` copies (0086faae, 0086fab5): a signalling NaN quieted.
+                    engine_core::x87::x87_quiet_bits(coordinates[0]),
+                    engine_core::x87::x87_quiet_bits(coordinates[1]),
                     world_space,
                     1u32
                 ],
@@ -3451,13 +3472,13 @@ pub fn main_on_idle_update_player(e: &mut Engine, this: Ptr) {
                 e.call(0x0045_7d70, &args![tes, 0u32, 0u32, 0u32]);
             }
         }
-        fn_0086fba0(e, 1);
-        fn_0086fbc0(e, Ptr::new(player), 1);
+        e.call(0x0086_fba0, &args![1u32]);
+        e.call(0x0086_fbc0, &args![player, 1u32]);
         e.call(0x0054_8230, &args![grid_cell, player, 0u32]);
         let acoustic_space = e.call(0x0054_7590, &args![grid_cell]).u32();
-        fn_0086fbb0(e, acoustic_space);
-        fn_0086fbc0(e, Ptr::new(player), 0);
-        fn_0086fba0(e, 0);
+        e.call(0x0086_fbb0, &args![acoustic_space]);
+        e.call(0x0086_fbc0, &args![player, 0u32]);
+        e.call(0x0086_fba0, &args![0u32]);
         let accumulator = e.call(0x00b4_f5c0, &args![]).u32();
         if accumulator != 0 {
             e.call(0x00b6_55b0, &args![accumulator]);
@@ -3576,7 +3597,7 @@ pub fn main_on_idle_update_image_space(e: &mut Engine, _this: Ptr, running: u8) 
     e.call(0x00b8_b9a0, &args![manager]);
     if running != 0 {
         let seconds = timer_seconds(e);
-        fn_0086ff50(e, seconds);
+        e.call(0x0086_ff50, &args![seconds]);
     }
     let tes = e.global::<u32>(TES_OBJECT);
     let mut list = e.call(0x0043_b5d0, &args![tes]).u32();
@@ -3601,7 +3622,7 @@ pub fn main_on_idle_update_image_space(e: &mut Engine, _this: Ptr, running: u8) 
                 });
                 continue;
             }
-            if fn_0086ff40(e) != 0 {
+            if e.call(0x0086_ff40, &args![]).u8() != 0 {
                 e.vcall(node, 0x90, &args![]);
                 let value = e.call(TIMER_GET_SECONDS, &args![node]).f32() as f64;
                 if value > e.global::<f64>(0x0101_2060) && e.mem.u8(node + 8) != 0 {
@@ -3981,6 +4002,39 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
     use std::rc::Rc;
+
+    /// The scene job is joined before anything reads what it writes (the camera, the culling and the
+    /// visibility passes) and before the AI workers start; moving the join after one of them fails here.
+    #[test]
+    fn the_scene_job_is_joined_before_its_readers_and_the_workers() {
+        let src = include_str!("main.rs");
+        let start = src.find("pub fn fn_0086e650").expect("the frame function");
+        let body = &src[start..];
+        let end = body[1..].find("\nfn ").map_or(body.len(), |i| i + 1);
+        let body = &body[..end];
+        let post = body.find("post_scene(").expect("the scene post");
+        let join = body.find("join_scene(").expect("the scene join");
+        assert!(post < join, "the job is posted before it is joined");
+        assert_eq!(
+            body.matches("join_scene(").count(),
+            1,
+            "one join, before every reader"
+        );
+        for reader in [
+            "0x00c5_2020",
+            "0x0066_29f0",
+            "0x0045_bc80",
+            "0x00b5_ac90",
+            "0x0045_b070",
+            "0x008c_80e0",
+            "0x008c_78c0",
+        ] {
+            let at = body
+                .find(reader)
+                .unwrap_or_else(|| panic!("{reader} is called"));
+            assert!(join < at, "the join comes before {reader}");
+        }
+    }
 
     /// Every callee of this file's functions that lives elsewhere (each is a no-op returning 0
     /// until a test replaces it).
@@ -8450,14 +8504,12 @@ mod tests {
                     ..left
                 },
             ];
-            // The translation calls this file's three small setters as Rust functions, not
-            // through the engine, so they aren't in the log.
-            let direct = [0x0086_fba0, 0x0086_fbb0, 0x0086_fbc0];
+            // The three small setters are called by address too (the game update family has them
+            // native), so every call of the model is in the log.
             for s in states {
                 let want: Vec<u32> = calls_run(&s)
                     .into_iter()
                     .map(|i| UPDATE_PLAYER[i].callee.address())
-                    .filter(|a| !direct.contains(a))
                     .collect();
                 assert_eq!(update_player_calls(&s), want, "{s:?}");
             }

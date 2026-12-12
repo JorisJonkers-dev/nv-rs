@@ -587,13 +587,16 @@ const RADIO_FILTER_CALLBACK: u32 = 0x0079_be80;
 const RADIO_ENABLE: u32 = 0x0083_24e0;
 /// Cdecl (station, word) (`falloutradio.cpp`).
 const RADIO_SET_STATION_00832240: u32 = 0x0083_2240;
-/// `ListBox<BGSNote_P>::Filter` (`007a2e30`) and
-/// `ListBox<TESChallenge_P>::Filter` (`007a5730`) (engine map), thiscall
+/// `ListBox<BGSNote_P>::Filter` (`007a2e30`), `ListBox<TESChallenge_P>::Filter`
+/// (`007a5730`), `ListBox<TESObjectREFR_P>::Filter` (`007a3d20`) and
+/// `ListBox<BGSQuestObjective_P>::Filter` (`007a49e0`) (engine map), thiscall
 /// (callback), `RET 4`, with the callbacks the code passes.
 const NOTE_LIST_FILTER: u32 = 0x007a_2e30;
 const NOTE_FILTER_CALLBACK: u32 = 0x0079_b390;
 const CHALLENGE_LIST_FILTER: u32 = 0x007a_5730;
 const CHALLENGE_FILTER_CALLBACK: u32 = 0x0079_b720;
+const REFERENCE_LIST_FILTER: u32 = 0x007a_3d20;
+const OBJECTIVE_LIST_FILTER: u32 = 0x007a_49e0;
 /// Thiscall on a 12-byte point (x, y, z), `RET 0xC`: the point.
 #[cfg(test)]
 const POINT_SET_00416870: u32 = 0x0041_6870;
@@ -633,11 +636,18 @@ const SHOW_MESSAGE_007052F0: u32 = 0x0070_52f0;
 const TRIGGER_BURST: u32 = 0x007f_b150;
 /// Cdecl: `AL` (`interface.cpp`).
 const FLAG_00709D40: u32 = 0x0070_9d40;
-/// The `ListBox` base helpers (`menumanager.rs`): the `ListBoxBase`
-/// constructor, the registration with the menu manager and its removal.
+/// The `ListBoxBase` constructor (`007240c0`, thiscall) and the list box
+/// collection's add and remove wrappers (`00721130`, `007211c0`, cdecl: the
+/// list box), which the instances' constructors and destructors call.
 const LIST_BOX_BASE_CONSTRUCT: u32 = 0x0072_40c0;
-const LIST_BOX_REGISTER: u32 = 0x0072_1130;
-const LIST_BOX_UNREGISTER: u32 = 0x0072_11c0;
+const LIST_BOX_COLLECTION_ADD_00721130: u32 = 0x0072_1130;
+const LIST_BOX_COLLECTION_REMOVE_007211C0: u32 = 0x0072_11c0;
+/// The collection's add and remove themselves (thiscall on the collection,
+/// the address of a word holding the list box), which those wrappers make.
+#[cfg(test)]
+const LIST_BOX_COLLECTION_ADD: u32 = 0x005a_e3d0;
+#[cfg(test)]
+const LIST_BOX_COLLECTION_REMOVE: u32 = 0x0090_5330;
 /// Thiscall on a list box (flag bit), `RET 4`: `AL` (`menumanager.rs`).
 const LIST_BOX_HAS_FLAG: u32 = 0x0072_42c0;
 /// Thiscall on a list box (tile), `RET 4`: `AL`, whether the tile is one of
@@ -791,17 +801,17 @@ pub fn map_menu_map_menu(e: &mut Engine, this: Ptr<MapMenu>) -> Ptr<MapMenu> {
     e.call(MENU_CONSTRUCT, &args![this]);
     e.mem.set_u32(base, MAP_MENU_VTABLE);
     e.call(SOUND_LIST_CONSTRUCT, &args![base + 0x98]);
-    fn_007a1a70(e, Ptr::new(base + 0xa8));
+    e.call(0x007a_1a70, &args![base + 0xa8]);
     e.call(LIST_CONSTRUCT, &args![base + 0xd8]);
     e.call(LIST_CONSTRUCT, &args![base + 0xe0]);
     for offset in [0xe8u32, 0xf0, 0xfc, 0x120] {
         typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, base + offset));
     }
-    fn_007a1c90(e, Ptr::new(base + 0x130));
-    fn_007a27f0(e, Ptr::new(base + 0x160));
-    fn_007a36e0(e, Ptr::new(base + 0x190));
-    fn_007a43a0(e, Ptr::new(base + 0x1c0));
-    fn_007a50f0(e, Ptr::new(base + 0x1f0));
+    e.call(0x007a_1c90, &args![base + 0x130]);
+    e.call(0x007a_27f0, &args![base + 0x160]);
+    e.call(0x007a_36e0, &args![base + 0x190]);
+    e.call(0x007a_43a0, &args![base + 0x1c0]);
+    e.call(0x007a_50f0, &args![base + 0x1f0]);
     e.call(WAYPOINTS_CONSTRUCT, &args![base + 0x220]);
     for (cache, name) in [
         (TRAIT_TITLE, TITLE_TEXT),
@@ -862,7 +872,7 @@ pub fn map_menu_scalar_deleting_destructor(
     this: Ptr<MapMenu>,
     flags: u32,
 ) -> Ptr<MapMenu> {
-    fn_00796a80(e, this);
+    e.call(0x0079_6a80, &args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -880,14 +890,14 @@ pub fn fn_00796a80(e: &mut Engine, this: Ptr<MapMenu>) {
     e.mem.set_u32(base, MAP_MENU_VTABLE);
     e.mem.set_u32(MAP_MENU_SINGLETON, 0);
     e.call(WAYPOINTS_DESTRUCT, &args![base + 0x220]);
-    fn_007a51c0(e, Ptr::new(base + 0x1f0));
-    fn_007a4470(e, Ptr::new(base + 0x1c0));
-    fn_007a37b0(e, Ptr::new(base + 0x190));
-    fn_007a28c0(e, Ptr::new(base + 0x160));
-    fn_007a1d60(e, Ptr::new(base + 0x130));
+    e.call(0x007a_51c0, &args![base + 0x1f0]);
+    e.call(0x007a_4470, &args![base + 0x1c0]);
+    e.call(0x007a_37b0, &args![base + 0x190]);
+    e.call(0x007a_28c0, &args![base + 0x160]);
+    e.call(0x007a_1d60, &args![base + 0x130]);
     e.call(LIST_DESTRUCT, &args![base + 0xe0]);
     e.call(LIST_DESTRUCT, &args![base + 0xd8]);
-    fn_007a1aa0(e, Ptr::new(base + 0xa8));
+    e.call(0x007a_1aa0, &args![base + 0xa8]);
     e.call(SOUND_LIST_DESTRUCT, &args![base + 0x98]);
     e.call(MENU_DESTRUCT, &args![this]);
 }
@@ -935,7 +945,7 @@ pub fn map_menu_create(e: &mut Engine) -> u32 {
     // The code stores `pMe` back into itself here.
     let menu = map_menu(e);
     e.mem.set_u32(MAP_MENU_SINGLETON, menu);
-    if !fn_00796f90(e, Ptr::new(map_menu(e))) {
+    if !e.call(0x0079_6f90, &args![map_menu(e)]).bool() {
         e.call(PRINT_WARNING, &args![CREATION_FAILED_TEXT]);
         return 0;
     }
@@ -984,7 +994,7 @@ pub fn map_menu_create(e: &mut Engine) -> u32 {
         );
         if flag {
             let menu = map_menu(e);
-            fn_007a1930(e, Ptr::new(menu + list), 0);
+            e.call(0x007a_1930, &args![menu + list, 0]);
         }
     }
     let menu = map_menu(e);
@@ -1001,11 +1011,11 @@ pub fn map_menu_create(e: &mut Engine) -> u32 {
     e.call(TILE_SET_STRING, &args![title_tile, title, EMPTY_TEXT, 1u32]);
     let menu = map_menu(e);
     let tile_5 = map_tile(e, menu, 5);
-    fn_00796f40(e, Ptr::new(tile_5), 1);
+    e.call(0x0079_6f40, &args![tile_5, 1]);
     let menu = map_menu(e);
     let tile_3 = map_tile(e, menu, 3);
-    fn_00796f40(e, Ptr::new(tile_3), 1);
-    map_menu_clear_map_memory(e);
+    e.call(0x0079_6f40, &args![tile_3, 1]);
+    e.call(0x007a_1490, &[]);
     let menu = map_menu(e);
     e.call(MENU_PREP_FOR_VISIBILITY, &args![menu, 1u32]);
     tile
@@ -1064,11 +1074,11 @@ pub fn map_menu_do_click(e: &mut Engine, this: Ptr<MapMenu>, id: i32, tile: u32)
             }
         }
         0x15 => {
-            let quests = Ptr::new(base + 0x130);
-            if fn_007a1910(e, quests) != 0 {
-                let quest = fn_007a1910(e, quests);
+            let quests = base + 0x130;
+            if e.call(0x007a_1910, &args![quests]).u32() != 0 {
+                let quest = e.call(0x007a_1910, &args![quests]).u32();
                 if !e.call(QUEST_FLAG_0059E400, &args![quest]).bool() {
-                    let quest = fn_007a1910(e, quests);
+                    let quest = e.call(0x007a_1910, &args![quests]).u32();
                     let player = e.mem.u32(PLAYER_011DEA3C);
                     e.call(SET_ACTIVE_QUEST, &args![player, quest]);
                     e.call(PLAY_MENU_SOUND, &args![3u32]);
@@ -1095,7 +1105,7 @@ pub fn map_menu_do_click(e: &mut Engine, this: Ptr<MapMenu>, id: i32, tile: u32)
                     .call(TILE_IS_TRUE, &args![highlighted, selected_trait])
                     .bool();
                 let turn_on = !selected;
-                fn_0079c090(e, this);
+                e.call(0x0079_c090, &args![this]);
                 e.call(
                     LIST_BOX_FILTER_007314C0,
                     &args![radio, RADIO_FILTER_CALLBACK, 0u32, 0x7fff_ffffu32],
@@ -1105,7 +1115,7 @@ pub fn map_menu_do_click(e: &mut Engine, this: Ptr<MapMenu>, id: i32, tile: u32)
                 }
                 if turn_on {
                     e.call(RADIO_ENABLE, &args![1u32]);
-                    let station = fn_007a1910(e, Ptr::new(radio));
+                    let station = e.call(0x007a_1910, &args![radio]).u32();
                     e.call(RADIO_SET_STATION_00832240, &args![station, 0u32]);
                     let selected_trait = e.mem.u32(TRAIT_SELECTED);
                     e.call(TILE_SET_INT, &args![highlighted, selected_trait, 1u32]);
@@ -1145,7 +1155,7 @@ pub fn map_menu_do_click(e: &mut Engine, this: Ptr<MapMenu>, id: i32, tile: u32)
             e.call(TILE_SET_INT, &args![tile_13, 0xfa3u32, 0u32]);
             let tile_12 = map_tile(e, base, 12);
             e.call(TILE_SET_INT, &args![tile_12, 0xfafu32, 1u32]);
-            map_menu_update_menu(e);
+            e.call(0x0079_aba0, &[]);
             let interface = e.call(INTERFACE_MANAGER, &args![]).u32();
             let rendered = e.call(WORD_AT_174, &args![interface]).u32();
             if e.call(PIPBOY_FLAG_00974D90, &args![rendered]).bool() {
@@ -1607,7 +1617,7 @@ fn run_note_conversation(e: &mut Engine, this: Ptr<MapMenu>, note: u32, handle: 
         }
     }
     if conversation != 0 {
-        fn_00798450(e, Ptr::new(conversation), 1);
+        e.call(0x0079_8450, &args![conversation, 1]);
     }
     if speaker != 0 {
         e.vcall(speaker, 0x10, &args![1u32]);
@@ -1852,7 +1862,7 @@ pub fn map_menu_do_idle(e: &mut Engine, this: Ptr<MapMenu>) {
                             if e.call(FLAG_004B71D0, &args![]).bool()
                                 || e.get(this, MapMenu::pSelectedNote) == 0
                             {
-                                let note = fn_007a1910(e, Ptr::new(base + 0x160));
+                                let note = e.call(0x007a_1910, &args![base + 0x160]).u32();
                                 e.mem.set_u32(note_slot.addr(), note);
                             }
                             let note_tile = e
@@ -1875,7 +1885,7 @@ pub fn map_menu_do_idle(e: &mut Engine, this: Ptr<MapMenu>) {
                 if e.call(FLAG_00798440, &args![]).bool() {
                     e.call(PAGE_0079C0C0, &args![this]);
                 } else {
-                    fn_0079c090(e, this);
+                    e.call(0x0079_c090, &args![this]);
                 }
             }
             _ => {}
@@ -2150,7 +2160,7 @@ pub fn map_menu_clear_map_memory(e: &mut Engine) {
         e.call(TILE_SET_STRING, &args![tile_16, 0xfccu32, EMPTY_TEXT, 1u32]);
     }
     let menu = map_menu(e);
-    fn_0079c090(e, Ptr::new(menu));
+    e.call(0x0079_c090, &args![menu]);
 }
 
 // Translated from 007a1670 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2242,7 +2252,7 @@ pub fn fn_007a1910(e: &mut Engine, this: Ptr<ListBox>) -> u32 {
 /// Unnamed in the engine map: `007a1950(this, 0, value)` (flag bit 0 of
 /// `usFlags`).
 pub fn fn_007a1930(e: &mut Engine, this: Ptr<ListBox>, value: u8) {
-    fn_007a1950(e, this, 0, value);
+    e.call(0x007a_1950, &args![this, 0, value]);
 }
 
 // Translated from 007a1950 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2265,7 +2275,7 @@ pub fn fn_007a1950(e: &mut Engine, this: Ptr<ListBox>, bit: u8, value: u8) {
 /// `01075530`): the vtable, then `007a63f0(this, 0, 0)`. Returns `this`.
 pub fn fn_007a1a70(e: &mut Engine, this: Ptr<BSSimpleArray>) -> Ptr<BSSimpleArray> {
     e.mem.set_u32(this.addr(), ARRAY_VTABLE_01075530);
-    fn_007a63f0(e, this, 0, 0);
+    e.call(0x007a_63f0, &args![this, 0, 0]);
     this
 }
 
@@ -2350,14 +2360,23 @@ fn static_trait(e: &mut Engine, which: StaticTrait) {
 
 /// One instance of the `ListBox<T *>` template whose methods this unit
 /// holds: the vtable, the statics of `IsEnabled` and `UpdateHighlightBoxPos`
-/// and the instance's `NumUnfiltered` (not in this unit). The instances'
-/// code is the same apart from these.
+/// and the instance's own methods the shared bodies call (by address, as
+/// the code calls them directly; thiscall without arguments). The
+/// instances' code is the same apart from these.
 #[derive(Clone, Copy)]
 struct ListBoxKind {
     vtable: u32,
     enabled: StaticTrait,
     highlight_y: StaticTrait,
     selected_height: StaticTrait,
+    /// `RemoveAll`, `Synchronize`, `IsEnabled` (`AL`),
+    /// `UpdateHighlightBoxPos`, `SetTotalListHeight` and `NumUnfiltered`
+    /// (`EAX`).
+    remove_all: u32,
+    synchronize: u32,
+    is_enabled: u32,
+    update_highlight_box_pos: u32,
+    set_total_list_height: u32,
     num_unfiltered: u32,
 }
 
@@ -2365,10 +2384,15 @@ const fn list_box_kind(
     vtable: u32,
     enabled_guard: u32,
     highlight_guard: u32,
-    num_unfiltered: u32,
+    [remove_all, synchronize, is_enabled, update_highlight_box_pos, set_total_list_height, num_unfiltered]: [u32; 6],
 ) -> ListBoxKind {
     ListBoxKind {
         vtable,
+        remove_all,
+        synchronize,
+        is_enabled,
+        update_highlight_box_pos,
+        set_total_list_height,
         enabled: StaticTrait {
             guard: enabled_guard,
             bit: 1,
@@ -2392,23 +2416,81 @@ const fn list_box_kind(
 }
 
 /// `ListBox<TESQuest *>` (vtable RTTI `.?AV?$ListBox@PAVTESQuest@@@@`).
-const QUEST_LIST: ListBoxKind = list_box_kind(0x0107_5544, 0x011d_a460, 0x011d_a46c, 0x007a_86e0);
+const QUEST_LIST: ListBoxKind = list_box_kind(
+    0x0107_5544,
+    0x011d_a460,
+    0x011d_a46c,
+    [
+        0x007a_2070,
+        0x007a_6480,
+        0x007a_6550,
+        0x007a_6600,
+        0x007a_6920,
+        0x007a_86e0,
+    ],
+);
 /// `ListBox<BGSNote *>` (RTTI `.?AV?$ListBox@PAVBGSNote@@@@`).
-const NOTE_LIST: ListBoxKind = list_box_kind(0x0107_556c, 0x011d_a47c, 0x011d_a488, 0x007a_6a50);
+const NOTE_LIST: ListBoxKind = list_box_kind(
+    0x0107_556c,
+    0x011d_a47c,
+    0x011d_a488,
+    [
+        0x007a_2bd0,
+        0x007a_6b00,
+        0x007a_6bd0,
+        0x007a_6c80,
+        0x007a_7080,
+        0x007a_6a50,
+    ],
+);
 /// `ListBox<TESObjectREFR *>` (RTTI `.?AV?$ListBox@PAVTESObjectREFR@@@@`).
-const REFERENCE_LIST: ListBoxKind =
-    list_box_kind(0x0107_5594, 0x011d_a498, 0x011d_a4a4, 0x007a_71b0);
+const REFERENCE_LIST: ListBoxKind = list_box_kind(
+    0x0107_5594,
+    0x011d_a498,
+    0x011d_a4a4,
+    [
+        0x007a_3ac0,
+        0x007a_7260,
+        0x007a_7330,
+        0x007a_73e0,
+        0x007a_7700,
+        0x007a_71b0,
+    ],
+);
 /// `ListBox<BGSQuestObjective *>` (RTTI
 /// `.?AV?$ListBox@PAVBGSQuestObjective@@@@`).
-const OBJECTIVE_LIST: ListBoxKind =
-    list_box_kind(0x0107_55bc, 0x011d_a4b4, 0x011d_a4c0, 0x007a_7830);
+const OBJECTIVE_LIST: ListBoxKind = list_box_kind(
+    0x0107_55bc,
+    0x011d_a4b4,
+    0x011d_a4c0,
+    [
+        0x007a_4780,
+        0x007a_78e0,
+        0x007a_79b0,
+        0x007a_7a60,
+        0x007a_7d80,
+        0x007a_7830,
+    ],
+);
 /// `ListBox<TESChallenge *>` (RTTI `.?AV?$ListBox@PAVTESChallenge@@@@`).
-const CHALLENGE_LIST: ListBoxKind =
-    list_box_kind(0x0107_55e4, 0x011d_a4d0, 0x011d_a4dc, 0x007a_8030);
+const CHALLENGE_LIST: ListBoxKind = list_box_kind(
+    0x0107_55e4,
+    0x011d_a4d0,
+    0x011d_a4dc,
+    [
+        0x007a_54d0,
+        0x007a_80e0,
+        0x007a_81b0,
+        0x007a_8260,
+        0x007a_8580,
+        0x007a_8030,
+    ],
+);
 
 /// The constructor of a `ListBox<T *>` instance: the `ListBoxBase` base
 /// (`007240c0`), the embedded list (+4, `0096a2d0`), the vtable, the fields
-/// cleared, `007a1950(this, 0, 1)` and the list box handed to `00721130`.
+/// cleared, `007a1950(this, 0, 1)` and the list box handed to `00721130`
+/// (the base and the collection's add, by address).
 fn list_box_construct(e: &mut Engine, this: Ptr<ListBox>, kind: ListBoxKind) -> Ptr<ListBox> {
     e.call(LIST_BOX_BASE_CONSTRUCT, &args![this]);
     e.call(LIST_CONSTRUCT, &args![this.addr() + 4]);
@@ -2422,17 +2504,18 @@ fn list_box_construct(e: &mut Engine, this: Ptr<ListBox>, kind: ListBoxKind) -> 
     e.set(this, ListBox::fSavedScrollbarValue, 0.0);
     e.set(this, ListBox::fSavedHighlightIndex, 0.0);
     e.set(this, ListBox::fTotalListHeight, 0.0);
-    fn_007a1950(e, this, 0, 1);
-    e.call(LIST_BOX_REGISTER, &args![this]);
+    e.call(0x007a_1950, &args![this, 0, 1]);
+    e.call(LIST_BOX_COLLECTION_ADD_00721130, &args![this]);
     this
 }
 
 /// The destructor of a `ListBox<T *>` instance: the vtable, `RemoveAll`, the
-/// list box handed to `007211c0`, then the embedded list destroyed.
+/// list box handed to `007211c0` (by address), then the embedded list
+/// destroyed.
 fn list_box_destruct(e: &mut Engine, this: Ptr<ListBox>, kind: ListBoxKind) {
     e.mem.set_u32(this.addr(), kind.vtable);
-    list_box_remove_all(e, this, kind);
-    e.call(LIST_BOX_UNREGISTER, &args![this]);
+    e.call(kind.remove_all, &args![this]);
+    e.call(LIST_BOX_COLLECTION_REMOVE_007211C0, &args![this]);
     e.call(LIST_DESTRUCT, &args![this.addr() + 4]);
 }
 
@@ -2508,9 +2591,9 @@ fn list_box_remove_all(e: &mut Engine, this: Ptr<ListBox>, kind: ListBoxKind) {
             &args![container, num_filtered, 0.0f32.to_bits(), 1u32],
         );
     }
-    list_box_set_total_list_height(e, this, kind);
+    e.call(kind.set_total_list_height, &args![this]);
     e.set(this, ListBox::pHighlightedItem, Ptr::NULL);
-    list_box_update_highlight_box_pos(e, this, kind);
+    e.call(kind.update_highlight_box_pos, &args![this]);
 }
 
 /// `ListBox<T *>::Highlight`: when the list is enabled and `tile` is null,
@@ -2518,7 +2601,7 @@ fn list_box_remove_all(e: &mut Engine, this: Ptr<ListBox>, kind: ListBoxKind) {
 /// `pHighlightedItem`, moves the highlight box and returns true; otherwise
 /// false.
 fn list_box_highlight(e: &mut Engine, this: Ptr<ListBox>, tile: u32, kind: ListBoxKind) -> bool {
-    if !list_box_is_enabled(e, this, kind) {
+    if !e.call(kind.is_enabled, &args![this]).bool() {
         return false;
     }
     if tile != 0 {
@@ -2533,7 +2616,7 @@ fn list_box_highlight(e: &mut Engine, this: Ptr<ListBox>, tile: u32, kind: ListB
         }
     }
     e.set(this, ListBox::pHighlightedItem, Ptr::new(tile));
-    list_box_update_highlight_box_pos(e, this, kind);
+    e.call(kind.update_highlight_box_pos, &args![this]);
     true
 }
 
@@ -3015,6 +3098,9 @@ const FLOAT_PAIR_004BD510: u32 = 0x004b_d510;
 /// `"_number_of_visible_items"`, `"_SetInCode"`.
 const NUMBER_OF_VISIBLE_ITEMS_TEXT: u32 = 0x0106_f860;
 const SET_IN_CODE_TEXT: u32 = 0x0107_0250;
+/// `ListBox<BGSNote *>::NumUnfiltered` (`007a6a50`, thiscall: `EAX`), which the
+/// notes' restore (`007a3580`) calls.
+const NOTE_NUM_UNFILTERED: u32 = 0x007a_6a50;
 
 // Translated from 007983c0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Unnamed in the engine map (the map menu code calls it on the interface
@@ -3283,7 +3369,10 @@ pub fn fn_007a1850(e: &mut Engine, value: f32) {
 pub fn fn_007a1ac0(e: &mut Engine, this: Ptr<BSSimpleArray>, text: u32) -> u32 {
     let index = e.call(ARRAY_ADD_SLOT_00845460, &args![this]).u32();
     let buffer = e.get(this, BSSimpleArray::pBuffer);
-    fn_007a6310(e, this, buffer.wrapping_add(index.wrapping_mul(8)), 1);
+    e.call(
+        0x007a_6310,
+        &args![this, buffer.wrapping_add(index.wrapping_mul(8)), 1],
+    );
     let buffer = e.get(this, BSSimpleArray::pBuffer);
     let slot = buffer.wrapping_add(index.wrapping_mul(8));
     e.call(STRING_ASSIGN_00501C10, &args![slot, text]);
@@ -3295,22 +3384,23 @@ pub fn fn_007a1ac0(e: &mut Engine, this: Ptr<BSSimpleArray>, text: u32) -> u32 {
 /// map): the destructor `007a1aa0`, then the object freed when bit 0 of
 /// `flags` is set. Returns `this`.
 pub fn fn_007a6100(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_007a1aa0(e, this);
+    e.call(0x007a_1aa0, &args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
     this
 }
 
-/// A list box's scalar deleting destructor: `destructor`, then the object
-/// freed when bit 0 of `flags` is set. Returns `this`.
+/// A list box's scalar deleting destructor: the destructor at `destructor`
+/// (by address, as the code calls it directly), then the object freed when
+/// bit 0 of `flags` is set. Returns `this`.
 fn list_box_deleting_destructor(
     e: &mut Engine,
     this: Ptr<ListBox>,
     flags: u32,
-    destructor: fn(&mut Engine, Ptr<ListBox>),
+    destructor: u32,
 ) -> Ptr<ListBox> {
-    destructor(e, this);
+    e.call(destructor, &args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -3321,35 +3411,35 @@ fn list_box_deleting_destructor(
 /// `ListBox<TESQuest_P>`'s scalar deleting destructor (engine map):
 /// `007a1d60`, then freed on bit 0 of `flags`.
 pub fn fn_007a6130(e: &mut Engine, this: Ptr<ListBox>, flags: u32) -> Ptr<ListBox> {
-    list_box_deleting_destructor(e, this, flags, fn_007a1d60)
+    list_box_deleting_destructor(e, this, flags, 0x007a_1d60)
 }
 
 // Translated from 007a6160 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `ListBox<BGSNote_P>`'s scalar deleting destructor (engine map):
 /// `007a28c0`, then freed on bit 0 of `flags`.
 pub fn fn_007a6160(e: &mut Engine, this: Ptr<ListBox>, flags: u32) -> Ptr<ListBox> {
-    list_box_deleting_destructor(e, this, flags, fn_007a28c0)
+    list_box_deleting_destructor(e, this, flags, 0x007a_28c0)
 }
 
 // Translated from 007a6190 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `ListBox<TESObjectREFR_P>`'s scalar deleting destructor (engine map):
 /// `007a37b0`, then freed on bit 0 of `flags`.
 pub fn fn_007a6190(e: &mut Engine, this: Ptr<ListBox>, flags: u32) -> Ptr<ListBox> {
-    list_box_deleting_destructor(e, this, flags, fn_007a37b0)
+    list_box_deleting_destructor(e, this, flags, 0x007a_37b0)
 }
 
 // Translated from 007a61c0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `ListBox<BGSQuestObjective_P>`'s scalar deleting destructor (engine map):
 /// `007a4470`, then freed on bit 0 of `flags`.
 pub fn fn_007a61c0(e: &mut Engine, this: Ptr<ListBox>, flags: u32) -> Ptr<ListBox> {
-    list_box_deleting_destructor(e, this, flags, fn_007a4470)
+    list_box_deleting_destructor(e, this, flags, 0x007a_4470)
 }
 
 // Translated from 007a61f0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `ListBox<TESChallenge_P>`'s scalar deleting destructor (engine map):
 /// `007a51c0`, then freed on bit 0 of `flags`.
 pub fn fn_007a61f0(e: &mut Engine, this: Ptr<ListBox>, flags: u32) -> Ptr<ListBox> {
-    list_box_deleting_destructor(e, this, flags, fn_007a51c0)
+    list_box_deleting_destructor(e, this, flags, 0x007a_51c0)
 }
 
 // Translated from 007a6310 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -3379,7 +3469,7 @@ pub fn fn_007a63b0(e: &mut Engine, this: Ptr<BSSimpleArray>, buffer: u32, count:
     let mut index = 0u32;
     while index < count {
         let slot = buffer.wrapping_add(index.wrapping_mul(8));
-        fn_007a86b0(e, Ptr::new(slot), 0);
+        e.call(0x007a_86b0, &args![slot, 0]);
         index = index.wrapping_add(1);
     }
 }
@@ -3436,7 +3526,7 @@ const QUEST_NUM_FILTERED: StaticTrait = list_box_static(0x011d_a4e4, NUM_FILTERE
 /// (`0083fd60`), then `Synchronize`.
 fn list_box_sort(e: &mut Engine, this: Ptr<ListBox>, compare: u32, kind: ListBoxKind) {
     e.call(LIST_SORT_0083FD60, &args![this.addr() + 4, compare]);
-    list_box_synchronize(e, this, kind);
+    e.call(kind.synchronize, &args![this]);
 }
 
 /// `ListBox<T *>::SetEnabled`: the container's `"_enabled"` trait (a
@@ -3468,8 +3558,8 @@ fn list_box_synchronize(e: &mut Engine, this: Ptr<ListBox>, kind: ListBoxKind) {
         }
         node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
     }
-    list_box_set_total_list_height(e, this, kind);
-    list_box_update_highlight_box_pos(e, this, kind);
+    e.call(kind.set_total_list_height, &args![this]);
+    e.call(kind.update_highlight_box_pos, &args![this]);
 }
 
 /// `ListBox<T *>::NumUnfiltered`: the number of items (`00726c40`) minus the
@@ -3487,9 +3577,10 @@ fn list_box_num_unfiltered(e: &mut Engine, this: Ptr<ListBox>, which: StaticTrai
 
 /// `007a6220`, `007a6250`, `007a6280`, `007a62b0`: the tile of the last
 /// unfiltered item, through the list box's vtable +0x14 (index
-/// `NumUnfiltered - 1`, 0).
-fn list_box_last_tile(e: &mut Engine, this: Ptr<ListBox>, which: StaticTrait) -> u32 {
-    let count = list_box_num_unfiltered(e, this, which);
+/// `NumUnfiltered - 1`, 0); the instance's `NumUnfiltered` (`num_unfiltered`)
+/// is called by address.
+fn list_box_last_tile(e: &mut Engine, this: Ptr<ListBox>, num_unfiltered: u32) -> u32 {
+    let count = e.call(num_unfiltered, &args![this]).u32();
     e.vcall(this.addr(), 0x14, &args![count.wrapping_sub(1), 0u32])
         .u32()
 }
@@ -3549,7 +3640,7 @@ fn list_box_get_highlight_target(
         _ => 0,
     };
     'end: {
-        if !list_box_is_enabled(e, this, kind) || step == 0 {
+        if !e.call(kind.is_enabled, &args![this]).bool() || step == 0 {
             break 'end;
         }
         if e.get(this, ListBox::usNextIndex) == 0 {
@@ -3639,7 +3730,7 @@ fn new_list_box_item(e: &mut Engine, tile: u32, data: u32) -> u32 {
     }
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), data);
-        fn_007a62e0(e, Ptr::new(item), tile, slot.addr()).addr()
+        e.call(0x007a_62e0, &args![item, tile, slot]).u32()
     })
 }
 
@@ -3696,7 +3787,7 @@ fn list_box_insert(
             &args![this.addr() + 4, item, compare],
         );
         if e.call(LIST_BOX_HAS_FLAG, &args![this, 0u32]).bool() {
-            list_box_synchronize(e, this, kind);
+            e.call(kind.synchronize, &args![this]);
         }
     } else {
         let item = new_list_box_item(e, tile, data);
@@ -3706,7 +3797,7 @@ fn list_box_insert(
         });
         if e.call(LIST_BOX_HAS_FLAG, &args![this, 0u32]).bool() {
             e.call(LIST_BOX_INIT_TILE_POSITION, &args![this, tile]);
-            list_box_set_total_list_height(e, this, kind);
+            e.call(kind.set_total_list_height, &args![this]);
         }
         let index = e.get(this, ListBox::usNextIndex);
         e.set(this, ListBox::usNextIndex, index.wrapping_add(1));
@@ -3757,14 +3848,15 @@ fn list_box_insert(
 /// container's `"_num_filtered"` (a function-local static id) is the count
 /// (`00715c60`), `SetTotalListHeight`; a highlight lost with a kept index
 /// goes to vtable +0x14 (kept index, 0), or else to the last unfiltered
-/// item (`last`); then `UpdateHighlightBoxPos`.
+/// item (`last`, by address as the code calls it); then
+/// `UpdateHighlightBoxPos`.
 fn list_box_filter(
     e: &mut Engine,
     this: Ptr<ListBox>,
     callback: u32,
     which: StaticTrait,
     kind: ListBoxKind,
-    last: fn(&mut Engine, Ptr<ListBox>) -> u32,
+    last: u32,
 ) {
     let mut filtered = 0u32;
     let mut kept = -1i32;
@@ -3809,16 +3901,16 @@ fn list_box_filter(
     let id = e.mem.u32(which.cache);
     let container = e.get(this, ListBox::pContainerRect);
     e.call(TILE_SET_COUNT_00715C60, &args![container, id, filtered]);
-    list_box_set_total_list_height(e, this, kind);
+    e.call(kind.set_total_list_height, &args![this]);
     if e.get(this, ListBox::pHighlightedItem).is_null() && kept >= 0 {
         let tile = e.vcall(this.addr(), 0x14, &args![kept, 0u32]).u32();
         e.set(this, ListBox::pHighlightedItem, Ptr::new(tile));
     }
     if e.get(this, ListBox::pHighlightedItem).is_null() && kept >= 0 {
-        let tile = last(e, this);
+        let tile = e.call(last, &args![this]).u32();
         e.set(this, ListBox::pHighlightedItem, Ptr::new(tile));
     }
-    list_box_update_highlight_box_pos(e, this, kind);
+    e.call(kind.update_highlight_box_pos, &args![this]);
 }
 
 // Translated from 007a22a0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4017,7 +4109,7 @@ pub fn fn_007a5230(
 // Translation incomplete: 007a2e30 - the C++ exception frame (FS:[0] chain, unwind state 0 around the static's look-up) is not translated.
 /// `ListBox<BGSNote_P>::Filter` (Xbox PDB): see [`list_box_filter`].
 pub fn list_box_bgs_note_filter(e: &mut Engine, this: Ptr<ListBox>, callback: u32) {
-    list_box_filter(e, this, callback, NOTE_FILTER, NOTE_LIST, fn_007a6220);
+    list_box_filter(e, this, callback, NOTE_FILTER, NOTE_LIST, 0x007a_6220);
 }
 
 // Translated from 007a3d20 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4030,7 +4122,7 @@ pub fn list_box_tes_object_refr_filter(e: &mut Engine, this: Ptr<ListBox>, callb
         callback,
         REFERENCE_FILTER,
         REFERENCE_LIST,
-        fn_007a6250,
+        0x007a_6250,
     );
 }
 
@@ -4045,7 +4137,7 @@ pub fn list_box_bgs_quest_objective_filter(e: &mut Engine, this: Ptr<ListBox>, c
         callback,
         OBJECTIVE_FILTER,
         OBJECTIVE_LIST,
-        fn_007a6280,
+        0x007a_6280,
     );
 }
 
@@ -4059,7 +4151,7 @@ pub fn list_box_tes_challenge_filter(e: &mut Engine, this: Ptr<ListBox>, callbac
         callback,
         CHALLENGE_FILTER,
         CHALLENGE_LIST,
-        fn_007a62b0,
+        0x007a_62b0,
     );
 }
 
@@ -4068,14 +4160,14 @@ pub fn list_box_tes_challenge_filter(e: &mut Engine, this: Ptr<ListBox>, callbac
 /// not fit the body): the `ListBox<BGSNote *>`'s last unfiltered tile (see
 /// [`list_box_last_tile`]).
 pub fn fn_007a6220(e: &mut Engine, this: Ptr<ListBox>) -> u32 {
-    list_box_last_tile(e, this, NOTE_NUM_FILTERED)
+    list_box_last_tile(e, this, 0x007a_6a50)
 }
 
 // Translated from 007a6250 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Unnamed in the engine map: the `ListBox<TESObjectREFR *>`'s last
 /// unfiltered tile (see [`list_box_last_tile`]).
 pub fn fn_007a6250(e: &mut Engine, this: Ptr<ListBox>) -> u32 {
-    list_box_last_tile(e, this, REFERENCE_NUM_FILTERED)
+    list_box_last_tile(e, this, 0x007a_71b0)
 }
 
 // Translated from 007a6280 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4083,14 +4175,14 @@ pub fn fn_007a6250(e: &mut Engine, this: Ptr<ListBox>) -> u32 {
 /// name does not fit the body): the `ListBox<BGSQuestObjective *>`'s last
 /// unfiltered tile (see [`list_box_last_tile`]).
 pub fn fn_007a6280(e: &mut Engine, this: Ptr<ListBox>) -> u32 {
-    list_box_last_tile(e, this, OBJECTIVE_NUM_FILTERED)
+    list_box_last_tile(e, this, 0x007a_7830)
 }
 
 // Translated from 007a62b0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Unnamed in the engine map: the `ListBox<TESChallenge *>`'s last
 /// unfiltered tile (see [`list_box_last_tile`]).
 pub fn fn_007a62b0(e: &mut Engine, this: Ptr<ListBox>) -> u32 {
-    list_box_last_tile(e, this, CHALLENGE_NUM_FILTERED)
+    list_box_last_tile(e, this, 0x007a_8030)
 }
 
 // Translated from 007a6480 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4193,7 +4285,7 @@ pub fn fn_007a3580(e: &mut Engine, this: Ptr<ListBox>, focus: u8) {
     let set_in_code = e.call(TEXT_TO_TRAIT, &args![SET_IN_CODE_TEXT]).u32();
     let scroll_bar = e.get(this, ListBox::pScrollBar);
     e.call(TILE_POKE, &args![scroll_bar, set_in_code, 1.0f32.to_bits()]);
-    let count = fn_007a6a50(e, this);
+    let count = e.call(NOTE_NUM_UNFILTERED, &args![this]).u32();
     // `FILD qword` of the count with a zero high word, minus 1.0, stored as a
     // `float`.
     let one: f64 = e.global(ONE_DOUBLE);
@@ -4393,7 +4485,7 @@ fn centre_cursor_tile(e: &mut Engine) {
         let tile = map_tile(e, map_menu(e), 6);
         e.call(TILE_SET_FLOAT, &args![tile, 0xfa1u32, x, 1u32]);
         let interface = e.call(INTERFACE_MANAGER, &args![]).u32();
-        let cursor_y = f64::from(fn_007983c0(e, Ptr::new(interface)));
+        let cursor_y = f64::from(e.call(0x0079_83c0, &args![interface]).f32());
         let tile = map_tile(e, map_menu(e), 6);
         let owner = typed_call!(leaf::FAMILY, 0x0045_cd60, leaf::word_at_28(e, tile));
         let top = e.call(TILE_GETTER_00A01440, &args![owner]).f64();
@@ -4450,16 +4542,16 @@ pub fn map_menu_set_player_marker_callback(e: &mut Engine) {
             e.call(SET_PLAYER_MAP_MARKER, &args![player, x, y, z, space]);
             if result == 0 {
                 let menu = map_menu(e);
-                map_menu_delete_player_marker(e, Ptr::new(menu));
+                e.call(0x0079_f6f0, &args![menu]);
             }
             let menu = map_menu(e);
-            map_menu_create_player_marker(e, Ptr::new(menu));
+            e.call(0x0079_f360, &args![menu]);
         }
         1 => {
             let player = e.mem.u32(PLAYER_011DEA3C);
             e.call(REMOVE_PLAYER_MAP_MARKER, &args![player]);
             let menu = map_menu(e);
-            map_menu_delete_player_marker(e, Ptr::new(menu));
+            e.call(0x0079_f6f0, &args![menu]);
         }
         _ => {}
     }
@@ -4526,7 +4618,7 @@ fn stop_note_sounds(e: &mut Engine, menu: impl Fn(&Engine) -> u32) {
     let sounds = menu(e) + 0x98;
     e.call(SOUND_LIST_CLEAR_0076B7A0, &args![sounds]);
     let subtitles = menu(e) + 0xa8;
-    fn_007a1c30(e, Ptr::new(subtitles), 1);
+    e.call(0x007a_1c30, &args![subtitles, 1]);
     let base = menu(e);
     e.mem.set_u32(base + 0xb8, 0);
     let base = menu(e);
@@ -4617,10 +4709,12 @@ pub fn map_menu_do_enter(e: &mut Engine, this: Ptr<MapMenu>, id: i32, tile: u32)
                 }
             }
         }
-        15 => list_box_bgs_note_set_enabled(e, Ptr::new(base + 0x160), 0),
+        15 => {
+            e.call(0x007a_30e0, &args![base + 0x160, 0u32]);
+        }
         16 => {
-            list_box_tes_quest_set_enabled(e, Ptr::new(base + 0x130), 0);
-            list_box_bgs_quest_objective_set_enabled(e, Ptr::new(base + 0x1c0), 1);
+            e.call(0x007a_2350, &args![base + 0x130, 0u32]);
+            e.call(0x007a_4c50, &args![base + 0x1c0, 1u32]);
         }
         0x18 => {
             if tile != 0 {
@@ -4628,10 +4722,9 @@ pub fn map_menu_do_enter(e: &mut Engine, this: Ptr<MapMenu>, id: i32, tile: u32)
                     .call(LIST_BOX_ITEM_OF_007E1110, &args![base + 0x130, tile])
                     .u32();
                 e.set(this, MapMenu::pDisplayedQuest, quest);
-                list_box_bgs_quest_objective_filter(
-                    e,
-                    Ptr::new(base + 0x1c0),
-                    OBJECTIVE_QUEST_CALLBACK_0079BC50,
+                e.call(
+                    OBJECTIVE_LIST_FILTER,
+                    &args![base + 0x1c0, OBJECTIVE_QUEST_CALLBACK_0079BC50],
                 );
                 index = if tile != 0 {
                     let value = e.call(TILE_GET_FLOAT, &args![tile, 0xfacu32]).f64();
@@ -4676,7 +4769,7 @@ pub fn map_menu_do_enter(e: &mut Engine, this: Ptr<MapMenu>, id: i32, tile: u32)
                 if e.call(FLAG_004B71D0, &args![]).bool()
                     || (note != 0 && e.get(this, MapMenu::pSelectedNote) == 0)
                 {
-                    map_menu_load_note(e, this, note);
+                    e.call(0x0079_93d0, &args![this, note]);
                 }
                 let kind = e.call(NOTE_TYPE, &args![note]).u32();
                 if kind == 0 || e.call(NOTE_TYPE, &args![note]).u32() == 3 {
@@ -4684,7 +4777,7 @@ pub fn map_menu_do_enter(e: &mut Engine, this: Ptr<MapMenu>, id: i32, tile: u32)
                         && e.get(this, MapMenu::pCurrentSound) != 0;
                     let tile_13 = map_tile(e, base, 13);
                     e.call(TILE_SET_INT, &args![tile_13, 0x1004u32, u32::from(playing)]);
-                } else if fn_00798420(e, Ptr::new(note)) == 0 {
+                } else if e.call(0x0079_8420, &args![note]).u8() == 0 {
                     let now = e.call(TIMER_NOW, &args![TIMER_011F6394]).u32();
                     e.set(this, MapMenu::uiNoteEnterStartTime, now);
                 }
@@ -4693,7 +4786,7 @@ pub fn map_menu_do_enter(e: &mut Engine, this: Ptr<MapMenu>, id: i32, tile: u32)
                     .call(LIST_BOX_ITEM_OF_007E1110, &args![base + 0x1f0, tile])
                     .u32();
                 if e.call(FLAG_004B71D0, &args![]).bool() || challenge != 0 {
-                    map_menu_load_challenge(e, this, challenge);
+                    e.call(0x0079_91b0, &args![this, challenge]);
                 }
                 let tile_13 = map_tile(e, base, 13);
                 e.call(TILE_SET_INT, &args![tile_13, 0xfa3u32, 1u32]);
@@ -5008,10 +5101,12 @@ pub fn map_menu_do_leave(e: &mut Engine, this: Ptr<MapMenu>, id: i32, tile: u32)
                 }
             }
         }
-        15 => list_box_bgs_note_set_enabled(e, Ptr::new(base + 0x160), 1),
+        15 => {
+            e.call(0x007a_30e0, &args![base + 0x160, 1u32]);
+        }
         16 => {
-            list_box_tes_quest_set_enabled(e, Ptr::new(base + 0x130), 1);
-            list_box_bgs_quest_objective_set_enabled(e, Ptr::new(base + 0x1c0), 0);
+            e.call(0x007a_2350, &args![base + 0x130, 1u32]);
+            e.call(0x007a_4c50, &args![base + 0x1c0, 0u32]);
         }
         0x19 => {
             if e.call(FLAG_004B71D0, &args![]).bool() || e.get(this, MapMenu::pSelectedNote) == 0 {
@@ -5175,7 +5270,10 @@ fn gamepad_sticks(e: &mut Engine, this: Ptr<MapMenu>) -> bool {
             let factor: f64 = e.global(ZOOM_FACTOR_DOUBLE);
             let amount = x87_add(x87_mul(x87_load32(amount), factor), 1.0);
             let amount = x87_quiet_bits(x87_store32(amount));
-            map_menu_zoom_map(e, this, u8::from(zoom > 0), f32::from_bits(amount));
+            e.call(
+                0x0079_c5a0,
+                &args![this, u8::from(zoom > 0), f32::from_bits(amount)],
+            );
             handled = true;
         }
     }
@@ -5221,7 +5319,7 @@ fn gamepad_sticks(e: &mut Engine, this: Ptr<MapMenu>) -> bool {
                         e.call(TILE_SET_FLOAT, &args![tile, id, still, 1u32]);
                     }
                 }
-                fn_00799dc0(e, this);
+                e.call(0x0079_9dc0, &args![this]);
             }
         }
         2 | 3 => {
@@ -5332,7 +5430,10 @@ pub fn map_menu_do_gamepad(
                 || e.get(this, MapMenu::iCurrentPage) == 0x21
             {
                 let step = float_constant(e, ZOOM_STEP_FLOAT);
-                map_menu_zoom_map(e, this, u8::from(button == 0x10), f32::from_bits(step));
+                e.call(
+                    0x0079_c5a0,
+                    &args![this, u8::from(button == 0x10), f32::from_bits(step)],
+                );
                 handled = true;
             }
         }
@@ -5555,7 +5656,7 @@ fn show_note_subtitle(e: &mut Engine, this: Ptr<MapMenu>, flag: u32) {
     if e.stewie(stewie::HOLOTAPE_EMPTY_SUBTITLE) && e.get(subtitles, BSSimpleArray::iSize) == 0 {
         return;
     }
-    fn_007a1b10(e, subtitles, 0, 1);
+    e.call(0x007a_1b10, &args![subtitles, 0, 1]);
 }
 
 /// The play time text of an audio note into tile 13's `"_ItemStringInfo"`
@@ -5613,7 +5714,7 @@ pub fn map_menu_update_playing_sounds(e: &mut Engine, this: Ptr<MapMenu>) {
             node = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, node));
         }
         if none_valid {
-            map_menu_stop_note_sound(e, this);
+            e.call(0x0079_8ad0, &args![this]);
             // `0x79A750` (lStewieAl's Tweaks' S0208 jumps over the radio volume's set there).
             if !e.stewie(engine_core::extend::stewie::MAP_KEEPS_RADIO_VOLUME) {
                 let volume = x87_quiet_bits(e.mem.u32(base + 0xc8));
@@ -5721,7 +5822,7 @@ pub fn map_menu_update_playing_sounds(e: &mut Engine, this: Ptr<MapMenu>) {
     );
     let tile_13 = map_tile(e, base, 13);
     e.call(TILE_SET_INT, &args![tile_13, 0x1004u32, 0u32]);
-    map_menu_stop_note_sound(e, this);
+    e.call(0x0079_8ad0, &args![this]);
 }
 
 // Translated from 007a1b10 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -5738,7 +5839,10 @@ pub fn fn_007a1b10(e: &mut Engine, this: Ptr<BSSimpleArray>, index: u32, shrink:
         let old = e.get(this, BSSimpleArray::pBuffer);
         e.call(ARRAY_MOVE_00692480, &args![this, buffer, old, index]);
         let old = e.get(this, BSSimpleArray::pBuffer);
-        fn_007a63b0(e, this, old.wrapping_add(index.wrapping_mul(8)), 1);
+        e.call(
+            0x007a_63b0,
+            &args![this, old.wrapping_add(index.wrapping_mul(8)), 1],
+        );
         let count = e.get(this, BSSimpleArray::iSize).wrapping_sub(1);
         let old = e.get(this, BSSimpleArray::pBuffer);
         let from = old.wrapping_add(index.wrapping_mul(8)).wrapping_add(8);
@@ -5749,7 +5853,10 @@ pub fn fn_007a1b10(e: &mut Engine, this: Ptr<BSSimpleArray>, index: u32, shrink:
         e.set(this, BSSimpleArray::iReservedSize, reserve);
     } else {
         let old = e.get(this, BSSimpleArray::pBuffer);
-        fn_007a63b0(e, this, old.wrapping_add(index.wrapping_mul(8)), 1);
+        e.call(
+            0x007a_63b0,
+            &args![this, old.wrapping_add(index.wrapping_mul(8)), 1],
+        );
         let count = e
             .get(this, BSSimpleArray::iSize)
             .wrapping_sub(index)
@@ -5779,12 +5886,12 @@ pub fn fn_007a1b10(e: &mut Engine, this: Ptr<BSSimpleArray>, index: u32, shrink:
 /// focuses the tile at that index and calls the list's vtable +0x10.
 pub fn map_menu_update_current_page(e: &mut Engine, this: Ptr<MapMenu>) {
     let base = this.addr();
-    list_box_tes_quest_set_enabled(e, Ptr::new(base + 0x130), 0);
-    list_box_bgs_quest_objective_set_enabled(e, Ptr::new(base + 0x1c0), 0);
-    list_box_bgs_note_set_enabled(e, Ptr::new(base + 0x160), 0);
-    fn_007a5a30(e, Ptr::new(base + 0x160), 0);
-    list_box_tes_challenge_set_enabled(e, Ptr::new(base + 0x1f0), 0);
-    fn_007a5a30(e, Ptr::new(base + 0x1f0), 0);
+    e.call(0x007a_2350, &args![base + 0x130, 0u32]);
+    e.call(0x007a_4c50, &args![base + 0x1c0, 0u32]);
+    e.call(0x007a_30e0, &args![base + 0x160, 0]);
+    e.call(0x007a_5a30, &args![base + 0x160, 0]);
+    e.call(0x007a_59a0, &args![base + 0x1f0, 0]);
+    e.call(0x007a_5a30, &args![base + 0x1f0, 0]);
     for (index, id, value) in [
         (11u32, 0xfafu32, 1u32),
         (12, 0xfa3, 1),
@@ -5800,9 +5907,9 @@ pub fn map_menu_update_current_page(e: &mut Engine, this: Ptr<MapMenu>) {
             let menu = map_menu(e);
             let tile = map_tile(e, map_menu(e), 2);
             e.mem.set_u32(menu + 0x84, tile);
-            if !fn_007a1750(e) {
+            if !e.call(0x007a_1750, &[]).bool() {
                 let menu = map_menu(e);
-                map_menu_update_local_map(e, Ptr::new(menu));
+                e.call(0x0079_d410, &args![menu]);
             }
         }
         1 => {
@@ -5810,20 +5917,20 @@ pub fn map_menu_update_current_page(e: &mut Engine, this: Ptr<MapMenu>) {
             let tile = map_tile(e, map_menu(e), 4);
             e.mem.set_u32(menu + 0x84, tile);
             let menu = map_menu(e);
-            map_menu_update_world_map(e, Ptr::new(menu));
+            e.call(0x0079_cdb0, &args![menu]);
         }
         2 => {
             let menu = map_menu(e);
-            map_menu_update_quests(e, Ptr::new(menu));
+            e.call(0x0079_b8e0, &args![menu]);
         }
         3 => {
             let tile_18 = map_tile(e, map_menu(e), 18);
             e.call(TILE_SET_INT, &args![tile_18, 0xfa3u32, 1u32]);
             if e.mem.u8(CHALLENGE_MODE_011DA36D) == 0 {
                 let menu = map_menu(e);
-                list_box_bgs_note_save_list_state(e, Ptr::new(menu + 0x160));
+                e.call(0x0073_12e0, &args![menu + 0x160]);
                 let menu = map_menu(e);
-                map_menu_update_notes(e, Ptr::new(menu));
+                e.call(0x0079_b240, &args![menu]);
                 if e.get(this, MapMenu::pSelectedNote) != 0
                     && e.mem.u8(CHALLENGE_MODE_011DA36D) == 0
                 {
@@ -5831,18 +5938,18 @@ pub fn map_menu_update_current_page(e: &mut Engine, this: Ptr<MapMenu>) {
                         .call(LIST_BOX_GET_TILE_FOR, &args![base + 0x160, base + 0x90])
                         .u32();
                     let note = e.get(this, MapMenu::pSelectedNote);
-                    map_menu_load_note(e, this, note);
+                    e.call(0x0079_93d0, &args![this, note]);
                     if tile != 0 {
                         let selected = e.mem.u32(TRAIT_SELECTED);
                         e.call(TILE_SET_INT, &args![tile, selected, 1u32]);
                     }
                 }
                 let menu = map_menu(e);
-                fn_007a3580(e, Ptr::new(menu + 0x160), 1);
+                e.call(0x007a_3580, &args![menu + 0x160, 1]);
             }
             let menu = map_menu(e);
-            fn_0079b600(e, Ptr::new(menu));
-            map_menu_toggle_notes_challenge_mode(e, this, 0);
+            e.call(0x0079_b600, &args![menu]);
+            e.call(0x0079_b460, &args![this, 0]);
         }
         4 => {
             let tile_12 = map_tile(e, map_menu(e), 12);
@@ -5856,7 +5963,7 @@ pub fn map_menu_update_current_page(e: &mut Engine, this: Ptr<MapMenu>) {
             };
             let index = e.call(FTOL2, &args![x87_load32(value)]).u32();
             let menu = map_menu(e);
-            map_menu_update_radio_list(e, Ptr::new(menu));
+            e.call(0x0079_bea0, &args![menu]);
             let tile = e.vcall(list, 0x14, &args![index, 0u32]).u32();
             if tile != 0 {
                 let interface = e.call(INTERFACE_MANAGER, &args![]).u32();
@@ -5935,14 +6042,19 @@ pub fn map_menu_update_notes(e: &mut Engine, this: Ptr<MapMenu>) {
         let player = e.mem.u32(PLAYER_011DEA3C);
         let note = e.call(PLAYER_NOTE_AT_00966BB0, &args![player, index]).u32();
         let name = e.call(MARKER_GET_LOCATION_NAME, &args![note + 0x48]).u32();
-        let tile = fn_007a2930(e, Ptr::new(base + 0x160), note, name, 0, 0);
+        let tile = e
+            .call(0x007a_2930, &args![base + 0x160, note, name, 0, 0])
+            .u32();
         e.call(TILE_SET_INT, &args![tile, 0xfaau32, 0x18u32]);
-        let dim = fn_00798420(e, Ptr::new(note)) != 0;
+        let dim = e.call(0x0079_8420, &args![note]).u8() != 0;
         set_item_alpha(e, tile, dim);
         index = index.wrapping_add(1);
     }
-    list_box_bgs_note_set_enabled(e, Ptr::new(base + 0x160), 1);
-    list_box_bgs_note_filter(e, Ptr::new(base + 0x160), NOTES_FILTER_CALLBACK_0079B390);
+    e.call(0x007a_30e0, &args![base + 0x160, 1]);
+    e.call(
+        0x007a_2e30,
+        &args![base + 0x160, NOTES_FILTER_CALLBACK_0079B390],
+    );
     let showing = u32::from(e.get(this, MapMenu::bShowingAllNotes));
     let showing_id = e.call(TEXT_TO_TRAIT, &args![SHOWING_ALL_NOTES_TEXT]).u32();
     let tile_12 = map_tile(e, base, 12);
@@ -5994,13 +6106,13 @@ pub fn map_menu_toggle_notes_challenge_mode(e: &mut Engine, this: Ptr<MapMenu>, 
         e.mem.set_u8(CHALLENGE_MODE_011DA36D, u8::from(mode == 0));
     }
     let mode = e.mem.u8(CHALLENGE_MODE_011DA36D);
-    list_box_tes_challenge_set_enabled(e, Ptr::new(base + 0x1f0), mode);
+    e.call(0x007a_59a0, &args![base + 0x1f0, mode]);
     let mode = e.mem.u8(CHALLENGE_MODE_011DA36D);
-    fn_007a5a30(e, Ptr::new(base + 0x1f0), mode);
+    e.call(0x007a_5a30, &args![base + 0x1f0, mode]);
     let notes = u8::from(e.mem.u8(CHALLENGE_MODE_011DA36D) == 0);
-    list_box_bgs_note_set_enabled(e, Ptr::new(base + 0x160), notes);
+    e.call(0x007a_30e0, &args![base + 0x160, notes]);
     let notes = u8::from(e.mem.u8(CHALLENGE_MODE_011DA36D) == 0);
-    fn_007a5a30(e, Ptr::new(base + 0x160), notes);
+    e.call(0x007a_5a30, &args![base + 0x160, notes]);
     let tile_13 = map_tile(e, base, 13);
     e.call(TILE_SET_INT, &args![tile_13, 0xfa3u32, 1u32]);
     if toggle != 0 {
@@ -6040,7 +6152,7 @@ pub fn map_menu_toggle_notes_challenge_mode(e: &mut Engine, this: Ptr<MapMenu>, 
         e.call(TILE_SET_INT, &args![tile_21, 0xfa3u32, 0u32]);
     }
     if toggle != 0 {
-        map_menu_update_current_page(e, this);
+        e.call(0x0079_af30, &args![this]);
     }
 }
 
@@ -6064,17 +6176,18 @@ pub fn fn_0079b600(e: &mut Engine, this: Ptr<MapMenu>) {
             let name = e
                 .call(MARKER_GET_LOCATION_NAME, &args![challenge + 0x18])
                 .u32();
-            let tile = fn_007a5230(e, Ptr::new(base + 0x1f0), challenge, name, 0, 0);
+            let tile = e
+                .call(0x007a_5230, &args![base + 0x1f0, challenge, name, 0, 0])
+                .u32();
             e.call(TILE_SET_INT, &args![tile, 0xfaau32, 0x18u32]);
             let dim = e.call(CHALLENGE_STATE_005A6150, &args![challenge]).u32() != 0;
             set_item_alpha(e, tile, dim);
         }
         node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
     }
-    list_box_tes_challenge_filter(
-        e,
-        Ptr::new(base + 0x1f0),
-        CHALLENGES_FILTER_CALLBACK_0079B720,
+    e.call(
+        CHALLENGE_LIST_FILTER,
+        &args![base + 0x1f0, CHALLENGES_FILTER_CALLBACK_0079B720],
     );
     e.vcall(
         base + 0x1f0,
@@ -6098,7 +6211,7 @@ pub fn fn_0079b720(e: &mut Engine, challenge: u32) -> u8 {
     }
     let kind = e.call(CHALLENGE_KIND_006A1B60, &args![challenge]).u32();
     if e.call(CHALLENGE_VALUE_005E3FA0, &args![challenge]).i32() <= 0
-        && !fn_0079b800(e, Ptr::new(challenge))
+        && !e.call(0x0079_b800, &args![challenge]).bool()
         && e.call(CHALLENGE_STATE_005DEF70, &args![challenge]).u32() == 0
     {
         return 1;
@@ -6203,7 +6316,7 @@ pub fn map_menu_update_quests(e: &mut Engine, this: Ptr<MapMenu>) {
     e.vcall(base + 0x130, 0x1c, &args![]);
     e.vcall(base + 0x1c0, 0x1c, &args![]);
     let player = e.mem.u32(PLAYER_011DEA3C);
-    let mut node = fn_0079bc30(e, Ptr::new(player));
+    let mut node = e.call(0x0079_bc30, &args![player]).u32();
     e.with_stack(4, |e, quest_slot| {
         while node != 0 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node)) {
             let objective = node_item(e, node);
@@ -6214,7 +6327,9 @@ pub fn map_menu_update_quests(e: &mut Engine, this: Ptr<MapMenu>) {
                 let objective = node_item(e, node);
                 let text = e.call(OBJECTIVE_NAME_005EC330, &args![objective]).u32();
                 let objective = node_item(e, node);
-                let tile = fn_007a44e0(e, Ptr::new(base + 0x1c0), objective, text, 0, 0);
+                let tile = e
+                    .call(0x007a_44e0, &args![base + 0x1c0, objective, text, 0, 0])
+                    .u32();
                 let width = float_constant(e, OBJECTIVE_WIDTH_FLOAT);
                 let first = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, tile + 4));
                 let child = e.call(CHILD_OF_006317A0, &args![tile + 4, first]).u32();
@@ -6241,7 +6356,9 @@ pub fn map_menu_update_quests(e: &mut Engine, this: Ptr<MapMenu>) {
                     let quest = e.mem.u32(quest_slot.addr());
                     let name = e.call(MARKER_GET_LOCATION_NAME, &args![quest + 0x30]).u32();
                     let quest = e.mem.u32(quest_slot.addr());
-                    let quest_tile = fn_007a1dd0(e, Ptr::new(base + 0x130), quest, name, 0, 0);
+                    let quest_tile = e
+                        .call(0x007a_1dd0, &args![base + 0x130, quest, name, 0, 0])
+                        .u32();
                     e.call(TILE_SET_INT, &args![quest_tile, 0xfaau32, 0x17u32]);
                     let quest = e.mem.u32(quest_slot.addr());
                     let done = e.call(QUEST_FLAG_0059E400, &args![quest]).bool();
@@ -6259,13 +6376,12 @@ pub fn map_menu_update_quests(e: &mut Engine, this: Ptr<MapMenu>) {
     });
     e.vcall(base + 0x1c0, 0x20, &args![QUESTS_SORT_CALLBACK_0079BC90]);
     e.vcall(base + 0x130, 0x20, &args![QUESTS_SORT_CALLBACK_0079BC90]);
-    list_box_tes_quest_set_enabled(e, Ptr::new(base + 0x130), 1);
+    e.call(0x007a_2350, &args![base + 0x130, 1u32]);
     let player = e.mem.u32(PLAYER_011DEA3C);
     if e.call(PLAYER_QUEST_005CBB50, &args![player]).u32() == 0 {
-        list_box_bgs_quest_objective_filter(
-            e,
-            Ptr::new(base + 0x1c0),
-            OBJECTIVE_QUEST_CALLBACK_0079BC50,
+        e.call(
+            OBJECTIVE_LIST_FILTER,
+            &args![base + 0x1c0, OBJECTIVE_QUEST_CALLBACK_0079BC50],
         );
         return;
     }
@@ -6375,19 +6491,21 @@ pub fn map_menu_update_radio_list(e: &mut Engine, this: Ptr<MapMenu>) {
         let player = e.mem.u32(PLAYER_011DEA3C);
         e.call(GET_RADIO_STATIONS_IN_RANGE, &args![player, in_range, 0u32]);
         e.vcall(base + 0x190, 0x1c, &args![]);
-        let mut node = fn_0079c080(e);
+        let mut node = e.call(0x0079_c080, &[]).u32();
         while node != 0 && node_item(e, node) != 0 {
             let station = node_item(e, node);
             let name = e.call(STATION_NAME_0055D520, &args![station]).u32();
             let station = node_item(e, node);
-            let tile = fn_007a3820(e, Ptr::new(base + 0x190), station, name, 0, 0);
+            let tile = e
+                .call(0x007a_3820, &args![base + 0x190, station, name, 0, 0])
+                .u32();
             e.call(TILE_SET_INT, &args![tile, 0xfaau32, 0x19u32]);
             let station = node_item(e, node);
             let name = e.call(STATION_NAME_0055D520, &args![station]).u32();
             e.call(TILE_TEXT_SETTER_00707E10, &args![tile, name]);
-            let selected = fn_0079c070(e) != 0 && {
+            let selected = e.call(0x0079_c070, &[]).u32() != 0 && {
                 let at = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
-                let current = fn_0079c070(e);
+                let current = e.call(0x0079_c070, &[]).u32();
                 e.mem.u32(at) == e.mem.u32(current)
             };
             let selected_id = e.mem.u32(TRAIT_SELECTED);
@@ -6397,10 +6515,9 @@ pub fn map_menu_update_radio_list(e: &mut Engine, this: Ptr<MapMenu>) {
             set_item_alpha(e, tile, !reachable);
             node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
         }
-        list_box_tes_object_refr_filter(
-            e,
-            Ptr::new(base + 0x190),
-            RADIO_LIST_FILTER_CALLBACK_0079BE30,
+        e.call(
+            REFERENCE_LIST_FILTER,
+            &args![base + 0x190, RADIO_LIST_FILTER_CALLBACK_0079BE30],
         );
         e.vcall(base + 0x190, 0x20, &args![RADIO_SORT_CALLBACK_0079BD70]);
         e.call(LIST_REMOVE_ALL, &args![in_range]);
@@ -6657,7 +6774,10 @@ pub fn map_menu_do_wheel_move(e: &mut Engine, this: Ptr<MapMenu>, _unused_0: u32
     let zero: f64 = e.global(ZERO_DOUBLE);
     let zoom_in = above(f64::from(steps), zero);
     let factor = float_constant(e, WHEEL_ZOOM_FLOAT);
-    map_menu_zoom_map(e, this, u8::from(zoom_in), f32::from_bits(factor));
+    e.call(
+        0x0079_c5a0,
+        &args![this, u8::from(zoom_in), f32::from_bits(factor)],
+    );
 }
 
 /// The settings `ZoomMap` reads (each a float through `00403e20`): the
@@ -6814,7 +6934,7 @@ pub fn map_menu_zoom_map(e: &mut Engine, this: Ptr<MapMenu>, zoom_in: u8, factor
     if e.get(this, MapMenu::pMapTile) == 0 {
         return;
     }
-    if e.get(this, MapMenu::iCurrentPage) == 0x20 && fn_007a1750(e) {
+    if e.get(this, MapMenu::iCurrentPage) == 0x20 && e.call(0x007a_1750, &[]).bool() {
         return;
     }
     let factor = factor.to_bits();
@@ -6921,7 +7041,7 @@ pub fn map_menu_zoom_map(e: &mut Engine, this: Ptr<MapMenu>, zoom_in: u8, factor
         let pipboy = e.call(WORD_AT_174, &args![interface]).u32();
         e.call(PIPBOY_MOVE_KNOB, &args![pipboy, 0u32, turn, time, 1u32]);
     }
-    map_menu_update_companion_markers(e, this);
+    e.call(0x0079_e470, &args![this]);
 }
 
 /// `TESWorldSpace::GetWorldMapData` (engine map), thiscall: the map data
@@ -7044,7 +7164,7 @@ pub fn map_menu_update_world_map(e: &mut Engine, this: Ptr<MapMenu>) {
         e.mem.set_u8(TEXTURE_CLEARED_011DA36C, 0);
         e.set(this, MapMenu::bRootSpaceChanged, 0);
     }
-    map_menu_zoom_map(e, this, 1, 1.0);
+    e.call(0x0079_c5a0, &args![this, 1u8, 1.0f32]);
     let y = map_cell(e, data, 0xa).wrapping_add(0x1000);
     let x = map_cell(e, data, 8);
     let (x, y) = map_corner(e, x, y);
@@ -7073,7 +7193,7 @@ pub fn map_menu_update_world_map(e: &mut Engine, this: Ptr<MapMenu>) {
             e.call(NODE_DELETE, &args![list, 1u32]);
         }
     }
-    map_menu_add_map_icons(e, this);
+    e.call(0x0079_dbb0, &args![this]);
 }
 
 /// One marker of `UpdateWorldMap`'s list: a visible marker (not
@@ -7116,7 +7236,7 @@ fn add_world_map_marker(e: &mut Engine, this: Ptr<MapMenu>, marker: u32) {
     }
     let (map_x, map_y) = e.with_stack(0xc, |e, map_point| {
         let space = e.call(REFR_GET_WORLD_SPACE, &args![marker]).u32();
-        map_menu_world_to_map_coord(e, this, map_point.addr(), x, y, z, space);
+        e.call(0x0079_c380, &args![this, map_point.addr(), x, y, z, space]);
         (e.mem.u32(map_point.addr()), e.mem.u32(map_point.addr() + 4))
     });
     let data = e.call(REFR_GET_MAP_MARKER_DATA, &args![marker]).u32();
@@ -7338,7 +7458,7 @@ pub fn map_menu_update_local_map(e: &mut Engine, this: Ptr<MapMenu>) {
     let (x, y) = map_corner_bits(e, x, x87_quiet_bits(second[1]));
     e.mem.set_u32(base + 0xf0, x);
     e.mem.set_u32(base + 0xf4, y);
-    map_menu_zoom_map(e, this, 1, 1.0);
+    e.call(0x0079_c5a0, &args![this, 1u8, 1.0f32]);
     e.set(
         this,
         MapMenu::pMapSpace,
@@ -7354,7 +7474,7 @@ pub fn map_menu_update_local_map(e: &mut Engine, this: Ptr<MapMenu>) {
                 node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
             }
         }
-        map_menu_add_map_icons(e, this);
+        e.call(0x0079_dbb0, &args![this]);
     }
     let tile_2 = map_tile(e, base, 2);
     e.call(TILE_SET_INT, &args![tile_2, 0xfa3u32, 1u32]);
@@ -7407,7 +7527,7 @@ fn add_door_marker(e: &mut Engine, this: Ptr<MapMenu>, reference: u32) {
         let x = e.mem.u32(point);
         let y = e.mem.u32(point + 4);
         let z = e.mem.u32(point + 8);
-        map_menu_world_to_map_coord(e, this, map_point, x, y, z, 0);
+        e.call(0x0079_c380, &args![this, map_point, x, y, z, 0]);
         if e.get(this, MapMenu::bFogOfWarEnabled) != 0 {
             let seen = e.call(CELL_GET_SEEN_VALUE, &args![point]).i32();
             let divisor: f64 = e.global(FOG_DIVISOR_DOUBLE);
@@ -7617,7 +7737,9 @@ pub fn map_menu_add_map_icons(e: &mut Engine, this: Ptr<MapMenu>) {
             let x = e.mem.u32(world);
             let y = e.mem.u32(world + 4);
             let z = e.mem.u32(world + 8);
-            let made = map_menu_world_to_map_coord(e, this, result, x, y, z, space);
+            let made = e
+                .call(0x0079_c380, &args![this, result, x, y, z, space])
+                .u32();
             [e.mem.u32(made), e.mem.u32(made + 4), e.mem.u32(made + 8)]
         });
         e.call(TILE_SET_INT, &args![icon, 0xfa3u32, 1u32]);
@@ -7679,12 +7801,12 @@ pub fn map_menu_add_map_icons(e: &mut Engine, this: Ptr<MapMenu>) {
         let map = e.get(this, MapMenu::pMapTile);
         e.call(TILE_SET_FLOAT, &args![map, target, value, 0u32]);
     }
-    map_menu_add_quest_markers(e, this);
+    e.call(0x0079_e0a0, &args![this]);
     map_menu_add_companion_markers(e, this);
     let player = e.mem.u32(PLAYER_011DEA3C);
-    if fn_00798400(e, Ptr::new(player)) != 0 {
-        map_menu_delete_player_marker(e, this);
-        map_menu_create_player_marker(e, this);
+    if e.call(0x0079_8400, &args![player]).u32() != 0 {
+        e.call(0x0079_f6f0, &args![this]);
+        e.call(0x0079_f360, &args![this]);
     }
 }
 
@@ -7752,7 +7874,9 @@ fn tracked_map_position(e: &mut Engine, this: Ptr<MapMenu>, reference: u32) -> (
         let x = e.mem.u32(world);
         let y = e.mem.u32(world + 4);
         let z = e.mem.u32(world + 8);
-        let made = map_menu_world_to_map_coord(e, this, result, x, y, z, space);
+        let made = e
+            .call(0x0079_c380, &args![this, result, x, y, z, space])
+            .u32();
         (e.mem.u32(made), e.mem.u32(made + 4))
     })
 }
@@ -7787,7 +7911,7 @@ pub fn map_menu_add_quest_markers(e: &mut Engine, this: Ptr<MapMenu>) {
         let mut tracked = if e.get(this, MapMenu::iCurrentPage) == 0x21 {
             let target = node_item(e, node);
             let list = e.call(PLUS_10, &args![target]).u32();
-            map_menu_get_world_map_tracking_ref(e, this, reference, list)
+            e.call(0x0079_f7e0, &args![this, reference, list]).u32()
         } else {
             let target = node_item(e, node);
             e.call(TARGET_LOCAL_REFERENCE_005CBB70, &args![target])
@@ -7798,7 +7922,7 @@ pub fn map_menu_add_quest_markers(e: &mut Engine, this: Ptr<MapMenu>) {
                 let target = node_item(e, node);
                 let list = e.call(PLUS_10, &args![target]).u32();
                 let from = e.get(this, MapMenu::pMapPlayerRef);
-                map_menu_create_waypoint_path(e, this, from, tracked, list, 0x1d);
+                e.call(0x0079_f8d0, &args![this, from, tracked, list, 0x1d]);
             }
         } else if reference != 0 {
             let take = if e.get(this, MapMenu::iCurrentPage) == 0x21 {
@@ -7903,7 +8027,7 @@ fn companion_tracked(e: &mut Engine, this: Ptr<MapMenu>, companion: u32, path: u
         );
     }
     if e.get(this, MapMenu::iCurrentPage) == 0x21 {
-        map_menu_get_world_map_tracking_ref(e, this, companion, path)
+        e.call(0x0079_f7e0, &args![this, companion, path]).u32()
     } else {
         companion
     }
@@ -7942,12 +8066,18 @@ fn companion_positions(e: &mut Engine, this: Ptr<MapMenu>, tracked: u32) -> [u32
         let x = e.mem.u32(world);
         let y = e.mem.u32(world + 4);
         let z = e.mem.u32(world + 8);
-        let made = map_menu_world_to_map_coord(e, this, marker, x, y, z, space);
+        let made = e
+            .call(0x0079_c380, &args![this, marker, x, y, z, space])
+            .u32();
         let marker_x = e.mem.u32(made);
         let marker_y = e.mem.u32(made + 4);
         let space = e.call(REFR_GET_WORLD_SPACE, &args![tracked]).u32();
-        let made =
-            map_menu_world_to_map_coord(e, this, label, position[0], label_y, position[2], space);
+        let made = e
+            .call(
+                0x0079_c380,
+                &args![this, label, position[0], label_y, position[2], space],
+            )
+            .u32();
         [marker_x, marker_y, e.mem.u32(made), e.mem.u32(made + 4)]
     })
 }
@@ -8361,10 +8491,10 @@ pub fn map_menu_create_player_marker(e: &mut Engine, this: Ptr<MapMenu>) {
     let base = this.addr();
     let mut tracked = if e.get(this, MapMenu::iCurrentPage) == 0x21 {
         let player = e.mem.u32(PLAYER_011DEA3C);
-        let path = fn_0079f620(e, Ptr::new(player));
+        let path = e.call(0x0079_f620, &args![player]).u32();
         let player = e.mem.u32(PLAYER_011DEA3C);
-        let marker = fn_00798400(e, Ptr::new(player));
-        map_menu_get_world_map_tracking_ref(e, this, marker, path)
+        let marker = e.call(0x0079_8400, &args![player]).u32();
+        e.call(0x0079_f7e0, &args![this, marker, path]).u32()
     } else {
         let player = e.mem.u32(PLAYER_011DEA3C);
         e.call(PLAYER_MARKER_REFERENCE_0077A400, &args![player])
@@ -8373,22 +8503,22 @@ pub fn map_menu_create_player_marker(e: &mut Engine, this: Ptr<MapMenu>) {
     let player = e.mem.u32(PLAYER_011DEA3C);
     if tracked != 0 {
         if e.get(this, MapMenu::iCurrentPage) == 0x21 {
-            let path = fn_0079f620(e, Ptr::new(player));
+            let path = e.call(0x0079_f620, &args![player]).u32();
             let from = e.get(this, MapMenu::pMapPlayerRef);
-            map_menu_create_waypoint_path(e, this, from, tracked, path, 0x1e);
+            e.call(0x0079_f8d0, &args![this, from, tracked, path, 0x1e]);
         }
-    } else if fn_00798400(e, Ptr::new(player)) != 0 {
+    } else if e.call(0x0079_8400, &args![player]).u32() != 0 {
         let take = if e.get(this, MapMenu::iCurrentPage) == 0x21 {
-            let marker = fn_00798400(e, Ptr::new(player));
+            let marker = e.call(0x0079_8400, &args![player]).u32();
             !e.call(REFR_GET_INTERIOR, &args![marker]).bool()
         } else {
             e.get(this, MapMenu::iCurrentPage) == 0x20 && {
-                let marker = fn_00798400(e, Ptr::new(player));
+                let marker = e.call(0x0079_8400, &args![player]).u32();
                 in_player_cell(e, marker)
             }
         };
         if take {
-            tracked = fn_00798400(e, Ptr::new(player));
+            tracked = e.call(0x0079_8400, &args![player]).u32();
         }
     }
     if tracked == 0 {
@@ -8447,22 +8577,22 @@ pub fn map_menu_set_player_marker(e: &mut Engine) {
         return;
     }
     let player = e.mem.u32(PLAYER_011DEA3C);
-    if fn_00798400(e, Ptr::new(player)) == 0 {
+    if e.call(0x0079_8400, &args![player]).u32() == 0 {
         return;
     }
-    let marker = fn_00798400(e, Ptr::new(player));
+    let marker = e.call(0x0079_8400, &args![player]).u32();
     let position = e.vcall(marker, 0x1f4, &args![]).u32();
     let menu = map_menu(e);
     for word in 0..3 {
         let value = e.mem.u32(position + 4 * word);
         e.mem.set_u32(menu + 0xfc + 4 * word, value);
     }
-    let marker = fn_00798400(e, Ptr::new(player));
+    let marker = e.call(0x0079_8400, &args![player]).u32();
     let space = e.call(REFR_GET_WORLD_SPACE, &args![marker]).u32();
     let menu = map_menu(e);
     e.mem.set_u32(menu + 0xf8, space);
     if e.mem.u32(map_menu(e) + 0xf8) == 0 {
-        let marker = fn_00798400(e, Ptr::new(player));
+        let marker = e.call(0x0079_8400, &args![player]).u32();
         let cell = e.call(PLAYER_CELL_008D6F30, &args![marker]).u32();
         let menu = map_menu(e);
         e.mem.set_u32(menu + 0xf8, cell);
@@ -8589,7 +8719,9 @@ fn reference_map_point(e: &mut Engine, this: Ptr<MapMenu>, reference: u32) -> (u
     let y = e.mem.u32(position + 4);
     let z = e.mem.u32(position + 8);
     e.with_stack(0xc, |e, result| {
-        let made = map_menu_world_to_map_coord(e, this, result.addr(), x, y, z, space);
+        let made = e
+            .call(0x0079_c380, &args![this, result.addr(), x, y, z, space])
+            .u32();
         (e.mem.u32(made), e.mem.u32(made + 4))
     })
 }
@@ -8998,7 +9130,7 @@ pub fn fn_0079ffb0(e: &mut Engine, save: u8) {
         return;
     }
     let tile_2 = map_tile(e, map_menu(e), 2);
-    if e.call(TILE_OBJECT_0056C7F0, &args![tile_2]).u32() == 0 || !fn_007a1750(e) {
+    if e.call(TILE_OBJECT_0056C7F0, &args![tile_2]).u32() == 0 || !e.call(0x007a_1750, &[]).bool() {
         return;
     }
     e.with_stack(0x60, |e, frame| {
@@ -9061,7 +9193,7 @@ fn local_map_step(e: &mut Engine, save: u8, locals: [u32; 6]) {
         let object = terrain_object(e);
         e.call(OBJECT_SET_FLAG_00450F90, &args![object, 1u32]);
     }
-    let other = fn_007a1480(e);
+    let other = e.call(0x007a_1480, &[]).u32();
     let other_flag = e.call(OBJECT_FLAG_00456610, &args![other]).u8();
     if other_flag == 0 {
         e.call(OBJECT_SET_FLAG_00450F90, &args![other, 1u32]);
@@ -9333,8 +9465,8 @@ fn local_map_step(e: &mut Engine, save: u8, locals: [u32; 6]) {
     let picture = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, texture));
     e.call(SET_TILE_TEXTURE, &args![property, picture]);
     e.call(PROPERTY_SET_008CC6D0, &args![property, 0u32]);
-    fn_007a1450(e, Ptr::new(property), color);
-    fn_007a1430(e, Ptr::new(property), 1);
+    e.call(0x007a_1450, &args![property, color]);
+    e.call(0x007a_1430, &args![property, 1]);
     e.call(TEXTURE_POINTER_SET_0066B0D0, &args![texture, 0u32]);
     e.call(AV_OBJECT_ATTACH_PROPERTY, &args![shape, property]);
     let memory = e.call(ALLOCATE_00AA13E0, &args![0x1cu32]).u32();
@@ -9367,7 +9499,7 @@ fn local_map_step(e: &mut Engine, save: u8, locals: [u32; 6]) {
     let node = e.call(TILE_OBJECT_0056C7F0, &args![tile_2]).u32();
     e.vcall(node, 0xdc, &args![shape, 1u32]);
     let tile_2 = map_tile(e, map_menu(e), 2);
-    fn_007a1400(e, Ptr::new(tile_2), 0x20);
+    e.call(0x007a_1400, &args![tile_2, 0x20]);
     for (index, word) in saved.iter().enumerate() {
         e.mem
             .set_u32(RENDER_STATE_011FF3A8 + 4 * index as u32, *word);
@@ -9410,10 +9542,10 @@ fn local_map_step(e: &mut Engine, save: u8, locals: [u32; 6]) {
     let next = e.mem.u32(menu + 0x128).wrapping_add(1);
     let menu = map_menu(e);
     e.mem.set_u32(menu + 0x128, next);
-    if !fn_007a1750(e) {
+    if !e.call(0x007a_1750, &[]).bool() {
         let menu = map_menu(e);
         if e.mem.u32(menu + 0x84) == map_tile(e, menu, 2) {
-            map_menu_update_local_map(e, Ptr::new(menu));
+            e.call(0x0079_d410, &args![menu]);
         }
     }
     e.call(WAVEFORM_LOCAL_DESTRUCT_0045CEC0, &args![texture]);
@@ -10070,8 +10202,7 @@ mod map_menu_tests {
                 LIST_CONSTRUCT,
                 SELF,
                 WAYPOINTS_CONSTRUCT,
-                LIST_BOX_BASE_CONSTRUCT,
-                LIST_BOX_REGISTER,
+                LIST_BOX_COLLECTION_ADD,
                 ARRAY_CONSTRUCT_ELEMENTS_007A6310,
             ],
         );
@@ -10134,7 +10265,7 @@ mod map_menu_tests {
                 LIST_DESTRUCT,
                 SOUND_LIST_DESTRUCT,
                 MENU_DESTRUCT,
-                LIST_BOX_UNREGISTER,
+                LIST_BOX_COLLECTION_REMOVE,
                 TEXT_TO_TRAIT,
                 ADD_USER_TRAIT,
                 ARRAY_RELEASE_007A1C30,
@@ -10155,16 +10286,11 @@ mod map_menu_tests {
         assert_eq!(e.mem.u32(MAP_MENU_SINGLETON), 0);
         assert_eq!(e.mem.u32(base), MAP_MENU_VTABLE);
         assert_eq!(calls_to(&e, WAYPOINTS_DESTRUCT), vec![vec![base + 0x220]]);
-        assert_eq!(
-            calls_to(&e, LIST_BOX_UNREGISTER),
-            vec![
-                vec![base + 0x1f0],
-                vec![base + 0x1c0],
-                vec![base + 0x190],
-                vec![base + 0x160],
-                vec![base + 0x130]
-            ]
-        );
+        // The five list boxes leave the collection (`007211c0`, a plain call: its
+        // remove on the collection, given a stack word holding the list box).
+        let removes = calls_to(&e, LIST_BOX_COLLECTION_REMOVE);
+        assert_eq!(removes.len(), 5);
+        assert!(removes.iter().all(|words| words[0] == 0x011d_8b54));
         let lists = calls_to(&e, LIST_DESTRUCT);
         assert_eq!(
             lists[lists.len() - 2..],
@@ -11580,10 +11706,7 @@ mod map_menu_tests {
     fn list_box_constructors_set_the_vtable_and_register() {
         for (kind, functions) in INSTANCES {
             let mut e = engine();
-            quiet(
-                &mut e,
-                &[LIST_BOX_BASE_CONSTRUCT, LIST_CONSTRUCT, LIST_BOX_REGISTER],
-            );
+            quiet(&mut e, &[LIST_CONSTRUCT, LIST_BOX_COLLECTION_ADD]);
             let list: Ptr<ListBox> = e.new_object();
             e.mem.set_u32(list.addr() + 0x14, 0x55);
             e.call_log = Some(vec![]);
@@ -11592,7 +11715,9 @@ mod map_menu_tests {
             assert_eq!(e.mem.u32(list.addr() + 0x14), 0);
             assert_eq!(e.get(list, ListBox::usFlags), 1);
             assert_eq!(calls_to(&e, LIST_CONSTRUCT), vec![vec![list.addr() + 4]]);
-            assert_eq!(calls_to(&e, LIST_BOX_REGISTER), vec![vec![list.addr()]]);
+            let adds = calls_to(&e, LIST_BOX_COLLECTION_ADD);
+            assert_eq!(adds.len(), 1);
+            assert_eq!(adds[0][0], 0x011d_8b54);
         }
     }
 
@@ -11620,7 +11745,7 @@ mod map_menu_tests {
                 TILE_SET_INT,
                 ADD_USER_TRAIT,
                 0x0050_0000,
-                LIST_BOX_UNREGISTER,
+                LIST_BOX_COLLECTION_REMOVE,
                 LIST_DESTRUCT,
             ],
         );
@@ -11691,7 +11816,9 @@ mod map_menu_tests {
             e.call(functions[1], &args![list]);
             assert_eq!(e.mem.u32(list.addr()), kind.vtable);
             assert_eq!(calls_to(&e, FREE).len(), 2);
-            assert_eq!(calls_to(&e, LIST_BOX_UNREGISTER), vec![vec![list.addr()]]);
+            let removes = calls_to(&e, LIST_BOX_COLLECTION_REMOVE);
+            assert_eq!(removes.len(), 1);
+            assert_eq!(removes[0][0], 0x011d_8b54);
             assert_eq!(calls_to(&e, LIST_DESTRUCT), vec![vec![list.addr() + 4]]);
         }
     }
@@ -11960,7 +12087,6 @@ mod n056_tests {
         LIST_BOX_HAS_FLAG,
         LIST_BOX_INIT_TILE_POSITION,
         LIST_BOX_ITEM_OF_007E1110,
-        LIST_BOX_UNREGISTER,
         LIST_CONSTRUCT,
         LIST_CONTAINS_005F65D0,
         LIST_DESTRUCT,
@@ -12556,9 +12682,9 @@ mod n056_tests {
             (0x007a_86b0, STRING_DESTRUCT),
         ] {
             let mut e = engine();
-            // The list box destructors run for real (direct calls); their
-            // callees outside this file are doubled.
-            for addr in [destructor, LIST_BOX_UNREGISTER, LIST_DESTRUCT] {
+            // The destructors (called by address) and what a list box's
+            // destructor calls outside this file are doubled.
+            for addr in [destructor, LIST_BOX_COLLECTION_REMOVE, LIST_DESTRUCT] {
                 e.register(addr, |_, _| Ret::default());
             }
             let object = e.mem.alloc(0x40);

@@ -1015,7 +1015,7 @@ pub fn fn_0043b320(e: &mut Engine, this: Ptr, index: u16, child: Ptr) {
 // Translated from 0043b350 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Sets (`set` non-zero) or clears the flag `0x80` of the flag word at +0x30.
 pub fn fn_0043b350(e: &mut Engine, this: Ptr, set: u8) {
-    fn_0043b370(e, this, set, 0x80);
+    e.call(0x0043_b370, &args![this, set, 0x80u32]);
 }
 
 // Translated from 0043b370 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2416,7 +2416,7 @@ pub(crate) fn queued_model_finish_in_context(e: &mut Engine, this: Ptr<QueuedMod
 pub(crate) fn fade_range(e: &mut Engine, this: Ptr<QueuedModel>, fade_node: Ptr) {
     // The update record of the game's stack frame (12 bytes).
     e.with_stack(NiUpdateData::SIZE, |e, update| {
-        fn_0043d410(e, update.cast(), 0.0, 0, 0);
+        e.call(0x0043_d410, &args![update, 0.0f32, 0u32, 0u32]);
         e.call(NI_AV_OBJECT_UPDATE, &args![fade_node, update]);
     });
     let bound = ni_av_object_get_world_bound(e, fade_node);

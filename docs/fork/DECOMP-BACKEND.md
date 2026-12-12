@@ -66,7 +66,10 @@ from one thread at a time.
 
 `report.json` and `report.md` in the output folder list every compiled unit
 and every skipped unit with its reason. `manifest.json` lists the callable
-exports, their original addresses and the global order.
+exports, their original addresses and the global order. `exports.tsv` is the
+plain-text form the Rust peer reads: `export <va> <wrapper> <arity> [f32]`,
+`import <field> <va>` and `global <va>` lines. It holds addresses already bound
+in the shim, no compiled output.
 
 ```sh
 python3 scripts/fork/decomp_backend.py layout \
@@ -152,3 +155,112 @@ nix store paths; `NV_MINGW_INCLUDE`, `NV_LIBCXX_INCLUDE`, `NV_CLANG`,
 `NV_WABT_WASM_WAT`, `NV_WABT_WAT_WASM`, `NV_TOOLCHAIN_CACHE`,
 `NV_TOOLCHAIN_TIMEOUT` and `NV_TOOLCHAIN_URL` override the discovery and cache;
 `NV_TOOLCHAIN_SHA256` supplies the archive pins a fetch requires.
+
+## Real gaps (nv-rs#930)
+
+About 5,860 `// Translation incomplete:` markers exist. A marker whose reason names only the C++
+exception frame (`FS:[0]`, SEH, a funclet or filter) or the `/GS` cookie check is exception-only
+(about 5,760); one that also names an uninitialised read, an x87 or MXCSR state, a register-only
+entry or a write past a frame is a real gap (96). `python3 -I scripts/fork/real_gaps.py --root .`
+writes them to `crates/engine-core/src/typed/real_gaps.txt` (`--check` fails when it is stale; a
+unit test compares the committed list with the tree). Exception-only markers are counted, not listed.
+The split is by what the reason says is left out (a clause that names more than the frame or the
+cookie makes a gap), and the unit tests pin the mixed cases, including a reason that reads
+"the frame is not modeled, and the new block's slots are read before they are written".
+
+The list has a third column. `eax` means the backend's one-word result is all a caller can read.
+`registers` means it is not, and the gap stays on its translation: the marker names the x87 or
+SSE state, `EDX`, `ST0`, a register input or a register-only entry, a stale register or XMM lane,
+or the translation's own signature returns a `u64`, `f64` or `Ret` (the script reads the function
+that follows the marker). That is decided from the marker and the source, not from where the file
+lives.
+
+With `NV_BACKEND_LIBRARY` set to the built library and `NV_BACKEND_GAPS=1`, `Engine::new` registers
+the backend's function at each `eax` address it has, after the typed families are applied.
+Without both variables, or without a built backend, nothing is registered and the engine behaves
+as before. The switch is separate from the `Diff` peer on purpose: the differential cases keep
+comparing the translation with the backend.
+
+With the gap units built (nv-rs#1000, below), 27 of the 72 `eax` rows have an export and are
+registered (38 of 59 units compile); the rest are in units that do not build yet or were left out with a recorded reason.
+The backend call hands back `EAX`, `EDX` and `ST0`. The library's exports are read from
+`exports.tsv` beside it.
+
+Two refusals, each one `backend-gaps:` line on stderr and nothing registered:
+
+- Real threads. A backend call holds one process-wide lock (the module's trap state and import
+  hook are global) while its import hook runs engine code, and that code can wait on another real
+  thread that then needs the lock. The switch is therefore refused when `NV_THREADS` names `real`;
+  a registered gap called on an engine that runs real threads anyway (the host may choose them)
+  stops with a message naming the address. The mutex is not released across import calls, because
+  the module's trap state would then be shared by two calls at once. With stepped threads only one
+  thread runs at a time, so the lock changes no interleaving.
+- A stale `.tsv`. Before it registers, the loader checks that `decomp_init` and every wrapper the
+  `.tsv` lists resolve in the library. A `.tsv` left over from another build names a symbol the
+  library lacks, and then nothing is registered. (An arity or signature change under the same name
+  is not visible from the library; the build writes both files together.)
+
+When the switch is on and the library does not load, or loads but fails the check, the line says
+why. On success it prints `backend-gaps: N of M real gaps registered` once. The private run's
+`real gaps on the backend` command runs `cargo test -p engine-core --lib typed::backend_gaps` with
+both variables.
+
+## Gap units (nv-rs#1000)
+
+`build --gaps crates/engine-core/src/typed/real_gaps.txt` also builds the units that define a
+function at one of the list's addresses (`--unit` still names units; the order given is the order
+built, and the first unit that defines a symbol keeps it). Everything below changes the private
+build copy and the generated shim only.
+
+- Clang's view of the decomp. The mingw `math.h` is copied with its x87 inline assembly (`fabs`,
+  `fxam`, `fucom`) replaced by the same results in C; the memory-barrier macro is a fence; the
+  `__m128` and `_mm_*` names the decomp declares are defined in a small module of plain C over the
+  `__m128` layout (`add`, `sub`, `mul`, `div`, `min`, `max`, the compares, `shuffle`, `unpack`,
+  `movemask`, `load`/`store` and so on; `rcp` and `rsqrt` return the processor's 12-bit estimate,
+  computed from the tables of `crates/engine-core/src/estimate/tables.rs` read at build time, the
+  same model the engine's `estimate` module uses off x86, so a function that calls them gives the
+  estimate's bits and not the exact reciprocal's).
+  Declarations the decomp makes of a Win32 or CRT function with a type MSVC accepts and clang does
+  not (`TlsGetValue(unsigned int)`, `memcpy` with an `unsigned int` size) are repaired from the
+  compiler's own diagnostics: the contradicting line is blanked, or, when the system header came
+  second, replaced by `#include <windows.h>`. A second definition of the decomp's `LocalM128` union (one per namespace block, each with its own `_mm_setr_ps` declaration, so clang sees two functions that differ only in their return type) is blanked from the copy (`drop_duplicate_local_m128`); that builds `hkgeometryutility.cpp` and `blk_00dc0000_od_o2_nood_variant.cpp`. A unit's own `__m128, LocalM128` union that collides with the stand-in header's declarations of the same `_mm_*` functions becomes `typedef ::__m128 __m128, LocalM128;` (`alias_local_m128_to_global`); that builds `hkgeometryprocessing.cpp`, `blk_00ca0000_od_o2_nood_variant.cpp` and `blk_00e00000_od_o2_nood_variant.cpp`. A one-line `extern "C"` declaration inside a namespace that clang unifies with another section's of the same C name becomes a C++ declaration with an `__asm__("name")` label, so it keeps the symbol and drops the clash (`detach_namespaced_c_declaration`); a global one that differs only in its return type (`hkMemoryRouter_getInstance` with each section's own router type) gets a new name, the same label, and its calls up to the next declaration or the end of its scope are renamed (`rename_return_overloads`). `__if_not_exists(hkQuaternion::getImag)` on the forward-declared class is rewritten like the `TESDataHandlerArrayType` one, and `typedef unsigned __w64 X;` becomes the size type, which builds `hkpworld.cpp` and `blk_00cc0000_od_o2_nood_variant_rtm_variant.cpp`. A unit that fails in the shared working copy is
+  tried again alone in a fresh copy, because a repair for one unit can break another.
+- Inline assembly. MSVC `__asm` blocks (and `__declspec(naked)`, which wasm lacks) are replaced in
+  the copy by a call to a stub that traps. After linking, every exported function that calls the
+  stub is left out of `exports.tsv` and `manifest.json`, and `report.json` lists it under
+  `left_out_of_exports` with the reason. The same list holds a function that reads a GOT global
+  the decomp's symbol table has no address for (a vtable or RTTI object of a unit that is not in
+  the build, a thread-local wrapper): its binding would be zero, so the function is not exported.
+- Export names. Clang mangles for Itanium on wasm and the decomp's table holds MSVC names, so a
+  name cannot say which function is which. The `// @fnv 0xADDR` line above each definition does:
+  the line that follows gets `export_name("fnv_<addr>")`. Constructors and destructors (emitted
+  twice) and templates are not named; a variant of a source that holds the same address loses
+  the name in the later unit. Globals the decomp spells with their address (for example the one at 0x01017130,
+  also inside an Itanium name) are bound from the name.
+- Duplicate symbols. A later unit that defines a symbol an earlier one defines is not linked;
+  `report.json` names the symbol and the unit that kept it.
+- Results. A wrapper takes guest words (an `f32` parameter is the word's bits) and takes up to 12
+  of them. It returns `EAX`; `decomp_last_edx()` and `decomp_last_st0()` return the rest of the
+  last call's result: the high word of a `u64` and the value of an `f32` or `f64`. `exports.tsv`
+  says which with a fourth word on the `export` line (`f32`, `f64` or `u64`), and the Rust peer
+  puts it in the `Ret` (`eax`, `edx`, `st0`).
+
+What the wider result does not change: of the 24 `registers` rows, 13 are in the C runtime or
+the exception model (`00ec....`, `00ed....`) and are in no unit of the decomp; 7 take a register
+input; the other 4 name a stale register or an `MXCSR` value. None of them is held back only by
+the one-word result, so none moves to `eax`.
+
+
+Diff cases against the backend (nv-rs#1000): `crates/engine/tests/backend_gap_diff.rs` holds one case
+per gap, skipped without `NV_BACKEND_LIBRARY`. Three limits of a world, found by running them:
+a virtual call through a host double traps in the module (`call_indirect` reaches only functions
+the module holds); a callee the module holds is called inside it, so the host double never sees the
+call (and an overridable address cannot be ignored), so the world must not reach one; the peer
+enters its function without `Engine::call`, so it notes the entry in the call log itself. Cases so
+far: 00d4ded0, 00ba71d0 and 00ba74a0 (a particle shader with no targets), 00c65a80 (no body, or a fixed body, which only updates the node), and 00c806b0 (a null node, so the
+ray test the module holds leaves the best record alone). The cases share one loaded module, so each holds a
+process-wide lock until its test ends (run in parallel they corrupted each other's memory).
+A fourth limit: a callee the module holds (found with 00b15280 and 00488400, whose callees `00b16cd0`,
+`004858f0` the backend runs inside the module or inlines) is not in the backend's call log, so a world whose
+path reaches one differs in outgoing calls by construction; those gaps need a world that stops before the
+call, or a log of the module's inner calls. With 42 units built, 31 of the 72 `eax` gap rows export; the other 26 exported ones have no case yet (most need a stream, collector or allocator the module cannot call back into).

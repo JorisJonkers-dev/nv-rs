@@ -1,5 +1,5 @@
-"""Fork-only. A pull request that replays upstream commits (they carry `Upstream-Commit:` trailers) must end its
-description with the newest of those trailers, so the replay point survives a squash merge: this repository's squash
+"""Fork-only. A pull request that replays upstream commits (they carry `Upstream-Commit:` trailers) must carry, in its description's
+final trailer block, the newest of those trailers, so the replay point survives a squash merge: this repository's squash
 message is the pull request's description, and a squash that drops the trailer leaves verify-sync, the next replay and
 the release build reading an older replay point (nv-rs#376). A rebase merge keeps the trailers anyway.
 
@@ -11,6 +11,7 @@ import subprocess
 import sys
 
 TRAILER = re.compile(r"^Upstream-Commit: ([0-9a-f]{40})$", re.M)
+TRAILER_BLOCK_LINE = re.compile(r"^[A-Za-z0-9-]+: .+$")
 
 
 def newest_replayed(base: str, head: str) -> str | None:
@@ -24,12 +25,19 @@ def newest_replayed(base: str, head: str) -> str | None:
 
 
 def body_trailer(body: str) -> str | None:
-    """The trailer on the description's last non-empty line, or None."""
-    lines = [l.strip() for l in body.replace("\r\n", "\n").splitlines() if l.strip()]
-    if not lines:
+    """The last Upstream-Commit trailer in the description's final trailer block, or None."""
+    lines = body.replace("\r\n", "\n").splitlines()
+    end = len(lines)
+    while end and not lines[end - 1].strip():
+        end -= 1
+    start = end
+    while start and lines[start - 1].strip():
+        start -= 1
+    block = [l.rstrip() for l in lines[start:end]]
+    if not block or any(not TRAILER_BLOCK_LINE.match(l) for l in block):
         return None
-    m = TRAILER.match(lines[-1])
-    return m.group(1) if m else None
+    found = TRAILER.findall("\n".join(block))
+    return found[-1] if found else None
 
 
 def verdict(newest: str | None, body: str) -> str | None:

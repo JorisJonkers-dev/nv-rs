@@ -354,7 +354,9 @@ pub fn fn_00a3e680(
     for offset in (0..0x14u32).step_by(4) {
         let abscissa = e.global::<u32>(GAUSS_ABSCISSAS + offset);
         let at = x87_store32(x87_mul(x87_load32(abscissa), x87_m32(ratio_bits)));
-        let speed = fn_00a3e5f0(e, this, first, second, f32::from_bits(x87_quiet_bits(at)));
+        let speed = e
+            .call(0x00a3_e5f0, &args![this, first, second, x87_quiet_bits(at)])
+            .f32();
         let weight = e.global::<u32>(GAUSS_WEIGHTS + offset);
         let weighted = x87_mul(x87_load32(speed.to_bits()), x87_m32(weight));
         sum = x87_store32(x87_add(weighted, x87_m32(sum)));
@@ -385,7 +387,7 @@ pub fn fn_00a3e9a0(e: &mut Engine, this: Ptr<NiPathInterpolator>) -> f32 {
             let mut index = 0u32;
             loop {
                 let next = index.wrapping_add(1);
-                let segment = fn_00a3e680(e, this, index, next, 1.0);
+                let segment = e.call(0x00a3_e680, &args![this, index, next, 1.0f32]).f32();
                 let segment = x87_store32(x87_load32(segment.to_bits()));
                 let lengths = e.get(this, NiPathInterpolator::m_pfPartialLength);
                 let at = lengths.wrapping_add(index.wrapping_mul(4));
@@ -482,14 +484,18 @@ pub fn fn_00a3ea60(
     let mut steps = 0u32;
     loop {
         let guess = f32::from_bits(x87_quiet_bits(ratio));
-        let length = fn_00a3e680(e, this, first, second, guess);
+        let length = e
+            .call(0x00a3_e680, &args![this, first, second, guess])
+            .f32();
         let error = x87_store32(x87_sub(x87_load32(length.to_bits()), x87_m32(into_segment)));
         let error = x87_load32(error);
         let magnitude = x87_store32(error.abs());
         if x87_load32(magnitude) <= tolerance {
             break;
         }
-        let speed = fn_00a3e5f0(e, this, first, second, guess);
+        let speed = e
+            .call(0x00a3_e5f0, &args![this, first, second, guess])
+            .f32();
         let step = x87_div(error, x87_load32(speed.to_bits()));
         ratio = x87_store32(x87_sub(x87_load32(ratio), step));
         steps += 1;
@@ -520,7 +526,10 @@ pub fn fn_00a3ec30(
     ratio_out: Ptr,
 ) {
     if (flags_byte(e, this) >> 4) & 1 != 0 {
-        fn_00a3ea60(e, this, time, first_out, second_out, ratio_out);
+        e.call(
+            0x00a3_ea60,
+            &args![this, time, first_out, second_out, ratio_out],
+        );
         let first = e.mem.u32(first_out.addr());
         e.set(this, NiPathInterpolator::m_uiLastPathIdx, first);
         return;
@@ -624,7 +633,7 @@ pub fn ni_path_interpolator_link_object(
     let flags = e.get(this, NiPathInterpolator::m_uFlags) | 1;
     e.set(this, NiPathInterpolator::m_uFlags, flags);
     if (flags >> 4) & 1 != 0 && flags_byte(e, this) & 1 != 0 {
-        let total = fn_00a3e9a0(e, this);
+        let total = e.call(0x00a3_e9a0, &args![this]).f32();
         e.set(this, NiPathInterpolator::m_fTotalLength, total.to_bits());
         let flags = e.get(this, NiPathInterpolator::m_uFlags) & 0xfffe;
         e.set(this, NiPathInterpolator::m_uFlags, flags);
@@ -782,13 +791,15 @@ pub fn ni_path_interpolator_update(
             )
             .f64();
         let percent = x87_quiet_bits(x87_store32(percent));
-        fn_00a3ec30(
-            e,
-            this,
-            f32::from_bits(percent),
-            first_slot,
-            second_slot,
-            ratio_slot,
+        e.call(
+            0x00a3_ec30,
+            &args![
+                this,
+                f32::from_bits(percent),
+                first_slot,
+                second_slot,
+                ratio_slot
+            ],
         );
         let second = e.mem.u32(second_slot.addr());
         let first = e.mem.u32(first_slot.addr());
@@ -798,9 +809,14 @@ pub fn ni_path_interpolator_update(
             e.call(QUATERNION_FROM_ROTATION, &args![this.addr() + 0x3c, matrix]);
         }
         let ratio = x87_quiet_bits(e.mem.u32(ratio_slot.addr()));
-        let result = fn_00a3ddf0(e, this, point, first, second, f32::from_bits(ratio));
+        let result = e
+            .call(
+                0x00a3_ddf0,
+                &args![this, point, first, second, f32::from_bits(ratio)],
+            )
+            .u32();
         for word in 0..3u32 {
-            let value = e.mem.u32(result.addr() + 4 * word);
+            let value = e.mem.u32(result + 4 * word);
             e.mem.set_u32(this.addr() + 0x4c + 4 * word, value);
         }
     });
@@ -861,7 +877,7 @@ pub fn fn_00a3f2f0(
         let flags = e.get(destination, NiPathInterpolator::m_uFlags) | 0x10;
         e.set(destination, NiPathInterpolator::m_uFlags, flags);
         if flags_byte(e, destination) & 1 != 0 {
-            let total = fn_00a3e9a0(e, destination);
+            let total = e.call(0x00a3_e9a0, &args![destination]).f32();
             e.set(
                 destination,
                 NiPathInterpolator::m_fTotalLength,
@@ -1333,7 +1349,7 @@ pub fn fn_00a3ea40(e: &mut Engine, this: Ptr<NiPathInterpolator>) {
     if flags_byte(e, this) & 1 == 0 {
         return;
     }
-    let total = fn_00a3e9a0(e, this);
+    let total = e.call(0x00a3_e9a0, &args![this]).f32();
     e.set(
         this,
         NiPathInterpolator::m_fTotalLength,

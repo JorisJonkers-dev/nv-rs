@@ -556,6 +556,8 @@ struct Payloads {
     light: [u32; 26],
     cube: [u32; 6],
     tokens: [u32; 5],
+    /// One patch of a `DrawPatched`: a pixel register.
+    patch: [u32; 7],
     elements: [u32; 4],
     level: [u32; 2],
 }
@@ -578,6 +580,7 @@ impl Payloads {
             light: words(130),
             cube: words(160),
             tokens: words(170),
+            patch: [3, 2, 1, 0x3f80_0000, 0, 0, 0x3f80_0000],
             elements: words(180),
             level: words(190),
         }
@@ -875,6 +878,38 @@ fn every_command<'a>(p: &'a Payloads, big: Data<'a>) -> Vec<Cmd<Data<'a>>> {
         Cmd::QueryGetData {
             query: 0x4800,
             flags: 0,
+        },
+        Cmd::RecordNext {
+            device: d,
+            id: 5,
+            forget: 4,
+            check: 1,
+        },
+        Cmd::DrawItem {
+            device: d,
+            id: 5,
+            check: 0,
+            constants: w(&p.registers),
+        },
+        Cmd::ForgetRecords {
+            device: d,
+            ids: w(&p.handles),
+        },
+        Cmd::KeepStates {
+            device: d,
+            id: 5,
+            count: 0,
+        },
+        Cmd::DrawPatched {
+            device: d,
+            id: 5,
+            check: 1,
+            patches: w(&p.patch),
+        },
+        // One render state entry (`native::entries`): kind 1, one pair, state 7 = 1.
+        Cmd::Packets {
+            device: d,
+            packets: Data::Bytes(&[1, 1, 0, 0, 7, 0, 0, 0, 1, 0, 0, 0]),
         },
     ]
 }
@@ -3114,4 +3149,946 @@ fn the_render_threads_idle_calls_stay_out_of_its_commands_parts() {
     let (call, ns) = render.expect("the render thread's longest call");
     assert_eq!(call, hitch::Call::Poll);
     assert!(ns >= 30_000_000, "{ns}");
+}
+
+/// A file written before the kept draw records' commands were added reads as ever: its list's hash
+/// ([`wire::OLDER_LIST_HASH`], a recording's header of 2026-11-20) is the hash of today's list up to
+/// them, and both hashes are read.
+#[test]
+fn files_written_before_the_kept_records_commands_still_read() {
+    let list = crate::cmd::LIST;
+    let at = list
+        .find("RecordNext")
+        .expect("the kept records' first command");
+    let older = list[..at].trim_end_matches([',', ' ']);
+    assert!(older.ends_with("QueryGetData { query : Handle, flags : u32 }"));
+    assert_eq!(
+        wire::hash(wire::HASH_START, older.as_bytes()),
+        wire::OLDER_LIST_HASH
+    );
+    let mut file = wire::header().to_vec();
+    file[8..].copy_from_slice(&wire::OLDER_LIST_HASH.to_le_bytes());
+    wire::encode(
+        &Cmd::SetRenderState {
+            device: 1,
+            state: 7,
+            value: 1,
+        },
+        &mut file,
+    );
+    let read: Vec<_> = wire::commands(&file)
+        .expect("the older list is read")
+        .collect::<Result<_, _>>()
+        .expect("its command");
+    assert_eq!(read.len(), 1);
+    file[8] ^= 1;
+    assert!(wire::commands(&file).is_err(), "another list is refused");
+}
+
+/// TEST DATA: a draw's own commands (a stream source, indices, two constant sets, the draw), its
+/// registers `regs` (two vertex registers, then one pixel register).
+fn kept_draw(regs: &[u32; 12]) -> Vec<(Cmd<()>, Vec<u8>)> {
+    let bytes = |w: &[u32]| w.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
+    vec![
+        (
+            Cmd::SetStreamSource {
+                device: 1,
+                stream: 0,
+                buffer: 0x50,
+                offset: 16,
+                stride: 32,
+            },
+            Vec::new(),
+        ),
+        (
+            Cmd::SetIndices {
+                device: 1,
+                buffer: 0x60,
+            },
+            Vec::new(),
+        ),
+        (
+            Cmd::SetConstants {
+                device: 1,
+                kind: 0,
+                start: 4,
+                count: 2,
+                data: (),
+            },
+            bytes(&regs[..8]),
+        ),
+        (
+            Cmd::SetConstants {
+                device: 1,
+                kind: 3,
+                start: 1,
+                count: 1,
+                data: (),
+            },
+            bytes(&regs[8..]),
+        ),
+        (
+            Cmd::DrawIndexedPrimitive {
+                device: 1,
+                kind: 4,
+                base_vertex: 0,
+                min_index: 0,
+                vertices: 30,
+                start_index: 6,
+                count: 10,
+            },
+            Vec::new(),
+        ),
+    ]
+}
+
+/// Runs `cmds` (each with its payload, when it has one) into `b`.
+fn run_kept(b: &mut (impl Backend + ?Sized), cmds: &[(Cmd<()>, Vec<u8>)]) {
+    for (c, data) in cmds {
+        b.execute(c.map(|()| Data::Bytes(data)));
+    }
+}
+
+/// The registers of [`kept_draw`] as one item's payload.
+fn item_registers(regs: &[u32; 12]) -> Vec<u8> {
+    regs.iter().flat_map(|w| w.to_le_bytes()).collect()
+}
+
+/// A record's commands are carried out as they come and kept; an item carries them out again with
+/// its own registers: the backend gets exactly what the draw sent with those registers, and nothing
+/// for an item whose registers are not the record's size or whose record was dropped.
+#[test]
+fn an_item_carries_out_its_records_commands_with_its_own_registers() {
+    let first: [u32; 12] = std::array::from_fn(|i| i as u32);
+    let second: [u32; 12] = std::array::from_fn(|i| 100 + i as u32);
+    let mut plain = Log::default();
+    let plain_lines = plain.lines();
+    run_kept(&mut plain, &kept_draw(&first));
+    run_kept(&mut plain, &kept_draw(&second));
+
+    let log = Log::default();
+    let lines = log.lines();
+    let mut kept = Kept::new(log);
+    kept.execute(Cmd::RecordNext {
+        device: 1,
+        id: 7,
+        forget: 0,
+        check: 0,
+    });
+    run_kept(&mut kept, &kept_draw(&first));
+    let regs = item_registers(&second);
+    kept.execute(Cmd::DrawItem {
+        device: 1,
+        id: 7,
+        check: 0,
+        constants: Data::Bytes(&regs),
+    });
+    assert_eq!(*lines.lock().unwrap(), *plain_lines.lock().unwrap());
+    assert_eq!(kept.counts().records, 1);
+    assert_eq!(kept.counts().items, 1);
+
+    let before = lines.lock().unwrap().len();
+    kept.execute(Cmd::DrawItem {
+        device: 1,
+        id: 7,
+        check: 0,
+        constants: Data::Bytes(&regs[..16]),
+    });
+    let ids = 7u32.to_le_bytes();
+    kept.execute(Cmd::ForgetRecords {
+        device: 1,
+        ids: Data::Bytes(&ids),
+    });
+    kept.execute(Cmd::DrawItem {
+        device: 1,
+        id: 7,
+        check: 0,
+        constants: Data::Bytes(&regs),
+    });
+    assert_eq!(lines.lock().unwrap().len(), before, "nothing carried out");
+    assert_eq!(kept.counts().mismatched, 1);
+    assert_eq!(kept.counts().missing, 1);
+}
+
+/// A check run's two forms of one draw: the old form (`Form::Old`) carries out the draw's own
+/// commands and leaves the item; the items (`Form::Items`) draw the item from the record kept
+/// before and only keep the old form (as the game side renews its record); both give the digests a
+/// run without items gives, here where the item and the old form agree.
+#[test]
+fn a_check_run_replays_as_its_old_form_or_as_its_items() {
+    let first: [u32; 12] = std::array::from_fn(|i| i as u32);
+    let second: [u32; 12] = std::array::from_fn(|i| 100 + i as u32);
+    let regs = item_registers(&second);
+    let run = |b: &mut dyn Backend| {
+        b.execute(Cmd::RecordNext {
+            device: 1,
+            id: 1,
+            forget: 0,
+            check: 0,
+        });
+        run_kept(b, &kept_draw(&first));
+        b.execute(Cmd::DrawItem {
+            device: 1,
+            id: 1,
+            check: 1,
+            constants: Data::Bytes(&regs),
+        });
+        b.execute(Cmd::RecordNext {
+            device: 1,
+            id: 2,
+            forget: 1,
+            check: 1,
+        });
+        run_kept(b, &kept_draw(&second));
+    };
+    let (mut plain, plain_digests) = StateDigest::new();
+    run_kept(&mut plain, &kept_draw(&first));
+    run_kept(&mut plain, &kept_draw(&second));
+    for form in [kept::Form::Old, kept::Form::Items] {
+        let (digest, digests) = StateDigest::new();
+        let mut b = Kept::with_form(digest, form);
+        run(&mut b);
+        assert_eq!(b.counts().items, u64::from(form == kept::Form::Items));
+        assert_eq!(b.counts().other_form, 1, "{form:?}");
+        assert_eq!(b.records(), 1, "the old form renewed the record ({form:?})");
+        assert_eq!(
+            *digests.lock().unwrap(),
+            *plain_digests.lock().unwrap(),
+            "{form:?}"
+        );
+    }
+    // An item that differs from its old form gives another digest in the items' replay only.
+    let (digest, digests) = StateDigest::new();
+    let mut b = Kept::with_form(digest, kept::Form::Items);
+    b.execute(Cmd::RecordNext {
+        device: 1,
+        id: 1,
+        forget: 0,
+        check: 0,
+    });
+    run_kept(&mut b, &kept_draw(&first));
+    let wrong = item_registers(&first);
+    b.execute(Cmd::DrawItem {
+        device: 1,
+        id: 1,
+        check: 1,
+        constants: Data::Bytes(&wrong),
+    });
+    let d = digests.lock().unwrap();
+    let p = plain_digests.lock().unwrap();
+    assert_eq!(d[0], p[0]);
+    assert_ne!(d[1], p[1], "the item's registers are the first draw's");
+}
+
+/// A record is given up at a `Present` before its draw: an item of it draws nothing.
+#[test]
+fn a_record_without_its_draw_is_given_up() {
+    let mut kept = Kept::new(Log::default());
+    kept.execute(Cmd::RecordNext {
+        device: 1,
+        id: 3,
+        forget: 0,
+        check: 0,
+    });
+    let cmds = kept_draw(&[0; 12]);
+    run_kept(&mut kept, &cmds[..2]);
+    kept.execute(Cmd::Present {
+        device: 1,
+        source: None,
+        dest: None,
+        window: 0,
+        dirty: false,
+        model: 0,
+        frame: 1,
+    });
+    kept.execute(Cmd::DrawItem {
+        device: 1,
+        id: 3,
+        check: 0,
+        constants: Data::Bytes(&[0; 48]),
+    });
+    assert_eq!(kept.counts().cut, 1);
+    assert_eq!(kept.counts().missing, 1);
+    assert_eq!(kept.records(), 0);
+}
+
+/// The shape of `cmds` as the platform's side and [`Kept`] hash it ([`kept::Commands::shape`]).
+fn shape_of(cmds: &[(Cmd<()>, Vec<u8>)]) -> u64 {
+    let mut c = kept::Commands::default();
+    for (cmd, data) in cmds {
+        c.keep(cmd.map(|()| Data::Bytes(data)));
+    }
+    c.shape()
+}
+
+fn record_next(id: u32, forget: u32, check: u32) -> Cmd<Data<'static>> {
+    Cmd::RecordNext {
+        device: 1,
+        id,
+        forget,
+        check,
+    }
+}
+
+/// A shape is every command of the run with its payload, but the constants' registers (review of #1108): two
+/// runs that differ in any command (the first, a middle one, a payload that is not registers) differ in shape;
+/// two that differ only in their registers do not.
+#[test]
+fn a_runs_shape_is_every_command_but_the_registers() {
+    let first: [u32; 12] = std::array::from_fn(|i| i as u32);
+    let second: [u32; 12] = std::array::from_fn(|i| 100 + i as u32);
+    let base = kept_draw(&first);
+    assert_eq!(shape_of(&base), shape_of(&kept_draw(&second)));
+    let mut other_source = base.clone();
+    other_source[0].0 = Cmd::SetStreamSource {
+        device: 1,
+        stream: 0,
+        buffer: 0x50,
+        offset: 48,
+        stride: 32,
+    };
+    assert_ne!(
+        shape_of(&base),
+        shape_of(&other_source),
+        "the first command"
+    );
+    let mut other_indices = base.clone();
+    other_indices[1].0 = Cmd::SetIndices {
+        device: 1,
+        buffer: 0x61,
+    };
+    assert_ne!(
+        shape_of(&base),
+        shape_of(&other_indices),
+        "a middle command"
+    );
+    let transform = |m: u32| {
+        let mut run = base.clone();
+        run.insert(
+            0,
+            (
+                Cmd::SetTransform {
+                    device: 1,
+                    state: 256,
+                    matrix: (),
+                },
+                [m; 16].iter().flat_map(|w| w.to_le_bytes()).collect(),
+            ),
+        );
+        run
+    };
+    assert_ne!(
+        shape_of(&transform(1)),
+        shape_of(&transform(2)),
+        "a payload that is not registers"
+    );
+}
+
+/// The records are the device's: a device made or reset drops them all, so an item after it draws nothing.
+#[test]
+fn a_reset_drops_the_records() {
+    for reset in [
+        Cmd::Reset {
+            device: 1,
+            window: 0,
+            present: Data::Bytes(&[]),
+            back_buffers: Data::Bytes(&[]),
+            depth_stencil: 0,
+        },
+        Cmd::CreateDevice {
+            device: 1,
+            focus: 0,
+            window: 0,
+            behavior: 0x40,
+            present: Data::Bytes(&[]),
+            back_buffers: Data::Bytes(&[]),
+            depth_stencil: 0,
+        },
+    ] {
+        let log = Log::default();
+        let lines = log.lines();
+        let mut kept = Kept::new(log);
+        kept.execute(record_next(7, 0, 0));
+        run_kept(&mut kept, &kept_draw(&[0; 12]));
+        assert_eq!(kept.records(), 1);
+        kept.execute(reset);
+        let before = lines.lock().unwrap().len();
+        kept.execute(Cmd::DrawItem {
+            device: 1,
+            id: 7,
+            check: 0,
+            constants: Data::Bytes(&[0; 48]),
+        });
+        assert_eq!(lines.lock().unwrap().len(), before, "{}", reset.name());
+        assert_eq!(
+            (kept.records(), kept.counts().missing),
+            (0, 1),
+            "{}",
+            reset.name()
+        );
+    }
+}
+
+/// A record keeps at most [`kept::MOST_COMMANDS`] commands, its draw included; one more and it is cut (the
+/// game's side never holds a longer run).
+#[test]
+fn a_record_longer_than_the_most_commands_is_cut() {
+    let constant = (
+        Cmd::SetConstants {
+            device: 1,
+            kind: 0,
+            start: 0,
+            count: 1,
+            data: (),
+        },
+        vec![0u8; 16],
+    );
+    let draw = kept_draw(&[0; 12]).pop().expect("the draw");
+    for (constants, kept_it) in [
+        (kept::MOST_COMMANDS - 1, true),
+        (kept::MOST_COMMANDS, false),
+    ] {
+        let mut kept = Kept::new(Log::default());
+        kept.execute(record_next(4, 0, 0));
+        let mut run = vec![constant.clone(); constants];
+        run.push(draw.clone());
+        run_kept(&mut kept, &run);
+        assert_eq!(
+            (kept.records(), kept.counts().cut),
+            (usize::from(kept_it), u64::from(!kept_it)),
+            "{constants} constant sets"
+        );
+    }
+}
+
+/// A sync command inside a check record carried out as its items still reaches the backend (it answers);
+/// the record's other commands do not (the item draws them).
+#[test]
+fn a_check_records_sync_command_is_carried_out_as_its_items() {
+    let log = Log::default();
+    let lines = log.lines();
+    let mut kept = Kept::with_form(log, kept::Form::Items);
+    kept.execute(record_next(2, 0, 1));
+    let cmds = kept_draw(&[0; 12]);
+    run_kept(&mut kept, &cmds[..1]);
+    kept.execute(Cmd::QueryGetData {
+        query: 0x70,
+        flags: 1,
+    });
+    run_kept(&mut kept, &cmds[1..]);
+    let lines = lines.lock().unwrap();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with("QueryGetData"), "{lines:?}");
+    assert_eq!(kept.records(), 1);
+}
+
+/// An item, the records' dropping or a reset in the middle of a record cuts it: its draw that comes later is no
+/// record's.
+#[test]
+fn an_item_in_the_middle_of_a_record_cuts_it() {
+    let mut kept = Kept::new(Log::default());
+    kept.execute(record_next(5, 0, 0));
+    let cmds = kept_draw(&[0; 12]);
+    run_kept(&mut kept, &cmds[..2]);
+    kept.execute(Cmd::DrawItem {
+        device: 1,
+        id: 9,
+        check: 0,
+        constants: Data::Bytes(&[]),
+    });
+    run_kept(&mut kept, &cmds[2..]);
+    assert_eq!((kept.records(), kept.counts().cut), (0, 1));
+}
+
+/// The game's own [`Kept`] (`reporting`) gives its counts every 1,000 frames, and soon after an item found no
+/// record (at most every 60 frames while that goes on); other ones say nothing.
+#[test]
+fn the_games_kept_records_report_their_counts() {
+    let mut quiet = Kept::new(Log::default());
+    assert!((0..1000).all(|_| quiet.presented().is_none()));
+    let mut kept = Kept::new(Log::default()).reporting();
+    assert!((0..999).all(|_| kept.presented().is_none()));
+    let line = kept.presented().expect("the 1000th frame");
+    assert!(
+        line.starts_with("NV_DRAW_ITEMS backend: 0 records kept"),
+        "{line}"
+    );
+    let missing = |k: &mut Kept<Log>| {
+        k.execute(Cmd::DrawItem {
+            device: 1,
+            id: 3,
+            check: 0,
+            constants: Data::Bytes(&[]),
+        });
+    };
+    missing(&mut kept);
+    let line = kept.presented().expect("an item of no record");
+    assert!(
+        line.contains("1 items of no record, 0 with the wrong registers, 0 records cut"),
+        "{line}"
+    );
+    missing(&mut kept);
+    assert!(
+        (0..59).all(|_| kept.presented().is_none()),
+        "quiet for 60 frames"
+    );
+    assert!(kept
+        .presented()
+        .expect("then again")
+        .contains("2 items of no record"));
+}
+
+/// A file written with the kept records' first three commands (a stage-1 run's) reads as ever after
+/// the patched items' commands were added: its list's hash ([`wire::ITEMS_LIST_HASH`]) is the hash of
+/// today's list up to them, and it is read.
+#[test]
+fn files_written_before_the_patched_items_commands_still_read() {
+    let list = crate::cmd::LIST;
+    let at = list
+        .find("KeepStates")
+        .expect("the patched items' first command");
+    let older = list[..at].trim_end_matches([',', ' ']);
+    // (`stringify!` breaks long lists into lines: the last command is read apart.)
+    let last = &older[older
+        .rfind("ForgetRecords")
+        .expect("the kept records' last command")..];
+    assert!(last.ends_with("ids : payload }"), "{last}");
+    assert_eq!(
+        wire::hash(wire::HASH_START, older.as_bytes()),
+        wire::ITEMS_LIST_HASH
+    );
+    let mut file = wire::header().to_vec();
+    file[8..].copy_from_slice(&wire::ITEMS_LIST_HASH.to_le_bytes());
+    wire::encode(
+        &Cmd::DrawItem {
+            device: 1,
+            id: 2,
+            check: 0,
+            constants: Data::Bytes(&[0; 16]),
+        },
+        &mut file,
+    );
+    let read: Vec<_> = wire::commands(&file)
+        .expect("the stage-1 list is read")
+        .collect::<Result<_, _>>()
+        .expect("its command");
+    assert_eq!(read.len(), 1);
+}
+
+/// TEST DATA: a set-up's setter sends (the cull mode and stage 0's texture), as the state cache lets
+/// them through or as [`Cmd::KeepStates`] keeps them.
+fn setter_states(cull: u32, texture: u32) -> Vec<(Cmd<()>, Vec<u8>)> {
+    vec![
+        (
+            Cmd::SetRenderState {
+                device: 1,
+                state: 22,
+                value: cull,
+            },
+            Vec::new(),
+        ),
+        (
+            Cmd::SetTexture {
+                device: 1,
+                sampler: 0,
+                texture,
+            },
+            Vec::new(),
+        ),
+    ]
+}
+
+/// TEST DATA: a state no set-up of the record sets (the shade mode), set between draws by others.
+fn other_state(value: u32) -> Vec<(Cmd<()>, Vec<u8>)> {
+    vec![(
+        Cmd::SetRenderState {
+            device: 1,
+            state: 9,
+            value,
+        },
+        Vec::new(),
+    )]
+}
+
+/// Words as a payload's bytes.
+fn word_bytes(w: &[u32]) -> Vec<u8> {
+    w.iter().flat_map(|w| w.to_le_bytes()).collect()
+}
+
+/// A patched item ([`Cmd::DrawPatched`]) gives the device what its draw's set-up would have given it
+/// then: the states the record keeps (the setters' last values, one the cache kept back when the
+/// record was made, both set back after another draw's set-up changed them), its own commands with their own registers, the patched registers (one
+/// vertex register of the two its constants set: the other keeps the record's value) and the draw;
+/// a state the set-up never sets stays the one the device holds (not the one it held when the record
+/// was made). Draw for draw the same device-state digests as the plain commands; a check run's
+/// patched item is drawn only by a replay of the items.
+#[test]
+fn a_patched_item_sets_its_kept_states_its_commands_and_patches_and_nothing_else() {
+    let first: [u32; 12] = std::array::from_fn(|i| i as u32);
+    let second: [u32; 12] = std::array::from_fn(|i| 100 + i as u32);
+    // Vertex register 5 patched: register 4 and the pixel register stay the record's.
+    let mut want = first;
+    want[4..8].copy_from_slice(&second[4..8]);
+    let (mut plain, plain_digests) = StateDigest::new();
+    for cmds in [
+        other_state(1),
+        setter_states(2, 0x70),
+        kept_draw(&first),
+        setter_states(3, 0x71),
+        other_state(2),
+        setter_states(2, 0x70),
+        kept_draw(&want),
+    ] {
+        run_kept(&mut plain, &cmds);
+    }
+    let plain_digests = plain_digests.lock().unwrap().clone();
+    assert_eq!(plain_digests.len(), 2);
+    let patches = word_bytes(&[0, 5, 1, 104, 105, 106, 107]);
+    for (check, form) in [
+        (0, kept::Form::Old),
+        (1, kept::Form::Old),
+        (1, kept::Form::Items),
+    ] {
+        let (digest, digests) = StateDigest::new();
+        let mut b = Kept::with_form(digest, form);
+        run_kept(&mut b, &other_state(1));
+        // The cull mode was the set-up's already (an earlier draw's): the cache keeps its set back,
+        // so only the kept states hold it.
+        let [cull, texture] = <[_; 2]>::try_from(setter_states(2, 0x70)).expect("two");
+        run_kept(&mut b, &[cull]);
+        b.execute(Cmd::RecordNext {
+            device: 1,
+            id: 7,
+            forget: 0,
+            check: 0,
+        });
+        run_kept(&mut b, &[texture]);
+        run_kept(&mut b, &kept_draw(&first));
+        b.execute(Cmd::KeepStates {
+            device: 1,
+            id: 7,
+            count: 2,
+        });
+        run_kept(&mut b, &setter_states(2, 0x70));
+        run_kept(&mut b, &setter_states(3, 0x71));
+        run_kept(&mut b, &other_state(2));
+        b.execute(Cmd::DrawPatched {
+            device: 1,
+            id: 7,
+            check,
+            patches: Data::Bytes(&patches),
+        });
+        let digests = digests.lock().unwrap();
+        let c = b.counts();
+        assert_eq!((c.records, c.missing, c.mismatched, c.cut), (1, 0, 0, 0));
+        if check == 1 && form == kept::Form::Old {
+            assert_eq!(c.other_form, 1);
+            assert_eq!(*digests, plain_digests[..1], "the item left");
+        } else {
+            assert_eq!(c.items, 1, "check {check} {form:?}");
+            assert_eq!(*digests, plain_digests, "check {check} {form:?}");
+        }
+    }
+}
+
+/// [`Cmd::KeepStates`] keeps its states for the record made last only; they are never carried out;
+/// a command that is no state cuts them short (it is carried out, the record has no states). A
+/// patched item of a record without its states, or of one made again and cut, draws nothing.
+#[test]
+fn kept_states_go_only_to_the_record_made_last_and_are_never_carried_out() {
+    let regs: [u32; 12] = std::array::from_fn(|i| i as u32);
+    let make = |b: &mut Kept<Log>, id: u32| {
+        b.execute(Cmd::RecordNext {
+            device: 1,
+            id,
+            forget: 0,
+            check: 0,
+        });
+        run_kept(b, &kept_draw(&regs));
+    };
+    let patched = |b: &mut Kept<Log>, id: u32| {
+        b.execute(Cmd::DrawPatched {
+            device: 1,
+            id,
+            check: 0,
+            patches: Data::Bytes(&[]),
+        });
+    };
+    let log = Log::default();
+    let lines = log.lines();
+    let mut b = Kept::new(log);
+    make(&mut b, 1);
+    make(&mut b, 2);
+    let before = lines.lock().unwrap().len();
+    // Record 1 is not the one made last: its states are taken and dropped.
+    b.execute(Cmd::KeepStates {
+        device: 1,
+        id: 1,
+        count: 2,
+    });
+    run_kept(&mut b, &setter_states(2, 0x70));
+    assert_eq!(
+        lines.lock().unwrap().len(),
+        before,
+        "states never carried out"
+    );
+    assert_eq!(b.counts().cut, 1);
+    patched(&mut b, 1);
+    assert_eq!(
+        lines.lock().unwrap().len(),
+        before,
+        "record 1 has no states"
+    );
+    assert_eq!(b.counts().missing, 1);
+    // Record 2's states cut short by a transform (the port's frame values are never a kept state):
+    // carried out, and record 2 has none.
+    b.execute(Cmd::KeepStates {
+        device: 1,
+        id: 2,
+        count: 3,
+    });
+    run_kept(&mut b, &setter_states(2, 0x70));
+    let matrix = [0u8; 64];
+    b.execute(Cmd::SetTransform {
+        device: 1,
+        state: 256,
+        matrix: Data::Bytes(&matrix),
+    });
+    assert_eq!(
+        lines.lock().unwrap().len(),
+        before + 1,
+        "the transform carried out"
+    );
+    assert_eq!(b.counts().cut, 2);
+    patched(&mut b, 2);
+    assert_eq!(b.counts().missing, 2);
+    // Made again with no states: drawn whole.
+    make(&mut b, 3);
+    b.execute(Cmd::KeepStates {
+        device: 1,
+        id: 3,
+        count: 0,
+    });
+    let before = lines.lock().unwrap().len();
+    patched(&mut b, 3);
+    assert_eq!(lines.lock().unwrap().len(), before + 5, "its five commands");
+    assert_eq!(b.counts().items, 1);
+    // Record 3 made again and cut by a Present before its draw: the old record went with the new start.
+    b.execute(Cmd::RecordNext {
+        device: 1,
+        id: 3,
+        forget: 0,
+        check: 0,
+    });
+    b.execute(Cmd::Present {
+        device: 1,
+        source: None,
+        dest: None,
+        window: 0,
+        dirty: false,
+        model: 0,
+        frame: 0,
+    });
+    let before = lines.lock().unwrap().len();
+    patched(&mut b, 3);
+    assert_eq!(
+        lines.lock().unwrap().len(),
+        before,
+        "nothing of the old record"
+    );
+    assert_eq!(b.counts().missing, 3);
+}
+
+/// A record's own set of a state its kept states hold too comes after them, so the record's value
+/// wins, as the set-up's own device call after its setter's does (review of #1220): draw for draw
+/// the plain commands' digests. A `KeepStates` for the record made before a record begun and cut
+/// is dropped (the record begun is the one made last, not the one before). More kept states than a
+/// record keeps are taken by none, and the sets that follow are carried out as ordinary ones.
+#[test]
+fn a_records_own_sets_come_after_its_kept_states_and_kept_states_follow_the_last_begun() {
+    let regs: [u32; 12] = std::array::from_fn(|i| i as u32);
+    let texture = |texture: u32| {
+        (
+            Cmd::SetTexture {
+                device: 1,
+                sampler: 0,
+                texture,
+            },
+            Vec::new(),
+        )
+    };
+    let (mut plain, plain_digests) = StateDigest::new();
+    for _ in 0..2 {
+        run_kept(&mut plain, &[texture(0x70), texture(0x72)]);
+        run_kept(&mut plain, &kept_draw(&regs));
+        run_kept(&mut plain, &[texture(0x71)]);
+    }
+    let plain_digests = plain_digests.lock().unwrap().clone();
+    let (digest, digests) = StateDigest::new();
+    let mut b = Kept::new(digest);
+    // The setter's 0x70 kept back by the cache; the set-up's own device call sets 0x72 after it.
+    run_kept(&mut b, &[texture(0x70)]);
+    b.execute(Cmd::RecordNext {
+        device: 1,
+        id: 4,
+        forget: 0,
+        check: 0,
+    });
+    run_kept(&mut b, &[texture(0x72)]);
+    run_kept(&mut b, &kept_draw(&regs));
+    b.execute(Cmd::KeepStates {
+        device: 1,
+        id: 4,
+        count: 1,
+    });
+    run_kept(&mut b, &[texture(0x70)]);
+    run_kept(&mut b, &[texture(0x71)]);
+    b.execute(Cmd::DrawPatched {
+        device: 1,
+        id: 4,
+        check: 0,
+        patches: Data::Bytes(&[]),
+    });
+    run_kept(&mut b, &[texture(0x71)]);
+    assert_eq!(b.counts().items, 1);
+    assert_eq!(
+        *digests.lock().unwrap(),
+        plain_digests,
+        "the record's own set wins"
+    );
+
+    // Record 5 begun after record 4 and cut by a Present: record 4 is no longer the one made last.
+    let log = Log::default();
+    let lines = log.lines();
+    let mut b = Kept::new(log);
+    b.execute(Cmd::RecordNext {
+        device: 1,
+        id: 4,
+        forget: 0,
+        check: 0,
+    });
+    run_kept(&mut b, &kept_draw(&regs));
+    b.execute(Cmd::RecordNext {
+        device: 1,
+        id: 5,
+        forget: 0,
+        check: 0,
+    });
+    b.execute(Cmd::Present {
+        device: 1,
+        source: None,
+        dest: None,
+        window: 0,
+        dirty: false,
+        model: 0,
+        frame: 0,
+    });
+    let cut = b.counts().cut;
+    b.execute(Cmd::KeepStates {
+        device: 1,
+        id: 4,
+        count: 1,
+    });
+    run_kept(&mut b, &[texture(0x70)]);
+    assert_eq!(b.counts().cut, cut + 1, "the states dropped");
+    let before = lines.lock().unwrap().len();
+    b.execute(Cmd::DrawPatched {
+        device: 1,
+        id: 4,
+        check: 0,
+        patches: Data::Bytes(&[]),
+    });
+    assert_eq!(
+        lines.lock().unwrap().len(),
+        before,
+        "record 4 has no states"
+    );
+    assert_eq!(b.counts().missing, 1);
+
+    // More kept states than a record keeps: none taken, the sets carried out.
+    b.execute(Cmd::RecordNext {
+        device: 1,
+        id: 6,
+        forget: 0,
+        check: 0,
+    });
+    run_kept(&mut b, &kept_draw(&regs));
+    b.execute(Cmd::KeepStates {
+        device: 1,
+        id: 6,
+        count: kept::MOST_COMMANDS as u32 + 1,
+    });
+    let before = lines.lock().unwrap().len();
+    run_kept(&mut b, &[texture(0x70), texture(0x71)]);
+    assert_eq!(lines.lock().unwrap().len(), before + 2, "carried out");
+    b.execute(Cmd::DrawPatched {
+        device: 1,
+        id: 6,
+        check: 0,
+        patches: Data::Bytes(&[]),
+    });
+    assert_eq!(
+        lines.lock().unwrap().len(),
+        before + 2,
+        "record 6 has no states"
+    );
+    assert_eq!(b.counts().missing, 2);
+}
+
+/// A patched item's patches are whole or nothing is drawn; a file's `DrawPatched` with patches not
+/// whole is refused ([`Cmd::check`]).
+#[test]
+fn a_patched_items_patches_must_be_whole() {
+    let ok = word_bytes(&[3, 1, 1, 1, 2, 3, 4, 2, 0, 2, 1, 0]);
+    let read: Vec<_> = kept::patches(&ok).collect::<Result<_, _>>().expect("whole");
+    assert_eq!(read.len(), 2);
+    assert_eq!((read[0].kind, read[0].start, read[0].count), (3, 1, 1));
+    assert_eq!(read[0].registers, &ok[12..28]);
+    assert_eq!(
+        (read[1].kind, read[1].count),
+        (2, 2),
+        "booleans: a word each"
+    );
+    assert_eq!(read[1].registers, &ok[40..48]);
+    for (bad, why) in [
+        (word_bytes(&[3, 1]), "head"),
+        (word_bytes(&[6, 0, 0]), "kind 6"),
+        (word_bytes(&[0, 0, 2, 1, 2, 3, 4]), "cut short"),
+    ] {
+        let err = kept::patches_check(&bad).expect_err(why);
+        assert!(err.contains(why), "{err}");
+        let cmd = Cmd::DrawPatched {
+            device: 1,
+            id: 1,
+            check: 0,
+            patches: Data::Bytes(&bad),
+        };
+        assert!(cmd.check().is_err(), "{why}");
+    }
+    let regs: [u32; 12] = std::array::from_fn(|i| i as u32);
+    let log = Log::default();
+    let lines = log.lines();
+    let mut b = Kept::new(log);
+    b.execute(Cmd::RecordNext {
+        device: 1,
+        id: 1,
+        forget: 0,
+        check: 0,
+    });
+    run_kept(&mut b, &kept_draw(&regs));
+    b.execute(Cmd::KeepStates {
+        device: 1,
+        id: 1,
+        count: 0,
+    });
+    let before = lines.lock().unwrap().len();
+    let bad = word_bytes(&[0, 0, 2, 1]);
+    b.execute(Cmd::DrawPatched {
+        device: 1,
+        id: 1,
+        check: 0,
+        patches: Data::Bytes(&bad),
+    });
+    assert_eq!(lines.lock().unwrap().len(), before, "nothing drawn");
+    assert_eq!(b.counts().mismatched, 1);
 }

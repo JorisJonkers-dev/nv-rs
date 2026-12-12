@@ -11,6 +11,7 @@ defines and versions them, and the Toolbox snapshots each version a Known-good s
 | --- | --- | --- |
 | `capabilities.json` | `.fork/schemas/nv-rs-capabilities.v1.json` | per built-in script extender (xNVSE, JIP LN): implemented and total command counts, and the implemented command names |
 | `release-manifest.json` | `.fork/schemas/nv-rs-release-manifest.v1.json` | the version, the upstream base commit, the commit and tree the binaries were built from, the expected hashes of the supported `FalloutNV.exe` sections, the play-patch entry, the installation check, and whether a plugins.txt ordering switch exists (`false`) |
+| (printed by the engine program, not written by the release build) | `.fork/schemas/raul-engine-describe.v1.json` | what `nv-rs-engine describe --json` prints; see [ENGINE-CONTRACT.md](ENGINE-CONTRACT.md) |
 
 ## Where the numbers come from
 
@@ -78,12 +79,13 @@ run independently after the `guard` job (fork branch, `vX.Y.Z`, release-please c
 
 ## Packages on ghcr.io
 
-After `publish-linux` and `publish-windows`, the `packages` job of `fork-release-build.yml` pushes the builds already made as OCI
+After `publish-linux`, `publish-windows` and `publish-macos`, the `packages` job of `fork-release-build.yml` pushes the builds already made as OCI
 packages (the Toolbox's ADR-0017, not this repository's record of that number): `ghcr.io/jorisjonkers-dev/nv-rs:<version>-<target>`, `<version>` the tag without `v`, for
-`x86_64-unknown-linux-gnu` (the developer build's tree plus `LICENSE`) and `x86_64-pc-windows-msvc` (the portable ZIP). Each push
+`x86_64-unknown-linux-gnu` (the developer build's tree plus `LICENSE`), `x86_64-pc-windows-msvc` (the portable ZIP) and
+`universal-apple-darwin` (the universal macOS tarball of the `macos` job plus `LICENSE`, named `nv-rs-<version>-universal-apple-darwin.tar.gz`). Each push
 carries source, revision (the tag's commit), licence and description annotations (the description says it is the standalone build, which raul does not use: raul links the engine, see CONSUMING.md) and a build provenance attestation pushed to the registry; the job
 then pulls each package anonymously and compares the SHA-256, and adds a package table to the run summary and the release notes.
-The macOS build is a release asset only, not an OCI package yet: `nv-rs-macos-universal-dev.tar.gz` (`macos-build`: nv-viewer for
+The macOS build is also a release asset: `nv-rs-macos-universal-dev.tar.gz` (`macos-build`: nv-viewer for
 Apple silicon and Intel on two runners in parallel, uncached as every release build; `macos`: joined with `lipo`, laid out by `packaging/macos/package.sh` as `bin/nv-viewer`, `share/nv-rs/` with the
 release files and `share/doc/nv-rs/README.txt`) with `SHA256SUMS-macos`, uploaded by `publish-macos`; the Toolbox puts the unpacked
 tree under `Resources/components/nv-rs/` of its macOS bundle. The archive carries no launcher program and no `play.sh`: raul is the launcher on macOS (its README says so, nv-rs#387). Republish an existing tag with

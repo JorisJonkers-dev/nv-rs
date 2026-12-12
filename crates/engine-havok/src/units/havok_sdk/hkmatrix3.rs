@@ -345,8 +345,9 @@ pub fn fn_00cd4e90(e: &mut Engine, this: Ptr, epsilon: f32) -> bool {
             copy_through_x87(e, to + destination, from + origin);
         }
         e.with_stack(4, |e, result| {
-            let answer =
-                hk_matrix3_is_approximately_equal(e, this, result, local, x87_quiet(epsilon));
+            let answer: Ptr = e
+                .call(0x00cd_4e00, &args![this, result, local, x87_quiet(epsilon)])
+                .ptr();
             e.mem.u8(answer.addr()) != 0
         })
     })
@@ -667,7 +668,7 @@ pub fn fn_00cd55a0(e: &mut Engine, matrix: Ptr) {
 /// `setMul` second overload does (`00cd55b0`: `a` is read before `this` is written).
 pub fn hk_matrix3_set_mul_inverse(e: &mut Engine, this: Ptr, a: Ptr, b: Ptr) {
     e.with_stack(0x30, |e, transposed| {
-        hk_matrix3_set_transpose(e, transposed, b);
+        e.call(0x00cd_4ba0, &args![transposed, b]);
         hk_matrix3_set_mul_ov2(e, this, a, transposed);
     });
 }

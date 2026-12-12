@@ -9,7 +9,7 @@
 //! light direction, the light colour, the tint and the alpha run on the main thread only: plain `f32`,
 //! the exe's own rounding at its 24-bit precision.
 
-use super::batch::{self, pool_give, POOL_LOCK, RENDERING_PASS, RENDERING_PASS_TYPE, SKIN_RTTI};
+use super::batch::{self, pool_give, RENDERING_PASS, RENDERING_PASS_TYPE, SKIN_RTTI};
 use super::layout::{
     BSBatchRenderer, BSShaderAccumulator, BSShaderProperty, NiDX9Renderer, NiGeometry, NiProperty,
     NiSkinInstance, RenderPass, ShaderLight, ShadowSceneNode,
@@ -21,7 +21,8 @@ use crate::anim_keys::{narrow, wide};
 use crate::culling::layout::{NiMatrix3, NiPoint3, NiTransform};
 use crate::draw::{capture, packet};
 use engine_core::ptr::Ptr;
-use engine_core::{args, typed_call, Engine};
+use engine_core::{args, memo_check, typed_call, Engine};
+use std::cell::RefCell;
 
 /// The thread block's word with the thread's index (`+0x2bc`).
 const TLS_THREAD_INDEX: u32 = 0x2bc;
@@ -29,6 +30,8 @@ const TLS_THREAD_INDEX: u32 = 0x2bc;
 /// is [`process_commands`].
 const REGISTER_FUNCTIONS: u32 = 0x011f_9f80;
 const PROCESS_COMMANDS: u32 = 0x00b6_4020;
+/// The item list's register function some render modes hold ([`super::tasks::append_item`]).
+const APPEND_ITEM: u32 = 0x00b6_5a90;
 /// The shader flags handed to `GetRenderPasses` (`011f91d8`).
 const SHADER_FLAGS: u32 = 0x011f_91d8;
 /// `NiAVObject`'s empty bound (`011f4288`).
@@ -52,8 +55,6 @@ const SLOT_SKIN_TYPE: u32 = 8;
 /// of `ulFlags`), first person (`0x40` of `ulFlags2`).
 const FLAG_GROUPING: u32 = 0x200;
 const FLAG_FIRST_PERSON: u32 = 0x40;
-/// The node pool's lock (`0040fbf0`, `thiscall(lock, 0)`).
-const LOCK_ENTER: u32 = 0x0040_fbf0;
 
 /// The renderer's `AddPass` (slot 0x8c): [`batch::add_to_group`] directly when the slot holds it (the
 /// batch renderer's own), else through the slot.
@@ -367,6 +368,19 @@ pub fn register_object(
             0x00b6_4020,
             process_commands(e, this, geometry, state, property, shader)
         )
+    } else if function == APPEND_ITEM {
+        typed_call!(
+            FAMILY,
+            0x00b6_5a90,
+            super::tasks::append_item(
+                e,
+                this.addr(),
+                geometry.addr(),
+                state,
+                property.addr(),
+                shader
+            )
+        )
     } else {
         e.call(function, &args![this, geometry, state, property, shader])
             .bool()
@@ -394,7 +408,7 @@ pub fn finish(e: &mut Engine, accumulator: Ptr<BSShaderAccumulator>) {
 #[inline(always)]
 fn give_node(e: &mut Engine, node: u32) {
     e.set_global(node.wrapping_add(8), 0u32);
-    e.call(LOCK_ENTER, &args![POOL_LOCK, 0u32]);
+    batch::pool_lock(e);
     pool_give(e, node);
 }
 
@@ -550,9 +564,7 @@ pub fn make_matrix(
     put(e, 15, 1.0);
 }
 
-/// `IDirect3DDevice9::SetTransform`'s slot and `D3DTS_WORLD`; the render state's world-transform
-/// notice (slot 0x30).
-const DEVICE_SET_TRANSFORM: u32 = 0xb0;
+/// `D3DTS_WORLD`; the render state's world-transform notice (slot 0x30).
 const WORLD: u32 = 0x100;
 const SLOT_STATE_TRANSFORM: u32 = 0x30;
 
@@ -583,12 +595,7 @@ pub fn set_world_transform(
         );
         if set_world != 0 {
             let device = e.get(this, R::m_pkD3DDevice9);
-            engine_core::real_threads::device_vcall(
-                e,
-                device,
-                DEVICE_SET_TRANSFORM,
-                &args![WORLD, world],
-            );
+            engine_core::real_threads::device_set_transform(e, device, WORLD, world);
         }
     });
     let state = e.get(this, R::m_pkRenderState);
@@ -647,11 +654,149 @@ fn set_vertex_constants(e: &mut Engine, register: u32, data: u32, count: u32) {
     });
 }
 
+/// A transform, the renderer's view and the world origin as the world-view product's key. The view and
+/// the origin are the drawing side's own state; their words are part of the key so a changed frame
+/// misses without a frame counter. The origin follows the camera and [`make_matrix`] takes it off the
+/// translation: a camera that moves without turning changes the origin alone.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ViewKey {
+    engine: u64,
+    renderer: u32,
+    transform: u32,
+    /// The transform's thirteen words, then the view matrix's sixteen, then the origin's three.
+    words: [u32; 32],
+}
+
+impl ViewKey {
+    fn of(e: &Engine, renderer: u32, transform: u32) -> Self {
+        let mut words = [0u32; 32];
+        for (index, word) in words.iter_mut().enumerate().take(13) {
+            *word = e
+                .mem
+                .u32(transform.wrapping_add(4 * u32::try_from(index).unwrap_or(0)));
+        }
+        for (index, word) in words.iter_mut().enumerate().skip(13).take(16) {
+            *word = capture::own_at::<u32>(
+                e,
+                renderer
+                    .wrapping_add(NiDX9Renderer::m_kView.off)
+                    .wrapping_add(4 * u32::try_from(index - 13).unwrap_or(0)),
+            );
+        }
+        for (index, word) in words.iter_mut().enumerate().skip(29) {
+            let axis = u32::try_from(index - 29).unwrap_or(0);
+            *word = capture::own_at::<u32>(e, ORIGIN.wrapping_add(4 * axis));
+        }
+        ViewKey {
+            engine: e.engine_id,
+            renderer,
+            transform,
+            words,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct CachedProduct {
+    key: ViewKey,
+    words: [u32; 16],
+}
+
+const PRODUCT_SLOTS: usize = 64;
+
+fn product_slot(key: &ViewKey) -> usize {
+    let engine = usize::try_from(key.engine).unwrap_or(0);
+    let mut hash =
+        engine ^ (key.renderer as usize).rotate_left(7) ^ (key.transform as usize).rotate_left(13);
+    for (index, word) in key.words.iter().enumerate() {
+        hash ^= (usize::try_from(*word).unwrap_or(0))
+            .rotate_left(u32::try_from((index * 5) % 32).unwrap_or(0));
+    }
+    hash & (PRODUCT_SLOTS - 1)
+}
+
+thread_local! {
+    /// Direct-mapped: an older product is overwritten, never kept for a different engine or view.
+    static PRODUCTS: RefCell<[Option<CachedProduct>; PRODUCT_SLOTS]> =
+        const { RefCell::new([None; PRODUCT_SLOTS]) };
+}
+
+fn cached_product(e: &Engine, key: &ViewKey) -> Option<[u32; 16]> {
+    if key.engine != e.engine_id {
+        return None;
+    }
+    let slot = product_slot(key);
+    PRODUCTS.with(|products| {
+        products.borrow()[slot].and_then(|cached| (cached.key == *key).then_some(cached.words))
+    })
+}
+
+fn remember_product(e: &Engine, key: ViewKey, words: [u32; 16]) {
+    debug_assert_eq!(key.engine, e.engine_id);
+    let slot = product_slot(&key);
+    PRODUCTS.with(|products| products.borrow_mut()[slot] = Some(CachedProduct { key, words }));
+}
+
 // Typed from 00b7c750
 /// `thiscall(shader, unused, transform)`: the renderer (+0x18 of the shader) takes the transform
 /// ([`set_world_transform`], not sent); its world times view, transposed, goes to vertex constants 0
 /// to 3.
 pub fn set_world_view_constants(e: &mut Engine, this: u32, _unused: u32, transform: u32) {
+    if crate::draw::keep::building() {
+        let call = crate::draw::keep::Leaf::WorldView { this, transform };
+        return crate::draw::keep::leaf(e, call, |e| world_view_constants_now(e, this, transform));
+    }
+    world_view_constants_now(e, this, transform);
+}
+
+/// For the memo check's tests: changes a word of every product this thread keeps and leaves the keys,
+/// as a key that leaves something out would.
+#[doc(hidden)]
+pub fn spoil_kept_products_for_tests() {
+    PRODUCTS.with(|products| {
+        for product in products.borrow_mut().iter_mut().flatten() {
+            product.words[3] ^= 0x0040_0000;
+        }
+    });
+}
+
+/// The renderer's world matrix times its view, transposed, to `out`; answers its words.
+#[inline(always)]
+fn multiply_world_view(e: &mut Engine, renderer: u32, out: u32) -> [u32; 16] {
+    // The renderer's matrices are the drawing side's own (`draw::statics::RENDERER_BLOCKS`): read through an
+    // image from the world matrix to the view-projection's end.
+    let world = NiDX9Renderer::m_kWorld.off;
+    let view = NiDX9Renderer::m_kView.off;
+    capture::own_image_read(
+        e,
+        renderer.wrapping_add(world),
+        view + 0x40 - world,
+        |e, at| {
+            crate::draw::thunks::call_matrix_multiply_transpose(
+                e,
+                out,
+                at,
+                at.wrapping_add(view - world),
+            );
+        },
+    );
+    std::array::from_fn(|index| {
+        e.mem
+            .u32(out.wrapping_add(4 * u32::try_from(index).unwrap_or(0)))
+    })
+}
+
+/// The product made again for the check ([`memo_check`]), away from the one that is sent.
+#[cold]
+fn world_view_product(e: &mut Engine, renderer: u32) -> [u32; 16] {
+    e.with_stack(0x40, |e, again| {
+        multiply_world_view(e, renderer, again.addr())
+    })
+}
+
+/// [`set_world_view_constants`]'s work (a kept draw record makes the call again with the frame's camera).
+#[inline(always)]
+fn world_view_constants_now(e: &mut Engine, this: u32, transform: u32) {
     let renderer = Ptr::<NiDX9Renderer>::new(e.global::<u32>(this.wrapping_add(0x18)));
     typed_call!(
         FAMILY,
@@ -659,25 +804,28 @@ pub fn set_world_view_constants(e: &mut Engine, this: u32, _unused: u32, transfo
         set_world_transform(e, renderer, Ptr::new(transform), 0u8)
     );
     let renderer = e.global::<u32>(this.wrapping_add(0x18));
+    let key = ViewKey::of(e, renderer, transform);
+    let cached = cached_product(e, &key);
     e.with_stack(0x40, |e, matrix| {
-        // The renderer's matrices are the drawing side's own (`draw::statics::RENDERER_BLOCKS`): read through an
-        // image from the world matrix to the view-projection's end.
-        let world = NiDX9Renderer::m_kWorld.off;
-        let view = NiDX9Renderer::m_kView.off;
-        capture::own_image_read(
-            e,
-            renderer.wrapping_add(world),
-            view + 0x40 - world,
-            |e, at| {
-                crate::draw::thunks::call_matrix_multiply_transpose(
-                    e,
-                    matrix,
-                    at,
-                    at.wrapping_add(view - world),
+        let out = matrix.addr();
+        if let Some(words) = cached {
+            if memo_check::enabled() {
+                let fresh = world_view_product(e, renderer);
+                memo_check::compare("world-view product", &words, &fresh, || {
+                    memo_check::object_name(e, transform)
+                });
+            }
+            for (index, word) in words.iter().enumerate() {
+                e.mem.set_u32(
+                    out.wrapping_add(4 * u32::try_from(index).unwrap_or(0)),
+                    *word,
                 );
-            },
-        );
-        set_vertex_constants(e, 0, matrix.addr(), 4);
+            }
+        } else {
+            let words = multiply_world_view(e, renderer, out);
+            remember_product(e, key, words);
+        }
+        set_vertex_constants(e, 0, out, 4);
     });
 }
 
@@ -796,7 +944,22 @@ const COLOR: u32 = 0x011f_a2d0;
 /// `thiscall(shader, geometry, green, source)`: the colour constant: red 1.0 when the geometry's
 /// property has bit 5 of its second flags, green 1.0 when asked (else the default's), blue the source's
 /// float +0x38 (or the default blue), alpha the default's.
-pub fn set_tint(e: &mut Engine, _this: u32, owner: Ptr<NiGeometry>, green: u32, source: u32) {
+pub fn set_tint(e: &mut Engine, this: u32, owner: Ptr<NiGeometry>, green: u32, source: u32) {
+    if crate::draw::keep::building() {
+        let call = crate::draw::keep::Leaf::Tint {
+            this,
+            owner: owner.addr(),
+            green,
+            source,
+        };
+        return crate::draw::keep::leaf(e, call, |e| tint_now(e, owner, green, source));
+    }
+    tint_now(e, owner, green, source);
+}
+
+/// [`set_tint`]'s work (a kept draw record makes the call again: it reads the fog property of the frame).
+#[inline(always)]
+fn tint_now(e: &mut Engine, owner: Ptr<NiGeometry>, green: u32, source: u32) {
     let default_green = e.global::<u32>(DEFAULT_COLOR + 4);
     let alpha = e.global::<u32>(DEFAULT_COLOR + 0xc);
     let property = e.get(owner, NiGeometry::pShaderProperty);
@@ -902,7 +1065,7 @@ pub fn set_pair_textures(e: &mut Engine, _this: u32, pass_type: u32) {
         let pass = capture::own_at::<u32>(e, CURRENT_PASS);
         let stages = e.global::<u32>(pass.wrapping_add(0x24));
         let stage = e.global::<u32>(stages.wrapping_add((first + i).wrapping_mul(4)));
-        e.set_global(stage.wrapping_add(8), texture);
+        capture::set_own_at(e, stage.wrapping_add(8), texture);
     }
 }
 
@@ -935,5 +1098,57 @@ pub fn restore_states(e: &mut Engine, _this: u32, block: u32) {
         let count = capture::own_at::<u32>(e, LOCK_COUNTER_COLOR_MASK).wrapping_sub(1);
         capture::set_own_at(e, LOCK_COUNTER_COLOR_MASK, count);
         typed_call!(FAMILY, 0x00b9_8380, state::set_color_write(e, 7u32, 0u32));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A second draw with the same transform and view reads the product from the cache; a changed
+    /// transform word misses. Nothing here is read from a game file: the words are made here.
+    #[test]
+    fn the_world_view_product_is_kept_for_the_next_draw() {
+        let mut e = Engine::new();
+        e.mem.map(ORIGIN & !0xfff, 0x1000);
+        let renderer = e.mem.alloc(0xa40);
+        let transform = e.mem.alloc(0x40);
+        for index in 0..13u32 {
+            e.mem.set_u32(transform + 4 * index, index + 3);
+        }
+        for index in 0..16u32 {
+            capture::set_own_at(
+                &mut e,
+                renderer + NiDX9Renderer::m_kView.off + 4 * index,
+                index + 7,
+            );
+        }
+        let first = ViewKey::of(&e, renderer, transform);
+        assert!(cached_product(&e, &first).is_none());
+        let product = [0x1234_5678u32; 16];
+        remember_product(&e, first, product);
+        assert_eq!(
+            cached_product(&e, &ViewKey::of(&e, renderer, transform)),
+            Some(product)
+        );
+        e.mem.set_u32(transform + 4, 99);
+        assert!(cached_product(&e, &ViewKey::of(&e, renderer, transform)).is_none());
+    }
+
+    /// The world matrix is made relative to the world origin, which follows the camera: a camera that
+    /// moves without turning changes neither the transform nor the view, and the product still changes.
+    #[test]
+    fn a_moved_world_origin_misses_the_kept_world_view_product() {
+        let mut e = Engine::new();
+        e.mem.map(ORIGIN & !0xfff, 0x1000);
+        let renderer = e.mem.alloc(0xa40);
+        let transform = e.mem.alloc(0x40);
+        for axis in 0..3u32 {
+            let before = ViewKey::of(&e, renderer, transform);
+            remember_product(&e, before, [0x1234_5678u32; 16]);
+            capture::set_own_at(&mut e, ORIGIN + 4 * axis, 100.0f32.to_bits());
+            let after = ViewKey::of(&e, renderer, transform);
+            assert!(cached_product(&e, &after).is_none(), "axis {axis}");
+        }
     }
 }

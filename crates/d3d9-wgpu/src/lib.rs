@@ -44,6 +44,7 @@ pub mod gfx_overlay;
 pub mod gpu_times;
 mod gputime;
 pub mod identity;
+mod lighting_ahead;
 pub mod loading;
 pub mod memstats;
 mod perf;
@@ -57,6 +58,44 @@ pub mod sm;
 pub mod state;
 pub mod sun_shadow;
 mod window;
+
+/// The driver's slow work done on the calling thread so far: pipelines, shader modules and
+/// textures made, counted where the device makes the game's (and the shaders' modules), and where
+/// the new lighting's parts, the counter and the notes make theirs. The render thread's count over
+/// a frame says whether that frame waited for the driver (tests of the new lighting's switch).
+pub mod made_here {
+    use std::cell::Cell;
+
+    thread_local! {
+        static MADE: Cell<[u64; 3]> = const { Cell::new([0; 3]) };
+    }
+
+    fn add(k: usize) {
+        MADE.with(|m| {
+            let mut v = m.get();
+            v[k] += 1;
+            m.set(v);
+        });
+    }
+
+    pub(crate) fn pipeline() {
+        add(0);
+    }
+
+    pub(crate) fn module() {
+        add(1);
+    }
+
+    pub(crate) fn texture() {
+        add(2);
+    }
+
+    /// The pipelines, shader modules and textures this thread made so far.
+    #[doc(hidden)]
+    pub fn on_this_thread() -> [u64; 3] {
+        MADE.with(Cell::get)
+    }
+}
 
 /// Writes every live wgpu device's pipeline cache and pipeline list now, when they changed: for
 /// the end of the run (the host's exit hooks; the process ends with `std::process::exit`).
@@ -258,6 +297,7 @@ impl Backend for WgpuBackend {
                 | Cmd::SetViewport { .. }
                 | Cmd::SetScissorRect { .. }
                 | Cmd::SetClipPlane { .. }
+                | Cmd::Packets { .. }
         ) {
             d.emit_held();
         }
@@ -448,27 +488,26 @@ impl Backend for WgpuBackend {
                 return Reply::Query(d.query_get_data(query, flags))
             }
             Cmd::QueryIssue { query, flags } => d.query_issue(query, flags),
+            // A native section's packets (stage 1 of the Direct3D 9 removal): drawn from the
+            // executor's native state block ([`device::Device::packets`]).
+            Cmd::Packets { packets, .. } => d.packets(&packets.bytes()),
+            // Kept draw records: carried out by `d3d9_stream::Kept` in front of the backend, which
+            // the platform puts there whenever the game side may send them.
+            Cmd::RecordNext { .. }
+            | Cmd::DrawItem { .. }
+            | Cmd::ForgetRecords { .. }
+            | Cmd::KeepStates { .. }
+            | Cmd::DrawPatched { .. } => {
+                d.not_provided("kept draw records without d3d9_stream::Kept (skipped)");
+            }
             Cmd::SetClipPlane { index, plane, .. } => d.set_clip_plane(index, plane),
             Cmd::ColorFill { .. } => d.not_provided("ColorFill is not provided (skipped)"),
-            // The new lighting's frame parameters, recorded just before the game's depth-only
-            // clear of its scene ([`scene_light`]); no Direct3D 9 transform has this number.
-            Cmd::SetTransform { state, matrix, .. } if state == scene_light::STATE => {
-                d.scene_light(&matrix.to_words());
-            }
-            // The sun shadows' frame, recorded just after the new lighting's ([`sun_shadow`]).
-            Cmd::SetTransform { state, matrix, .. } if state == sun_shadow::STATE => {
-                d.sun_shadows(&matrix.to_words());
-            }
-            // The sun shadows' camera and frame at the scene's clear, for this frame's lit draws.
-            Cmd::SetTransform { state, matrix, .. } if state == sun_shadow::VIEW_STATE => {
-                d.sun_begin_view(&matrix.to_words());
-            }
-            // The world the camera is in, before them: a new one forgets the casters kept.
-            Cmd::SetTransform { state, matrix, .. } if state == sun_shadow::WORLD_STATE => {
-                d.sun_world(&matrix.to_words());
-            }
-            Cmd::SetTransform { state, matrix, .. } if state == sun_shadow::BEGIN_STATE => {
-                d.sun_lookup(&matrix.to_words());
+            // The port's own words: the new lighting's camera and sun, its switch
+            // ([`device::Device::port_words`]; no Direct3D 9 transform has these numbers).
+            Cmd::SetTransform { state, matrix, .. }
+                if d3d9_stream::native::is_port_words(state) =>
+            {
+                d.port_words(state, &matrix.to_words());
             }
             // The game's brightness: kept for the frames shown in the window ([`ramp`]).
             Cmd::SetGammaRamp {
@@ -523,17 +562,22 @@ pub fn replay_draw_digests_with(
     to: u64,
     cache: Option<std::path::PathBuf>,
 ) -> Result<Option<Vec<(u64, u64)>>, d3d9_stream::wire::WireError> {
-    Ok(replay_digests(bytes, records, storage, None, from, to, cache)?.map(|(drawn, _)| drawn))
+    Ok(replay_digests(bytes, records, storage, None, from, to, cache)?.map(|(drawn, _, _)| drawn))
 }
+
+/// A replay's three lists ([`replay_merged_digests`]), each entry with its Present: the draws'
+/// digests as the game gave them, as the pass was given them, and the draws' holdings.
+pub type Lists = (Vec<(u64, u64)>, Vec<(u64, u64)>, Vec<(u64, u64)>);
 
 /// A recording replayed with the registers from storage and the held draws merged
 /// ([`device::Device::set_merge_draws`]; sorted with `sort`, blended draws held after the opaque
 /// ones with `across`), records on: each draw's digest as the game gave the draws and as the pass
-/// was given them ([`device::Device::take_emitted_digests`]),
+/// was given them ([`device::Device::take_emitted_digests`]), and each draw's holding in the game's
+/// order ([`device::Device::take_hold_decisions`]: 0 given, 1 held, 2 held after),
 /// each with its Present. The proof that merging draws every draw once with what it gave wgpu:
 /// the first list equals the unmerged replay's, and the second holds the same digests within each
-/// Present. None without a GPU adapter or where it cannot read the registers from storage.
-#[allow(clippy::type_complexity)]
+/// Present. The third compares across builds (no wgpu object's order in it). None without a GPU
+/// adapter or where it cannot read the registers from storage.
 pub fn replay_merged_digests(
     bytes: &[u8],
     sort: bool,
@@ -541,8 +585,25 @@ pub fn replay_merged_digests(
     from: u64,
     to: u64,
     cache: Option<std::path::PathBuf>,
-) -> Result<Option<(Vec<(u64, u64)>, Vec<(u64, u64)>)>, d3d9_stream::wire::WireError> {
+) -> Result<Option<Lists>, d3d9_stream::wire::WireError> {
     replay_digests(bytes, true, true, Some((sort, across)), from, to, cache)
+}
+
+/// A check run's recording (`NV_DRAW_ITEMS=check`) replayed with its draws in `form`
+/// ([`d3d9_stream::Kept`]), draw records on: each draw's digest of what it gave wgpu with its
+/// Present, as [`replay_draw_digests`]. The proof that the items draw what their draws drew: the
+/// two forms' lists are the same. None without a GPU adapter.
+pub fn replay_item_digests(
+    bytes: &[u8],
+    form: d3d9_stream::kept::Form,
+    from: u64,
+    to: u64,
+    cache: Option<std::path::PathBuf>,
+) -> Result<Option<Vec<(u64, u64)>>, d3d9_stream::wire::WireError> {
+    Ok(
+        replay_digests_as(bytes, true, false, None, form, None, from, to, cache)?
+            .map(|(drawn, _, _)| drawn),
+    )
 }
 
 /// [`replay_draw_digests_with`] and [`replay_merged_digests`]: `merge` the sorting and holding
@@ -556,22 +617,79 @@ fn replay_digests(
     from: u64,
     to: u64,
     cache: Option<std::path::PathBuf>,
-) -> Result<Option<(Vec<(u64, u64)>, Vec<(u64, u64)>)>, d3d9_stream::wire::WireError> {
+) -> Result<Option<Lists>, d3d9_stream::wire::WireError> {
+    let form = d3d9_stream::kept::Form::Old;
+    replay_digests_as(bytes, records, storage, merge, form, None, from, to, cache)
+}
+
+/// A recording replayed with records on as it came (`native` false) or with every run of the
+/// commands a native section takes turned into its packets ([`d3d9_stream::native::Transcoder`]:
+/// the native state block, the packets' draws), each draw's digest naming the bytes its register
+/// blocks hold and not where they lie ([`device::Device::set_digest_places`]): the proof that a
+/// native section gives wgpu what the same draws as commands gave it (`examples/replay_digests.rs`,
+/// `NV_DIGESTS_NATIVE`). With `merge` (sort, across) the held draws merged as well. None without
+/// a GPU adapter.
+pub fn replay_native_digests(
+    bytes: &[u8],
+    native: bool,
+    merge: Option<(bool, bool)>,
+    from: u64,
+    to: u64,
+    cache: Option<std::path::PathBuf>,
+) -> Result<Option<Lists>, d3d9_stream::wire::WireError> {
+    let form = d3d9_stream::kept::Form::Old;
+    replay_digests_as(
+        bytes,
+        true,
+        false,
+        merge,
+        form,
+        Some(native),
+        from,
+        to,
+        cache,
+    )
+}
+
+/// [`replay_digests`] with a check run's draws in `form`.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+fn replay_digests_as(
+    bytes: &[u8],
+    records: bool,
+    storage: bool,
+    merge: Option<(bool, bool)>,
+    form: d3d9_stream::kept::Form,
+    native: Option<bool>,
+    from: u64,
+    to: u64,
+    cache: Option<std::path::PathBuf>,
+) -> Result<Option<Lists>, d3d9_stream::wire::WireError> {
     let mut b = WgpuBackend::new(Output::Offscreen);
     if let Some(dir) = cache {
         b = b.with_cache_dir(dir);
     }
+    let b = d3d9_stream::Kept::with_form(b, form);
+    // `native`: digests by the registers' bytes (not their places), the commands a section takes
+    // turned into packets when true.
+    let mut b = match native {
+        Some(true) => d3d9_stream::native::Transcoder::new(b),
+        _ => d3d9_stream::native::Transcoder::passing(b),
+    };
     let mut set = false;
     let mut present = 0u64;
     let mut out = Vec::new();
     let mut emitted = Vec::new();
+    let mut holds = Vec::new();
     for c in d3d9_stream::wire::commands(bytes)? {
         let c = c?;
         let p = matches!(c, Cmd::Present { .. });
         b.execute(c);
-        match b.device() {
+        match b.inner.inner_mut().device() {
             Some(d) => {
                 if !set {
+                    if native.is_some() {
+                        d.set_digest_places(false);
+                    }
                     if d.set_storage_regs(storage) != storage {
                         return Ok(None);
                     }
@@ -590,6 +708,10 @@ fn replay_digests(
                 if present >= from && present < to {
                     emitted.extend(given.into_iter().map(|x| (x, present)));
                 }
+                let held = d.take_hold_decisions();
+                if present >= from && present < to {
+                    holds.extend(held.into_iter().map(|x| (u64::from(x), present)));
+                }
             }
             None if set => return Ok(None),
             None => {}
@@ -598,5 +720,25 @@ fn replay_digests(
             present += 1;
         }
     }
-    Ok(set.then_some((out, emitted)))
+    // Packets after the last command a section does not take (none in a recording that ends with
+    // its Present).
+    b.flush();
+    if let Some(d) = b.inner.inner_mut().device() {
+        if present >= from && present < to {
+            out.extend(d.take_draw_digests().into_iter().map(|x| (x, present)));
+            emitted.extend(d.take_emitted_digests().into_iter().map(|x| (x, present)));
+            holds.extend(
+                d.take_hold_decisions()
+                    .into_iter()
+                    .map(|x| (u64::from(x), present)),
+            );
+        }
+    }
+    if native == Some(true) {
+        eprintln!(
+            "native: {} commands taken into packets, {} chunks",
+            b.taken, b.chunks
+        );
+    }
+    Ok(set.then_some((out, emitted, holds)))
 }

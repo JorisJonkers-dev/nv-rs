@@ -1833,7 +1833,10 @@ pub fn ni_controller_sequence_find_corresponding_morph_frame(
 ) -> f32 {
     let base = this.addr();
     let other_base = other.addr();
-    let scaled_bits = ni_controller_sequence_compute_scaled_time(e, other, time, false).to_bits();
+    let scaled_bits = x87_store32(
+        e.call(0x00a3_0970, &args![other, time.to_bits(), 0u32])
+            .f64(),
+    );
     let scaled = x87_load32(scaled_bits);
     let other_keys = e.get(other, NiControllerSequence::m_spTextKeys).addr();
     let count = e.mem.u32(other_keys + 0xc);
@@ -3703,12 +3706,10 @@ pub fn ni_controller_sequence_update(
                 let partner = e.get(this, NiControllerSequence::m_pkPartnerSequence);
                 let shifted = x87_add(t, x87_m32(e.mem.u32(base + 0x48)));
                 let shifted_time = f32::from_bits(x87_store32(shifted));
-                let frame = ni_controller_sequence_find_corresponding_morph_frame(
-                    e,
-                    Ptr::new(partner.addr()),
-                    this,
-                    shifted_time,
-                );
+                let frame = f32::from_bits(x87_store32(
+                    e.call(0x00a3_2010, &args![partner, this, shifted_time.to_bits()])
+                        .f64(),
+                ));
                 let frequency = x87_m32(e.mem.u32(partner.addr() + 0x28));
                 let value_bits = x87_store32(x87_div(x87_load32(frame.to_bits()), frequency));
                 second_ratio = value_bits;
@@ -3752,12 +3753,8 @@ pub fn ni_controller_sequence_update(
             let partner_base = partner.addr();
             let behind = x87_add(x87_load32(e.mem.u32(partner_base + 0x48)), t);
             if load_float(e, partner_base + 0x34) != behind {
-                ni_controller_sequence_update(
-                    e,
-                    Ptr::new(partner_base),
-                    f32::from_bits(x87_store32(t)),
-                    0,
-                );
+                // By address: kNVSE replaces `Update` (`overridable.tsv`).
+                e.call(0x00a3_4ba0, &args![partner_base, x87_store32(t), 0u32]);
             }
             let t = x87_load32(time_bits);
             let partner_base = e
@@ -3765,25 +3762,24 @@ pub fn ni_controller_sequence_update(
                 .addr();
             let shifted = x87_add(t, x87_m32(e.mem.u32(partner_base + 0x48)));
             let shifted_time = f32::from_bits(x87_store32(shifted));
-            let frame = ni_controller_sequence_find_corresponding_morph_frame(
-                e,
-                this,
-                Ptr::new(partner_base),
-                shifted_time,
-            );
+            let frame = f32::from_bits(x87_store32(
+                e.call(
+                    0x00a3_2010,
+                    &args![this, partner_base, shifted_time.to_bits()],
+                )
+                .f64(),
+            ));
             x87_div(x87_load32(frame.to_bits()), x87_m32(e.mem.u32(base + 0x28)))
         }
     };
     let target_bits = x87_store32(target_time);
-    let scaled =
-        ni_controller_sequence_compute_scaled_time(e, this, f32::from_bits(target_bits), true);
+    let scaled = f32::from_bits(x87_store32(
+        e.call(0x00a3_0970, &args![this, target_bits, 1u32]).f64(),
+    ));
     let first = x87_store32(x87_mul(load_float(e, base + 0x1c), x87_m32(second_ratio)));
-    fn_00a32290(
-        e,
-        this,
-        f32::from_bits(first),
-        f32::from_bits(x87_quiet_bits(weight_ratio)),
-        scaled,
+    e.call(
+        0x00a3_2290,
+        &args![this, first, x87_quiet_bits(weight_ratio), scaled.to_bits()],
     );
     if e.get(this, NiControllerSequence::spAnimNotesA).is_null() {
         return;
@@ -3912,7 +3908,7 @@ fn add_to_active_set(e: &mut Engine, this: Ptr<NiControllerSequence>) {
     let owner = e.get(this, NiControllerSequence::m_pkOwner).addr();
     e.with_stack(4, |e, local| {
         e.mem.set_u32(local.addr(), this.addr());
-        ni_t_primitive_set_add_unique(e, Ptr::new(owner + 0x44), local);
+        e.call(0x00e7_ec00, &args![owner + 0x44, local]);
     });
 }
 

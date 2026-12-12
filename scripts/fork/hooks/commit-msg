@@ -10,7 +10,7 @@ case "$first_line" in
     ;;
 esac
 
-if ! printf '%s\n' "$first_line" | grep -Eq '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: .+'; then
-  echo "Commit message must use Conventional Commits, e.g. feat(ci): add workflow." >&2
+if ! printf '%s\n' "$first_line" | grep -Eq '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert|upstream)(\([a-z0-9._/-]+\))?!?: .+'; then
+  echo "Commit message must use Conventional Commits, e.g. feat(ci): add workflow (upstream(scope): for a replayed upstream commit)." >&2
   exit 1
 fi

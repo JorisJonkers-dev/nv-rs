@@ -5,6 +5,7 @@
 //! depth (+0x20) and levels (+0x24, a word each), the running script (+0x14), the error byte
 //! (+0xa0) and the "references changed" byte (+0xa1).
 
+use crate::game_update::{self, script_blocks};
 use crate::scripts;
 use engine_core::extend::Hook;
 use engine_core::ptr::Ptr;
@@ -19,10 +20,9 @@ const QUERY_PERFORMANCE_FREQUENCY: u32 = 0x00fd_f0a4;
 const QUERY_PERFORMANCE_COUNTER: u32 = 0x00fd_f0a0;
 /// Whether the interface's debug text is shown (the profiler runs then).
 const DEBUG_TEXT_SHOWN: u32 = 0x0070_2fc0;
-/// The script's compiled-data flag test, its header, the locals made for a run, the locals'
-/// delete, the profiler timer's add.
+/// The script's compiled-data flag test, the locals made for a run, the locals' delete, the
+/// profiler timer's add.
 const FORM_FLAG_BIT_3: u32 = 0x0040_13e0;
-const SCRIPT_HEADER_OF: u32 = 0x0050_0940;
 const NEW_LOCALS: u32 = 0x005a_bf60;
 const DELETE_LOCALS: u32 = 0x0041_af70;
 const ADD_PROFILER_TIME: u32 = 0x005e_1140;
@@ -32,13 +32,12 @@ const EXPRESSION_DESTRUCT: u32 = 0x0048_3710;
 /// The wrapped pair, by address (xNVSE).
 const PARSE_LINE: u32 = 0x005e_13a0;
 const EVALUATE_LINE: u32 = 0x005e_1550;
-/// The script log, the console, the runner's error report and error code, the command table, the
-/// cast, the parameter parser and the operand reader (`overridable.tsv`).
+/// The script log, the console, the runner's error report and error code, the cast, the parameter
+/// parser and the operand reader (`overridable.tsv`).
 const SCRIPT_LOG: u32 = 0x005b_5e40;
 const CONSOLE_PRINT: u32 = 0x0070_3c00;
 const REPORT_ERROR: u32 = 0x005e_2410;
 const SET_ERROR_CODE: u32 = 0x005e_24b0;
-const GET_FUNCTION_DEFINITION: u32 = 0x005b_1120;
 const DYNAMIC_CAST: u32 = 0x00ec_43fb;
 const PARSE_PARAMETERS: u32 = 0x005a_ccb0;
 const READ_OPERAND: u32 = 0x005a_c7a0;
@@ -112,7 +111,11 @@ fn name_of(e: &mut Engine, form: u32) -> u32 {
 
 #[inline]
 fn header_of(e: &mut Engine, script: Ptr) -> u32 {
-    e.call(SCRIPT_HEADER_OF, &args![script]).u32()
+    typed_call!(
+        scripts::FAMILY,
+        0x0050_0940,
+        scripts::run::plus_18(e, script)
+    )
 }
 
 /// JIP LN NVSE's `bNoFailedScriptLocks` (O7): its three jumps skip the clear of a failed script's
@@ -129,6 +132,16 @@ fn jip_keeps_failed_script(e: &mut Engine, site: u32) -> bool {
 fn jip_skips_nested_log(e: &mut Engine) -> bool {
     e.jip_patches() & engine_core::extend::jip_patches::FIXES != 0
         && e.site(0x005e_0dd1, &[]).is_some()
+}
+
+/// The record of command `opcode` (`ScriptCompiler::GetFunctionDef`, the game update family's).
+#[inline]
+fn function_definition(e: &mut Engine, opcode: i32) -> u32 {
+    typed_call!(
+        game_update::FAMILY,
+        0x005b_1120,
+        script_blocks::function_definition(e, opcode)
+    )
 }
 
 /// The address of if-stack level `depth`.
@@ -186,10 +199,10 @@ pub fn run_lines(
         }
         let running = e.mem.u32(me + RUNNING);
         if running != 0 {
-            // 005e0dd1: JIP LN NVSE's G24 jumps over the two names and the log.
+            // 005e0dd1: JIP LN NVSE's G24 jumps over the two names and the log. The running
+            // script's word is read once, as in `build_action_list`.
             if !jip_skips_nested_log(e) {
                 let requested_name = name_of(e, script.addr());
-                let running = e.mem.u32(me + RUNNING);
                 let running_name = name_of(e, running);
                 e.call(
                     SCRIPT_LOG,
@@ -354,9 +367,12 @@ pub fn build_action_list(
     if script.is_null() || !e.call(FORM_FLAG_BIT_3, &args![script]).bool() {
         return false;
     }
-    if e.mem.u32(me + RUNNING) != 0 {
+    // The running script's word is read once: the exe reads it again for the log line's name, and
+    // a script another thread finished meanwhile left 0 there to read through (see
+    // `scripts::run::manager_init_action_list`).
+    let running = e.mem.u32(me + RUNNING);
+    if running != 0 {
         let requested_name = name_of(e, script.addr());
-        let running = e.mem.u32(me + RUNNING);
         let running_name = name_of(e, running);
         e.call(
             SCRIPT_LOG,
@@ -501,7 +517,7 @@ pub fn read_line(
         advance_word(e, cursor);
         if !skip_reference && e.mem.u32(reference.addr()) == 0 && !variable {
             let command = e.mem.u32(opcode.addr());
-            let descriptor = e.call(GET_FUNCTION_DEFINITION, &args![command]).u32();
+            let descriptor = function_definition(e, command as i32);
             let script_name = name_of(e, script.addr());
             if descriptor != 0 {
                 let command_name = e.mem.u32(descriptor);
@@ -666,11 +682,19 @@ pub fn run_line(
             // opcode, the record and the result's address.
             let record = entry - 0x10;
             e.site(0x005e_16c3, &[e.mem.u32(record + 8), record, result]);
-            e.call(
-                handler,
-                &args![parameters, data, reference, container, script, locals, result, cursor],
-            )
-            .bool()
+            // The table's word answered in place: one of the exe's handlers runs as its typed body
+            // (the game update family's), any other word (JIP LN's `MenuMode`) by address.
+            let words = script_blocks::Command {
+                params: parameters,
+                data,
+                this_obj: reference.addr(),
+                container,
+                script: script.addr(),
+                event_list: locals,
+                result,
+                offset: cursor,
+            };
+            script_blocks::block_test(e, handler, words)
         };
         if !succeeded {
             let failed_at = e.mem.u32(cursor);
@@ -1032,7 +1056,7 @@ fn report_through_string(e: &mut Engine, words: &[u32]) {
 /// with the eight command words, the "references changed" byte (+0x25) copied to the runner first.
 /// A missing or failing handler is reported.
 fn evaluate_command(e: &mut Engine, at: &Line, command: i32) -> bool {
-    let definition = e.call(GET_FUNCTION_DEFINITION, &args![command]).u32();
+    let definition = function_definition(e, command);
     if definition == 0 {
         let name = name_of(e, at.script.addr());
         report_through_string(e, &[COMMAND_UNKNOWN, command as u32, name]);

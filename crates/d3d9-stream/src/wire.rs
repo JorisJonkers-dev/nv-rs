@@ -19,6 +19,29 @@ pub const MAGIC: &[u8; 8] = b"NVD3D9S1";
 /// The hash of the command list this build encodes with (its text: names, fields, kinds).
 pub const LIST_HASH: u64 = hash_const(LIST.as_bytes());
 
+/// The [`LIST_HASH`] of the list before the kept draw records' commands (`RecordNext`, `DrawItem`,
+/// `ForgetRecords`) were added at its end: every command of such a file has the number and layout it
+/// has now, so it is read as ever (the recordings made before them).
+pub const OLDER_LIST_HASH: u64 = 0x2220_7750_95dd_ca44;
+
+/// The [`LIST_HASH`] of the list with the kept draw records' first three commands, before the patched
+/// items' (`KeepStates`, `DrawPatched`) were added at its end: such a file (a stage-1 run's) is read
+/// as ever too. (The `LIST_HASH` of #1145's build: its tools hold it beside [`OLDER_LIST_HASH`].)
+pub const ITEMS_LIST_HASH: u64 = 0xb4a5_77bb_8c31_dff2;
+
+/// The [`LIST_HASH`] of the list with the patched items, before the native packets (`Packets`) were
+/// added at its end: such a file (main's before the Direct3D 9 removal's stage 1) is read as ever.
+pub const PATCHED_LIST_HASH: u64 = 0x28b3_1b98_8153_1e39;
+
+/// Whether a file written with the command list of hash `file` is read: this build's,
+/// [`ITEMS_LIST_HASH`] or [`OLDER_LIST_HASH`].
+fn reads_list(file: u64) -> bool {
+    file == LIST_HASH
+        || file == PATCHED_LIST_HASH
+        || file == ITEMS_LIST_HASH
+        || file == OLDER_LIST_HASH
+}
+
 /// [`hash`] at compile time.
 const fn hash_const(bytes: &[u8]) -> u64 {
     let mut h = HASH_START;
@@ -213,7 +236,7 @@ pub fn commands(bytes: &[u8]) -> Result<Commands<'_>, WireError> {
         return Err(WireError::NotAStream);
     }
     let file = u64::from_le_bytes(bytes[8..16].try_into().expect("8 bytes"));
-    if file != LIST_HASH {
+    if !reads_list(file) {
         return Err(WireError::OtherList {
             file,
             this: LIST_HASH,
@@ -299,6 +322,12 @@ impl Names {
         self.names.remove(&h);
     }
 
+    /// A native section's packets ([`crate::native`]) with the handles they name renamed.
+    pub(crate) fn put_packets(&mut self, d: &Data<'_>, out: &mut Vec<u8>) {
+        let renamed = crate::native::map_handles(&d.bytes(), |h| self.name(h));
+        crate::wire::put_data(&Data::Bytes(&renamed), out);
+    }
+
     /// A payload of handles (whole words), each renamed.
     pub(crate) fn put_handles(&mut self, d: &Data<'_>, out: &mut Vec<u8>) {
         d.len().put(out);
@@ -333,7 +362,7 @@ impl<R: std::io::Read> Records<R> {
             return Err(WireError::NotAStream.to_string());
         }
         let file = u64::from_le_bytes(head[8..].try_into().expect("8 bytes"));
-        if file != LIST_HASH {
+        if !reads_list(file) {
             return Err(WireError::OtherList {
                 file,
                 this: LIST_HASH,
@@ -419,37 +448,59 @@ pub fn command_counts(from: impl std::io::Read) -> Result<Vec<(&'static str, u64
 }
 
 /// How many draws each frame of a file of commands holds: one entry per `Present`, the draws since the one before
-/// (`DrawPrimitive`, `DrawIndexedPrimitive`, `DrawPrimitiveUp`), then the draws after the last present. Two runs of
-/// the same route compare frame by frame where per-draw digests stop at the first difference.
+/// (`DrawPrimitive`, `DrawIndexedPrimitive`, `DrawPrimitiveUp`; a kept record's item is its draw, through
+/// [`crate::Kept`] as [`draw_digests`] counts), then the draws after the last present. Two runs of the same route
+/// compare frame by frame where per-draw digests stop at the first difference.
 pub fn frame_draws(from: impl std::io::Read) -> Result<Vec<u32>, String> {
-    let tag = |name: &str| crate::cmd::NAMES.iter().position(|n| *n == name);
-    let draws: Vec<usize> = ["DrawPrimitive", "DrawIndexedPrimitive", "DrawPrimitiveUp"]
-        .into_iter()
-        .filter_map(tag)
-        .collect();
-    let present = tag("Present").ok_or("no Present in the command list")?;
     let mut records = Records::new(from)?;
-    let (mut frames, mut now) = (Vec::new(), 0u32);
+    let (mut names, mut buf) = (Names::default(), Vec::new());
+    let mut count = crate::Kept::new(FrameDraws::default());
     while let Some(record) = records.next()? {
-        let t = *record.first().ok_or("an empty record")? as usize;
-        if t == present {
-            frames.push(now);
-            now = 0;
-        } else if draws.contains(&t) {
-            now += 1;
-        }
+        count.execute(rename(record, &mut names, &mut buf)?);
     }
+    let FrameDraws { mut frames, now } = count.into_inner();
     frames.push(now);
     Ok(frames)
+}
+
+/// [`frame_draws`]' count: the draws of each frame so far, and of this one.
+#[derive(Default)]
+struct FrameDraws {
+    frames: Vec<u32>,
+    now: u32,
+}
+
+impl Backend for FrameDraws {
+    fn execute(&mut self, cmd: Cmd<Data<'_>>) -> crate::cmd::Reply {
+        match cmd {
+            Cmd::Present { .. } => self.frames.push(std::mem::take(&mut self.now)),
+            Cmd::DrawPrimitive { .. }
+            | Cmd::DrawIndexedPrimitive { .. }
+            | Cmd::DrawPrimitiveUp { .. } => self.now += 1,
+            _ => {}
+        }
+        crate::cmd::Reply::None
+    }
 }
 
 /// Each draw's device-state digest ([`crate::StateDigest`]) of a file of commands, read one record at
 /// a time: two runs whose streams differ only in states set again to the value they had (the device
 /// layer leaving those out) give the same list, and any difference a draw could see gives another.
 pub fn draw_digests(from: impl std::io::Read) -> Result<Vec<u64>, String> {
+    draw_digests_as(from, crate::kept::Form::Old)
+}
+
+/// [`draw_digests`] with a check run's draws in `form` ([`crate::Kept`]): one check recording gives
+/// the digests of its old form and of its items, which agree draw by draw when every item gave the
+/// device what its draw gave it.
+pub fn draw_digests_as(
+    from: impl std::io::Read,
+    form: crate::kept::Form,
+) -> Result<Vec<u64>, String> {
     let mut records = Records::new(from)?;
     let (mut names, mut buf) = (Names::default(), Vec::new());
-    let (mut digest, list) = crate::StateDigest::new();
+    let (digest, list) = crate::StateDigest::new();
+    let mut digest = crate::Kept::with_form(digest, form);
     while let Some(record) = records.next()? {
         // Objects by their first use, not their handles: a run whose heap gave a buffer another address draws the same.
         digest.execute(rename(record, &mut names, &mut buf)?);
@@ -463,17 +514,28 @@ pub fn draw_digests(from: impl std::io::Read) -> Result<Vec<u64>, String> {
 
 /// Draw `n` (counted from 0) of a file of commands described in the open ([`crate::DrawSnapshot`]): what
 /// [`draw_digests`] hashes for it, for saying which state two files' draws differ in. `None` when the file has fewer
-/// draws. Reading stops at that draw.
+/// draws. Reading stops at that draw. A kept record's item counts as its draw, as [`draw_digests`] counts it (through
+/// [`crate::Kept`]: a stage-1 run's file counted without it would name another draw).
 pub fn draw_snapshot(
     from: impl std::io::Read,
     n: usize,
 ) -> Result<Option<crate::DrawSnapshot>, String> {
+    draw_snapshot_as(from, n, crate::kept::Form::Old)
+}
+
+/// [`draw_snapshot`] with a check run's draws in `form` (as [`draw_digests_as`]).
+pub fn draw_snapshot_as(
+    from: impl std::io::Read,
+    n: usize,
+    form: crate::kept::Form,
+) -> Result<Option<crate::DrawSnapshot>, String> {
     let mut records = Records::new(from)?;
     let (mut names, mut buf) = (Names::default(), Vec::new());
-    let (mut digest, _list) = crate::StateDigest::stopping_at(n);
+    let (digest, _list) = crate::StateDigest::stopping_at(n);
+    let mut digest = crate::Kept::with_form(digest, form);
     while let Some(record) = records.next()? {
         digest.execute(rename(record, &mut names, &mut buf)?);
-        if let Some(s) = digest.snapshot() {
+        if let Some(s) = digest.inner().snapshot() {
             return Ok(Some(s.clone()));
         }
     }
@@ -660,3 +722,22 @@ pub(crate) fn hash(mut hash: u64, bytes: &[u8]) -> u64 {
 }
 
 pub(crate) const HASH_START: u64 = 0xcbf2_9ce4_8422_2325;
+
+#[cfg(test)]
+mod list_tests {
+    use super::*;
+
+    /// The list before `Packets` was added at its end is [`PATCHED_LIST_HASH`]'s, so its files read.
+    #[test]
+    fn the_list_before_the_packets_is_the_patched_list() {
+        let old = &LIST[..LIST
+            .rfind(", Packets")
+            .expect("Packets is the last command")];
+        assert_eq!(
+            hash_const(old.as_bytes()),
+            PATCHED_LIST_HASH,
+            "{:#018x}",
+            hash_const(old.as_bytes())
+        );
+    }
+}

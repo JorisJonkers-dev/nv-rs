@@ -3023,13 +3023,20 @@ fn create_declaration(
             e.mem.set_u8(at + 6, *usage);
             e.mem.set_u8(at + 7, *index);
         }
-        (e.vcall(
-            device,
-            DEVICE_CREATE_VERTEX_DECLARATION,
-            &args![array, slot],
-        )
-        .u32() as i32)
-            < 0
+        // With the native resources on (`NV_NATIVE_DRAW`, DESIGN F stage 4, PR 4.1): made for the
+        // renderer directly, the same answer.
+        let result =
+            match engine_core::native_draw::create_declaration(e, device, array.addr(), slot) {
+                Some(result) => result,
+                None => e
+                    .vcall(
+                        device,
+                        DEVICE_CREATE_VERTEX_DECLARATION,
+                        &args![array, slot],
+                    )
+                    .u32(),
+            };
+        (result as i32) < 0
     });
     if failed {
         e.mem.set_u32(slot, 0);
@@ -3100,7 +3107,9 @@ fn purge_shader(
     e.vcall(object, own, &args![0u32, 0u32]);
     let d3d = e.vcall(shader, get, &args![]).u32();
     if d3d != 0 {
-        e.vcall(d3d, RELEASE, &args![]);
+        // A shader made natively (`NV_NATIVE_DRAW`, DESIGN F stage 4, PR 4.1) is given back through
+        // the renderer's resources; any other through its own `Release`.
+        engine_core::native_draw::release(e, d3d);
     }
     e.vcall(shader, clear, &args![0u32]).u32()
 }
@@ -5097,6 +5106,42 @@ mod b048_tests {
         assert_eq!(calls(&e, 0x6100_007c), vec![vec![cache, 0, 0]]);
         assert_eq!(calls(&e, 0x6180_0008).len(), 1);
         assert_eq!(calls(&e, 0x6140_0080), vec![vec![shader, 0]]);
+    }
+
+    /// Stage 4, PR 4.1: with the native resources on, the renderer's two declarations are made for
+    /// the renderer directly (from the same stack elements, not through the device's slot), and a
+    /// purge gives a native shader back through the layer.
+    #[test]
+    fn with_the_native_resources_declarations_and_purges_go_through_the_layer() {
+        use engine_core::native_draw::testing;
+        let mut e = Engine::new();
+        let r = renderer(&mut e);
+        let device = object(&mut e, 0x6000, 0x6100_0000);
+        e.set(r, NiDX9Renderer::device, device);
+        e.set(r, NiDX9Renderer::object_8b8, device);
+        let shader = object(&mut e, 0x6400, 0x6140_0000);
+        for a in [0x6100_008c, 0x6140_0088] {
+            e.register(a, |_, _| 0x33u32.into_ret());
+        }
+        testing::native_on();
+        let native = testing::native_object(&mut e);
+        e.register_double(0x6140_0084, move |_, _| native.into_ret());
+        e.call_log = Some(vec![]);
+        let first = e.call(0x00e6_96a0, &args![r]).u32();
+        let second = e.call(0x00e6_9790, &args![r]).u32();
+        assert_eq!(e.call(0x00e6_96a0, &args![r]).u32(), first, "made once");
+        assert_eq!(e.call(0x00e6_9970, &args![r, shader]).u32(), 0x33);
+        engine_core::native_draw::resources_for_tests(None);
+        let taken = testing::taken();
+        assert_eq!(taken.len(), 3, "{taken:?}");
+        assert!(taken[0].starts_with(&format!("declaration {first:#x} of {device:#x} from ")));
+        assert!(taken[1].starts_with(&format!("declaration {second:#x} of {device:#x} from ")));
+        assert_eq!(taken[2], format!("release {native:#x} -> 0"));
+        assert_eq!(
+            [e.mem.u32(r.addr() + 0x280), e.mem.u32(r.addr() + 0x284)],
+            [first, second]
+        );
+        assert!(calls(&e, 0x6100_0000 + DEVICE_CREATE_VERTEX_DECLARATION).is_empty());
     }
 
     #[test]
@@ -8968,7 +9013,9 @@ const ROTATE_POINT_004B3AE0: u32 = 0x004b_3ae0;
 /// `"NiDX9IndexBufferManager::PackBuffer> Failed to lock index buffer\n"` (`010eddd0`).
 const LOCK_FAILED_MESSAGE_010EDDD0: u32 = 0x010e_ddd0;
 /// `IDirect3DIndexBuffer9::Lock` (slot 11) and `Unlock` (slot 12).
+#[cfg(test)]
 const INDEX_BUFFER_LOCK: u32 = 0x2c;
+#[cfg(test)]
 const INDEX_BUFFER_UNLOCK: u32 = 0x30;
 /// `IDirect3DDevice9::SetStreamSource` (slot 100) and `SetIndices` (slot 104).
 const DEVICE_SET_STREAM_SOURCE: u32 = 0x190;
@@ -9082,17 +9129,13 @@ pub fn fn_00e70140(e: &mut Engine, this: Ptr<NiDX9Renderer>, geometry: Ptr) {
                 }
             }
             e.mem.set_u32(f + 0x1c, 0);
-            let locked = e
-                .vcall(
-                    index_buffer,
-                    INDEX_BUFFER_LOCK,
-                    &args![0u32, count * 12, f + 0x1c, 0u32],
-                )
-                .u32() as i32;
+            let locked =
+                engine_core::native_draw::lock(e, index_buffer, 0u32, count * 12, f + 0x1c, 0u32)
+                    .u32() as i32;
             if locked < 0 {
                 e.call(REPORT_00A29680, &args![LOCK_FAILED_MESSAGE_010EDDD0]);
-                e.vcall(index_buffer, INDEX_BUFFER_UNLOCK, &args![]);
-                e.vcall(index_buffer, RELEASE, &args![]);
+                engine_core::native_draw::unlock(e, index_buffer);
+                engine_core::native_draw::release(e, index_buffer);
                 return;
             }
             let array = e.mem.u32(data.wrapping_add(0x44));
@@ -9106,7 +9149,7 @@ pub fn fn_00e70140(e: &mut Engine, this: Ptr<NiDX9Renderer>, geometry: Ptr) {
                 }
                 point += 1;
             }
-            e.vcall(index_buffer, INDEX_BUFFER_UNLOCK, &args![]);
+            engine_core::native_draw::unlock(e, index_buffer);
             index_buffer
         };
         if index_buffer == 0 {
@@ -11768,13 +11811,13 @@ pub fn fn_00e70720(e: &mut Engine, this: Ptr<NiDX9Renderer>, geometry: Ptr) {
                 e.call(BUFFERS_UNLOCK_00E8C0D0, &args![buffers, buffer]);
                 return;
             }
-            let result = e
-                .vcall(index_buffer, 0x2c, &args![0u32, index_bytes, locked, 0u32])
-                .i32();
+            let result =
+                engine_core::native_draw::lock(e, index_buffer, 0u32, index_bytes, locked, 0u32)
+                    .i32();
             if result < 0 {
                 e.call(REPORT_00A29680, &args![INDEX_LOCK_FAILED_010EDDD0]);
-                e.vcall(index_buffer, 0x30, &args![]);
-                e.vcall(index_buffer, 8, &args![]);
+                engine_core::native_draw::unlock(e, index_buffer);
+                engine_core::native_draw::release(e, index_buffer);
                 return;
             }
             let indices_at = e.mem.u32(locked);
@@ -11785,7 +11828,7 @@ pub fn fn_00e70720(e: &mut Engine, this: Ptr<NiDX9Renderer>, geometry: Ptr) {
             let buffers = e.mem.u32(t.wrapping_add(0x8bc));
             let buffer = e.mem.u32(list.wrapping_add(8));
             e.call(BUFFERS_UNLOCK_00E8C0D0, &args![buffers, buffer]);
-            e.vcall(index_buffer, 0x30, &args![]);
+            engine_core::native_draw::unlock(e, index_buffer);
             let drawn = e.mem.u32(written);
             if drawn < 1 {
                 return;
