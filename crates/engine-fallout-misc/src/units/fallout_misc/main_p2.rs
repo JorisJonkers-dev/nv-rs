@@ -3609,6 +3609,13 @@ fn menu_pass_in(e: &mut Engine, this: Ptr) {
 /// temporary object (`004ad0c0` / `004ad1d0`, built with `0x101`) and
 /// destroys the object that child's vtable slot `0x48` returned (its slot
 /// 0 with 1). `this` is not read.
+///
+/// What it draws: `00b65550` is `00b64a00`, which renders the accumulator's
+/// groups 0xb and 0xc into the current rendered texture cleared to white;
+/// `00b64020` fills those groups with the depth passes (`bDoDepthPasses`).
+/// So this is the scene's depth pass for depth of field (the name Depth
+/// Resolve gives it, `TESMain::RenderDepthOfField`), not a water pass as
+/// earlier notes here called it.
 pub fn fn_00875e40(e: &mut Engine, _this: Ptr, accumulator: u32, last: u32) {
     engine_core::draw_thread::finish_at(e, 0x0087_5e40);
     let root = e.call(GET_ROOT, &args![]).u32();

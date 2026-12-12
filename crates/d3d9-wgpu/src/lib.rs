@@ -36,6 +36,7 @@ pub use budget::layer_memory;
 mod cache;
 pub mod device;
 pub mod dither;
+pub mod effect_chain;
 mod ffp;
 #[cfg(test)]
 mod fingerprint;
@@ -55,6 +56,7 @@ pub mod precompile;
 mod prepare;
 pub mod present_fx;
 pub mod ramp;
+pub mod resz;
 pub mod scene_light;
 pub mod shader_cache;
 pub mod shot;

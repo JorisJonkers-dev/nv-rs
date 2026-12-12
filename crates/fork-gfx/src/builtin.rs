@@ -5,7 +5,7 @@
 //! settings (raul) reads them without linking the engine. The engine's side (`host::gfx`) holds a
 //! test that every module here is applied and nothing else is.
 
-use crate::schema::{Applies, Choice, Insertion, Kind, ModuleSpec, Owns, Setting};
+use crate::schema::{Applies, Choice, Input, Insertion, Kind, ModuleSpec, Owns, Setting};
 use crate::settings::{Preset, Presets, SettingsFile};
 
 static AO_QUALITY: [Choice; 3] = [
@@ -54,7 +54,7 @@ pub static AO: ModuleSpec = ModuleSpec {
     owns: &[
         Owns::Switch("NV_AO"),
         Owns::Switch("NV_AO_STRENGTH"),
-        Owns::Pass { name: "gtao", at: Insertion::AfterWorld },
+        Owns::Pass { name: "gtao", at: Insertion::AfterWorld, reads: &[Input::Colour, Input::Depth] },
     ],
     cost: "docs/fork/GRAPHICS.md, ambient occlusion",
 };
@@ -113,7 +113,7 @@ pub static SHADOWS: ModuleSpec = ModuleSpec {
         Owns::Switch("NV_SUN_SHADOWS"),
         Owns::Switch("NV_SUN_SHADOWS_CHARACTERS"),
         Owns::Switch("NV_SUN_LIGHT_FROM_SKY"),
-        Owns::Pass { name: "sun shadow maps", at: Insertion::AfterWorld },
+        Owns::Pass { name: "sun shadow maps", at: Insertion::AfterWorld, reads: &[Input::Colour, Input::Depth] },
     ],
     cost: "docs/fork/GRAPHICS.md, sun shadows",
 };
@@ -377,11 +377,9 @@ pub static POST: ModuleSpec = ModuleSpec {
         kind: Kind::Choice { options: &SMAA, default: "off" },
     }],
     owns: &[
-        Owns::Pass { name: "smaa", at: Insertion::BeforeInterface },
-        Owns::Pass { name: "sharpening", at: Insertion::BeforeInterface },
-        Owns::Pass { name: "colour grading", at: Insertion::BeforeInterface },
-        Owns::Pass { name: "film effects", at: Insertion::BeforeInterface },
-        Owns::Pass { name: "lens fringe", at: Insertion::BeforeInterface },
+        Owns::Pass { name: "smaa", at: Insertion::BeforeInterface, reads: &[Input::Colour] },
+        // Sharpening, colour grading, film effects and the lens fringe: one pass.
+        Owns::Pass { name: "picture steps", at: Insertion::BeforeInterface, reads: &[Input::Colour] },
     ],
     cost: "docs/fork/GRAPHICS.md, picture",
 };

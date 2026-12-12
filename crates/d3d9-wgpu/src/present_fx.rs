@@ -184,6 +184,52 @@ pub fn set(p: Params) {
     *PARAMS.lock().unwrap_or_else(|e| e.into_inner()) = p.clamped();
 }
 
+/// The picture steps as one pass of the effect chain ([`crate::effect_chain`]): before the
+/// interface, after SMAA, wanted while a value is away from the original's.
+pub static SPEC: crate::effect_chain::Spec = crate::effect_chain::Spec {
+    name: "picture steps",
+    slot: crate::pass_slots::Slot::BeforeInterface,
+    reads: &[crate::effect_chain::Input::Colour],
+    after: &["smaa"],
+    before: &[],
+    exclusive: false,
+    wanted: || !get().is_original(),
+};
+
+/// The pass: its [`Step`], made at its first frame and dropped in a frame it is off in.
+#[derive(Default)]
+pub(crate) struct Effect {
+    step: Option<Step>,
+}
+
+impl crate::effect_chain::Effect for Effect {
+    fn spec(&self) -> &'static crate::effect_chain::Spec {
+        &SPEC
+    }
+
+    fn draw(
+        &mut self,
+        f: &mut crate::effect_chain::Frame<'_>,
+        source: &wgpu::TextureView,
+    ) -> (wgpu::Texture, wgpu::TextureView) {
+        let step = self
+            .step
+            .get_or_insert_with(|| Step::new(f.device, f.format));
+        step.draw(
+            f.device,
+            f.encoder,
+            source,
+            f.size,
+            f.format,
+            (get(), f.number),
+        )
+    }
+
+    fn release(&mut self) {
+        self.step = None;
+    }
+}
+
 /// The values now.
 pub fn get() -> Params {
     *PARAMS.lock().unwrap_or_else(|e| e.into_inner())

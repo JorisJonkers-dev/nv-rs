@@ -485,6 +485,93 @@ before `Interface::Click`, before the present), `the_steps_run_before_the_interf
 shows the back buffer bound at `00870417` (the install here is damaged, see the pull request). Tone mapping and bloom
 strength need the second seam, inside the HDR step before its combine pass; not built yet.
 
+## Pass slots: where the game's image space and interface meet (nv-rs#610)
+
+Where a step on the picture can go, read from the translated frame (`crates/engine-fallout-misc/src/units/fallout_misc/`)
+with the call sites checked in the exe's instructions. Addresses are FalloutNV.exe 1.4.0.525; names are the Xbox PDB's or the repo's.
+
+The frame (`0086ff70`) picks the world or the menu frame (`008706b0`). The world frame (`00870bd0`, its variant `00870a00`)
+borrows the scene target (`00872f50`), draws the world (`00873200`; the port's `engine_core::world_drawn` point follows,
+where the ambient occlusion and the sun shadows run: `Insertion::AfterWorld`), then the water groups, the first-person arms
+(`00875110`) and the depth pass for depth of field (`00875e40`: the accumulator's depth groups 0xb and 0xc into a
+rendered texture cleared to white, through `00b65550`/`00b64a00`; earlier notes called it the water pass). When the scene's image space is on (the gate `008709f0`), the main scene
+image space (`00875fd0`, call site `008710e4`) runs the effect chain (`00b55ac0`, its only caller at `00876136`):
+`00b97900` walks the image-space manager's effects in index order, each one that is active drawn by `00b97550` from the
+chain's source into its target, source and target swapped after each. The menu frame (`008707c0`) and the variant reach the
+same chain (`00870994`, `00870b89`). The frame then winds down (`00876850`: borrowed targets returned).
+
+The HDR step is effect 1, `ImageSpaceEffectHDR` (`crates/engine-bs/src/units/bsshader/imagespaceeffecthdr.rs`,
+`Render` at `00badb90`, active only with the byte at `011f941e` set and its data present). It takes the scene (its texture
+1), steps it down into half-float targets (`D3DFMT_A16B16G16R16F`), works out the adapted light from the luminance, blurs
+the bright part (the bloom) and, last, combines the scene, the bloom and the adapted light into the chain's target in one
+pass (sub-effect 3 or 4, by the flag at `012005a2`): the tone curve and the bloom's strength are in that last pass. So a
+tone curve or a bloom strength of the port's belongs before that combine, on the scene and bloom textures it binds, not at
+the present, where the frame already holds display values.
+
+The interface starts after the frame: back in `0086ff70`, after the HUD's update (`00709b40`), `Interface::Click`
+(`007028b0`, call site `00870417`) draws the HUD and the menus through `InterfaceManager::Render` (`00713fb0`). The frame
+ends and is presented at `00b6b730` (call site `0087055e`). Between the end of the effect chain and `00870417` only the
+wind-down, the debug shader's set-up (`00b55a10`) and the HUD's update run, none of which draws into the picture in the
+translation, so `00870417` is the one point where the whole 3D picture, after the game's image space, is finished and
+the interface is not yet in it.
+
+Not settled from the code alone (owed to a recording): which target is bound at `00870417` (the chain's last target is the
+one the frame passes down, 0 on the main path, so by reading the back buffer); the scene target's own format; whether the
+byte at `011f941e` is the INI's `bDoHighDynamicRange` alone (other code reads it too). The slot below therefore checks the
+bound target where it runs.
+
+The slot (nv-rs#609, `crates/d3d9-wgpu/src/pass_slots.rs`): the frame calls a port-added point right before `00870417`
+(`engine_core::world_drawn::interface_starts`); on wgpu runs, while SMAA or a picture step is wanted, the platform records the
+slot's word there (`engine_platform::d3d9real::want_interface_slot`), and otherwise nothing, so a run without them is the run
+it was. The device then runs SMAA and the picture steps on the bound target if it is the back buffer (one colour target,
+one sample), copies the result back into it and leaves them out at that frame's present; with any other target bound it
+says so once in the log and the present runs them. The schema names the slot `before_interface` (`Insertion::BeforeInterface`).
+Tests: `the_interface_starts_point_comes_right_before_the_interface` (the frame calls the point after the HUD's update, right
+before `Interface::Click`, before the present), `the_steps_run_before_the_interface_only_on_the_back_buffer`,
+`a_frame_runs_the_steps_once`, `the_word_is_no_direct3d_transform_and_no_other_port_word`. Owed: a frame recording that
+shows the back buffer bound at `00870417` (the install here is damaged, see the pull request). Tone mapping and bloom
+strength need the second seam, inside the HDR step before its combine pass; not built yet.
+
+## The effect chain (nv-rs#289, #609, #623)
+
+`crates/d3d9-wgpu/src/effect_chain.rs` holds the port's passes as one ordered list per pass slot. Each pass declares, as
+data (`effect_chain::Spec`): its slot, what it reads (`colour`, `depth`, `normals`, `motion`, `previous_frame`,
+`exposure`), the passes it runs after and before (by name; a name not registered is no constraint), whether it owns its
+slot alone, and the switch read at each frame that says whether it is wanted (its module's settings). The order follows
+the constraints, else the order of registration; a cycle, a name twice or a second pass in a slot owned alone is refused
+when the chain is made. A pass whose input the frame lacks at its slot is skipped and said once in the log (no slot offers
+depth yet: Depth Resolve, nv-rs#520, adds it). A pass not wanted in a frame frees what it made (its targets and pipelines)
+and is made again when it is switched on, with no new device; with no pass wanted nothing is drawn and the frame is the
+game's, byte for byte.
+
+The built-in passes are SMAA (`smaa`) and the picture steps (`picture steps`: sharpening, grading, film, lens fringe), both
+before the interface, the picture steps after SMAA. The settings schema declares each pass under the same name with its
+slot and inputs (`Owns::Pass { name, at, reads }`, in the JSON description `{"pass":..,"at":..,"reads":[..]}`); a host
+test refuses a chain pass that no module declares with the same slot and inputs. A later effect registers in
+`effect_chain::built_in` and its module's `owns`, not as a call of its own in the device. Not moved yet: the ambient
+occlusion and the sun shadows (after the world) still run through their own markers.
+
+Tests: `after_and_before_order_the_passes`, `passes_keep_their_registration_order_without_constraints`,
+`a_cycle_is_refused`, `a_name_twice_is_refused`, `an_exclusive_slot_has_one_owner`,
+`an_empty_chain_and_a_chain_of_unwanted_passes_leave_the_frame_byte_for_byte` and
+`the_passes_run_in_order_and_switch_on_and_off_between_frames` (on the GPU: 100 frames off, its frame freed once),
+`a_pass_reads_something_and_has_a_name_of_its_own` (fork-gfx),
+`every_pass_of_the_effect_chain_is_declared_by_a_graphics_module` (host).
+
+## Readable depth: RESZ (nv-rs#683)
+
+The layer takes AMD's RESZ request (`crates/d3d9-wgpu/src/resz.rs`): `D3DRS_POINTSIZE` set to `0x7fa05000` draws the bound
+depth surface's depth into level 0 of the depth texture at sampler 0 (an `INTZ` texture), the point size kept; a
+multisampled depth surface gives its sample 0. wgpu copies no 24-bit depth, so the copy is a full-screen draw writing
+`frag_depth`; the stencil is not copied. Nothing bound, no single-sampled depth texture at sampler 0, or a multisampled
+depth surface that cannot be read yet: the request does nothing and the log says why once (the last also makes the
+multisampled depth surfaces readable for the next frames, as the new lighting does). This is the layer half of Depth
+Resolve (nv-rs#520); its engine seams (the game's depth texture answered by the copy, the depth-of-field depth pass
+`00875e40` left out) are not built yet. Tests: `the_scene_s_depth_arrives_in_the_depth_texture_single_and_multisampled`
+(on the GPU, 32-bit float depth with and without stencil, one and four samples),
+`the_copy_wants_a_readable_depth_surface_and_a_single_sampled_depth_texture`,
+`the_request_is_no_point_size_and_no_other_driver_word`.
+
 ## Scripted runs
 
 - `NV_GFX_PRESET=modern`: a preset for the run (wins over the file's).

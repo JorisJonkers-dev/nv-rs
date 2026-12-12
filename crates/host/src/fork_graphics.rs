@@ -1112,4 +1112,33 @@ mod tests {
         assert!(fork_gfx::Layer::Cell("0x104c7c".into()).applies(&p));
         assert!(!fork_gfx::Layer::Worldspace("WastelandNV".into()).applies(&p));
     }
+
+    #[test]
+    fn every_pass_of_the_effect_chain_is_declared_by_a_graphics_module() {
+        use d3d9_wgpu::pass_slots::Slot;
+        let passes: Vec<(&str, fork_gfx::Insertion, &[fork_gfx::Input])> =
+            fork_gfx::builtin::specs()
+                .iter()
+                .flat_map(|m| m.owns)
+                .filter_map(|o| match o {
+                    fork_gfx::Owns::Pass { name, at, reads } => Some((*name, *at, *reads)),
+                    _ => None,
+                })
+                .collect();
+        for s in d3d9_wgpu::effect_chain::BUILT_IN {
+            let (_, at, reads) = passes
+                .iter()
+                .find(|(n, ..)| *n == s.name)
+                .unwrap_or_else(|| panic!("{}: no module declares it", s.name));
+            let slot = match at {
+                fork_gfx::Insertion::AfterWorld => Slot::AfterWorld,
+                fork_gfx::Insertion::BeforeInterface => Slot::BeforeInterface,
+                fork_gfx::Insertion::AtPresent => Slot::AtPresent,
+            };
+            assert_eq!(slot, s.slot, "{}", s.name);
+            let declared: Vec<&str> = reads.iter().map(|i| i.name()).collect();
+            let read: Vec<&str> = s.reads.iter().map(|i| i.name()).collect();
+            assert_eq!(declared, read, "{}", s.name);
+        }
+    }
 }

@@ -93,8 +93,44 @@ pub enum Owns {
     /// A value of the game's own data the module scales or replaces (`fFogEnd`, an image-space
     /// field), named for the reader.
     GameValue(&'static str),
-    /// A pass the module adds to the frame, and where.
-    Pass { name: &'static str, at: Insertion },
+    /// A pass the module adds to the frame, where, and what it reads (the port's effect chain,
+    /// `d3d9_wgpu::effect_chain`, registers it under the same name).
+    Pass {
+        name: &'static str,
+        at: Insertion,
+        reads: &'static [Input],
+    },
+}
+
+/// What a pass reads besides its settings (a pass whose input the frame lacks at its slot is
+/// skipped).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Input {
+    /// The frame's colour as the passes before it left it.
+    Colour,
+    /// The scene's depth, readable as a texture.
+    Depth,
+    /// The scene's normals.
+    Normals,
+    /// The motion of each pixel since the last frame.
+    Motion,
+    /// The last frame's finished colour.
+    PreviousFrame,
+    /// The game's eye adaptation (its exposure) for this frame.
+    Exposure,
+}
+
+impl Input {
+    pub fn name(self) -> &'static str {
+        match self {
+            Input::Colour => "colour",
+            Input::Depth => "depth",
+            Input::Normals => "normals",
+            Input::Motion => "motion",
+            Input::PreviousFrame => "previous_frame",
+            Input::Exposure => "exposure",
+        }
+    }
 }
 
 /// Where a pass goes in the frame.
@@ -219,7 +255,19 @@ pub fn check(specs: &[&ModuleSpec]) -> Result<(), String> {
         Ok(())
     }
     let mut ids = Vec::new();
+    let mut passes = Vec::new();
     for spec in specs {
+        for o in spec.owns {
+            if let Owns::Pass { name, reads, .. } = o {
+                if passes.contains(name) {
+                    return Err(format!("pass `{name}` twice"));
+                }
+                passes.push(*name);
+                if reads.is_empty() {
+                    return Err(format!("pass `{name}` of `{}` reads nothing", spec.id));
+                }
+            }
+        }
         word("module id", spec.id)?;
         if crate::LAYER_WORDS.contains(&spec.id) {
             return Err(format!("module id `{}` is the name of a layer", spec.id));
@@ -338,6 +386,7 @@ pub(crate) mod tests {
             Owns::Pass {
                 name: "gtao",
                 at: Insertion::AfterWorld,
+                reads: &[Input::Colour, Input::Depth],
             },
         ],
         cost: "measured in docs/fork/GRAPHICS.md",
@@ -469,5 +518,35 @@ pub(crate) mod tests {
         assert!(check(&[&BAD_ID]).unwrap_err().contains("lower case"));
         assert!(check(&[&LAYER_ID]).unwrap_err().contains("layer"));
         assert!(check(&[&BAD_CHOICE]).unwrap_err().contains("not an option"));
+    }
+
+    #[test]
+    fn a_pass_reads_something_and_has_a_name_of_its_own() {
+        static BLIND: ModuleSpec = ModuleSpec {
+            id: "blind",
+            label: "Blind",
+            help: "b",
+            settings: &[],
+            owns: &[Owns::Pass {
+                name: "blind",
+                at: Insertion::AtPresent,
+                reads: &[],
+            }],
+            cost: "",
+        };
+        static SECOND: ModuleSpec = ModuleSpec {
+            id: "second",
+            label: "Second",
+            help: "s",
+            settings: &[],
+            owns: &[Owns::Pass {
+                name: "gtao",
+                at: Insertion::AtPresent,
+                reads: &[Input::Colour],
+            }],
+            cost: "",
+        };
+        assert!(check(&[&BLIND]).unwrap_err().contains("reads nothing"));
+        assert_eq!(check(&[&AO, &SECOND]).unwrap_err(), "pass `gtao` twice");
     }
 }
