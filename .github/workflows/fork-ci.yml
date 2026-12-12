@@ -330,8 +330,8 @@ jobs:
       - name: Engine tests that differ on arm64
         if: ${{ !cancelled() }}
         env:
-          # typed_havok joins once havok_apply_accumulators passes on arm64 (it still fails there after #1312, 2026-12-12).
-          TESTS: typed_trees typed_gamebryo_animation typed_dispatch typed_draw typed_interface typed_particles typed_pathing typed_shader
+          # typed_havok: havok_apply_accumulators passes on arm64 since #1325 (a double NaN's low word is no stack address).
+          TESTS: typed_trees typed_gamebryo_animation typed_dispatch typed_draw typed_havok typed_interface typed_particles typed_pathing typed_shader
         run: scripts/fork/tagged-engine-tests.sh "$RUNNER_TEMP/engine-arm64.log"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
