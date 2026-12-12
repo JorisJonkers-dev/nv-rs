@@ -27,7 +27,7 @@ jobs stay off by default until the race campaign below passes (ADR-0015). The jo
 same words to the same translated function and adds no float arithmetic; typed code moved here later
 must use f64 locals rounded at each f32 store (ADR-0014).
 
-`crates/engine-core/tests/loader_job_stepped.rs` builds its own stand-ins and scratch memory. It
+`crates/engine-core/tests/fork_seams/loader_job_stepped.rs` builds its own stand-ins and scratch memory. It
 checks that the three calls and the upload stay in the same order, with the same words and control
 word on both paths, that the jobs run on one helper OS thread that is not the poster's, that a job
 already posted keeps the helper so the next call runs inline before the posted job's join, that no

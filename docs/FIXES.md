@@ -348,7 +348,7 @@ Found by lStewieAl's Tweaks (`ThreadSafeThreadScrapHeap`, `ConsolePrintMultithre
 the exe (`crates/host/src/thread_races.rs`). In the original these are races between the game's own
 threads on Windows; the port runs those threads side by side in play (`NV_THREADS`), so it has them
 too. None has been seen in a port run: the evidence is the exe and a test with real threads
-(`crates/host/tests/thread_races.rs`).
+(`crates/host/tests/thread_races/`).
 
 - **A new thread's scrap heap.** `MemoryManager::GetThreadScrapHeap` (`00aa42e0`) looks the calling
   thread's id up in a map of 37 buckets; on the first call of a thread it allocates a heap and inserts
@@ -394,11 +394,11 @@ too. None has been seen in a port run: the evidence is the exe and a test with r
   (`InitializeCriticalSection`; recursive, as Psycho's lock is), so the recursion is inside it and the
   lock is taken once per model. A thread waiting for it waits as on any of the game's sections, under
   either threads scheme.
-- **Tested.** The real-thread tests (`crates/host/tests/thread_races*.rs`) run four OS threads side
+- **Tested.** The real-thread tests (`crates/host/tests/thread_races/`) run four OS threads side
   by side (skipped below four cores): up to 20,000 rounds of first calls into a one-bucket map, so
-  every insert meets another, and 100,000 takes and releases each of the face-gen lock. One binary
-  installs the row before the first fork; the other runs the original. In 10 runs of each on this
-  machine (2026-11-10, commit b45bc457): with the row, 0 rounds lost a heap and the depth ended at 0
+  every insert meets another, and 100,000 takes and releases each of the face-gen lock. One test
+  (in a process of its own) installs the row before the first fork; the other runs the original.
+  In 10 runs of each on this machine (2026-11-10, commit b45bc457): with the row, 0 rounds lost a heap and the depth ended at 0
   every time. Without it, 72 to 248 of the 20,000 rounds lost a heap, and the depth ended between
   -3,161 and 4,513 after 400,000 takes and releases. A stepped-threads test (the reviewer's) ends a
   time slice at the map look-up; it finishes, where the first version hung. Single-thread tests
