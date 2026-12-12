@@ -245,7 +245,7 @@ fn object_array(e: &mut Engine, a: &CommandArgs, anim: u32, animation: u32) -> u
 
 /// `GetAnimDataForAnim(ref, anim)`: none without a reference; the player's first-person
 /// animation when its manager owns the sequence; else an actor's process animation.
-fn anim_data_for_anim(e: &mut Engine, reference: u32, anim: u32) -> u32 {
+pub(crate) fn anim_data_for_anim(e: &mut Engine, reference: u32, anim: u32) -> u32 {
     if reference == 0 {
         return 0;
     }
@@ -301,7 +301,7 @@ fn real_anim_group(e: &mut Engine, actor: u32, group: u8) -> u16 {
 /// `GetNearestGroupID(animData, group)`: the group the animation would play for the base group
 /// (`PickBestAnimation` on the actor's full group); none (`0xffff`) when it answers the idle for
 /// another group.
-fn nearest_group(e: &mut Engine, animation: u32, group: u8) -> u16 {
+pub(crate) fn nearest_group(e: &mut Engine, animation: u32, group: u8) -> u16 {
     let actor = e.mem.u32(animation + crate::seam::ANIMATION_ACTOR);
     let full = real_anim_group(e, actor, group);
     let nearest = e
@@ -386,6 +386,33 @@ fn name_or_empty(e: &Engine, anim: u32) -> Vec<u8> {
     } else {
         fixed_text(e, e.mem.u32(anim + SEQUENCE_NAME))
     }
+}
+
+/// `GetAnimByFullGroupID(animData, group)`: a file of the override set the actor plays for the
+/// group (the first that loads: the port does not ask the set's variant order here, kNVSE's
+/// `LoadNext` takes the variant that plays next), else the last sequence the Animation's map
+/// holds for it (`GetSequenceByIndex(-1)`); 0 for none.
+pub(crate) fn sequence_by_full_group(e: &mut Engine, animation: u32, group: u16) -> u32 {
+    if let Some(files) = crate::seam::override_files(e, animation, group) {
+        for path in files {
+            if let Some(anim) = crate::seam::load(e, animation, &path) {
+                return anim;
+            }
+        }
+    }
+    let map = e.mem.u32(animation + ANIMATION_MAP);
+    if map == 0 {
+        return 0;
+    }
+    let base = e.with_stack(4, |e, out| {
+        e.mem.set_u32(out.addr(), 0);
+        e.call(MAP_LOOKUP, &args![map, u32::from(group), out.addr()]);
+        e.mem.u32(out.addr())
+    });
+    if base == 0 {
+        return 0;
+    }
+    e.vcall(base, GET_SEQUENCE_BY_INDEX, &args![u32::MAX]).u32()
 }
 
 /// The names of the sequences the animation's map holds for the group, `None` for no entry.
