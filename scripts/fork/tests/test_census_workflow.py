@@ -68,7 +68,7 @@ class CensusWorkflowTests(unittest.TestCase):
         code = textwrap.dedent("          own = " + block)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            exec(code, {"os": type("os", (), {"environ": {"PR_HEAD": "head"}}), "diff": lambda *_: files})
+            exec(code, {"os": type("os", (), {"environ": {"PR_HEAD": "head"}}), "changed_on_merge": lambda: files})
         return dict(line.split("=", 1) for line in out.getvalue().splitlines())
 
     def test_the_diff_rule_runs_the_tool_for_its_own_files_and_refuses_the_reports(self):

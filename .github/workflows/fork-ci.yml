@@ -89,8 +89,12 @@ jobs:
           # files (.fork/overlay-paths) cannot change that, so the builds are skipped. Files that steer the builds still count.
           BASE="$BASE" HEAD="$HEAD" PR_HEAD="${PR_HEAD:-}" python3 -I -c '
           import os, re, subprocess
-          def diff(flt, head=os.environ["HEAD"]):
-              out = subprocess.run(["git", "diff", "--name-only", "--diff-filter=" + flt, os.environ["BASE"] + "..." + head],
+          def diff(flt):
+              out = subprocess.run(["git", "diff", "--name-only", "--diff-filter=" + flt, os.environ["BASE"] + "..." + os.environ["HEAD"]],
+                                   capture_output=True, text=True, check=True).stdout
+              return [f for f in out.splitlines() if f]
+          def changed_on_merge():
+              out = subprocess.run(["git", "diff", "--name-only", "--diff-filter=ACDMRT", os.environ["HEAD"] + "^1", os.environ["HEAD"]],
                                    capture_output=True, text=True, check=True).stdout
               return [f for f in out.splitlines() if f]
           overlay = [l.split("#")[0].strip() for l in open(".fork/overlay-paths", encoding="utf-8")]
@@ -107,9 +111,10 @@ jobs:
           # The macOS job also checks fork-owned crates (fork-window, the facade): it runs unless only documentation changed.
           native = [f for f in diff("ACDMRT") if not docs.match(f)]
           print("native=" + ("true" if native else "false"))
-          # The changes of the branch itself (from where it left fork to its head): HEAD is the merge with the current fork, so
-          # BASE...HEAD also holds what other pull requests and the bots committed on fork since BASE.
-          own = diff("ACDMRT", os.environ["PR_HEAD"]) if os.environ["PR_HEAD"] else diff("ACDMRT")
+          # What the pull request itself changes against the current fork: HEAD is the merge commit and its first parent the
+          # fork commit it merged into, so a file other pull requests or the bots changed on fork since BASE is not counted,
+          # also when the branch has merged fork in since.
+          own = changed_on_merge() if os.environ["PR_HEAD"] else diff("ACDMRT")
           # A pull request that changes the census tool or its declarations runs the tool. The reports that read all of
           # crates/ are generated on fork after the merge (fork-progress.yml): a pull request that carries one fails.
           census = [f for f in own if f.startswith("research/component-census/")]
