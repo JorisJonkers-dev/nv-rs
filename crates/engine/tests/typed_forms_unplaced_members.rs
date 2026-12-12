@@ -19,6 +19,27 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_typed::forms::{unplaced_members, FORMS};
 
+/// Fork: the container item extra's constructor, which these cases stand in, became `forms` members with slaterain/nv-rs#1517
+/// (its CI has not run upstream). A stand-in over a member would run on one side only and stops
+/// the test, so the cases name [`STOOD_IN_FAMILY`] and reach the stand-ins by address as the
+/// translation does; the members are compared in their own tests.
+const STOOD_IN_ADDRS: &[u32] = &[0x0040_e690];
+
+/// Fork: `forms` without [`STOOD_IN_ADDRS`].
+static STOOD_IN_FAMILY: engine_core::typed::Family = engine_core::typed::Family {
+    name: "forms",
+    id: engine_typed::forms::FAMILY,
+    past_gate: true,
+    threads: engine_core::typed::Threads::Both,
+    stage2: false,
+    funcs: || {
+        (FORMS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !STOOD_IN_ADDRS.contains(addr))
+            .collect()
+    },
+};
+
 /// Where the stand-ins count and keep what they were handed.
 const CONTROL: u32 = 0x0350_0000;
 const C_ALLOC: u32 = 0;
@@ -434,7 +455,8 @@ trait Leveled {
 
 impl Leveled for Diff {
     fn leveled(self) -> Diff {
-        self.family(&FORMS)
+        self.family(&STOOD_IN_FAMILY)
+            .goes_by_address(STOOD_IN_ADDRS)
             .family(&leaf::LEAVES)
             .goes_by_address(BY_ADDRESS)
             .inputs(&[Input::Of(SEEDS)])
@@ -468,7 +490,8 @@ trait OnObject {
 
 impl OnObject for Diff {
     fn on_object(self) -> Diff {
-        self.family(&FORMS)
+        self.family(&STOOD_IN_FAMILY)
+            .goes_by_address(STOOD_IN_ADDRS)
             .family(&leaf::LEAVES)
             .inputs(&[Input::Of(OBJECT_WORDS)])
             .setup(object)
@@ -514,7 +537,8 @@ const RECEIVERS: &[u32] = &[0, 0x1000, 0xffff_ff00, u32::MAX];
 #[test]
 fn member_178() {
     Diff::new(entry!(0x0046_0fb0, unplaced_members::member_178(u32) -> u32))
-        .family(&FORMS)
+        .family(&STOOD_IN_FAMILY)
+        .goes_by_address(STOOD_IN_ADDRS)
         .inputs(&[Input::Of(RECEIVERS)])
         .run()
         .assert_same();
@@ -523,7 +547,8 @@ fn member_178() {
 #[test]
 fn member_128() {
     Diff::new(entry!(0x0046_1070, unplaced_members::member_128(u32) -> u32))
-        .family(&FORMS)
+        .family(&STOOD_IN_FAMILY)
+        .goes_by_address(STOOD_IN_ADDRS)
         .inputs(&[Input::Of(RECEIVERS)])
         .run()
         .assert_same();
@@ -532,7 +557,8 @@ fn member_128() {
 #[test]
 fn member_28() {
     Diff::new(entry!(0x0046_10d0, unplaced_members::member_28(u32) -> u32))
-        .family(&FORMS)
+        .family(&STOOD_IN_FAMILY)
+        .goes_by_address(STOOD_IN_ADDRS)
         .inputs(&[Input::Of(RECEIVERS)])
         .run()
         .assert_same();
@@ -541,7 +567,8 @@ fn member_28() {
 #[test]
 fn member_70() {
     Diff::new(entry!(0x0046_10f0, unplaced_members::member_70(u32) -> u32))
-        .family(&FORMS)
+        .family(&STOOD_IN_FAMILY)
+        .goes_by_address(STOOD_IN_ADDRS)
         .inputs(&[Input::Of(RECEIVERS)])
         .run()
         .assert_same();
@@ -550,7 +577,8 @@ fn member_70() {
 #[test]
 fn member_78() {
     Diff::new(entry!(0x0046_1110, unplaced_members::member_78(u32) -> u32))
-        .family(&FORMS)
+        .family(&STOOD_IN_FAMILY)
+        .goes_by_address(STOOD_IN_ADDRS)
         .inputs(&[Input::Of(RECEIVERS)])
         .run()
         .assert_same();
@@ -559,7 +587,8 @@ fn member_78() {
 #[test]
 fn member_68() {
     Diff::new(entry!(0x0046_1130, unplaced_members::member_68(u32) -> u32))
-        .family(&FORMS)
+        .family(&STOOD_IN_FAMILY)
+        .goes_by_address(STOOD_IN_ADDRS)
         .inputs(&[Input::Of(RECEIVERS)])
         .run()
         .assert_same();
@@ -568,7 +597,8 @@ fn member_68() {
 #[test]
 fn member_98() {
     Diff::new(entry!(0x0046_1150, unplaced_members::member_98(u32) -> u32))
-        .family(&FORMS)
+        .family(&STOOD_IN_FAMILY)
+        .goes_by_address(STOOD_IN_ADDRS)
         .inputs(&[Input::Of(RECEIVERS)])
         .run()
         .assert_same();
@@ -577,7 +607,8 @@ fn member_98() {
 #[test]
 fn member_e8() {
     Diff::new(entry!(0x0046_1190, unplaced_members::member_e8(u32) -> u32))
-        .family(&FORMS)
+        .family(&STOOD_IN_FAMILY)
+        .goes_by_address(STOOD_IN_ADDRS)
         .inputs(&[Input::Of(RECEIVERS)])
         .run()
         .assert_same();
@@ -586,7 +617,8 @@ fn member_e8() {
 #[test]
 fn form_type_name() {
     Diff::new(entry!(0x0046_12b0, unplaced_members::form_type_name(u8) -> u32))
-        .family(&FORMS)
+        .family(&STOOD_IN_FAMILY)
+        .goes_by_address(STOOD_IN_ADDRS)
         .inputs(&[Input::Of(&[0, 5, 0x78, 0x79, 0x80, 0xff, 0x1_0005])])
         .setup(|e, case| {
             globals(e);
@@ -599,7 +631,8 @@ fn form_type_name() {
 #[test]
 fn set_load_error_seen() {
     Diff::new(entry!(0x0046_1300, unplaced_members::set_load_error_seen()))
-        .family(&FORMS)
+        .family(&STOOD_IN_FAMILY)
+        .goes_by_address(STOOD_IN_ADDRS)
         .setup(|e, _| {
             globals(e);
             vec![]
@@ -611,7 +644,8 @@ fn set_load_error_seen() {
 #[test]
 fn set_byte_24() {
     Diff::new(entry!(0x0046_1310, unplaced_members::set_byte_24(u32, u8)))
-        .family(&FORMS)
+        .family(&STOOD_IN_FAMILY)
+        .goes_by_address(STOOD_IN_ADDRS)
         .inputs(&[Input::Of(&[0, 1, 0x80, 0x1234_5601])])
         .setup(|e, case| {
             let o = block(e, 0x28);
@@ -649,7 +683,8 @@ fn save_leveled_list() {
         0x0048_8c50,
         unplaced_members::save_leveled_list(u32, u32)
     ))
-    .family(&FORMS)
+    .family(&STOOD_IN_FAMILY)
+    .goes_by_address(STOOD_IN_ADDRS)
     .family(&leaf::LEAVES)
     .goes_by_address(BY_ADDRESS)
     .inputs(&[Input::Of(SEEDS), Input::Of(BUFFER_FLAG_WORDS)])

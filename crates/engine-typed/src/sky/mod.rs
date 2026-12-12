@@ -35,7 +35,8 @@ pub static SKY: Family = Family {
     past_gate: true,
     threads: Threads::Main,
     stage2: false,
-    funcs,
+    // Fork: without the functions kept on the fork's translations.
+    funcs: || crate::kept::registered(funcs()),
 };
 
 fn funcs() -> Vec<(u32, AbiFn)> {
