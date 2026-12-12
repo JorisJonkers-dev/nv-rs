@@ -10,9 +10,12 @@
 //! compare. The accessors call nothing, so nothing stands in and only this family is named.
 
 use engine as _;
+use engine_core::abi::Ret;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input};
+use engine_core::typed::leaf::LEAVES;
 use engine_typed::ai::AI;
+use engine_typed::dispatch::DISPATCH;
 use engine_typed::process_fields::{high_process, PROCESS_FIELDS};
 
 /// The seeds the object's bytes are drawn from.
@@ -41,6 +44,9 @@ const VALUES: &[u32] = &[
 const FLAGS: &[u32] = &[
     0, 1, 2, 4, 8, 0x10, 0x20, 0x40, 0x80, 0xfe, 0xfd, 0xfb, 0xf7, 0xef, 0xdf, 0xbf, 0x7f, 0xff,
 ];
+
+/// Where the message queue cases put their virtual call's double.
+const QUEUE_CALL: u32 = 0x00ff_0010;
 
 /// The process object's size.
 const OBJECT: u32 = 0x400;
@@ -71,11 +77,37 @@ trait Shapes {
     fn setter(self, value: Input) -> Diff;
     /// A test of `LowProcess`'s flag byte: the byte from [`FLAGS`].
     fn flag_getter(self) -> Diff;
+    /// A message queue's try-lock call through vtable `slot`: the lock word from 0, 1 and 2, the
+    /// virtual call's answer from 0, 1 and 0x100.
+    fn queue(self, slot: u32) -> Diff;
     /// A flag setter or test with an argument: the byte from [`FLAGS`], then the argument.
     fn flag_setter(self, value: &'static [u32]) -> Diff;
 }
 
 impl Shapes for Diff {
+    fn queue(self, slot: u32) -> Diff {
+        self.family(&PROCESS_FIELDS)
+            .family(&DISPATCH)
+            .family(&LEAVES)
+            .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 1, 0x100])])
+            .setup(move |e, case: &Case| {
+                interlocked(e);
+                // The queue's virtual call answers with the word its message holds.
+                e.register(QUEUE_CALL, |e, words| Ret {
+                    eax: e.mem.u32(words[words.len() - 1]),
+                    ..Ret::default()
+                });
+                let vtable = e.mem.alloc(0x20);
+                e.mem.set_u32(vtable + slot, QUEUE_CALL);
+                let queue = e.mem.alloc(0x10);
+                e.mem.set_u32(queue, vtable);
+                e.mem.set_u32(queue + 4, case.word(0));
+                let message = e.mem.alloc(4);
+                e.mem.set_u32(message, case.word(1));
+                vec![queue, message]
+            })
+    }
+
     fn flag_getter(self) -> Diff {
         self.family(&PROCESS_FIELDS)
             .family(&AI)
@@ -773,6 +805,422 @@ fn shots_to_fire() {
         high_process::shots_to_fire(Ptr<_>) -> u8
     ))
     .getter(0x1d8, 1)
+    .run()
+    .assert_same();
+}
+
+/// The game clock's float (`011f1bf0`), which `00435dd0` returns.
+const CLOCK: u32 = 0x011f_1bf0;
+
+/// The clock's page mapped, and the clock set to `bits`.
+fn set_clock(e: &mut Engine, bits: u32) {
+    e.mem.map(CLOCK & !0xfff, 0x1000);
+    e.mem.set_u32(CLOCK, bits);
+}
+
+/// Doubles of the kernel's interlocked imports: `InterlockedCompareExchange` (`00fdf1bc`),
+/// `InterlockedIncrement` (`00fdf1c0`) and `InterlockedDecrement` (`00fdf1c4`), one thread.
+fn interlocked(e: &mut Engine) {
+    e.register(0x00fd_f1bc, |e, words| {
+        let old = e.mem.u32(words[0]);
+        if old == words[2] {
+            e.mem.set_u32(words[0], words[1]);
+        }
+        Ret {
+            eax: old,
+            ..Ret::default()
+        }
+    });
+    e.register(0x00fd_f1c0, |e, words| {
+        let new = e.mem.u32(words[0]).wrapping_add(1);
+        e.mem.set_u32(words[0], new);
+        Ret {
+            eax: new,
+            ..Ret::default()
+        }
+    });
+    e.register(0x00fd_f1c4, |e, words| {
+        let new = e.mem.u32(words[0]).wrapping_sub(1);
+        e.mem.set_u32(words[0], new);
+        Ret {
+            eax: new,
+            ..Ret::default()
+        }
+    });
+}
+
+/// The clock and timer floats the combat timer tests draw: zero, small and large times, a
+/// negative, infinity and the NaNs.
+const TIMES: &[u32] = &[
+    0,
+    0x3f80_0000,
+    0x4120_0000,
+    0x4479_8000,
+    0xc120_0000,
+    0x7f80_0000,
+    0x7fc0_0000,
+    0x7fa0_0000,
+];
+
+#[test]
+fn set_item_being_used() {
+    Diff::new(entry!(
+        0x008d_7dc0,
+        high_process::set_item_being_used(Ptr<_>, Ptr<_>)
+    ))
+    .setter(Input::Of(VALUES))
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn set_combat_delay_timer() {
+    Diff::new(entry!(
+        0x008d_7f20,
+        high_process::set_combat_delay_timer(Ptr<_>, f32)
+    ))
+    .family(&PROCESS_FIELDS)
+    .translation_calls_plainly(&[0x008d_7f40])
+    .inputs(&[Input::Of(TIMES), Input::F32])
+    .setup(|e, case: &Case| {
+        set_clock(e, case.word(0));
+        vec![object(e, 1), case.f32(1).to_bits()]
+    })
+    .float_sweep(64)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn start_combat_timer() {
+    Diff::new(entry!(
+        0x008d_7f40,
+        high_process::start_combat_timer(Ptr<_>, f32)
+    ))
+    .inputs(&[Input::Of(TIMES), Input::F32])
+    .setup(|e, case: &Case| {
+        set_clock(e, case.word(0));
+        vec![object(e, 1), case.f32(1).to_bits()]
+    })
+    .float_sweep(64)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn check_combat_delay_timer() {
+    Diff::new(entry!(
+        0x008d_7f60,
+        high_process::check_combat_delay_timer(Ptr<_>) -> bool
+    ))
+    .family(&PROCESS_FIELDS)
+    .translation_calls_plainly(&[0x008d_7f80])
+    .inputs(&[Input::Of(TIMES), Input::Of(TIMES), Input::Of(TIMES)])
+    .setup(|e, case: &Case| {
+        set_clock(e, case.word(0));
+        let this = object(e, 1);
+        e.mem.set_u32(this + 0x38, case.word(1));
+        e.mem.set_u32(this + 0x3c, case.word(2));
+        vec![this]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn combat_timer_ran_out() {
+    Diff::new(entry!(
+        0x008d_7f80,
+        high_process::combat_timer_ran_out(Ptr<_>) -> bool
+    ))
+    .inputs(&[Input::Of(TIMES), Input::Of(TIMES), Input::Of(TIMES)])
+    .setup(|e, case: &Case| {
+        set_clock(e, case.word(0));
+        let timer = object(e, 1);
+        e.mem.set_u32(timer, case.word(1));
+        e.mem.set_u32(timer + 4, case.word(2));
+        vec![timer]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn is_current_weapon_grenade_or_mine() {
+    Diff::new(entry!(
+        0x008d_8240,
+        high_process::is_current_weapon_grenade_or_mine(Ptr<_>) -> u8
+    ))
+    .inputs(&[Input::Of(FLAGS), Input::Of(FLAGS), Input::Of(FLAGS)])
+    .setup(|e, case: &Case| {
+        let this = object(e, 1);
+        for (field, word) in (0x124..0x127).zip(case.words()) {
+            e.mem.set_u8(this + field, word as u8);
+        }
+        vec![this]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn add_gun_drift() {
+    Diff::new(entry!(
+        0x008d_8350,
+        high_process::add_gun_drift(Ptr<_>, f32)
+    ))
+    .inputs(&[Input::Of(TIMES), Input::F32])
+    .setup(|e, case: &Case| {
+        // The double pi / 180 (`01023128`) the image holds.
+        e.mem.map(0x0102_3000, 0x1000);
+        e.mem.set_u32(0x0102_3128, 0xa252_9d39);
+        e.mem.set_u32(0x0102_312c, 0x3f91_df46);
+        let this = object(e, 1);
+        e.mem.set_u32(this + 0x1d0, case.word(0));
+        vec![this, case.f32(1).to_bits()]
+    })
+    .float_sweep(64)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn set_run_once_procedure_index() {
+    Diff::new(entry!(
+        0x008d_8400,
+        high_process::set_run_once_procedure_index(Ptr<_>, u32)
+    ))
+    .setter(Input::Of(VALUES))
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn add_to_run_once_procedure_index() {
+    Diff::new(entry!(
+        0x008d_8440,
+        high_process::add_to_run_once_procedure_index(Ptr<_>, u32)
+    ))
+    .setter(Input::Of(VALUES))
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_once_package_instance_data() {
+    Diff::new(entry!(
+        0x008d_8460,
+        high_process::run_once_package_instance_data(Ptr<_>) -> Ptr<_>
+    ))
+    .family(&LEAVES)
+    .getter(0xe8, 4)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn set_char_controller() {
+    Diff::new(entry!(
+        0x008d_84a0,
+        high_process::set_char_controller(Ptr<_>, Ptr<_>)
+    ))
+    .family(&PROCESS_FIELDS)
+    .family(&AI)
+    .family(&DISPATCH)
+    .inputs(&[
+        Input::Of(&[0, 1, 2]),
+        Input::Of(&[0, 1, 2]),
+        Input::Of(&[2, 7]),
+    ])
+    .setup(|e, case: &Case| {
+        interlocked(e);
+        // Two referenced objects with a count that no release takes to zero; 0 is null.
+        let objects = [0, e.mem.alloc(8), e.mem.alloc(8)];
+        for &object in &objects[1..] {
+            e.mem.set_u32(object + 4, case.word(2));
+        }
+        let this = object(e, 1);
+        e.mem.set_u32(this + 0x138, objects[case.word(0) as usize]);
+        vec![this, objects[case.word(1) as usize]]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn set_acquire_object() {
+    Diff::new(entry!(
+        0x008d_8500,
+        high_process::set_acquire_object(Ptr<_>, Ptr<_>)
+    ))
+    .setter(Input::Of(VALUES))
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn set_knock_state() {
+    Diff::new(entry!(
+        0x008d_8560,
+        high_process::set_knock_state(Ptr<_>, u8)
+    ))
+    .setter(Input::Of(VALUES))
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn current_package_spell() {
+    Diff::new(entry!(
+        0x008d_8580,
+        high_process::current_package_spell(Ptr<_>) -> Ptr<_>
+    ))
+    .getter(0x164, 4)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn set_current_package_spell() {
+    Diff::new(entry!(
+        0x008d_85a0,
+        high_process::set_current_package_spell(Ptr<_>, Ptr<_>)
+    ))
+    .setter(Input::Of(VALUES))
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn set_last_bound_weapon() {
+    Diff::new(entry!(
+        0x008d_85c0,
+        high_process::set_last_bound_weapon(Ptr<_>, Ptr<_>)
+    ))
+    .setter(Input::Of(VALUES))
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn should_refresh_magic_shader_effects() {
+    Diff::new(entry!(
+        0x008d_8600,
+        high_process::should_refresh_magic_shader_effects(Ptr<_>) -> u8
+    ))
+    .getter(0x17c, 1)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn set_alpha_mult() {
+    Diff::new(entry!(
+        0x008d_8620,
+        high_process::set_alpha_mult(Ptr<_>, f32)
+    ))
+    .setter(Input::F32)
+    .float_sweep(64)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn set_script_refraction_power() {
+    Diff::new(entry!(
+        0x008d_8640,
+        high_process::set_script_refraction_power(Ptr<_>, f32)
+    ))
+    .setter(Input::F32)
+    .float_sweep(64)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn idle_done_once() {
+    Diff::new(entry!(
+        0x008d_8660,
+        high_process::idle_done_once(Ptr<_>) -> u8
+    ))
+    .getter(0xe0, 1)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn clear_face_animation_data() {
+    Diff::new(entry!(
+        0x008d_8680,
+        high_process::clear_face_animation_data(Ptr<_>)
+    ))
+    .getter(0x178, 4)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn set_refresh_flare_flags() {
+    Diff::new(entry!(
+        0x008d_86a0,
+        high_process::set_refresh_flare_flags(Ptr<_>)
+    ))
+    .getter(0x180, 1)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn pickpocketed() {
+    Diff::new(entry!(
+        0x008d_86c0,
+        high_process::pickpocketed(Ptr<_>) -> u8
+    ))
+    .getter(0x188, 1)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn set_pickpocketed() {
+    Diff::new(entry!(
+        0x008d_86e0,
+        high_process::set_pickpocketed(Ptr<_>, u8)
+    ))
+    .setter(Input::Of(VALUES))
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn set_force_next_update() {
+    Diff::new(entry!(
+        0x008d_8700,
+        high_process::set_force_next_update(Ptr<_>, u8)
+    ))
+    .setter(Input::Of(VALUES))
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn actor_pathing_queue_try_push() {
+    Diff::new(entry!(
+        0x006e_c0d0,
+        high_process::actor_pathing_queue_try_push(Ptr<_>, Ptr<_>) -> bool
+    ))
+    .queue(0x14)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn actor_pathing_queue_try_pop() {
+    Diff::new(entry!(
+        0x006e_c390,
+        high_process::actor_pathing_queue_try_pop(Ptr<_>, Ptr<_>) -> bool
+    ))
+    .queue(0x18)
     .run()
     .assert_same();
 }
