@@ -479,10 +479,20 @@ wind-down, the debug shader's set-up (`00b55a10`) and the HUD's update run, none
 translation, so `00870417` is the one point where the whole 3D picture, after the game's image space, is finished and
 the interface is not yet in it.
 
-Not settled from the code alone (owed to a recording): which target is bound at `00870417` (the chain's last target is the
-one the frame passes down, 0 on the main path, so by reading the back buffer); the scene target's own format; whether the
-byte at `011f941e` is the INI's `bDoHighDynamicRange` alone (other code reads it too). The slot below therefore checks the
-bound target where it runs.
+The target bound at `00870417`, read from the code: on the main path, the back buffer. The frame passes no target down to
+the image space (0), so the chain's last active effect draws into an `ImageSpaceTexture` that holds no texture;
+`ImageSpaceShader::Render` then begins its pass with `00b6b890(flags, 0)`, and `00b6b7d0` takes the null group as the
+renderer's slot +0xc8, its default render-target group (the back buffer). After the chain the wind-down (`00876850`) calls
+only `SetIndices` and `SetStreamSource` on the Direct3D device (slots +0x1a0 and +0x190 of the device `004dc020` answers
+for the renderer `004a0e90` answers; the HDR step's slot +0x114 is `SetSamplerState` in the same numbering), the debug
+shader's set-up and the HUD's update draw nothing, and neither `Interface::Click` nor `InterfaceManager::Render`
+(`00713fb0`) begins a target group of its own: the interface draws into what the chain left bound. Other targets are
+possible where the frame does not take that path: the image space off (the gate `008709f0`) or with no active effect, a
+frame drawn into a target its caller gives (the variant `00870a00`, the 3D menus); the slot below therefore still checks
+the bound target where it runs and leaves its steps to the present otherwise.
+
+Not settled from the code alone (owed to a recording): the scene target's own format; whether the byte at `011f941e` is
+the INI's `bDoHighDynamicRange` alone (other code reads it too).
 
 The slot (nv-rs#609, `crates/d3d9-wgpu/src/pass_slots.rs`): the frame calls a port-added point right before `00870417`
 (`engine_core::world_drawn::interface_starts`); on wgpu runs, while SMAA or a picture step is wanted, the platform records the
@@ -493,7 +503,7 @@ says so once in the log and the present runs them. The schema names the slot `be
 Tests: `the_interface_starts_point_comes_right_before_the_interface` (the frame calls the point after the HUD's update, right
 before `Interface::Click`, before the present), `the_steps_run_before_the_interface_only_on_the_back_buffer`,
 `a_frame_runs_the_steps_once`, `the_word_is_no_direct3d_transform_and_no_other_port_word`. Owed: a frame recording that
-shows the back buffer bound at `00870417` (the install here is damaged, see the pull request).
+confirms the back buffer bound at `00870417` (read from the code above; the install here is damaged).
 
 The HDR seam (`crates/d3d9-wgpu/src/hdr_combine.rs`): the HDR step's last pass is the pixel shader
 `ISHDRBLENDINSHADERCIN.pso` (sub-effect 3), or `ISHDRBLENDINSHADERCINAM.pso` (sub-effect 4, chosen by the byte at
