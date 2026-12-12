@@ -871,7 +871,42 @@ mod runtime_functions {
             (e.mem.u32(got), e.mem.bytes(buf, 6)),
             (6, b"456789".to_vec())
         );
+        // SetFilePointerEx: from the start, the position and the end, the new position written;
+        // before the start refused; SetEndOfFile cuts or grows the file at the position
+        let at = e.mem.alloc(8);
+        assert_eq!(call(&mut e, k("SetFilePointerEx"), &[h, 2, 0, at, 0]), 1);
+        assert_eq!(e.mem.u64(at), 2);
+        assert_eq!(call(&mut e, k("SetFilePointerEx"), &[h, 3, 0, at, 1]), 1);
+        assert_eq!(e.mem.u64(at), 5);
+        assert_eq!(
+            call(
+                &mut e,
+                k("SetFilePointerEx"),
+                &[h, u32::MAX, u32::MAX, 0, 2]
+            ),
+            1
+        );
+        assert_eq!(crt::rt(&mut e).files[&h].pos, 9);
+        assert_eq!(
+            call(
+                &mut e,
+                k("SetFilePointerEx"),
+                &[h, 20u32.wrapping_neg(), u32::MAX, at, 1]
+            ),
+            0
+        );
+        assert_eq!(call(&mut e, k("GetLastError"), &[]), 131);
+        assert_eq!(call(&mut e, k("SetFilePointerEx"), &[h, 6, 0, 0, 0]), 1);
+        assert_eq!(call(&mut e, k("SetEndOfFile"), &[h]), 1);
+        assert_eq!(crt::rt(&mut e).files[&h].data, b"012345");
+        assert_eq!(call(&mut e, k("SetFilePointerEx"), &[h, 8, 0, 0, 0]), 1);
+        assert_eq!(call(&mut e, k("SetEndOfFile"), &[h]), 1);
+        assert_eq!(crt::rt(&mut e).files[&h].data, b"012345\0\0");
         assert_eq!(call(&mut e, k("CloseHandle"), &[h]), 1);
+        assert_eq!(call(&mut e, k("SetFilePointerEx"), &[h, 0, 0, at, 0]), 0);
+        assert_eq!(call(&mut e, k("GetLastError"), &[]), 6);
+        assert_eq!(call(&mut e, k("SetEndOfFile"), &[h]), 0);
+        assert_eq!(call(&mut e, k("GetLastError"), &[]), 5);
         assert_eq!(call(&mut e, k("GetFileSize"), &[h, 0]), u32::MAX);
         assert_eq!(call(&mut e, k("ReadFile"), &[h, buf, 1, got, 0]), 0);
         let m = call(&mut e, k("GetModuleFileNameA"), &[0x1234, buf, 64]);
@@ -1582,6 +1617,11 @@ fn the_c_runtimes_start_up_calls() {
         winapi_call(&mut e, "InitializeCriticalSectionEx", &[info, 4000, 0]),
         1
     );
+    // GetModuleHandleExW with no name: the game's module
+    let m = e.mem.alloc(4);
+    assert_eq!(winapi_call(&mut e, "GetModuleHandleExW", &[0, 0, m]), 1);
+    assert_eq!(e.mem.u32(m), 0x0040_0000);
+    assert_eq!(winapi_call(&mut e, "GetModuleHandleExW", &[0, 0, 0]), 1);
     let a = e.mem.alloc(128);
     let w = e.mem.alloc(256);
     let n = winapi_call(&mut e, "GetModuleFileNameA", &[0, a, 128]);
