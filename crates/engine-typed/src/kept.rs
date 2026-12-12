@@ -17,8 +17,13 @@ pub const KEPT_ON_TRANSLATIONS: &[u32] = &[
     0x0047_0200, // a string map's insert through the moved form map's table and count
     0x0048_6dc0, // a string map's table freed through form_map::release_table
     0x004b_9ba0, // NiTMap bucket heads through form_map::bucket
+    0x004e_ef00, // a footstep sound once per key (DOUBLE_SOUND)
     0x0054_ee80, // the trees keep the full LOD setting after the local map picture (TREE_FULL_LOD_KEPT)
     0x0056_c8f0, // placeable water's rigid body info through bhk::set
+    0x0059_4dc0, // VATS value lines printed only from the console (PRINTS_ONLY_FROM_CONSOLE)
+    0x0059_4e40, // the same
+    0x005c_bf80, // Lock 0 stores level 0 and Tweaks' console line (LOCK_COMMAND)
+    0x0063_6020, // the setting's lower moon path (sun::moon_tilt_bits)
     0x006b_6580, // the navmesh info map's forms through form_array::slot
     0x006b_8490, // a teleport door's destination without the call (NAV_MESH_TELEPORT_DOOR)
     0x006c_0dc0, // obstacles for ordinary doors only (NAV_MESH_OBSTACLE_DOORS_ONLY)
@@ -27,12 +32,26 @@ pub const KEPT_ON_TRANSLATIONS: &[u32] = &[
     0x006f_36d0, // a null teleport door skipped (RARE_NULL_TELEPORT_DOOR)
     0x006f_cfa0, // missing LOD data warned of (LOD_DATA_MISSING_WARNING)
     0x0071_9ef0, // a list box item without a form named empty (LIST_BOX_NULL_NAME)
+    0x0071_d0a0, // the console line printed while loading (stewie_print_ungated)
+    0x0078_4710, // a worn item stays equipped after a mod (ITEM_MOD_MENU_KEEPS_EQUIPPED)
     0x0079_9690, // the map moved with the pad's X button
     0x0079_a610, // the pad's map selection centred (MAP_PAD_SELECTION_CENTRED)
     0x0079_b8e0, // the quest list keeps its scroll (MAP_QUEST_KEEPS_SCROLL)
     0x0079_e0a0, // companion labels clip (MAP_COMPANION_LABEL_CLIPS)
+    0x007b_6120, // a broken item's stat lines by its type (REPAIR_MENU_BROKEN_ITEM_TYPE)
+    0x007b_7d80, // repair services keep the scroll, DR and DT reset (REPAIR_SERVICES_KEEPS_SCROLL)
+    0x007b_7f70, // DR and DT reset after a vendor repair (VENDOR_REPAIR_RESETS_DR_DT)
+    0x007b_82c0, // the same
+    0x007b_8f70, // the roulette bets freed on close, no double free of the bet list
+    0x007b_9020, // the same
+    0x007b_94c0, // the zero bet's text (ROULETTE_ZERO_BET_TEXT)
+    0x007b_9c40, // the same
+    0x007b_be20, // invalid casino chips, the zero bet's text (CASINO_INVALID_CHIPS)
+    0x007b_d2a0, // a bet freed on use, the cut bet value, zero wins (ROULETTE_*)
     0x007d_a2c0, // the extra misc stat rows
     0x007e_0b20, // chem durations with perks (PIPBOY_CHEM_DURATION_PERKS)
+    0x0084_5550, // the changes map's bucket count (CHANGES_MAP_BUCKETS)
+    0x0084_eb80, // a created reference with no cell saved (SAVING_NULL_CELL)
     0x0087_dcb0, // follower barks dropped with the actor (FOLLOWER_BARK_USE_AFTER_FREE)
     0x0088_8b50, // NPC beams and spin weapon sounds (NPC_CONTINUOUS_BEAM, SPIN_WEAPON_SOUND)
     0x0088_b660, // AP regeneration with no weapon counts fists (AP_REGEN_NO_WEAPON_FISTS)
@@ -56,6 +75,16 @@ pub const KEPT_ON_TRANSLATIONS: &[u32] = &[
     0x008b_fa40, // stealing with no owner (HANDLE_STEALING_CRASH)
     0x0093_5d90, // a speaker with no 3D (DIALOG_SPEECH_NULL_CHECK)
     0x0093_e860, // opposite movement keys cancel (OPPOSITE_KEYS_CANCEL)
+    0x009b_90b0, // the cut limb's depth, a null hit location node (COMBAT_MISSILE_DEPTH_SETTINGS)
+    0x009b_a550, // havok constraint info through bhk::set
+    0x009b_a570, // the same
+    0x009b_a5c0, // the same
+    0x009b_a5f0, // the same
+    0x009b_a610, // the same
+    0x009b_a630, // the same
+    0x009b_a660, // the missile's depth settings (COMBAT_MISSILE_DEPTH_SETTINGS)
+    0x009b_ab20, // the same
+    0x009b_abe0, // the same
 ];
 
 /// A family's entries without [`KEPT_ON_TRANSLATIONS`].
