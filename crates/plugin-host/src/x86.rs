@@ -100,6 +100,10 @@ pub struct Cpu {
     pub df: bool,
     /// Instructions run, for the budget.
     pub steps: u64,
+    /// Base of the `fs:` segment (the guest's thread block); 0 when the thread has none.
+    pub fs_base: u32,
+    /// The segment base the current instruction adds to its memory operand (set by a prefix).
+    pub seg: u32,
     /// Where writes into the game's code go ([`crate::patches`]).
     pub shadow: Option<crate::patches::Shared>,
 }
@@ -288,7 +292,7 @@ impl Cpu {
         }
         Ok(Modrm {
             reg,
-            loc: Loc::Mem(addr),
+            loc: Loc::Mem(addr.wrapping_add(self.seg)),
         })
     }
 
@@ -444,11 +448,13 @@ impl Cpu {
         let start = self.eip;
         let mut size = 4u32;
         let mut rep = 0u8;
+        self.seg = 0;
         let mut op = self.f8(e)?;
         loop {
             match op {
                 0x66 => size = 2,
                 0xf2 | 0xf3 => rep = op as u8,
+                0x64 => self.seg = self.fs_base,
                 0x2e | 0x3e | 0x26 | 0x36 => {}
                 _ => break,
             }
@@ -624,30 +630,58 @@ impl Cpu {
                     0
                 };
             }
-            0xa4 | 0xa5 | 0xaa | 0xab => {
+            0xa4 | 0xa5 | 0xa6 | 0xa7 | 0xaa | 0xab | 0xac | 0xad | 0xae | 0xaf => {
+                // movs, cmps, stos, lods, scas; `rep` / `repe` (f3) and `repne` (f2)
                 let sz = if op & 1 == 0 { 1 } else { size };
                 let step = if self.df { 0u32.wrapping_sub(sz) } else { sz };
+                let compares = matches!(op, 0xa6 | 0xa7 | 0xae | 0xaf);
                 loop {
                     if rep != 0 && self.r[ECX] == 0 {
                         break;
                     }
-                    if op < 0xa8 {
-                        let v = self.rd(e, self.r[ESI], sz)?;
-                        self.wr(e, self.r[EDI], sz, v)?;
-                        self.r[ESI] = self.r[ESI].wrapping_add(step);
-                    } else {
-                        self.wr(e, self.r[EDI], sz, self.reg(EAX, sz))?;
+                    match op {
+                        0xa4 | 0xa5 => {
+                            let v = self.rd(e, self.r[ESI], sz)?;
+                            self.wr(e, self.r[EDI], sz, v)?;
+                            self.r[ESI] = self.r[ESI].wrapping_add(step);
+                            self.r[EDI] = self.r[EDI].wrapping_add(step);
+                        }
+                        0xa6 | 0xa7 => {
+                            let a = self.rd(e, self.r[ESI], sz)?;
+                            let b = self.rd(e, self.r[EDI], sz)?;
+                            self.alu(7, a, b, sz);
+                            self.r[ESI] = self.r[ESI].wrapping_add(step);
+                            self.r[EDI] = self.r[EDI].wrapping_add(step);
+                        }
+                        0xaa | 0xab => {
+                            self.wr(e, self.r[EDI], sz, self.reg(EAX, sz))?;
+                            self.r[EDI] = self.r[EDI].wrapping_add(step);
+                        }
+                        0xac | 0xad => {
+                            let v = self.rd(e, self.r[ESI], sz)?;
+                            self.set_reg(EAX, sz, v);
+                            self.r[ESI] = self.r[ESI].wrapping_add(step);
+                        }
+                        _ => {
+                            let b = self.rd(e, self.r[EDI], sz)?;
+                            let a = self.reg(EAX, sz);
+                            self.alu(7, a, b, sz);
+                            self.r[EDI] = self.r[EDI].wrapping_add(step);
+                        }
                     }
-                    self.r[EDI] = self.r[EDI].wrapping_add(step);
                     if rep == 0 {
                         break;
                     }
                     self.r[ECX] -= 1;
+                    // repe stops at the first difference, repne at the first match
+                    if compares && (rep == 0xf3) != self.zf {
+                        break;
+                    }
                 }
             }
             0xa0..=0xa3 => {
                 let sz = if op & 1 == 0 { 1 } else { size };
-                let at = self.f32(e)?;
+                let at = self.f32(e)?.wrapping_add(self.seg);
                 if op < 0xa2 {
                     let v = self.rd(e, at, sz)?;
                     self.set_reg(EAX, sz, v);

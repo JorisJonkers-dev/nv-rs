@@ -1038,4 +1038,68 @@ mod interpreter {
             assert!(stop.to_string().contains(word), "{stop}");
         }
     }
+
+    #[test]
+    fn fs_reads_the_thread_block_and_scas_finds_the_end_of_a_string() {
+        // mov eax,fs:[0]; mov ecx,fs:[4]; mov edx,fs:[0x18]
+        let code = [
+            0x64, 0xa1, 0, 0, 0, 0, 0x64, 0x8b, 0x0d, 4, 0, 0, 0, 0x64, 0x8b, 0x15, 0x18, 0, 0, 0,
+        ];
+        let mut e = Engine::new();
+        let teb = e.mem.alloc(0x100);
+        e.mem.set_u32(teb, 0xffff_ffff);
+        e.mem.set_u32(teb + 4, 0x1234);
+        e.mem.set_u32(teb + 0x18, teb);
+        let at = e.mem.alloc(0x100);
+        e.mem.write(at, &code);
+        let mut cpu = Cpu::default();
+        cpu.fs_base = teb;
+        cpu.r[ESP] = at + 0xf0;
+        cpu.eip = at;
+        let r = cpu.run(&mut e, &mut NoHost, at + code.len() as u32, 100);
+        assert!(r.is_ok(), "{r:?}");
+        assert_eq!(cpu.r[EAX], 0xffff_ffff);
+        assert_eq!(cpu.r[ECX], 0x1234);
+        assert_eq!(cpu.r[2], teb);
+        // the prefix applies to one instruction only: a plain read after it is not offset
+        let mut e = Engine::new();
+        let at = e.mem.alloc(0x100);
+        e.mem.write(at + 0x40, b"hello\0xyz");
+        // mov edi,at+0x40; xor eax,eax; mov ecx,-1; repne scasb; not ecx; dec ecx
+        let mut code = vec![0xbf];
+        code.extend((at + 0x40).to_le_bytes());
+        code.extend([
+            0x31, 0xc0, 0xb9, 0xff, 0xff, 0xff, 0xff, 0xf2, 0xae, 0xf7, 0xd1, 0x49,
+        ]);
+        e.mem.write(at, &code);
+        let mut cpu = Cpu::default();
+        cpu.r[ESP] = at + 0xf0;
+        cpu.eip = at;
+        let r = cpu.run(&mut e, &mut NoHost, at + code.len() as u32, 1000);
+        assert!(r.is_ok(), "{r:?}");
+        assert_eq!(cpu.r[ECX], 5, "strlen(hello)");
+    }
+
+    #[test]
+    fn repe_cmpsb_stops_at_the_first_difference_and_lodsb_walks_forward() {
+        let mut e = Engine::new();
+        let at = e.mem.alloc(0x100);
+        e.mem.write(at + 0x40, b"abcdX");
+        e.mem.write(at + 0x60, b"abcdY");
+        // mov esi,A; mov edi,B; mov ecx,5; repe cmpsb; lodsb (reads the byte after the stop)
+        let mut code = vec![0xbe];
+        code.extend((at + 0x40).to_le_bytes());
+        code.push(0xbf);
+        code.extend((at + 0x60).to_le_bytes());
+        code.extend([0xb9, 5, 0, 0, 0, 0xf3, 0xa6, 0x4e, 0xac]);
+        e.mem.write(at, &code);
+        let mut cpu = Cpu::default();
+        cpu.r[ESP] = at + 0xf0;
+        cpu.eip = at;
+        let r = cpu.run(&mut e, &mut NoHost, at + code.len() as u32, 1000);
+        assert!(r.is_ok(), "{r:?}");
+        assert_eq!(cpu.r[ECX], 0, "all five compared, the last differs");
+        assert!(!cpu.zf);
+        assert_eq!(cpu.r[EAX] & 0xff, u32::from(b'X'));
+    }
 }

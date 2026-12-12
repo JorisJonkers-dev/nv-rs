@@ -99,10 +99,15 @@ pub struct State {
     thunks: Vec<Thunk>,
     by_name: HashMap<String, u32>,
     stack_top: u32,
+    /// The guest's thread information block (what `fs:` reads); see [`thread_block`].
+    teb: u32,
     sp: u32,
     budget: u64,
     nvse: u32,
     msg: u32,
+    /// The script interface (id 6) and the data interface (id 7), built when first asked for.
+    script_if: u32,
+    data_if: u32,
     pub plugins: Vec<Plugin>,
     /// The plugin whose code runs (the innermost).
     running: Vec<usize>,
@@ -319,6 +324,26 @@ impl Bridge for Host {
     }
 }
 
+/// Builds the thread information block the plugins read through `fs:` (a made-up one, with the
+/// fields user code uses): `fs:[0]` the end of the exception chain, `[4]`/`[8]` the stack's high
+/// and low limit, `[0x18]` itself, `[0x20]` the process id, `[0x24]` the thread id, `[0x2c]` the
+/// table of thread-local storage slots, `[0x30]` a process block, `[0x34]` the last error.
+fn thread_block(e: &mut Engine, low: u32, high: u32) -> u32 {
+    let teb = e.mem.alloc(0x1000);
+    let tls = e.mem.alloc(0x100);
+    let peb = e.mem.alloc(0x200);
+    e.mem.set_u32(teb, 0xffff_ffff);
+    e.mem.set_u32(teb + 4, high);
+    e.mem.set_u32(teb + 8, low);
+    e.mem.set_u32(teb + 0x18, teb);
+    e.mem.set_u32(teb + 0x20, 4);
+    e.mem.set_u32(teb + 0x24, 8);
+    e.mem.set_u32(teb + 0x2c, tls);
+    e.mem.set_u32(teb + 0x30, peb);
+    e.mem.set_u32(peb + 0x18, 0);
+    teb
+}
+
 /// Runs the plugin function at `addr` with cdecl `args`, returning `eax`. The caller says which
 /// plugin owns the code (for the report); nested calls (a host function that calls a plugin
 /// again) go on the same stack below the outer frame.
@@ -334,10 +359,13 @@ pub(crate) fn call_guest(
         let st = state(e);
         st.stack_top = base + size - 64;
         st.sp = st.stack_top;
+        let teb = thread_block(e, base, base + size);
+        state(e).teb = teb;
     }
     let saved = state(e).sp;
     let mut cpu = Cpu {
         r: [0; 8],
+        fs_base: state(e).teb,
         ..Cpu::default()
     };
     cpu.r[ESP] = saved;
@@ -640,6 +668,7 @@ fn nvse_runtime_dir(e: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
 fn nvse_query_interface(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     match a[0] {
         2 => Ok(state(e).msg),
+        6 | 7 => Ok(optional_interface(e, a[0])),
         id => {
             let p = current(e)?;
             let file = state(e).plugins[p].file.clone();
@@ -647,6 +676,61 @@ fn nvse_query_interface(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
             Ok(0)
         }
     }
+}
+
+/// Says what a plugin asked an interface function for that the host cannot do, and answers null
+/// (the plugin's own check for "not available" then runs, as with an older xNVSE).
+fn interface_unavailable(e: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
+    let p = current(e)?;
+    let file = state(e).plugins[p].file.clone();
+    let line = format!(
+        "{file}: a function of the script or data interface was called; the host answers null"
+    );
+    if !state(e).reports.contains(&line) {
+        report(e, line);
+    }
+    Ok(0)
+}
+
+/// The script interface (6: `CallFunction`, `GetFunctionParams`, `CallFunctionAlt`) and the data
+/// interface (7: its version, `GetFunc`, `GetData`) as structs of host functions. Their functions
+/// answer null, so a plugin that uses them gets "not available" and goes on.
+fn optional_interface(e: &mut Engine, id: u32) -> u32 {
+    let have = if id == 6 {
+        state(e).script_if
+    } else {
+        state(e).data_if
+    };
+    if have != 0 {
+        return have;
+    }
+    let at = e.mem.alloc(32);
+    let name = if id == 6 {
+        "ScriptInterface"
+    } else {
+        "DataInterface"
+    };
+    let first = if id == 6 { 0 } else { 1 };
+    for i in 0..3u32 {
+        let t = thunk(
+            e,
+            &format!("NVSE{name}.{i}"),
+            Some(interface_unavailable),
+            4,
+            false,
+        );
+        e.mem.set_u32(at + 4 * (first + i), t);
+    }
+    if id == 7 {
+        e.mem.set_u32(at, 1);
+    }
+    let st = state(e);
+    if id == 6 {
+        st.script_if = at;
+    } else {
+        st.data_if = at;
+    }
+    at
 }
 
 fn nvse_expr_utils(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
