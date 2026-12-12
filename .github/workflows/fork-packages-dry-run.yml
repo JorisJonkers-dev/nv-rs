@@ -19,6 +19,11 @@ on:
       - '.github/workflows/fork-packages-dry-run.yml'
       - 'packaging/macos/**'
 
+# A pull request's newer push cancels its older run; every push to `fork` keeps its own run (it saves the cache).
+concurrency:
+  group: packages-dry-run-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
