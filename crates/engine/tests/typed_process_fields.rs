@@ -16,7 +16,7 @@ use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::leaf::LEAVES;
 use engine_typed::ai::AI;
 use engine_typed::dispatch::DISPATCH;
-use engine_typed::process_fields::{high_process, PROCESS_FIELDS};
+use engine_typed::process_fields::{ai_task_manager, high_process, PROCESS_FIELDS};
 
 /// The seeds the object's bytes are drawn from.
 const SEEDS: &[u32] = &[0, 1, 0x5a5a_5a5a];
@@ -80,11 +80,50 @@ trait Shapes {
     /// A message queue's try-lock call through vtable `slot`: the lock word from 0, 1 and 2, the
     /// virtual call's answer from 0, 1 and 0x100.
     fn queue(self, slot: u32) -> Diff;
+    /// A task data function of the object and a word, in [`task_world`]; `plain` are the callees
+    /// the translation reaches with a plain call.
+    fn task(self, plain: &'static [u32]) -> Diff;
+    /// A task data function of the object alone, in [`task_world`].
+    fn task_object(self, plain: &'static [u32]) -> Diff;
+    /// A mob message of each [`mob`] kind, with scripts off and on.
+    fn task_mob(self) -> Diff;
     /// A flag setter or test with an argument: the byte from [`FLAGS`], then the argument.
     fn flag_setter(self, value: &'static [u32]) -> Diff;
 }
 
 impl Shapes for Diff {
+    fn task(self, plain: &'static [u32]) -> Diff {
+        self.family(&PROCESS_FIELDS)
+            .goes_by_address(TASK_DOUBLES)
+            .translation_calls_plainly(plain)
+            .inputs(&[Input::Of(SEEDS), Input::Of(TASK_WORDS)])
+            .setup(|e, case: &Case| {
+                task_world(e, 0);
+                vec![object(e, case.word(0)), case.word(1)]
+            })
+    }
+
+    fn task_object(self, plain: &'static [u32]) -> Diff {
+        self.family(&PROCESS_FIELDS)
+            .goes_by_address(TASK_DOUBLES)
+            .translation_calls_plainly(plain)
+            .inputs(&[Input::Of(SEEDS)])
+            .setup(|e, case: &Case| {
+                task_world(e, 0);
+                vec![object(e, case.word(0))]
+            })
+    }
+
+    fn task_mob(self) -> Diff {
+        self.family(&PROCESS_FIELDS)
+            .goes_by_address(TASK_DOUBLES)
+            .inputs(&[Input::Of(&[0, 1, 2, 3, 4]), Input::Of(&[0, 1])])
+            .setup(|e, case: &Case| {
+                task_world(e, case.word(1));
+                vec![object(e, 1), mob(e, case.word(0))]
+            })
+    }
+
     fn queue(self, slot: u32) -> Diff {
         self.family(&PROCESS_FIELDS)
             .family(&DISPATCH)
@@ -1469,6 +1508,510 @@ fn resolve_detection_object_reference() {
         e.mem.set_u32(this + 0x30, case.word(0));
         vec![this]
     })
+    .run()
+    .assert_same();
+}
+
+/// The typed functions outside this family that the task data cases reach, which run as doubles
+/// here: the locks' enter and leave, `operator delete`, the tasklet base's constructor, the
+/// player's auto-aim update, the float at +0xc, the removal of excess dead, a reference's script
+/// and the clear of the byte `011e01dd`.
+const TASK_DOUBLES: &[u32] = &[
+    0x008c_8bd0,
+    0x0045_38a0,
+    0x0045_38c0,
+    0x0040_1030,
+    0x006c_7850,
+    0x0096_4260,
+    0x0084_d030,
+    0x0097_7130,
+    0x0056_5870,
+];
+
+/// The word the double of `Script::GetProcessScripts` answers.
+const SCRIPTS_ON: u32 = 0x011e_0ff0;
+/// The doubles of a mob's virtual `IsActor` (it answers the mob's byte at +4) and of its update
+/// steps.
+const MOB_IS_ACTOR: u32 = 0x00ff_0100;
+const MOB_STEP: u32 = 0x00ff_0104;
+
+/// The task data cases' world: doubles of every callee (the typed ones in [`TASK_DOUBLES`], the
+/// message queue, the tasklet base's destructor, `GetProcessScripts` and the mob check
+/// `00574900`, which answers bit 0 of the mob's byte at +8), the player character and the pages
+/// of the globals they write.
+fn task_world(e: &mut Engine, scripts_on: u32) {
+    fn nothing(_: &mut Engine, _: &[u32]) -> Ret {
+        Ret::default()
+    }
+    for callee in TASK_DOUBLES
+        .iter()
+        .chain(&[0x008c_a440, 0x008c_a480, 0x00b0_0ec0, MOB_STEP])
+    {
+        e.register(*callee, nothing);
+    }
+    e.register(0x006c_7850, |_, words| Ret {
+        eax: words[0],
+        ..Ret::default()
+    });
+    e.register(0x0084_d030, |_, _| Ret {
+        st0: 2.5,
+        ..Ret::default()
+    });
+    e.register(0x0056_5870, |_, _| Ret {
+        eax: 1,
+        ..Ret::default()
+    });
+    e.register(0x005a_c740, |e, _| Ret {
+        eax: e.mem.u32(SCRIPTS_ON),
+        ..Ret::default()
+    });
+    e.register(0x0057_4900, |e, words| Ret {
+        eax: u32::from(e.mem.u8(words[0] + 8) & 1),
+        ..Ret::default()
+    });
+    e.register(MOB_IS_ACTOR, |e, words| Ret {
+        eax: u32::from(e.mem.u8(words[0] + 4)),
+        ..Ret::default()
+    });
+    e.mem.map(0x011d_e000, 0x1000);
+    e.mem.map(0x011e_0000, 0x1000);
+    let player = object(e, 2);
+    e.mem.set_u32(0x011d_ea3c, player);
+    e.mem.set_u32(SCRIPTS_ON, scripts_on);
+}
+
+/// A mob of one `kind`: 0 null, 1 an actor flagged `bProcessMe`, 2 an actor that isn't, 3 a mob
+/// that is no actor and animates, 4 one that doesn't.
+fn mob(e: &mut Engine, kind: u32) -> u32 {
+    if kind == 0 {
+        return 0;
+    }
+    let vtable = e.mem.alloc(0x400);
+    e.mem.set_u32(vtable + 0x100, MOB_IS_ACTOR);
+    e.mem.set_u32(vtable + 0x268, MOB_STEP);
+    e.mem.set_u32(vtable + 0x2f8, MOB_STEP);
+    let mob = object(e, kind);
+    e.mem.set_u32(mob, vtable);
+    e.mem.set_u8(mob + 4, u8::from(kind <= 2));
+    e.mem.set_u8(mob + 8, u8::from(kind == 3));
+    e.mem.set_u8(mob + 0xbc, u8::from(kind == 1));
+    mob
+}
+
+/// The tasklet's word cases: a word argument (a shared object, flags, a count or an end type).
+const TASK_WORDS: &[u32] = &[0, 1, 2, 3, 0x1234];
+
+#[test]
+fn end_message() {
+    Diff::new(entry!(
+        0x008c_8190,
+        ai_task_manager::end_message(Ptr<_>) -> Ptr<_>
+    ))
+    .task_object(&[])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn mobile_object_tasklet_data_new() {
+    Diff::new(entry!(
+        0x008c_82e0,
+        ai_task_manager::mobile_object_tasklet_data_new(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn mobile_object_tasklet_data_delete() {
+    Diff::new(entry!(
+        0x008c_8370,
+        ai_task_manager::mobile_object_tasklet_data_delete(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[0x008c_83a0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn drop_tasklet() {
+    Diff::new(entry!(0x008c_83a0, ai_task_manager::drop_tasklet(Ptr<_>)))
+        .task_object(&[])
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn detection_task_data_new() {
+    Diff::new(entry!(
+        0x008c_82a0,
+        ai_task_manager::detection_task_data_new(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[0x008c_82e0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn detection_task_data_delete() {
+    Diff::new(entry!(
+        0x008c_8400,
+        ai_task_manager::detection_task_data_delete(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[0x008c_8430, 0x008c_83a0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn drop_detection_task_data() {
+    Diff::new(entry!(
+        0x008c_8430,
+        ai_task_manager::drop_detection_task_data(Ptr<_>)
+    ))
+    .task_object(&[0x008c_83a0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn detection_task_data_count() {
+    Diff::new(entry!(
+        0x008c_8450,
+        ai_task_manager::detection_task_data_count(Ptr<_>, u32)
+    ))
+    .task(&[])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn detection_task_data_end() {
+    Diff::new(entry!(
+        0x008c_8490,
+        ai_task_manager::detection_task_data_end(Ptr<_>, u32)
+    ))
+    .task(&[])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn animation_task_data_new() {
+    Diff::new(entry!(
+        0x008c_8830,
+        ai_task_manager::animation_task_data_new(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[0x008c_82e0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn animation_task_data_delete() {
+    Diff::new(entry!(
+        0x008c_8860,
+        ai_task_manager::animation_task_data_delete(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[0x008c_8890, 0x008c_83a0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn drop_animation_task_data() {
+    Diff::new(entry!(
+        0x008c_8890,
+        ai_task_manager::drop_animation_task_data(Ptr<_>)
+    ))
+    .task_object(&[0x008c_83a0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn animation_task_data_count() {
+    Diff::new(entry!(
+        0x008c_88b0,
+        ai_task_manager::animation_task_data_count(Ptr<_>, u32)
+    ))
+    .task(&[])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn animation_task_data_end() {
+    Diff::new(entry!(
+        0x008c_88e0,
+        ai_task_manager::animation_task_data_end(Ptr<_>, u32)
+    ))
+    .task(&[])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn animation_task_data_mob() {
+    Diff::new(entry!(
+        0x008c_8910,
+        ai_task_manager::animation_task_data_mob(Ptr<_>, Ptr<_>)
+    ))
+    .task_mob()
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn actor_update_task_data_new() {
+    Diff::new(entry!(
+        0x008c_89a0,
+        ai_task_manager::actor_update_task_data_new(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[0x008c_82e0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn actor_update_task_data_delete() {
+    Diff::new(entry!(
+        0x008c_89d0,
+        ai_task_manager::actor_update_task_data_delete(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[0x008c_8a00, 0x008c_83a0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn drop_actor_update_task_data() {
+    Diff::new(entry!(
+        0x008c_8a00,
+        ai_task_manager::drop_actor_update_task_data(Ptr<_>)
+    ))
+    .task_object(&[0x008c_83a0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn actor_update_task_data_count() {
+    Diff::new(entry!(
+        0x008c_8a20,
+        ai_task_manager::actor_update_task_data_count(Ptr<_>, u32)
+    ))
+    .task(&[])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn actor_update_task_data_end() {
+    Diff::new(entry!(
+        0x008c_8a50,
+        ai_task_manager::actor_update_task_data_end(Ptr<_>, u32)
+    ))
+    .task(&[])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn actor_update_task_data_mob() {
+    Diff::new(entry!(
+        0x008c_8a70,
+        ai_task_manager::actor_update_task_data_mob(Ptr<_>, Ptr<_>)
+    ))
+    .task_mob()
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn package_update_task_data_new() {
+    Diff::new(entry!(
+        0x008c_8ae0,
+        ai_task_manager::package_update_task_data_new(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[0x008c_82e0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn package_update_task_data_delete() {
+    Diff::new(entry!(
+        0x008c_8b20,
+        ai_task_manager::package_update_task_data_delete(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[0x008c_8b50, 0x008c_83a0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn drop_package_update_task_data() {
+    Diff::new(entry!(
+        0x008c_8b50,
+        ai_task_manager::drop_package_update_task_data(Ptr<_>)
+    ))
+    .task_object(&[0x008c_83a0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn package_update_task_data_count() {
+    Diff::new(entry!(
+        0x008c_8b70,
+        ai_task_manager::package_update_task_data_count(Ptr<_>, u32)
+    ))
+    .task(&[0x008c_8bb0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn set_byte_5f8() {
+    Diff::new(entry!(
+        0x008c_8bb0,
+        ai_task_manager::set_byte_5f8(Ptr<_>, u8)
+    ))
+    .setter(Input::Of(VALUES))
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn package_update_task_data_end() {
+    Diff::new(entry!(
+        0x008c_8ff0,
+        ai_task_manager::package_update_task_data_end(Ptr<_>, u32)
+    ))
+    .task(&[])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn actors_script_task_data_new() {
+    Diff::new(entry!(
+        0x008c_9020,
+        ai_task_manager::actors_script_task_data_new(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[0x008c_82e0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn actors_script_task_data_delete() {
+    Diff::new(entry!(
+        0x008c_9050,
+        ai_task_manager::actors_script_task_data_delete(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[0x008c_9080, 0x008c_83a0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn drop_actors_script_task_data() {
+    Diff::new(entry!(
+        0x008c_9080,
+        ai_task_manager::drop_actors_script_task_data(Ptr<_>)
+    ))
+    .task_object(&[0x008c_83a0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn actors_script_task_data_count() {
+    Diff::new(entry!(
+        0x008c_90a0,
+        ai_task_manager::actors_script_task_data_count(Ptr<_>, u32)
+    ))
+    .task(&[])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn actors_script_task_data_end() {
+    Diff::new(entry!(
+        0x008c_90e0,
+        ai_task_manager::actors_script_task_data_end(Ptr<_>, u32)
+    ))
+    .task(&[])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn actors_script_task_data_mob() {
+    Diff::new(entry!(
+        0x008c_9110,
+        ai_task_manager::actors_script_task_data_mob(Ptr<_>, Ptr<_>)
+    ))
+    .task_mob()
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn movement_task_data_new() {
+    Diff::new(entry!(
+        0x008c_9170,
+        ai_task_manager::movement_task_data_new(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[0x008c_82e0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn movement_task_data_delete() {
+    Diff::new(entry!(
+        0x008c_91a0,
+        ai_task_manager::movement_task_data_delete(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[0x008c_91d0, 0x008c_83a0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn drop_movement_task_data() {
+    Diff::new(entry!(
+        0x008c_91d0,
+        ai_task_manager::drop_movement_task_data(Ptr<_>)
+    ))
+    .task_object(&[0x008c_83a0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn movement_task_data_count() {
+    Diff::new(entry!(
+        0x008c_91f0,
+        ai_task_manager::movement_task_data_count(Ptr<_>, u32)
+    ))
+    .task(&[])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn movement_task_data_end() {
+    Diff::new(entry!(
+        0x008c_9300,
+        ai_task_manager::movement_task_data_end(Ptr<_>, u32)
+    ))
+    .task(&[])
     .run()
     .assert_same();
 }
