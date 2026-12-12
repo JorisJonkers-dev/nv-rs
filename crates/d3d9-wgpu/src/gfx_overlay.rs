@@ -114,6 +114,29 @@ impl Session {
         true
     }
 
+    /// The player is now at `place` (the host, when the cell changed): the panel offers its layers,
+    /// and when the values resolved there differ from the last ones they are handed on
+    /// (`on_change`) for the next frame, as a change made in the panel is. Whether they were.
+    pub fn move_to(&mut self, place: Place) -> bool {
+        if self.place == place {
+            return false;
+        }
+        let values = |r: &Resolved| -> Vec<Vec<fork_gfx::Typed>> {
+            r.modules.iter().map(|m| m.values.clone()).collect()
+        };
+        let before = self.live.resolved().map(values);
+        self.place = place;
+        let Some(now) = self.live.update(&self.place) else {
+            return false;
+        };
+        if before.as_ref() == Some(&values(now)) {
+            return false;
+        }
+        let now = now.clone();
+        (self.on_change)(&now);
+        true
+    }
+
     /// The panel's last status line (tests).
     pub fn status(&self) -> Option<&str> {
         self.panel.status.as_deref()
@@ -147,9 +170,17 @@ pub fn with_session<R>(f: impl FnOnce(&mut Session) -> R) -> Option<R> {
     SESSION.lock().ok()?.as_mut().map(f)
 }
 
-/// Sets where the player is, for the layers by place.
-pub fn set_place(place: Place) {
-    with_session(|s| s.place = place);
+/// Whether the host should say where the player is ([`set_place`]): the panel is open (it offers
+/// the place's layers), or a layer by place can change a value. Neither: no session, or every place
+/// resolves as the global layer does.
+pub fn wants_place() -> bool {
+    is_open() || with_session(|s| s.live.has_place_layers()).unwrap_or(false)
+}
+
+/// Sets where the player is, for the layers by place ([`Session::move_to`]). Whether the values
+/// changed.
+pub fn set_place(place: Place) -> bool {
+    with_session(|s| s.move_to(place)).unwrap_or(false)
 }
 
 /// Whether the overlay is open.
