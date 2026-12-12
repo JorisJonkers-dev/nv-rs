@@ -1,0 +1,2 @@
+crates/johnnyguitar/src/commands/fn_event/events.rs  # the sleep/wait click runs the exe's handler off the outermost kernel hold (slaterain/nv-rs#1510, open upstream; drop when upstream merges it)
+crates/johnnyguitar/src/commands/fn_event_tests.rs  # its test (slaterain/nv-rs#1510)

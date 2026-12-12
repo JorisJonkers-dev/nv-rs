@@ -328,16 +328,21 @@ pub const NAMELESS_ITEM: Part = Part {
     install: install_nameless_item,
 };
 
-/// The list's fill from a container (`00719ef0`) is the interface family's native code: the fix
-/// acts there, behind the run's switch, and nothing is registered at the fill
-/// ([`item_list_box::set_nameless_item_guard`]). The fill casts each item's form to `TESFullName`
-/// and reads its name through the cast twice (`00408da0` at `0x71a019` and `0x71a02d`) with no
-/// test of it; with the switch, a missing name component reads as the empty string in both places
-/// and the item is listed, blank. The part needs the interface family on (as in play): with the
-/// family turned off (`NV_TYPED`, an engineering switch) the fill is the translation, which has no
-/// guard, and the part does nothing.
+/// The list's fill from a container (`00719ef0`) casts each item's form to `TESFullName` and
+/// reads its name through the cast twice (`00408da0` at `0x71a019` and `0x71a02d`) with no test
+/// of it; with the fix, a missing name component reads as the empty string in both places and the
+/// item is listed, blank. Nothing is registered at the fill: the part turns on the guard of the
+/// body that runs there, behind the run's switch.
+///
+/// Fork: the fill is one of the functions kept on the fork's translation
+/// (`engine_typed::kept`, `.fork/allowed-divergence.d/typed-bypass-kept`), whose guard is
+/// lStewieAl's Tweaks row S0199.12 (`LIST_BOX_NULL_NAME`, the same two reads, the exe's empty
+/// string); the part turns that row on for its run. It also turns on the interface family's guard
+/// ([`item_list_box::set_nameless_item_guard`]), upstream's, which acts when the typed fill runs
+/// instead.
 fn install_nameless_item(e: &mut Engine) {
     item_list_box::set_nameless_item_guard(e, true);
+    e.set_stewie(engine_core::extend::stewie::LIST_BOX_NULL_NAME, true);
 }
 
 #[cfg(test)]
@@ -839,7 +844,7 @@ mod tests {
         }
     }
 
-    /// The list's fill from a container (the interface family's native code) and what it calls
+    /// The list's fill from a container (fork: the translation, `engine_typed::kept`) and what it calls
     /// here: `__RTDynamicCast`, the iterator's delete, the item's "has mods", the inventory walk
     /// and its next item, the allocator, a new item and its copy, and the list's add.
     const LIST_FILL: u32 = 0x0071_9ef0;
@@ -955,19 +960,30 @@ mod tests {
         }
     }
 
-    /// The part registers nothing: the fill stays the interface family's native code, and the
-    /// family keeps its direct calls (a body registered at the fill would send the whole family by
-    /// address). Its switch is its run's own: another run's fill is the game's.
+    /// The part registers nothing: the fill stays the fork's translation (no family registers it,
+    /// `engine_typed::kept`), and the interface family keeps its direct calls (a body registered
+    /// over one of its functions would send the whole family by address). Its switches are its
+    /// run's own: another run's fill is the game's.
     #[test]
     fn the_nameless_item_part_is_a_switch_of_its_run() {
+        use engine_core::extend::stewie::LIST_BOX_NULL_NAME;
         assert!(NAMELESS_ITEM.addresses.is_empty());
         let other = Engine::new();
         item_list_box::set_nameless_item_guard(&other, false);
         let mut e = Engine::new();
+        let typed = engine::typed::all_families()
+            .iter()
+            .any(|f| (f.funcs)().iter().any(|(address, _)| *address == LIST_FILL));
+        assert!(
+            !typed,
+            "the fill is the translation, whose guard is the row"
+        );
         let family = engine::engine_typed::interface::FAMILY;
-        let before = e.typed_direct(family, LIST_FILL);
+        let before = e.typed_direct(family, LIST_ADD_ITEM);
         (NAMELESS_ITEM.install)(&mut e);
-        assert_eq!(e.typed_direct(family, LIST_FILL), before);
+        assert_eq!(e.typed_direct(family, LIST_ADD_ITEM), before);
+        assert!(e.stewie(LIST_BOX_NULL_NAME));
+        assert!(!other.stewie(LIST_BOX_NULL_NAME), "another run's row");
         assert!(item_list_box::nameless_item_guard_on(&e));
         assert!(
             !item_list_box::nameless_item_guard_on(&other),

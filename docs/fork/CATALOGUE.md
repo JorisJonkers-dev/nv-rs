@@ -64,12 +64,16 @@ pull-request check prints the report by group in the run summary.
 ## Results
 
 Every component job (`.github/workflows/fork-build.yml`) and the macOS job keep their `cargo test` output as an
-artifact (`testlog-<os>-<job index>`; the macOS job's is `testlog-macos`). On a push to `fork`, the schedule and a manual run, when every component runs, the
+artifact (`testlog-<os>-<job index>`; the macOS job's is `testlog-macos`). In the nightly run and a manual run, when every component runs, the
 Pipeline job "Catalogue results" reads them all with `tally ingest --libtest` (the system comes from the file name)
 and runs `tally check` with those results and a ratchet: the covered and tagged counts may not drop below the
-report of the commit before. Pull requests run only the components a change reaches, so they keep the check without
-results. On a push the job renders `docs/fork/coverage/FEATURES.md`, `tally-report.json` (areas and groups) and
-`tally.svg`, and the job "Catalogue reports" commits those three files as raul-progress-bot. Nobody edits them.
+committed report of the tested commit. Pull requests run only the components a change reaches, so they keep the
+check without results. The job then renders `docs/fork/coverage/FEATURES.md`, `tally-report.json` (areas and groups) and
+`tally.svg`, and on `fork`, once the run passed, the job "Catalogue reports" commits those three files as
+raul-progress-bot. Nobody edits them, and pull requests never carry them. An item that loses its tests on purpose (a
+feature removed and its item retired) lowers the counts the ratchet reads: after it merges, a manual Pipeline run on
+`fork` with the input `allow_drop` set to the drop lets it through, and that run's reports become the base. Until then
+every nightly fails the ratchet.
 
 Covered needs a pass on macOS too. On pull requests the macOS job tests only `fork-window`, `d3d9-wgpu` and
 `engine-platform`. On a push to `fork`, the schedule and a manual run it also tests the packages the catalogue tags
