@@ -1731,4 +1731,5 @@ fn start_sound_plays_through_the_actor_or_the_reference() {
 
 /// The cases of the members slaterain/nv-rs#1517 typed in this unit, imported before #1501 added
 /// this file.
+#[path = "active_effect/from_1517.rs"]
 mod from_1517;

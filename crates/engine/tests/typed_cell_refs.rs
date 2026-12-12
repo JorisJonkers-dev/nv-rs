@@ -44,6 +44,10 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input};
 use engine_typed::cell_refs::{self, CELL_REFS};
 
+#[path = "rtti/records.rs"]
+mod rtti_records;
+use rtti_records::Rtti;
+
 /// Where the stand-in slots are registered: `VT_FN + slot`.
 const VT_FN: u32 = 0x00ff_4000;
 /// The answers the doubles give, at fixed words of a page of their own.
@@ -18789,6 +18793,8 @@ fn xd_cell_world(e: &mut Engine) {
 /// target types finds at the object itself, and one no cast finds. Answers the two vtables that
 /// carry them.
 fn xd_cell_rtti(e: &mut Engine) -> (u32, u32) {
+    /// Where the records go.
+    const XD_RTTI: u32 = 0x0340_0000;
     /// `BSExtraData`'s RTTI type descriptor.
     const BS_EXTRA_DATA_TYPE: u32 = 0x0118_3b2c;
     let types = [

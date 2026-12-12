@@ -73,6 +73,8 @@ const GET_HOUR: u32 = 0x0086_7da0;
 const CELL_TEST: u32 = 0x0045_0ff0;
 const LIST_ADD_ITEM: u32 = 0x0090_5820;
 const LIST_PUSH: u32 = 0x005a_e3d0;
+/// `Actor::GetPackageSetAsPcurrent` (`00881510`), by address.
+const PACKAGE_SET_AS_CURRENT: u32 = 0x0088_1510;
 /// Actor slots: `IsActor` (+0x100), the 3D node (+0x1d0), the update with the time (+0x25c), the
 /// animation step (+0x268) and `Actor::Update` (+0x2f8); the process's package check (+0x24).
 const SLOT_IS_ACTOR: u32 = 0x100;
