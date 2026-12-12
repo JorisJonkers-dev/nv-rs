@@ -133,6 +133,9 @@ terms, whose notice must be kept:
 - `crates/johnnyguitar` builds JohnnyGuitar NVSE 5.28 (carxt and its contributors) in,
   piece by piece; JohnnyGuitar NVSE is under the LGPL-2.1, used here
   under the GPL-3.0 (this repository's LICENSE) as its section 3 allows; see [crates/johnnyguitar/NOTICE](crates/johnnyguitar/NOTICE).
+- `shaders.depth_resolve` (`crates/engine-core/src/depth_resolve.rs` and its seams) translates
+  the NVSE plugin Depth Resolve 1.3.0 (pr0bability; GPL-3.0); see
+  [crates/engine-core/NOTICE-depth-resolve](crates/engine-core/NOTICE-depth-resolve).
 - `crates/stewie` builds lStewieAl's Tweaks 10.05 (lStewieAl) in,
   with Viva New Vegas' INI values for it (ModdingLinked, MIT licence); see
   [crates/stewie/NOTICE](crates/stewie/NOTICE).

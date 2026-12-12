@@ -1946,6 +1946,11 @@ pub fn fn_00b65ae0(e: &mut Engine, accumulator: Ptr<BSShaderAccumulator>) {
     e.call(DECAL_PASS, &[base]);
     fn_00b63770(e, accumulator, 0x25c, 0x287, 0, -1);
     fn_00b63a50(e, accumulator);
+    // Depth Resolve (nv-rs#520) writes seven `nop`s over each alpha render here (`00b65c43`,
+    // `00b65c4c`): its finish draws that group after the depth copy (`engine_core::depth_resolve::finish`).
+    if engine_core::depth_resolve::wanted() {
+        return;
+    }
     let group = u32::from(e.mem.u8(base + 0x167) == 0);
     bs_shader_accumulator_render_alpha_geometry(e, accumulator, group);
 }
@@ -1970,8 +1975,15 @@ const IMAGE_SPACE_RENDER_EFFECT: u32 = 0x00b9_7550;
 /// target when +0x38 is set, renders group 9 (flag 1), alpha group
 /// `(+0x167 != 0)`, turns alpha blending off twice, renders the types
 /// 0x2CF..0x2D7 and group 1.
+///
+/// Depth Resolve (nv-rs#520): both calls of this function (`00b6657d`, `00b665ac`) go to the plugin's
+/// finish instead, `engine_core::depth_resolve::finish`.
 pub fn fn_00b65c60(e: &mut Engine, accumulator: Ptr<BSShaderAccumulator>) {
     let base = accumulator.addr();
+    if engine_core::depth_resolve::wanted() {
+        engine_core::depth_resolve::finish(e, base);
+        return;
+    }
     if e.mem.u8(base + 0x38) != 0 && fn_00b63120(e, accumulator, 0x288, 0x2ce) {
         if e.mem.u32(REFLECTION_SOURCE) != 0 {
             e.call(RENDERER_CLEAR, &[]);
@@ -4433,6 +4445,41 @@ mod b061_tests {
         );
         // Four ranges and the alpha geometry's two pass ends.
         assert_eq!(calls_to(&e, RANGE).len(), 6);
+    }
+
+    /// nv-rs#520: with Depth Resolve on, the mode-0 pass leaves its alpha group (the plugin's `nop`s
+    /// at `00b65c43`/`00b65c4c`), and the finish is the plugin's: that alpha group first, the
+    /// camera to the renderer at `011c73b4`, both alpha groups (no reflection source: no copy).
+    #[test]
+    fn mode_zero_pass_and_finish_under_depth_resolve() {
+        let (mut e, this) = engine(1);
+        let base = this.addr();
+        e.map(0x011c_7000, 0x1000);
+        e.mem.set_u32(0x011c_73b4, 0x73b4);
+        e.set(this, BSShaderAccumulator::eRenderMode, 0);
+        let ranges = |e: &mut Engine, on: bool, f: u32| {
+            let _choice = engine_core::depth_resolve::for_this_thread(on);
+            e.call_log = Some(vec![]);
+            e.call(f, &[base]);
+            calls_to(e, RANGE).len()
+        };
+        assert_eq!(ranges(&mut e, false, 0x00b6_5ae0), 2 + 2);
+        assert_eq!(ranges(&mut e, true, 0x00b6_5ae0), 2, "no alpha group");
+        e.mem.set_u8(base + 0x38, 1);
+        e.register(BATCH_HAS_LISTED_PASS, |_, _| 1u32.into_ret());
+        e.mem.set_u32(REFLECTION_SOURCE, 0);
+        assert_eq!(ranges(&mut e, false, 0x00b6_5c60), 4 + 2);
+        assert_eq!(
+            ranges(&mut e, true, 0x00b6_5c60),
+            4 + 2 + 2,
+            "both alpha groups"
+        );
+        let camera = e.mem.u32(base + 8);
+        assert_eq!(
+            calls_to(&e, HOLDER_METHOD_004E9BB0),
+            vec![vec![0x73b4, camera]]
+        );
+        assert!(calls_to(&e, IMAGE_SPACE_RENDER_EFFECT).is_empty());
     }
 
     #[test]

@@ -159,9 +159,11 @@ pub fn measure(inp: &Inputs) -> Result<Progress, String> {
     let caps = json::parse(&read(inp.root, ".fork/capabilities.json")?)?;
     let extenders = extenders::all(inp.root, inp.sources, &caps)?;
     let list = features::read_list(&read(inp.root, "docs/fork/graphics-features.tsv")?)?;
-    let decls = features::read_declarations(&atlas_texts(inp.root)?);
+    let atlas = atlas_texts(inp.root)?;
+    let decls = features::read_declarations(&atlas);
+    let partial = features::read_partial(&atlas);
     let tests = extenders::test_texts(inp.root, "crates");
-    let features = features::classify(&list, &decls, &tests)?;
+    let features = features::classify(&list, &decls, &partial, &tests)?;
     Ok(Progress {
         port,
         families,
@@ -199,7 +201,7 @@ pub fn counts(p: &Progress) -> Vec<(String, usize)> {
         ("features.done".into(), p.features.done.len()),
         (
             "features.declared".into(),
-            p.features.done.len() + p.features.declared.len(),
+            p.features.done.len() + p.features.partial.len() + p.features.declared.len(),
         ),
     ];
     for e in &p.extenders {
@@ -323,6 +325,7 @@ fn summary(p: &Progress) -> Value {
             obj([
                 ("capabilities", Value::num(f.total as u64)),
                 ("done", pairs(&f.done)),
+                ("partial", pairs(&f.partial)),
                 ("declared_untested", pairs(&f.declared)),
                 ("open", Value::strs(&f.open)),
             ]),

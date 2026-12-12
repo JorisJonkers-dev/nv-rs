@@ -1819,7 +1819,14 @@ pub fn bs_shader_manager_get_modified_texture_filename(
 // Translated from 00b54090 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Unnamed in the engine map: `ImageSpaceTexture::GetTexture` on the
 /// texture at +0x204 of the object at `011f91ac` (a jump); its result.
+///
+/// Depth Resolve (nv-rs#520): the plugin's jump here goes to its `ImageSpaceManagerEx::GetDepthTexture`,
+/// which answers the `INTZ` depth texture (made at 0 x 0 when none is held, as the plugin's call
+/// does; it is made at the screen's size at the deferred start): `engine_core::depth_resolve`.
 pub fn fn_00b54090(e: &mut Engine) -> u32 {
+    if engine_core::depth_resolve::wanted() {
+        return engine_core::depth_resolve::intz_texture(e, 0, 0);
+    }
     let object = e.global::<u32>(OBJECT_011F91AC);
     e.call(
         IMAGE_SPACE_TEXTURE_GET_TEXTURE,
@@ -5286,6 +5293,25 @@ mod b047_tests {
         e.mem.set_u32(word, 5);
         e.call(0x00b5_4620, &args![word]);
         assert_eq!(e.mem.u32(word), 0);
+    }
+
+    /// nv-rs#520: with Depth Resolve on, `GetDepthTexture` answers the `INTZ` texture Depth Resolve
+    /// holds, not the image-space texture at +0x204; off, the exe's answer.
+    #[test]
+    fn get_depth_texture_answers_the_intz_texture_under_depth_resolve() {
+        let mut e = engine();
+        e.register(IMAGE_SPACE_TEXTURE_GET_TEXTURE, |_, _| eax(0x66));
+        e.set_global(OBJECT_011F91AC, 0x4000u32);
+        e.map(engine_core::depth_resolve::DATA, 0x1000);
+        e.mem.set_u32(engine_core::depth_resolve::HELD, 0x0e1e_0000);
+        e.call_log = Some(vec![]);
+        {
+            let _off = engine_core::depth_resolve::for_this_thread(false);
+            assert_eq!(e.call(0x00b5_4090, &args![]).u32(), 0x66);
+        }
+        let _on = engine_core::depth_resolve::for_this_thread(true);
+        assert_eq!(e.call(0x00b5_4090, &args![]).u32(), 0x0e1e_0000);
+        assert_eq!(calls_to(&e, IMAGE_SPACE_TEXTURE_GET_TEXTURE).len(), 1);
     }
 
     #[test]

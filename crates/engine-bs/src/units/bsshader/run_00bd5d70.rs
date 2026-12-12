@@ -203,9 +203,32 @@ pub fn fn_00bd6980(e: &mut Engine, this: Ptr, _unused_1: u32) {
 /// (`ReturnRenderedTexture` on the elements, base at +0x2c) and clears the elements 2, 3 and
 /// 4 (`00ba3aa0` with a null word); when element 5 is set, returns the texture at +0x7c and
 /// clears element 5.
+///
+/// Depth Resolve (nv-rs#520): the plugin's `ImageSpaceEffectDepthOfFieldEx::ReturnTexturesEx` takes
+/// slot +0x14 (`010bc424`; its only reference) and first empties element 4 of the array at +0x28 (the
+/// `INTZ` depth texture `00b54090` answered, which is no rendered texture to return): when set, the
+/// object at its +4 loses one reference (deleted through its slot +4 at the last) and +4 is cleared;
+/// its byte +1 and the words +8 and +0xc are cleared. Then this runs as the exe has it.
 pub fn fn_00bd6a30(e: &mut Engine, this: Ptr) {
     let base = this.addr();
     let array = base + 0x28;
+    if engine_core::depth_resolve::wanted() {
+        let texture = e.mem.u32(e.mem.u32(base + 0x2c) + 0x10);
+        if texture != 0 {
+            let object = e.mem.u32(texture + 4);
+            if object != 0 {
+                let count = e.mem.u32(object + 4).wrapping_sub(1);
+                e.mem.set_u32(object + 4, count);
+                if count == 0 {
+                    e.vcall(object, 4, &args![]);
+                }
+                e.mem.set_u32(texture + 4, 0);
+            }
+            e.mem.set_u8(texture + 1, 0);
+            e.mem.set_u32(texture + 8, 0);
+            e.mem.set_u32(texture + 0xc, 0);
+        }
+    }
     e.with_stack(4, |e, local| {
         let local = local.addr();
         let elements = e.mem.u32(base + 0x2c);
@@ -340,7 +363,35 @@ pub fn fn_00bd66c0(e: &mut Engine, this: Ptr, _unused_1: u32) -> bool {
     }
     let three = x87_quiet_bits(e.global::<u32>(THREE_01017718));
     e.set_global::<u32>(RESULT_012003C4, three);
+    if engine_core::depth_resolve::wanted() {
+        depth_resolve_constant(e, base);
+    }
     true
+}
+
+/// The world's scene graph holder (`011deb7c`) whose +0xac is the world camera Depth Resolve reads.
+const WORLD_011DEB7C: u32 = 0x011d_eb7c;
+/// The `float` -1e8 (`0xccbebc20`) Depth Resolve's constant 2 starts with.
+const MINUS_1E8: u32 = 0xccbe_bc20;
+
+/// Depth Resolve (nv-rs#520, `engine_core::depth_resolve`): the plugin's
+/// `ImageSpaceEffectDepthOfFieldEx::UpdateParamsEx` takes this effect's slot +0x1c (`010bc42c`), runs
+/// `00bd66c0` and then sets pixel constant 2 of element 2's parameter (array at +0x18, base +0x1c)
+/// again from the world camera (`[011deb7c] + 0xac`, its near `+0xec` and far `+0xf0`):
+/// `(-1e8, near, far - near, near * far)`, single precision (SSE `subss`, `mulss`). The depth of field
+/// then reads the `INTZ` depth with the world camera's planes. The slot's only reference is the
+/// vtable, so making it here is the same as the plugin's slot.
+fn depth_resolve_constant(e: &mut Engine, base: u32) {
+    let world = e.global::<u32>(WORLD_011DEB7C);
+    let camera = e.mem.u32(world + 0xac);
+    let near = f32::from_bits(e.mem.u32(camera + 0xec));
+    let far = f32::from_bits(e.mem.u32(camera + 0xf0));
+    let elements = e.mem.u32(base + 0x1c);
+    let parameter = e.mem.u32(elements + 8);
+    e.call(
+        SHADER_PARAM_SET_PIXEL_CONSTANT,
+        &args![parameter, 2u32, MINUS_1E8, near, far - near, near * far],
+    );
 }
 
 /// `00ba3f90` (unnamed; `thiscall`, one word), the renderer word (`011f9508`),
@@ -1309,6 +1360,89 @@ mod b056_tests {
         // Element 5 empty: no third return.
         e.call(0x00bd_6a30, &args![this]);
         assert_eq!(calls(&e, RETURN_RENDERED_TEXTURE).len(), 5);
+    }
+
+    /// nv-rs#520: with Depth Resolve on, element 4 (the `INTZ` texture's holder) is emptied before
+    /// the textures are returned: one reference off its object, deleted at the last.
+    #[test]
+    fn fn_00bd6a30_empties_the_depth_texture_under_depth_resolve() {
+        let mut e = engine();
+        let this = effect(&mut e);
+        let holder = e.mem.alloc(0x10);
+        let vtable = e.mem.alloc(8);
+        let object = e.mem.alloc(8);
+        e.mem.set_u32(object, vtable);
+        e.mem.set_u32(vtable + 4, 0x0e90_0004);
+        e.register(0x0e90_0004, |_, _| Ret::default());
+        e.mem.set_u32(object + 4, 2);
+        e.mem.set_u8(holder + 1, 1);
+        e.mem.set_u32(holder + 4, object);
+        e.mem.set_u32(holder + 8, 0x77);
+        e.mem.set_u32(holder + 0xc, 0x88);
+        let elements = e.mem.u32(this + 0x2c);
+        e.mem.set_u32(elements + 0x10, holder);
+        {
+            let _off = engine_core::depth_resolve::for_this_thread(false);
+            e.call(0x00bd_6a30, &args![this]);
+        }
+        assert_eq!(e.mem.u32(holder + 4), object, "off: the exe's own return");
+        assert_eq!(e.mem.u32(object + 4), 2);
+        let _on = engine_core::depth_resolve::for_this_thread(true);
+        e.mem.set_u32(elements + 0x10, holder);
+        e.call(0x00bd_6a30, &args![this]);
+        assert_eq!(e.mem.u32(object + 4), 1);
+        assert!(calls(&e, 0x0e90_0004).is_empty(), "a reference is left");
+        for (offset, want) in [(4u32, 0u32), (8, 0), (0xc, 0)] {
+            assert_eq!(e.mem.u32(holder + offset), want);
+        }
+        assert_eq!(e.mem.u8(holder + 1), 0);
+        // The last reference deletes the object.
+        e.mem.set_u32(holder + 4, object);
+        e.mem.set_u32(elements + 0x10, holder);
+        e.call(0x00bd_6a30, &args![this]);
+        assert_eq!(e.mem.u32(object + 4), 0);
+        assert_eq!(calls(&e, 0x0e90_0004), vec![vec![object]]);
+    }
+
+    /// nv-rs#520: with Depth Resolve on, element 2's constant 2 is set again from the world camera
+    /// (`[011deb7c] + 0xac`): -1e8, near, far - near, near * far.
+    #[test]
+    fn fn_00bd66c0_sets_the_world_camera_s_planes_under_depth_resolve() {
+        let mut e = engine();
+        let this = effect(&mut e);
+        let scene = e.mem.alloc(0x100);
+        e.set_global::<u32>(SCENE_011F917C, scene);
+        let world = e.mem.alloc(0x100);
+        let camera = e.mem.alloc(0x100);
+        e.map(0x011d_e000, 0x1000);
+        e.set_global::<u32>(WORLD_011DEB7C, world);
+        e.mem.set_u32(world + 0xac, camera);
+        e.mem.set_f32(camera + 0xec, 10.0);
+        e.mem.set_f32(camera + 0xf0, 300_000.0);
+        let elements = e.mem.u32(this + 0x1c);
+        e.mem.set_u32(elements + 8, 0x0e80_0000);
+        e.mem.set_u32(elements + 0xc, 0x0e81_0000);
+        {
+            let _off = engine_core::depth_resolve::for_this_thread(false);
+            e.call(0x00bd_66c0, &args![this, 0u32]);
+        }
+        let off = calls(&e, SHADER_PARAM_SET_PIXEL_CONSTANT).len();
+        let _on = engine_core::depth_resolve::for_this_thread(true);
+        assert!(e.call(0x00bd_66c0, &args![this, 0u32]).bool());
+        let set = calls(&e, SHADER_PARAM_SET_PIXEL_CONSTANT);
+        assert_eq!(set.len(), 2 * off + 1);
+        let f = |v: f32| v.to_bits();
+        assert_eq!(
+            set.last().unwrap(),
+            &vec![
+                0x0e80_0000,
+                2,
+                f(-1.0e8),
+                f(10.0),
+                f(299_990.0),
+                f(3_000_000.0)
+            ]
+        );
     }
 
     #[test]
