@@ -66,6 +66,22 @@ def read_list(path):
     return out
 
 
+def read_overlay(root="."):
+    """The paths of `.fork/overlay-paths` (the old list, frozen) and of every file of `.fork/overlay-paths.d/` (one file
+    per topic, in sorted order)."""
+    out = []
+    old = os.path.join(root, ".fork/overlay-paths")
+    if os.path.exists(old):
+        out += read_list(old)
+    folder = os.path.join(root, ".fork/overlay-paths.d")
+    if os.path.isdir(folder):
+        for name in sorted(os.listdir(folder)):
+            path = os.path.join(folder, name)
+            if os.path.isfile(path) and not name.startswith("."):
+                out += read_list(path)
+    return out
+
+
 def read_allowed(root="."):
     """The paths of `.fork/allowed-divergence` (the old list, frozen) and of every file of `.fork/allowed-divergence.d/`
     (one file per entry, nv-rs#438)."""
@@ -395,7 +411,7 @@ def main(argv=None):
     files = None
     if info.get("reason") == "conflict" and info.get("commit"):
         files = conflict_files(info["commit"])
-    body = build_body(info, files, read_allowed(), read_list(".fork/overlay-paths"),
+    body = build_body(info, files, read_allowed(), read_overlay(),
                       a.run_url, read_text(a.detail_file), summary(a.dropped_file) if a.dropped_file else "")
     if a.cmd == "body":
         sys.stdout.write(body)

@@ -102,9 +102,11 @@ class GateTests(unittest.TestCase):
         d = tempfile.mkdtemp()
         (Path(d) / ".fork").mkdir()
         (Path(d) / ".fork/overlay-paths").write_text("crates/fork-log/\ncrates/x/src/f.rs\n.fork/\n")
+        (Path(d) / ".fork/overlay-paths.d").mkdir()
+        (Path(d) / ".fork/overlay-paths.d/assets").write_text("crates/fork-assets/  # its own file\n")
         (Path(d) / ".fork/components.toml").write_text('[[component]]\nname="w"\npurpose="A layer. Fork-owned"\ncrates=["fork-window"]\n'
                                                         '[[component]]\nname="c"\npurpose="Core"\ncrates=["engine-core"]\n')
-        self.assertEqual(cr.fork_owned_crates(d), ["fork-log", "fork-window"])
+        self.assertEqual(cr.fork_owned_crates(d), ["fork-assets", "fork-log", "fork-window"])
 
 
 class MergeTests(unittest.TestCase):

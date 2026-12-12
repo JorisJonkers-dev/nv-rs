@@ -55,6 +55,10 @@ CENSUS_PATHS = re.compile(r"^research/component-census/")
 # Generated on fork after the merge (the coverage reports by "Catalogue reports", the two reports that read all of
 # crates/ by fork-progress.yml): a pull request that carries one fails, because it goes stale as other merges land.
 GENERATED_REPORTS = ("docs/fork/coverage/", "docs/fork/COMPONENT-CENSUS.md", "docs/fork/EXTENDER-MOVE-INVENTORY.md")
+# Lists every lane used to append to, now frozen: a new entry is a new file of the folder beside the list (the reader
+# takes both), so two pull requests that each add an entry do not conflict. Removing a line is fine.
+FROZEN_LISTS = {".fork/overlay-paths": ".fork/overlay-paths.d/<topic>",
+                ".fork/allowed-divergence": ".fork/allowed-divergence.d/<change>"}
 DEPENDENCY_PATHS = re.compile(r"(^|/)Cargo\.(toml|lock)$|^deny\.toml$")
 WORKFLOW_PATHS = re.compile(r"^\.github/|\.sh$|^scripts/fork/local/|^packaging/")
 # The inputs of the progress counts and the catalogue's check: the slowest check (minutes), so only when reached.
@@ -337,6 +341,20 @@ def check_generated_reports(ctx: Context) -> Result:
     return Result("PASS")
 
 
+def check_frozen_lists(ctx: Context) -> Result:
+    touched = [f for f in ctx.changed if f in FROZEN_LISTS]
+    if not touched:
+        return Result("SKIP", "no frozen list changed")
+    found = []
+    for name in touched:
+        rc, out = sh(ctx, ["git", "diff", "--unified=0", f"{ctx.base}...{ctx.head}", "--", name])
+        added = [line[1:] for line in out.splitlines() if line.startswith("+") and not line.startswith("+++")]
+        found += [f"{name}: {line}   (move it to {FROZEN_LISTS[name]})" for line in added if line.strip()]
+    if found:
+        return Result("FAIL", "a frozen list got a new line; add a file to its folder instead", "\n".join(found))
+    return Result("PASS", "lines removed only")
+
+
 def check_workflow_lint(ctx: Context) -> Result:
     if not (ctx.run_all or ctx.touches(WORKFLOW_PATHS)):
         return Result("SKIP", "no workflow or shell script changed")
@@ -484,6 +502,8 @@ CHECKS = [
     Check("coverage-reports", "Repository checks, Progress counts: generated reports", check_generated_reports,
           "git restore --source origin/fork -- docs/fork/coverage docs/fork/COMPONENT-CENSUS.md "
           "docs/fork/EXTENDER-MOVE-INVENTORY.md   (then commit)"),
+    Check("frozen-lists", "no CI check: new entries go to the .d folders", check_frozen_lists,
+          "move the new line into a file of its own: .fork/overlay-paths.d/<topic> or .fork/allowed-divergence.d/<change>"),
     Check("workflows", "Repository checks: Workflows (task lint:actions)", check_workflow_lint, "task lint:actions"),
     Check("secrets", "Repository checks: Secrets", check_secrets,
           "remove the secret from the commits (reword unpushed commits) and rotate it"),

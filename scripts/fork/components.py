@@ -81,6 +81,19 @@ def read_list(path):
         return []
 
 
+def read_lists(path):
+    """A list file and the files of the folder `<path>.d` beside it, in sorted order (names starting with a dot are not
+    read): the old single file is frozen and a new entry is one file of the folder, so two pull requests that each add
+    an entry do not conflict (.fork/overlay-paths and .fork/overlay-paths.d/)."""
+    out = read_list(path)
+    folder = str(path) + ".d"
+    if os.path.isdir(folder):
+        for name in sorted(os.listdir(folder)):
+            if not name.startswith(".") and os.path.isfile(os.path.join(folder, name)):
+                out += read_list(os.path.join(folder, name))
+    return out
+
+
 def impact_usable(impact, is_ancestor, now=None, max_age_days=IMPACT_MAX_AGE_DAYS):
     """(map, reason): the test-impact map when it can be trusted for this commit, else (None, why not). is_ancestor(sha)
     tells whether the map's commit is an ancestor of the commit under test."""
@@ -107,7 +120,7 @@ class Model:
     def __init__(self, cfg, meta, root=None, linux_ok=(), overlay=()):
         """cfg: the parsed components.toml; meta: cargo metadata (no deps); root: where the crate directories
         are on disk (default: the workspace root of the metadata); linux_ok: crates listed in linux-ok.txt;
-        overlay: the fork's own paths (.fork/overlay-paths)."""
+        overlay: the fork's own paths (.fork/overlay-paths and .fork/overlay-paths.d/)."""
         self.cfg = cfg
         self.root = (root or meta["workspace_root"]).replace("\\", "/")
         mroot = meta["workspace_root"].replace("\\", "/")
@@ -752,7 +765,7 @@ def load(toml_path=".fork/components.toml", metadata=None, linux_ok=".fork/linux
     else:
         meta = json.loads(sh("cargo", "metadata", "--format-version", "1", "--no-deps", "--locked"))
     # A saved metadata names the workspace root of the machine that made it: the crate directories are here.
-    return Model(cfg, meta, root=os.getcwd() if metadata else None, linux_ok=read_list(linux_ok), overlay=read_list(overlay))
+    return Model(cfg, meta, root=os.getcwd() if metadata else None, linux_ok=read_list(linux_ok), overlay=read_lists(overlay))
 
 
 def lines_of(model, crates, cache={}):  # noqa: B006 (a cache on purpose)
