@@ -81,8 +81,8 @@
     "extenders.xnvse.built": 654,
     "extenders.xnvse.reference": 654,
     "extenders.xnvse.tested": 624,
-    "features.declared": 18,
-    "features.done": 18,
+    "features.declared": 19,
+    "features.done": 19,
     "features.reference": 92,
     "native.families": 48,
     "native.stage2_families": 3,
@@ -1186,6 +1186,12 @@
         ]
       },
       {
+        "id": "depth-read",
+        "settings": [
+          "shaders.depth_resolve"
+        ]
+      },
+      {
         "id": "hdr-tonemap",
         "settings": [
           "post.tonemap"
@@ -1293,7 +1299,6 @@
     "open": [
       "fx-chain",
       "gfx-menu",
-      "depth-read",
       "normals",
       "preset-import",
       "location-presets",
