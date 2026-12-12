@@ -166,7 +166,7 @@ dependencies (the check says exactly which are missing). A crate in two componen
   the engine and `host` for 159 to 167 s). An informational twin, a split job and a shard keep their own job.
 - **Slots and wall time:** the component matrix runs at most 16 jobs of a run at a time (`max-parallel`), the coverage matrix 3, and the
   long typed jobs start first. A new commit on a pull request cancels the run still going (`concurrency` of `fork-ci.yml`), which
-  frees its runners. `typed interface` is two shards of its one test binary, so it is no longer the tail of the run.
+  frees its runners. `typed_interface` (once two shards) runs whole in the AI job: its tests take under 3 minutes.
 - The Linux probe runs in the schedule and manual runs only. "Repository checks" also runs the `nvinspect`
   hygiene test, so it runs when the builds are skipped.
 - Measured on the last 300 upstream commits (simulation of the rule): 253 of 283 code commits reach the five slow typed

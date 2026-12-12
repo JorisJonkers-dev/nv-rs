@@ -326,15 +326,11 @@ name = "typed runtime: process, cells, HUD, facegen and save"
 args = ["-p engine --test fork_typed_runtime --test typed_lockfree --test typed_ai_queries --test typed_archives --test typed_cell_refs --test typed_facegen_colours --test typed_facegen_coords --test typed_facegen_matrix --test typed_facegen_head"]
 config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
 [[component.job]]
-name = "typed AI processes and forms"
-args = ["-p engine --test fork_typed_ai"]
-config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
-[[component.job]]
-name = "typed interface"
-# The tail of the old run: its three shards took 17 to 50 minutes each, so the whole binary can pass the timeout
-# alone and keeps shards — two of them (run-component.sh, SHARD), each about half the binary in the worst run.
-args = ["-p engine --test typed_interface"]
-shards = 2
+name = "typed AI processes, forms and the interface"
+# typed_interface was a job of two shards (its three shards once took 17 to 50 minutes each); its tests now take 69 and
+# 95 s in the two shards (run 48906766833), so it runs whole here, beside the AI suites' 136 to 172 s, and saves a
+# job's compile of the engine closure (about 130 to 200 s of runner time).
+args = ["-p engine --test fork_typed_ai --test typed_interface"]
 config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
 [[component.job]]
 name = "typed native code from the sync to 0b057a66, part 1"
