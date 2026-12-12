@@ -280,7 +280,9 @@ pub fn clear_infos(e: &mut Engine) {
 /// `OtherHooks::DeleteEventList`: lambdas lose it as their parent, its strings and arrays are
 /// given up and the game destroys and frees it (the wrapped `0041af70` does both).
 pub fn delete_event_list(e: &mut Engine, event_list: u32) {
+    e.ext::<crate::vars::DirectDelete>().0 = true;
     e.call(EVENT_LIST_DESTROY, &args![event_list, 1u32]);
+    e.ext::<crate::vars::DirectDelete>().0 = false;
 }
 
 /// `ScriptEventList::ResetAllVariables`: its strings and arrays given up, every local 0.

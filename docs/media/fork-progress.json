@@ -46,7 +46,7 @@
     }
   ],
   "counts": {
-    "d3d9.methods_answered": 80,
+    "d3d9.methods_answered": 81,
     "d3d9.methods_carried": 50,
     "d3d9.reference_methods": 119,
     "d3d9.reference_states": 103,
@@ -81,8 +81,8 @@
     "extenders.xnvse.built": 654,
     "extenders.xnvse.reference": 654,
     "extenders.xnvse.tested": 501,
-    "features.declared": 13,
-    "features.done": 13,
+    "features.declared": 16,
+    "features.done": 16,
     "features.reference": 92,
     "native.families": 48,
     "native.stage2_families": 3,
@@ -216,6 +216,7 @@
       "AddRef",
       "Release",
       "TestCooperativeLevel",
+      "GetAvailableTextureMem",
       "GetDirect3D",
       "GetDeviceCaps",
       "GetDisplayMode",
@@ -244,7 +245,6 @@
       "GetPixelShaderConstantB"
     ],
     "not_answered": [
-      "GetAvailableTextureMem",
       "EvictManagedResources",
       "SetCursorProperties",
       "SetCursorPosition",
@@ -1323,9 +1323,21 @@
         ]
       },
       {
+        "id": "aa",
+        "settings": [
+          "post.smaa"
+        ]
+      },
+      {
         "id": "sharpen",
         "settings": [
           "post.sharpen"
+        ]
+      },
+      {
+        "id": "lens",
+        "settings": [
+          "post.chromatic"
         ]
       },
       {
@@ -1356,6 +1368,12 @@
         "id": "reflections",
         "settings": [
           "water.placed_reflections"
+        ]
+      },
+      {
+        "id": "fog",
+        "settings": [
+          "world.fog"
         ]
       },
       {
@@ -1396,9 +1414,7 @@
       "bloom",
       "ssil",
       "dof",
-      "aa",
       "godrays",
-      "lens",
       "motion-blur",
       "screen-fx",
       "upscale",
@@ -1420,7 +1436,6 @@
       "clouds",
       "sky",
       "precipitation",
-      "fog",
       "imagespace",
       "object-swap",
       "hires-ui",

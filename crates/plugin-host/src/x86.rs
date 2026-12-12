@@ -5,11 +5,11 @@
 //! 80386 opcodes plus `movzx`, `movsx`, `imul`, `setcc`, `cmovcc`, `bswap`, string moves) with exact
 //! flags, and ([`ext`]) `lock`, `cmpxchg`, `cmpxchg8b`, `xadd`, the bit tests and scans, `shld`,
 //! `shrd`, `rcl`, `rcr`, byte and word multiply and divide, the flag-register moves, `cpuid` and
-//! `rdtsc`, and ([`fpu`]) the x87 on engine-core's x87 model. Not built yet, each answering
-//! [`Stop::BadOpcode`] with the bytes at the instruction: SSE and SSE2 (the profile's heavy
-//! plugins use `movss`, `movsd`, `movups`, `xorps`, `cvtdq2pd` and about thirty more), which
-//! `cpuid` says are not there. Nothing here is taken from a plugin's code or from an
-//! emulator; it is written from the Intel manual's instruction semantics.
+//! `rdtsc`, ([`fpu`]) the x87 on engine-core's x87 model, and ([`sse`]) SSE and SSE2 (the
+//! profile's heavy plugins use `movss`, `movsd`, `movups`, `xorps`, `cvtdq2pd` and about thirty
+//! more). What is not built answers [`Stop::BadOpcode`] with the bytes at the instruction.
+//! Nothing here is taken from a plugin's code or from an emulator; it is written from the Intel
+//! manual's instruction semantics.
 
 use engine_core::prelude::*;
 
@@ -46,6 +46,20 @@ pub enum Stop {
     Exit,
     /// A divide by zero or an overflowing divide.
     Divide { eip: u32 },
+    /// A 16-byte SSE memory operand that must be aligned and is not (the processor faults).
+    Misaligned { addr: u32, eip: u32 },
+    /// A C++ exception no handler of the call caught: the object, its throw information, its
+    /// type's name (with `what()` for a `std::exception`), and the registration node to go on
+    /// searching from (0: the thread's chain as it is; else a frame whose catch block threw).
+    Thrown {
+        object: u32,
+        info: u32,
+        name: String,
+        from: u32,
+    },
+    /// A C++ frame handler found the catch: the thread goes on at `cont` in the frame whose
+    /// registration node is `node` ([`crate::cxx_eh`]). Never seen outside the host.
+    Caught { node: u32, cont: u32 },
 }
 
 impl std::fmt::Display for Stop {
@@ -75,6 +89,14 @@ impl std::fmt::Display for Stop {
             Stop::Missing(what) => write!(f, "wanted {what}, which the host does not provide"),
             Stop::Exit => write!(f, "asked the process to end"),
             Stop::Divide { eip } => write!(f, "divide error at {eip:#010x}"),
+            Stop::Thrown { name, .. } => write!(f, "C++ exception {name} not caught"),
+            Stop::Caught { node, cont } => {
+                write!(f, "C++ catch going on at {cont:#010x} (frame {node:#010x})")
+            }
+            Stop::Misaligned { addr, eip } => write!(
+                f,
+                "16-byte operand at {addr:#010x} not aligned at {eip:#010x}"
+            ),
         }
     }
 }
@@ -117,6 +139,8 @@ pub struct Cpu {
     pub id: bool,
     /// The x87 registers and status ([`fpu`]).
     pub fpu: fpu::Fpu,
+    /// The `xmm` registers and `mxcsr` ([`sse`]).
+    pub sse: sse::Sse,
 }
 
 #[derive(Clone, Copy)]
@@ -1011,9 +1035,12 @@ impl Cpu {
                         let n = (op2 & 7) as usize;
                         self.r[n] = self.r[n].swap_bytes();
                     }
-                    _ => match self.step_0f_ext(e, op2, size, start) {
+                    _ => match self.step_sse(e, op2, size, rep, start) {
                         Some(r) => r?,
-                        None => return Err(self.bad(e, start)),
+                        None => match self.step_0f_ext(e, op2, size, start) {
+                            Some(r) => r?,
+                            None => return Err(self.bad(e, start)),
+                        },
                     },
                 }
             }
@@ -1062,6 +1089,8 @@ impl Cpu {
 mod ext;
 #[path = "x86_fpu.rs"]
 pub mod fpu;
+#[path = "x86_sse.rs"]
+pub mod sse;
 
 #[cfg(test)]
 #[path = "x86_string_tests.rs"]
