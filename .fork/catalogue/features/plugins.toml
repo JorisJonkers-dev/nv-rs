@@ -66,9 +66,9 @@ notes = "scas, cmps and lods with rep/repe/repne; cmps and lods through fs: stop
 
 [[item]]
 id = "sse"
-title = "SSE and SSE2 in the x86 core (#802)"
+title = "SSE, SSE2 and SSE3 in the x86 core (#802)"
 status = "implemented"
-notes = "xmm registers and mxcsr; scalar and packed single and double arithmetic, compares, conversions under mxcsr's rounding, moves, shuffles, logic and the 0x66 integer forms, with the processor's NaN and integer-indefinite results; cpuid and IsProcessorFeaturePresent report SSE and SSE2. A misaligned 16-byte operand stops the call. Not built: MMX forms, rcpps/rsqrtps, maskmovdqu, fxsave/fxrstor, SSE3 and later; arithmetic rounds to nearest whatever mxcsr says, its exception flags are not set"
+notes = "xmm registers and mxcsr; scalar and packed single and double arithmetic, compares, conversions under mxcsr's rounding, moves, shuffles, logic and the 0x66 integer forms, with the processor's NaN and integer-indefinite results; rcpps/rsqrtps (the correctly rounded value, inside the processor's error bound), maskmovdqu, fxsave/fxrstor and SSE3 (horizontal and alternating arithmetic, the duplicating moves, lddqu); cpuid and IsProcessorFeaturePresent report fxsave, SSE, SSE2 and SSE3 and nothing more. A misaligned 16-byte operand stops the call. Not built: the MMX register forms (cpuid reports no MMX), clflush, monitor/mwait, SSSE3 and later; arithmetic rounds to nearest whatever mxcsr says, its exception flags are not set"
 
 [[item]]
 id = "x87"
