@@ -4,8 +4,9 @@
 //! code; a function the engine map does not name is named for the field it writes.
 
 use super::FAMILY;
-use crate::ai;
+use crate::{ai, dispatch};
 use engine_core::ptr::Ptr;
+use engine_core::typed::leaf;
 use engine_core::x87::x87_quiet_bits;
 use engine_core::{typed_call, Engine};
 
@@ -417,4 +418,260 @@ pub fn set_shots_to_fire(e: &mut Engine, this: Ptr, value: u8) {
 /// `MiddleHighProcess::GetShotsToFire`: `cShotsToFire` (+0x1d8).
 pub fn shots_to_fire(e: &mut Engine, this: Ptr) -> u8 {
     e.mem.u8(this.addr().wrapping_add(0x1d8))
+}
+
+// Typed from 008d7dc0
+/// `LowProcess::SetItemBeingUsed`: `pItemBeingUsed` (+0x34).
+pub fn set_item_being_used(e: &mut Engine, this: Ptr, item: Ptr) {
+    set_word(e, this, 0x34, item.addr());
+}
+
+/// The game clock (`00435dd0`): the game time in seconds, in ST0.
+const CLOCK: u32 = 0x0043_5dd0;
+
+/// A `CombatTimer`'s start time (+0x0) and delay (+0x4).
+const TIMER_START: u32 = 0x0;
+const TIMER_DELAY: u32 = 0x4;
+
+/// `LowProcess`'s `CombatTimer` (+0x38).
+const COMBAT_DELAY_TIMER: u32 = 0x38;
+
+// Typed from 008d7f20
+/// `LowProcess::SetCombatDelayTimer`: starts the `CombatTimer` (+0x38) with the delay.
+pub fn set_combat_delay_timer(e: &mut Engine, this: Ptr, delay: f32) {
+    let timer = Ptr::new(this.addr().wrapping_add(COMBAT_DELAY_TIMER));
+    typed_call!(FAMILY, 0x008d_7f40, start_combat_timer(e, timer, delay));
+}
+
+// Typed from 008d7f40
+/// A `CombatTimer`'s start (unnamed in the engine map): the start time is the game clock now,
+/// the delay the argument.
+pub fn start_combat_timer(e: &mut Engine, timer: Ptr, delay: f32) {
+    let now = e.call(CLOCK, &[]).f32();
+    set_word(e, timer, TIMER_START, x87_quiet_bits(now.to_bits()));
+    set_word(e, timer, TIMER_DELAY, x87_quiet_bits(delay.to_bits()));
+}
+
+// Typed from 008d7f60
+/// `LowProcess::CheckCombatDelayTimer`: whether the `CombatTimer` (+0x38) has run out.
+pub fn check_combat_delay_timer(e: &mut Engine, this: Ptr) -> bool {
+    let timer = Ptr::new(this.addr().wrapping_add(COMBAT_DELAY_TIMER));
+    typed_call!(FAMILY, 0x008d_7f80, combat_timer_ran_out(e, timer))
+}
+
+// Typed from 008d7f80
+/// Whether a `CombatTimer` has run out (unnamed in the engine map): the time since its start is
+/// more than its delay, false for a NaN. The x87 subtracts at extended precision, so the
+/// difference is taken in `f64`.
+pub fn combat_timer_ran_out(e: &mut Engine, timer: Ptr) -> bool {
+    let now = e.call(CLOCK, &[]).f64();
+    let elapsed = now - f64::from(float(e, timer, TIMER_START));
+    f64::from(float(e, timer, TIMER_DELAY)) < elapsed
+}
+
+// Typed from 008d8240
+/// `MiddleHighProcess::IsCurrentWeaponGrenadeOrMine`: whether any of `bWeaponGrenade` (+0x124),
+/// `bWeaponMine` (+0x125) and `bWeaponThrown` (+0x126) is set, as their bitwise or.
+pub fn is_current_weapon_grenade_or_mine(e: &mut Engine, this: Ptr) -> u8 {
+    let at = this.addr();
+    e.mem.u8(at.wrapping_add(0x124))
+        | e.mem.u8(at.wrapping_add(0x125))
+        | e.mem.u8(at.wrapping_add(0x126))
+}
+
+/// The double `pi / 180` (`01023128`).
+const DEGREES_TO_RADIANS: u32 = 0x0102_3128;
+
+// Typed from 008d8350
+/// `MiddleHighProcess::AddGunDrift`: takes `amount` degrees, as radians, off `fAimLooking`
+/// (+0x1d0). The x87 works in double and rounds to float at the store.
+pub fn add_gun_drift(e: &mut Engine, this: Ptr, amount: f32) {
+    let factor = e.global::<f64>(DEGREES_TO_RADIANS);
+    let current = f64::from(e.mem.f32(this.addr().wrapping_add(0x1d0)));
+    let drifted = current - f64::from(amount) * factor;
+    e.mem.set_f32(
+        this.addr().wrapping_add(0x1d0),
+        crate::native::to_float(drifted),
+    );
+}
+
+/// `MiddleHighProcess`'s `RunOncePackage` (+0xe4).
+const RUN_ONCE_PACKAGE: u32 = 0xe4;
+/// The run-once package's procedure index store (`0041fd00`): the word at +0xc.
+const SET_PROCEDURE_INDEX: u32 = 0x0041_fd00;
+/// The run-once package's procedure index add (`0049bb50`): to the word at +0xc.
+const ADD_TO_PROCEDURE_INDEX: u32 = 0x0049_bb50;
+
+// Typed from 008d8400
+/// `MiddleHighProcess::SetRunOnceProcedureIndex`: sets the `RunOncePackage`'s (+0xe4) index.
+pub fn set_run_once_procedure_index(e: &mut Engine, this: Ptr, value: u32) {
+    let package = this.addr().wrapping_add(RUN_ONCE_PACKAGE);
+    e.call(SET_PROCEDURE_INDEX, &[package, value]);
+}
+
+// Typed from 008d8440
+/// `MiddleHighProcess::AddToRunOnceProcedureIndex`: adds to the `RunOncePackage`'s (+0xe4)
+/// index.
+pub fn add_to_run_once_procedure_index(e: &mut Engine, this: Ptr, value: u32) {
+    let package = this.addr().wrapping_add(RUN_ONCE_PACKAGE);
+    e.call(ADD_TO_PROCEDURE_INDEX, &[package, value]);
+}
+
+// Typed from 008d8460
+/// `MiddleHighProcess::GetRunOncePackageInstanceData`: the `RunOncePackage`'s (+0xe4) instance
+/// data, its word at +4.
+pub fn run_once_package_instance_data(e: &mut Engine, this: Ptr) -> Ptr {
+    let package = this.addr().wrapping_add(RUN_ONCE_PACKAGE);
+    Ptr::new(typed_call!(
+        leaf::FAMILY,
+        0x0072_6070,
+        leaf::word_at_4(e, package)
+    ))
+}
+
+// Typed from 008d84a0
+/// `MiddleHighProcess::SetCharController`: assigns the `NiPointer` `spCharController` (+0x138)
+/// from a temporary `NiPointer` that holds `value`, then releases the temporary.
+pub fn set_char_controller(e: &mut Engine, this: Ptr, value: Ptr) {
+    let field = Ptr::new(this.addr().wrapping_add(0x138));
+    e.with_stack(4, |e, temporary| {
+        e.mem.set_u32(temporary.addr(), value.addr());
+        typed_call!(
+            ai::FAMILY,
+            0x006e_5cc0,
+            ai::movement::ni_pointer_assign(e, field, temporary)
+        );
+        typed_call!(
+            dispatch::FAMILY,
+            0x0045_cec0,
+            dispatch::refs::release_held(e, temporary)
+        );
+    });
+}
+
+// Typed from 008d8500
+/// `MiddleHighProcess::SetAcquireObject`: `pAcquireObject` (+0x64).
+pub fn set_acquire_object(e: &mut Engine, this: Ptr, value: Ptr) {
+    set_word(e, this, 0x64, value.addr());
+}
+
+// Typed from 008d8560
+/// `MiddleHighProcess::SetKnockState`: `cKnockState` (+0x13c), the argument's low byte.
+pub fn set_knock_state(e: &mut Engine, this: Ptr, value: u8) {
+    e.mem.set_u8(this.addr().wrapping_add(0x13c), value);
+}
+
+// Typed from 008d8580
+/// `MiddleHighProcess::GetCurrentPackageSpell`: `pCurrentPackageSpell` (+0x164).
+pub fn current_package_spell(e: &mut Engine, this: Ptr) -> Ptr {
+    Ptr::new(word(e, this, 0x164))
+}
+
+// Typed from 008d85a0
+/// `MiddleHighProcess::SetCurrentPackageSpell`: `pCurrentPackageSpell` (+0x164).
+pub fn set_current_package_spell(e: &mut Engine, this: Ptr, value: Ptr) {
+    set_word(e, this, 0x164, value.addr());
+}
+
+// Typed from 008d85c0
+/// `MiddleHighProcess::SetLastBoundWeapon`: `pLastBoundWeapon` (+0x15c).
+pub fn set_last_bound_weapon(e: &mut Engine, this: Ptr, value: Ptr) {
+    set_word(e, this, 0x15c, value.addr());
+}
+
+// Typed from 008d8600
+/// `MiddleHighProcess::GetShouldRefreshMagicShadersEffects`: `bRefreshMagicShaderEffects`
+/// (+0x17c).
+pub fn should_refresh_magic_shader_effects(e: &mut Engine, this: Ptr) -> u8 {
+    e.mem.u8(this.addr().wrapping_add(0x17c))
+}
+
+// Typed from 008d8620
+/// `MiddleHighProcess::SetAlphaMult`: `fAlphaMult` (+0x170), stored through the x87.
+pub fn set_alpha_mult(e: &mut Engine, this: Ptr, value: f32) {
+    set_word(e, this, 0x170, x87_quiet_bits(value.to_bits()));
+}
+
+// Typed from 008d8640
+/// `MiddleHighProcess::SetScriptRefractionPower`: `fScriptRefractPower` (+0x174), stored through
+/// the x87.
+pub fn set_script_refraction_power(e: &mut Engine, this: Ptr, value: f32) {
+    set_word(e, this, 0x174, x87_quiet_bits(value.to_bits()));
+}
+
+// Typed from 008d8660
+/// `MiddleHighProcess::GetIdleDoneOnce`: `bDoneOnce` (+0xe0).
+pub fn idle_done_once(e: &mut Engine, this: Ptr) -> u8 {
+    e.mem.u8(this.addr().wrapping_add(0xe0))
+}
+
+// Typed from 008d8680
+/// `MiddleHighProcess::ClearFaceAnimationData`: `m_pFaceAnimationData` (+0x178) to null.
+pub fn clear_face_animation_data(e: &mut Engine, this: Ptr) {
+    set_word(e, this, 0x178, 0);
+}
+
+// Typed from 008d86a0
+/// `MiddleHighProcess::SetRefreshFlareFlags`: `bRefreshFlareFlags` (+0x180) to 1.
+pub fn set_refresh_flare_flags(e: &mut Engine, this: Ptr) {
+    e.mem.set_u8(this.addr().wrapping_add(0x180), 1);
+}
+
+// Typed from 008d86c0
+/// `MiddleHighProcess::GetPickpocketed`: `bPickPocketed` (+0x188).
+pub fn pickpocketed(e: &mut Engine, this: Ptr) -> u8 {
+    e.mem.u8(this.addr().wrapping_add(0x188))
+}
+
+// Typed from 008d86e0
+/// `MiddleHighProcess::SetPickpocketed`: `bPickPocketed` (+0x188), the argument's low byte.
+pub fn set_pickpocketed(e: &mut Engine, this: Ptr, value: u8) {
+    e.mem.set_u8(this.addr().wrapping_add(0x188), value);
+}
+
+// Typed from 008d8700
+/// `MiddleHighProcess::SetForceNextUpdate`: `bForceNextUpdate` (+0x18d), the argument's low byte.
+pub fn set_force_next_update(e: &mut Engine, this: Ptr, value: u8) {
+    e.mem.set_u8(this.addr().wrapping_add(0x18d), value);
+}
+
+/// The message queue's lock word (+4): 0 free, 1 taken.
+const QUEUE_LOCK: u32 = 4;
+
+/// The try-lock around one virtual call of a `BSTCommonMessageQueue`: takes the lock (0 to 1),
+/// makes the call with `message` and gives the lock back (1 to 0); false when the lock was
+/// taken.
+fn try_locked_vcall(e: &mut Engine, this: Ptr, slot: u32, message: Ptr) -> bool {
+    let lock = Ptr::new(this.addr().wrapping_add(QUEUE_LOCK));
+    let previous = typed_call!(
+        dispatch::FAMILY,
+        0x0043_b460,
+        dispatch::refs::compare_exchange(e, lock, 0, 1)
+    );
+    if previous != 0 {
+        return false;
+    }
+    typed_call!(leaf::FAMILY, 0x0040_fbe0, leaf::nothing(e));
+    let result = e.vcall(this.addr(), slot, &[message.addr()]).bool();
+    typed_call!(leaf::FAMILY, 0x0040_fbe0, leaf::nothing(e));
+    typed_call!(
+        dispatch::FAMILY,
+        0x0043_b460,
+        dispatch::refs::compare_exchange(e, lock, 1, 0)
+    );
+    result
+}
+
+// Typed from 006ec0d0
+/// `BSTCommonMessageQueue<ActorPathingMessage>::TryPush`: the virtual `Push` (vtable +0x14) under
+/// the queue's try-lock.
+pub fn actor_pathing_queue_try_push(e: &mut Engine, this: Ptr, message: Ptr) -> bool {
+    try_locked_vcall(e, this, 0x14, message)
+}
+
+// Typed from 006ec390
+/// `BSTCommonMessageQueue<ActorPathingMessage>::TryPop`: the virtual `Pop` (vtable +0x18) under
+/// the queue's try-lock.
+pub fn actor_pathing_queue_try_pop(e: &mut Engine, this: Ptr, message: Ptr) -> bool {
+    try_locked_vcall(e, this, 0x18, message)
 }

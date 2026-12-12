@@ -127,3 +127,57 @@ id = "cloneanimation"
 title = "CloneAnimation"
 status = "implemented"
 ref = ["knvse:cloneanimation"]
+
+[[item]]
+id = "playanimsequenceex"
+title = "PlayAnimSequenceEx"
+status = "implemented"
+ref = ["knvse:playanimsequenceex"]
+
+[[item]]
+id = "setanimsequencefrequencyalt"
+title = "SetAnimSequenceFrequencyAlt"
+status = "implemented"
+ref = ["knvse:setanimsequencefrequencyalt"]
+
+[[item]]
+id = "getknvsesetting"
+title = "GetkNVSESetting"
+status = "implemented"
+ref = ["knvse:getknvsesetting"]
+
+[[item]]
+id = "setknvsesetting"
+title = "SetkNVSESetting"
+status = "implemented"
+ref = ["knvse:setknvsesetting"]
+
+[[item]]
+id = "knvsetogglesetting"
+title = "kNVSEToggleSetting"
+status = "implemented"
+ref = ["knvse:knvsetogglesetting"]
+
+[[item]]
+id = "getaniminterppriority"
+title = "GetAnimInterpPriority"
+status = "implemented"
+ref = ["knvse:getaniminterppriority"]
+
+[[item]]
+id = "setaniminterppriority"
+title = "SetAnimInterpPriority"
+status = "implemented"
+ref = ["knvse:setaniminterppriority"]
+
+[[item]]
+id = "copyanimpriorities"
+title = "CopyAnimPriorities"
+status = "implemented"
+ref = ["knvse:copyanimpriorities"]
+
+[[item]]
+id = "erasecurrentanimaction"
+title = "EraseCurrentAnimAction"
+status = "implemented"
+ref = ["knvse:erasecurrentanimaction"]

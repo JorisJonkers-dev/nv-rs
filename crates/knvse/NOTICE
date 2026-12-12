@@ -31,6 +31,18 @@ What was taken from kNVSE, file by file (paths in its repository at the commit a
   GetAnimTextKeyTime, GetAnimWeight, GetActiveAnims, GetAnimMovementSpeedMult, CloneAnimation)
   and their helpers (GetAnimData, IsPlayerInFirstPerson, FindActiveAnimationByPath,
   FindActiveAnimationForActor).
+- `nvse_plugin_example/settings.h` and `.cpp`: the table of kNVSE.ini settings (sections, keys,
+  types, defaults, ranges, when a change applies, requirements), how a setting is found by its
+  key or short name, clamped, set from a text and read from the file; with
+  `SimpleINILibrary.h` for what a value in the file must look like. The commands GetkNVSESetting,
+  SetkNVSESetting, kNVSEToggleSetting, PlayAnimSequenceEx and SetAnimSequenceFrequencyAlt
+  (`commands_animation.cpp`), `NiObjectNET::GetController` (`nvse/nvse/NiTypes.cpp`) and
+  `BSUtilities::GetObjectByName` (`game_types.h`).
+- The commands GetAnimInterpPriority, SetAnimInterpPriority and CopyAnimPriorities with their
+  helpers FindActiveAnimationForRef, GetAnimationByPath and FindAnimInterp
+  (`commands_animation.cpp`) and `NiControllerSequence::GetControlledBlock` (`game_types.cpp`).
+- EraseCurrentAnimAction (`commands_animation.cpp`), with the process's current action and
+  sequence from `game_types.h`.
 - `nvse/nvse/GameProcess.h`, `NiNodes.h`, `GameObjects.h` (kNVSE's copy of the NVSE headers):
   the layouts of AnimData, NiControllerSequence, NiControllerManager, NiTextKeyExtraData,
   TESAnimGroup, AnimGroupInfo and PlayerCharacter's animation fields.
