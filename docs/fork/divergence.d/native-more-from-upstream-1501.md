@@ -1,0 +1,8 @@
+### The run's batch conversions taken from slaterain/nv-rs#1501 before upstream merges it
+
+- Files: the files of `.fork/allowed-divergence.d/native-more-upstream-1501` (upstream files the conversions change) and `.fork/overlay-paths.d/native-more-upstream-1501` (the files it adds)
+- Upstream approach: slaterain/nv-rs#1501 (Bipboop-beep), open upstream, converts about 4,180 functions across the typed families (ai, bs, cell, env, forms, gamebryo, havok, interface, magic, misc, pathfinding, script, speedtree batches) with their differential cases, in two commits on upstream's main
+- Fork approach: taken on top of slaterain/nv-rs#1498 and #1517 (authors and dates kept). The fork's extender seams stay in the translations and their fallbacks call by address as #1501's callers do. Files #1517 had already added under the same name hold #1517's members in a `from_1517` child module. #1501's command bodies of `tesscriptfunctions_p6` are `scripts::commands::p6`. #1501's audio, main, env and garbage families take ids 64 to 67 (55 to 58 are #1517's on the fork). The modules #1501 carries without a `mod` line are declared, still unregistered as in #1501; `typed_speedtree_frondengine.rs`, whose cases name functions #1501's tree does not have, is left out
+- Decision: drop the entry and the overlay block when upstream merges slaterain/nv-rs#1501, and take upstream's family ids then
+- Reason: the conversions native on the fork without losing its seams or the families of the earlier imports
+- Evidence: upstream's CI has not run on the pull request (no checks); the fork's CI runs every touched suite on Linux, Windows and macOS
