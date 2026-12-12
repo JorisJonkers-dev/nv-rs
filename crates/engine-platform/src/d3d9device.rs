@@ -1588,11 +1588,11 @@ fn native_entry(e: &mut Engine, this: u32, slot: u32, a: &[u32]) -> u32 {
     }
 }
 
-fn register_code(e: &mut Engine) {
+pub(crate) fn register_code(e: &mut Engine) {
     engine_core::real_threads::install_device_writer(&WRITER);
     engine_core::draw_items::install(&super::d3d9items::HOOKS);
     engine_core::native_draw::install(&native::HOOKS);
-    let device: [(u32, crate::AbiFn); 48] = [
+    let device: [(u32, crate::AbiFn); 49] = [
         (16, crate::entry!(0, reset(Ptr, Ptr) -> u32).1),
         (
             32,
@@ -1613,6 +1613,11 @@ fn register_code(e: &mut Engine) {
         ),
         (1, crate::entry!(0, device_add_ref(Ptr) -> u32).1),
         (2, crate::entry!(0, device_release(Ptr) -> u32).1),
+        // Fork: `GetAvailableTextureMem` from the layer's budget (fork_texture_mem.rs).
+        (
+            4,
+            crate::entry!(0, super::fork_texture_mem::get_available_texture_mem(Ptr) -> u32).1,
+        ),
         (6, crate::entry!(0, get_direct3d(Ptr, Ptr) -> u32).1),
         (7, crate::entry!(0, get_device_caps(Ptr, Ptr) -> u32).1),
         (

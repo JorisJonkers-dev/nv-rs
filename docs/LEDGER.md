@@ -39,7 +39,7 @@ Map provenance:
 | open | 0 | 0.0% |
 | **all** | **69488** | |
 
-**11161** functions have a typed version in an engine crate (`// Typed from <addr>`, docs/ENGINE_CRATE.md "Typed code"); they count among the translated.
+**11188** functions have a typed version in an engine crate (`// Typed from <addr>`, docs/ENGINE_CRATE.md "Typed code"); they count among the translated.
 
 Translation totals count engine-crate markers, not complete behavior; a marker outside the engine crates counts as `traced`. **5944** engine functions
 have explicit incomplete markers and remain `partial` in the task queue.
@@ -5993,7 +5993,7 @@ have explicit incomplete markers and remain `partial` in the task queue.
 
 Game code (functions whose subsystem or unit is neither platform nor library): **45663** functions, of which 45659 (100.0%) are translated, run from the static-initializer table, or traced.
 
-Rust cites 102414 distinct `.text` addresses; 1047 of them lie outside every function in the map (mid-instruction data, or code no function covers).
+Rust cites 102415 distinct `.text` addresses; 1047 of them lie outside every function in the map (mid-instruction data, or code no function covers).
 
 Names by tier (see the engine-map README for each tier's evidence):
 
@@ -6026,16 +6026,16 @@ One state per function (the `state` column of `--tsv`). A typed marker makes `ty
 | State | Functions |
 | --- | ---: |
 | open | 21755 |
-| translated | 36572 |
-| typed | 11161 |
+| translated | 36545 |
+| typed | 11188 |
 | reference-verified | 0 |
 | moved | 0 |
 | retired | 0 |
 
 | Reference level | Functions |
 | --- | ---: |
-| none | 58327 |
-| translation | 11161 |
+| none | 58300 |
+| translation | 11188 |
 | translation and backend | 0 |
 
 No rejected function has a failure class recorded.
@@ -6049,7 +6049,7 @@ Largest first. `Named` counts functions with an Xbox PDB (or, in the runtime lib
 | compiler: static init/exit | 22767 | 578 | 102 | 1041 | 0 | 21726 | 0 | 0 | 0 | 0 | - |
 | fallout shared | 10479 | 2069 | 3149 | 10479 | 2216 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | Havok SDK | 7381 | 1574 | 3499 | 7381 | 376 | 0 | 0 | 0 | 0 | 0 | 100.0% |
-| fallout/ai | 4849 | 1475 | 1888 | 4849 | 565 | 0 | 0 | 0 | 0 | 0 | 100.0% |
+| fallout/ai | 4849 | 1475 | 1888 | 4849 | 592 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | fallout/interface | 2645 | 991 | 1247 | 2645 | 738 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | (unplaced) | 2436 | 476 | 1 | 2434 | 401 | 0 | 0 | 2 | 0 | 0 | 99.9% |
 | BSShader | 1996 | 686 | 350 | 1996 | 385 | 0 | 0 | 0 | 0 | 0 | 100.0% |
