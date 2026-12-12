@@ -91,3 +91,8 @@ status = "implemented"
 id = "hdr_tonemap"
 title = "Tone mapping"
 status = "implemented"
+
+[[item]]
+id = "bloom"
+title = "Bloom"
+status = "implemented"

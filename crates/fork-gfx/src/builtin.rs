@@ -400,9 +400,16 @@ pub static POST: ModuleSpec = ModuleSpec {
         help: "How the game's bright light becomes the screen's colours. The original has none: everything above white is cut off, so a bright sky or lamp turns into flat white. Neutral (Khronos PBR Neutral) keeps colours as they are up to three quarters of white and rolls brighter ones off toward white; ACES gives a film look, darker shadows and a soft roll-off; Reinhard compresses every tone and looks flatter and darker. Needs the game's HDR on.",
         applies: Applies::Live,
         kind: Kind::Choice { options: &TONEMAP, default: "game" },
+    }, Setting {
+        key: "bloom",
+        label: "Bloom strength",
+        help: "How strongly bright light glows over its surroundings, as a multiple of the game's bloom: 0 takes the glow away, 2 doubles it. 1 is the game's. Needs the game's HDR on.",
+        applies: Applies::Live,
+        kind: Kind::Slider { min: 0.0, max: 3.0, step: 0.05, default: 1.0 },
     }],
     owns: &[
         Owns::Pass { name: "tone curve", at: Insertion::InHdrStep },
+        Owns::Pass { name: "bloom strength", at: Insertion::InHdrStep },
         Owns::Pass { name: "smaa", at: Insertion::BeforeInterface },
         Owns::Pass { name: "sharpening", at: Insertion::BeforeInterface },
         Owns::Pass { name: "colour grading", at: Insertion::BeforeInterface },
@@ -901,6 +908,34 @@ mod tests {
         // The choices are the curves the seam knows, in its order.
         let ids: Vec<&str> = TONEMAP.iter().map(|c| c.id).collect();
         assert_eq!(ids, ["game", "neutral", "aces", "reinhard"]);
+    }
+
+    /// `post.bloom` (nv-rs#635): every preset keeps the game's bloom; a strength set is taken.
+    #[test]
+    fn the_bloom_is_the_game_s_unless_chosen() {
+        fork_catalogue::covers(&[fork_catalogue::ids::gfx::features::BLOOM]);
+        let specs = specs();
+        let presets = presets();
+        let at = |id: &str, overrides: Option<&SettingsFile>| {
+            resolve(
+                &Inputs {
+                    specs: &specs,
+                    presets: &presets,
+                    file: None,
+                    override_preset: Some(id),
+                    overrides,
+                },
+                &Place::default(),
+            )
+            .module("post")
+            .unwrap()
+            .slider("bloom")
+        };
+        for id in ["original", "modern", "performance"] {
+            assert_eq!(at(id, None), 1.0, "{id}");
+        }
+        let set = SettingsFile::parse_overrides("post.bloom=0.5").unwrap();
+        assert_eq!(at("modern", Some(&set)), 0.5);
     }
 
     /// `world.fog` (nv-rs#544): every preset keeps the game's fog distances; a value set is taken.

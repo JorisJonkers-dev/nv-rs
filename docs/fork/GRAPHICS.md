@@ -330,6 +330,7 @@ pictures take the stepped one. Every wgpu backend (Vulkan, Direct3D 12, Metal).
 | `chromatic` | 0 to 1 | 0 (every preset) | live |
 | `smaa` | `off`, `low`, `medium`, `high`, `ultra` | `off` (every preset) | live |
 | `tonemap` | `game`, `neutral`, `aces`, `reinhard` | `game` (every preset) | live |
+| `bloom` | 0 to 3 | 1 (every preset) | live |
 
 `sharpen` (nv-rs#643): contrast-adaptive sharpening adapted from AMD FidelityFX CAS 1.0 (`ffx_cas.h`, the path without
 scaling; MIT, AMD's notice in the source file). Per colour channel, the pixel is pushed away from its four direct
@@ -392,6 +393,13 @@ setting has no effect. Tests: the curves' maths (black stays black, each rises t
 and compresses peaks under 1), the pass with each curve on the GPU against the Rust maths within 1.5 8-bit steps, the
 presets (`game` in every one) and the host's reading. Owed: the picture in the game; cost: one full-screen pass in place
 of the game's while a curve is chosen, not measured with `nv-rs-scene bench` (the pull request says why).
+
+`bloom` (nv-rs#635, atlas `bloom`) goes into the same pass at the HDR seam: the game adds its bloom as
+`max(bloom * 0.5 / m, 0)` (see "Pass slots"); the port multiplies that term by the setting, before the tone curve and the
+grade. 0 leaves the scene's light alone, 1 is the game's (and with `tonemap` at `game` the game's own pass is drawn).
+The bloom's size, threshold and blur (the image-space modifier's values) stay the game's. Tests: the term scaled alone
+(0 removes it, 2 doubles it, a negative bloom stays out), the pass on the GPU at 0, 1 and 2.5 against the Rust maths,
+the presets (1 in every one) and the host's reading. Owed: the picture in the game; cost as `tonemap`'s.
 
 Tests (`present_fx.rs`): the maths in Rust (a flat patch stays flat, a soft step gets steeper and stays in 0..1, a
 neighbourhood spanning black to white is unchanged, 0 is the game's pixel), and the shader on the machine's GPU against

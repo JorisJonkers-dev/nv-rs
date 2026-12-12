@@ -25,6 +25,7 @@ pub static ATLAS: &[(&str, &[&str])] = &[
     ("world.fog", &["fog"]),
     ("post.smaa", &["aa"]),
     ("post.tonemap", &["hdr-tonemap"]),
+    ("post.bloom", &["bloom"]),
 ];
 
 #[cfg(test)]

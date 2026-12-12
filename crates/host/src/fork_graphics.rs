@@ -142,7 +142,7 @@ pub struct Levels {
     pub fog: f32,
     /// `post.smaa` (set while the game runs too).
     pub smaa: d3d9_wgpu::smaa::Quality,
-    /// `post.tonemap` (set while the game runs too): the HDR seam's values.
+    /// `post.tonemap` and `post.bloom` (set while the game runs too): the HDR seam's values.
     pub hdr: d3d9_wgpu::hdr_combine::Params,
 }
 
@@ -323,7 +323,7 @@ fn present_fx(m: &fork_gfx::ModuleSettings) -> d3d9_wgpu::present_fx::Params {
 fn hdr(m: &fork_gfx::ModuleSettings) -> d3d9_wgpu::hdr_combine::Params {
     d3d9_wgpu::hdr_combine::Params {
         curve: d3d9_wgpu::hdr_combine::Curve::parse(m.choice("tonemap")),
-        bloom: 1.0,
+        bloom: m.slider("bloom") as f32,
     }
 }
 
@@ -904,6 +904,20 @@ mod tests {
             curve(&[("NV_GFX", "post.tonemap=reinhard")]),
             Curve::Reinhard
         );
+    }
+
+    #[test]
+    fn the_bloom_is_the_game_s_unless_chosen() {
+        let bloom = |pairs: &[(&str, &str)]| {
+            let r = resolve_at(&read(env(pairs), None).unwrap(), &Place::default());
+            apply(Choice::vanilla(), &r).1.hdr
+        };
+        assert!(bloom(&[]).is_original(), "the game's pass by default");
+        assert!(bloom(&[("NV_GFX_PRESET", "modern")]).is_original());
+        assert_eq!(bloom(&[("NV_GFX", "post.bloom=0")]).bloom, 0.0);
+        let both = bloom(&[("NV_GFX", "post.bloom=2,post.tonemap=aces")]);
+        assert_eq!(both.bloom, 2.0);
+        assert_eq!(both.curve, d3d9_wgpu::hdr_combine::Curve::Aces);
     }
 
     #[test]
