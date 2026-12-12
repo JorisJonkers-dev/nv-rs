@@ -550,6 +550,22 @@ impl Registry {
         !ids.is_empty()
     }
 
+    /// Every file of `form`'s sets (variants and additive files), both points of view.
+    pub fn form_files(&self, form: u32) -> Vec<Vec<u8>> {
+        self.stacks
+            .iter()
+            .filter(|((_, i, _), _)| *i == Ident::form(form))
+            .flat_map(|(_, ids)| ids.iter())
+            .flat_map(|&id| {
+                let s = &self.sets[id];
+                s.anims
+                    .iter()
+                    .map(|a| a.path.clone())
+                    .chain((!s.additive.is_empty()).then(|| s.additive.clone()))
+            })
+            .collect()
+    }
+
     /// `Overrides::CopyForm`: each set of one form registered as one batch for the other (first
     /// person first), with its condition, poll and match flags and origin; whether any file was.
     pub fn copy_form(

@@ -24,16 +24,21 @@ use nvse::table::{self, Param, PluginRecord, Returns};
 use nvse::{handled, CommandArgs};
 
 /// The command names the capabilities file lists, in opcode order.
-pub const COMMAND_NAMES: [&str; 3] = [
+pub const COMMAND_NAMES: [&str; 5] = [
     "SetWeaponAnimationPath",
     "SetActorAnimationPath",
     "kNVSEReset",
+    "CopyAnimationsToForm",
+    "GetDirectoryFiles",
 ];
 
 /// The opcodes (the plugin's base `0x3920` plus its registration's place).
 pub const SET_WEAPON_ANIMATION_PATH: u32 = 0x3921;
 pub const SET_ACTOR_ANIMATION_PATH: u32 = 0x3922;
 pub const KNVSE_RESET: u32 = 0x3925;
+/// The builder's commands follow the registered ones from 0x3929 in `CreateCommands`' order.
+pub const COPY_ANIMATIONS_TO_FORM: u32 = 0x3931;
+pub const GET_DIRECTORY_FILES: u32 = 0x394d;
 /// The last opcode of the plugin's table at the pinned version (`kNVSEToggleSetting`).
 pub const LAST_OPCODE: u32 = 0x395a;
 
@@ -69,6 +74,13 @@ const ACTOR_PARAMS: &[Param] = &[
 ];
 
 /// `kFormType_TESObjectWEAP`, `kFormType_Script`; `Character`/`Creature`/`PlayerCharacter`.
+const COPY_PARAMS: &[Param] = &[
+    p("from form", ANY_FORM, false),
+    p("to form", ANY_FORM, false),
+];
+
+const DIRECTORY_PARAMS: &[Param] = &[p("sPath", STRING, false), p("archive type", INT, true)];
+
 const FORM_TYPE_WEAPON: u8 = 0x28;
 const FORM_TYPE_SCRIPT: u8 = 0x11;
 const ACTOR_TYPES: [u8; 2] = [0x3b, 0x3c];
@@ -113,7 +125,7 @@ fn directory_files(e: &mut Engine, folder: &[u8]) -> Vec<Vec<u8>> {
     }
     let pattern = [&b"data\\meshes\\"[..], &f, b"\\*.kf"].concat();
     let names_from = [&f[..], b"\\*.kf"].concat();
-    crate::files::file_finder(e, &pattern, &names_from)
+    crate::files::file_finder(e, &pattern, &names_from, crate::files::MESH_ARCHIVES)
 }
 
 /// `OverrideAnimsFromScript`: a file (a path with an extension) or the files of a folder, as one
@@ -213,6 +225,79 @@ fn knvse_reset(e: &mut Engine, _: &[u32]) -> Ret {
     handled(true)
 }
 
+// Translated from kNVSE (korri123/kNVSE at 0777ffb), commands_animation.cpp: CopyAnimationsToForm.
+/// `CopyAnimationsToForm from to`: every set of `from`'s id copied for `to`'s (`Overrides::
+/// CopyForm`); 1 when `from` had any.
+fn copy_animations_to_form(e: &mut Engine, w: &[u32]) -> Ret {
+    let a = CommandArgs::new(w);
+    a.set_result(e, 0.0);
+    let read = Read::of(e, &a);
+    if !read.ok {
+        return handled(true);
+    }
+    let (from, to) = (read.form(0), read.form(1));
+    if from == 0 || to == 0 {
+        return handled(true);
+    }
+    let (from, to) = (e.mem.u32(from + FORM_ID), e.mem.u32(to + FORM_ID));
+    let mut groups = std::collections::BTreeMap::new();
+    let paths = e.ext::<crate::State>().registry.form_files(from);
+    for path in paths {
+        if let std::collections::btree_map::Entry::Vacant(slot) = groups.entry(path) {
+            let g = crate::files::group_of(e, slot.key());
+            slot.insert(g);
+        }
+    }
+    let copied = e
+        .ext::<crate::State>()
+        .registry
+        .copy_form(from, to, &mut |p| {
+            groups
+                .get(p)
+                .copied()
+                .unwrap_or(crate::names::group::INVALID)
+        });
+    crate::sync_count(e);
+    a.set_result(e, f64::from(u8::from(copied)));
+    handled(true)
+}
+
+// Translated from kNVSE (korri123/kNVSE at 0777ffb), commands_animation.cpp: GetDirectoryFiles.
+/// `GetDirectoryFiles path [archive types]`: the files the game's file finder lists for `path`
+/// (under `data\` unless it starts there), loose and in the archives of the given types (all by
+/// default), as an array of texts named from `path`'s folder.
+fn get_directory_files(e: &mut Engine, w: &[u32]) -> Ret {
+    let a = CommandArgs::new(w);
+    a.set_result(e, 0.0);
+    let read = Read::of(e, &a);
+    if !read.ok {
+        return handled(true);
+    }
+    let path = read.text(0);
+    let archive_types = read.int(1, ARCHIVE_TYPE_ALL);
+    let real = if path.len() >= 5 && path[..5].eq_ignore_ascii_case(b"data\\") {
+        path.clone()
+    } else {
+        [&b"data\\"[..], &path].concat()
+    };
+    let names = crate::files::file_finder(e, &real, &path, archive_types);
+    let modi = nvse::vars::script_mod_index(e, a.script);
+    let id = nvse::vars::create_array(e, nvse::vars::KEY_NUMBER, true, modi);
+    for (i, name) in names.into_iter().enumerate() {
+        nvse::vars::set_element(
+            e,
+            id,
+            &nvse::vars::Key::Number(i as f64),
+            nvse::vars::Value::Str(name),
+        );
+    }
+    a.set_result(e, f64::from(id));
+    handled(true)
+}
+
+/// `ARCHIVE_TYPE_ALL`.
+const ARCHIVE_TYPE_ALL: u32 = 0xffff;
+
 /// A parameter list in the built-ins' data (12 bytes a parameter: name, type, optional).
 fn guest_params(e: &mut Engine, params: &[Param]) -> u32 {
     if params.is_empty() {
@@ -260,6 +345,20 @@ fn commands() -> Vec<Command> {
             params: &[],
             execute: knvse_reset,
             returns: Returns::Default,
+        },
+        Command {
+            opcode: COPY_ANIMATIONS_TO_FORM,
+            name: "CopyAnimationsToForm",
+            params: COPY_PARAMS,
+            execute: copy_animations_to_form,
+            returns: Returns::Default,
+        },
+        Command {
+            opcode: GET_DIRECTORY_FILES,
+            name: "GetDirectoryFiles",
+            params: DIRECTORY_PARAMS,
+            execute: get_directory_files,
+            returns: Returns::Array,
         },
     ]
 }

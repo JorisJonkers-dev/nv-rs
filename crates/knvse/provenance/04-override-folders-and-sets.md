@@ -47,3 +47,8 @@ Differences from kNVSE, decided here:
   game's background loading threads.
 - Condition results are not cached for a frame (kNVSE's ClearResultCaches); a base group is not
   resolved twice.
+
+Added with this step: CopyAnimationsToForm (0x3931, `Overrides::CopyForm` on the registry) and
+GetDirectoryFiles (0x394D, the game's file finder 00afe420 with the archive types given, an
+xNVSE array of the names). A GetDirectoryFiles path longer than the game's 0x104 buffer answers an
+empty array, where kNVSE cuts it to 0x400.

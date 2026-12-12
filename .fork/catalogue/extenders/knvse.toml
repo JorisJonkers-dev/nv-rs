@@ -25,3 +25,15 @@ id = "knvsereset"
 title = "kNVSEReset"
 status = "implemented"
 ref = ["knvse:knvsereset"]
+
+[[item]]
+id = "copyanimationstoform"
+title = "CopyAnimationsToForm"
+status = "implemented"
+ref = ["knvse:copyanimationstoform"]
+
+[[item]]
+id = "getdirectoryfiles"
+title = "GetDirectoryFiles"
+status = "implemented"
+ref = ["knvse:getdirectoryfiles"]

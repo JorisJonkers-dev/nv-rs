@@ -566,7 +566,7 @@ const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
 /// archived files matching `pattern`, each named by the directory part of `path` and its file
 /// name, in a new list (0 for none). Type 1: the meshes archives.
 pub(crate) const BUILD_FILE_LIST: u32 = 0x00af_e420;
-const MESH_ARCHIVES: u32 = 1;
+pub(crate) const MESH_ARCHIVES: u32 = 1;
 /// What `ModelLoader` gives such a list back with: each name freed (`00401030`), the head taken
 /// off (`0063f7b0`), the emptied list deleted (`004702f0`).
 const MEMORY_FREE: u32 = 0x0040_1030;
@@ -594,9 +594,15 @@ fn guest_text<R>(e: &mut Engine, text: &[u8], f: impl FnOnce(&mut Engine, u32) -
     })
 }
 
-/// The files the game's file finder lists for `pattern`, named from `names_from`'s directory part,
-/// the list given back as the game gives its own back.
-pub(crate) fn file_finder(e: &mut Engine, pattern: &[u8], names_from: &[u8]) -> Vec<Vec<u8>> {
+/// The files the game's file finder lists for `pattern` in the archives of `archive_types` (and
+/// loose), named from `names_from`'s directory part, the list given back as the game gives its own
+/// back (kNVSE's `FileFinder::FindFiles`, game_types.cpp).
+pub(crate) fn file_finder(
+    e: &mut Engine,
+    pattern: &[u8],
+    names_from: &[u8],
+    archive_types: u32,
+) -> Vec<Vec<u8>> {
     if pattern.len() > crate::MAX_PATH || names_from.len() > crate::MAX_PATH {
         return Vec::new();
     }
@@ -607,7 +613,7 @@ pub(crate) fn file_finder(e: &mut Engine, pattern: &[u8], names_from: &[u8]) -> 
         e.mem.set_u8(p + pattern.len() as u32, 0);
         e.mem.write(n, names_from);
         e.mem.set_u8(n + names_from.len() as u32, 0);
-        e.call(BUILD_FILE_LIST, &args![p, n, MESH_ARCHIVES, 0u32])
+        e.call(BUILD_FILE_LIST, &args![p, n, archive_types, 0u32])
             .u32()
     });
     if list == 0 {
@@ -676,7 +682,7 @@ impl Host for Game<'_> {
     fn archive_kfs(&mut self, folder: &[u8]) -> Vec<Vec<u8>> {
         let pattern = [MESHES, folder, b"\\*.kf"].concat();
         let names_from = [folder, &b"\\*.kf"[..]].concat();
-        file_finder(self.0, &pattern, &names_from)
+        file_finder(self.0, &pattern, &names_from, MESH_ARCHIVES)
             .into_iter()
             .filter(|n| has_extension(n, b".kf"))
             .collect()

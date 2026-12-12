@@ -135,7 +135,7 @@ fn set_actor_animation_path_takes_a_folder_and_a_condition() {
     assert_eq!(crate::SAVED.with(|s| s.take()), [(LAMBDA, true)]);
     assert_eq!(
         WORLD.with(|w| w.borrow().searched[0].clone()),
-        (b"data\\meshes\\em\\*.kf".to_vec(), b"em\\*.kf".to_vec())
+        (b"data\\meshes\\em\\*.kf".to_vec(), b"em\\*.kf".to_vec(), 1)
     );
 }
 
@@ -184,4 +184,81 @@ fn knvse_reset_drops_every_set() {
     assert_eq!(e.ext_free::<crate::Active>().count(), 0);
     assert_eq!(crate::SAVED.with(|s| s.take()), [(LAMBDA, false)]);
     assert!(e.ext::<crate::State>().files_loaded);
+}
+
+/// Every set of one form is registered again for another, with its condition; a form with none
+/// answers 0.
+#[test]
+fn copy_animations_to_form_copies_the_sets() {
+    covers(&[ids::extenders::knvse::COPYANIMATIONSTOFORM]);
+    let mut e = setup();
+    set_script_ref(&mut e, 1, WEAPON);
+    call(
+        &mut e,
+        SET_WEAPON_ANIMATION_PATH,
+        0,
+        &[r(1), n(0), n(1), s("w\\_male\\forward.kf")],
+    );
+    set_script_ref(&mut e, 2, ACTOR);
+    let (_, done) = call(&mut e, COPY_ANIMATIONS_TO_FORM, 0, &[r(1), r(2)]);
+    assert_eq!(done, 1.0);
+    assert_eq!(
+        stack(&mut e, false, Ident::form(ACTOR_ID), FORWARD),
+        [[b"w\\_male\\forward.kf".to_vec()]]
+    );
+    let (_, none) = call(&mut e, COPY_ANIMATIONS_TO_FORM, 0, &[r(2), r(1)]);
+    assert_eq!(none, 1.0, "the actor has the copied set now");
+    set_script_ref(&mut e, 3, LAMBDA);
+    let (_, empty) = call(&mut e, COPY_ANIMATIONS_TO_FORM, 0, &[r(3), r(1)]);
+    assert_eq!(empty, 0.0);
+}
+
+/// The file finder is asked under `data\` (once only) for the archive types given, all by default;
+/// the names come back as an array of texts.
+#[test]
+fn get_directory_files_lists_through_the_file_finder() {
+    covers(&[ids::extenders::knvse::GETDIRECTORYFILES]);
+    let mut e = setup();
+    WORLD.with(|w| {
+        w.borrow_mut().listed = vec![b"meshes\\a\\one.kf".to_vec(), b"meshes\\a\\two.kf".to_vec()]
+    });
+    let (_, id) = call(&mut e, GET_DIRECTORY_FILES, 0, &[s("meshes\\a\\*.kf")]);
+    let array = id as u32;
+    assert_ne!(array, 0);
+    // In the order the game's list holds them.
+    let mut got: Vec<_> = (0..3)
+        .map(|i| {
+            nvse::vars::get_element(&mut e, array, &nvse::vars::Key::Number(f64::from(i)))
+                .map(|el| el.data)
+        })
+        .collect();
+    assert_eq!(got.pop(), Some(None), "two elements");
+    got.sort_by_key(|d| format!("{d:?}"));
+    assert_eq!(
+        got,
+        [b"meshes\\a\\one.kf", b"meshes\\a\\two.kf"]
+            .map(|n| Some(nvse::vars::Data::Str(n.to_vec())))
+    );
+    call(
+        &mut e,
+        GET_DIRECTORY_FILES,
+        0,
+        &[s("Data\\textures\\*.dds"), n(8)],
+    );
+    let searched = WORLD.with(|w| w.borrow().searched.clone());
+    assert_eq!(
+        searched,
+        [
+            (
+                b"data\\meshes\\a\\*.kf".to_vec(),
+                b"meshes\\a\\*.kf".to_vec(),
+                0xffff
+            ),
+            (
+                b"Data\\textures\\*.dds".to_vec(),
+                b"Data\\textures\\*.dds".to_vec(),
+                8
+            ),
+        ]
+    );
 }

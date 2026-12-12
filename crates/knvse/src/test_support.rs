@@ -32,7 +32,7 @@ pub struct World {
     /// Extra names the file finder lists (as archives hold them: any case, maybe twice).
     pub listed: Vec<Vec<u8>>,
     /// Every `(pattern, path)` the file finder was asked for.
-    pub searched: Vec<(Vec<u8>, Vec<u8>)>,
+    pub searched: Vec<(Vec<u8>, Vec<u8>, u32)>,
     /// Every `(animation, group, slot)` `Animation::StartGroup` was called with.
     pub started: Vec<[u32; 3]>,
     /// The game's next random numbers.
@@ -58,7 +58,7 @@ fn build_file_list(e: &mut Engine, a: &[u32]) -> Ret {
     let dir = path[..dir_end].to_ascii_lowercase();
     let names: Vec<Vec<u8>> = WORLD.with(|w| {
         let mut w = w.borrow_mut();
-        w.searched.push((pattern, path.clone()));
+        w.searched.push((pattern, path.clone(), a[2]));
         let mut names: Vec<Vec<u8>> = w
             .files
             .iter()
