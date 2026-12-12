@@ -25,8 +25,12 @@ greater, less-equal and greater-equal trade places), and the projection's depth 
 perspective and orthographic: the far plane at 0, the near plane at 1). The port's own steps that read the scene's depth
 (ambient occlusion, the sun shadows' screen pass) read it back in the game's range. Like the plugin it needs Shader
 Loader: the LOD Flicker Fix pack's loose shaders draw the sky and other far shapes at the reversed far plane, so the
-setting turns `loose` on too (owner's decision, 2026-12-12). Not checked yet: whether the pack's files are installed
-(their names are not in the plugin's source; owed). Off by default and under every preset; applies
+setting turns `loose` on too (owner's decision, 2026-12-12). The game's own shaders under the reversed range draw a broken
+picture (nv-rs#1331: fog over most of an exterior, near objects washed out), so the start checks that every one of the
+pack's 242 shaders (LOD Flicker Fix - NVSE 1.2.1, Nexus mod 91705; `host::fork_graphics::lod_flicker_fix`) is in the data
+folder's `Shaders\Loose`, names compared without case: with any missing the setting (and `depth_resolve`) is left out
+and one log line names the missing ones. The whole pack there with reversed depth off is said too (it draws wrongly
+the other way round). Loose files only: a pack packed into an archive is not seen by this check. Off by default and under every preset; applies
 from the next start. In the graphics atlas it is the capability "Far-view behaviour" (`far-behave`).
 
 | Setting | Values | Original | Applies |
