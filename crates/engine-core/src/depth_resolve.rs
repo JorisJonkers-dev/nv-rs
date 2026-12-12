@@ -5,6 +5,8 @@
 //! `INTZ` texture (the layer answers AMD's RESZ request, `crates/d3d9-wgpu/src/resz.rs`) and the game's
 //! passes that read depth take it from there. The engine loads no plugin DLL, so with the setting on it
 //! makes the plugin's changes to the exe itself; off, nothing here runs and the frame is the game's.
+//! Depth Resolve is written by pr0bability and published under the GPL-3.0; its credit and licence are
+//! in `crates/engine-core/NOTICE-depth-resolve`.
 //!
 //! The plugin's patch sites (FalloutNV.exe 1.4.0.525; its `NVSEPlugin_Load` writes them, its
 //! `MessageHandler` makes the texture), each made by the function it changes while [`wanted`]:

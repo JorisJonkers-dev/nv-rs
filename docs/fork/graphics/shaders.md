@@ -40,7 +40,8 @@ from the next start. In the graphics atlas it is the capability "Far-view behavi
 | `depth_resolve` | `false`, `true`; taken only with `reversed_depth` | `false` | next start |
 
 `depth_resolve` (nv-rs#520, `engine_core::depth_resolve`) is the engine half of the NVSE plugin Depth Resolve 1.3.0
-(Nexus mod 93991; its DLL is read, not loaded; its shaders need Shader Loader and the reversed depth's LOD Flicker Fix
+(pr0bability, GPL-3.0, Nexus mod 93991; its DLL is read, not loaded, and translated; credit and licence in
+[crates/engine-core/NOTICE-depth-resolve](../../../crates/engine-core/NOTICE-depth-resolve); its shaders need Shader Loader and the reversed depth's LOD Flicker Fix
 pack, which `reversed_depth` turns on). The plugin makes the game's depth readable: the scene's depth is copied into an
 `INTZ` texture through RESZ (the layer's copy, "Readable depth" in [GRAPHICS.md](../GRAPHICS.md)) and the passes that
 read depth take it from there. Each change below is read from the plugin's `NVSEPlugin_Load` and `MessageHandler` and
