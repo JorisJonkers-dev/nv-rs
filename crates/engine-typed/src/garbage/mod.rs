@@ -1,4 +1,4 @@
-//! The garbage family (`garbage`, id 54): the `GarbageCollector` of `garbagecollector.rs`, which
+//! The garbage family (`garbage`, id 67 on the fork): the `GarbageCollector` of `garbagecollector.rs`, which
 //! defers an object's destruction until the frame that may still use it is over.
 //!
 //! **Threads and floats.** It runs on the main thread when a frame ends and from the threads
@@ -8,7 +8,9 @@
 pub mod collector;
 
 /// This family's bit: what each `typed_call!` of it names.
-pub const FAMILY: engine_core::typed::FamilyId = engine_core::typed::FamilyId::new(58);
+// Fork: 58 in slaterain/nv-rs#1501; the fork's 58 is slaterain/nv-rs#1517's (55-58 there),
+// so #1501's four families take 64-67, numbers upstream's 64-bit flag word cannot give out.
+pub const FAMILY: engine_core::typed::FamilyId = engine_core::typed::FamilyId::new(67);
 
 /// `NV_TYPED=garbage:off` turns it off.
 pub static GARBAGE: engine_core::typed::Family = engine_core::typed::Family {

@@ -19,7 +19,9 @@ pub mod havokstream;
 pub mod loadedareabound;
 
 /// This family's bit: what each `typed_call!` of it names.
-pub const FAMILY: FamilyId = FamilyId::new(57);
+// Fork: 57 in slaterain/nv-rs#1501; the fork's 57 is slaterain/nv-rs#1517's (55-58 there),
+// so #1501's four families take 64-67, numbers upstream's 64-bit flag word cannot give out.
+pub const FAMILY: FamilyId = FamilyId::new(66);
 
 /// `NV_TYPED=env:off` turns it off. On by default, proved by its differential tests and review.
 pub static ENV: Family = Family {
