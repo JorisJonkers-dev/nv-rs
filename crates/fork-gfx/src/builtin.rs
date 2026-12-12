@@ -424,9 +424,29 @@ pub static DISPLAY: ModuleSpec = ModuleSpec {
     cost: "docs/fork/GRAPHICS.md, display",
 };
 
+/// Shaders (nv-rs#524): where the game's shaders come from.
+pub static SHADERS: ModuleSpec = ModuleSpec {
+    id: "shaders",
+    label: "Shaders",
+    help: "Where the game's shaders come from. The original takes every shader from its shader package; shader packs (Vanilla Plus shaders, LOD Flicker Fix and others) ship replacements in Data\\Shaders\\Loose that the NVSE plugin Shader Loader puts first.",
+    settings: &[Setting {
+        key: "loose",
+        label: "Loose shaders (Shader Loader)",
+        help: "Uses a shader pack's replacement shaders from Data\\Shaders\\Loose before the shader package's, by name, as Shader Loader does. Turn it on when a mod needs Shader Loader; with no loose shaders installed it changes nothing.",
+        applies: Applies::NextStart,
+        kind: Kind::Toggle { default: false },
+    }],
+    owns: &[Owns::GameValue(
+        "the bytes each named shader of the shader package is made from",
+    )],
+    cost: "docs/fork/GRAPHICS.md, shaders",
+};
+
 /// The engine's modules, in the order the overlay shows them.
 pub fn specs() -> Vec<&'static ModuleSpec> {
-    vec![&AO, &SHADOWS, &LIGHT, &WATER, &TEXTURES, &POST, &DISPLAY]
+    vec![
+        &AO, &SHADOWS, &LIGHT, &WATER, &TEXTURES, &POST, &DISPLAY, &SHADERS,
+    ]
 }
 
 /// The built-in presets' files: id, label, text.
@@ -746,6 +766,35 @@ mod tests {
         let set =
             SettingsFile::parse_overrides("display.vsync=fast,display.frame_limit=141").unwrap();
         assert_eq!(at("modern", Some(&set)), ("fast".to_string(), 141.0));
+    }
+
+    /// nv-rs#524: the loose shaders stay off under every preset (the original takes the package's);
+    /// only a choice turns them on.
+    #[test]
+    fn loose_shaders_are_used_only_when_chosen() {
+        fork_catalogue::covers(&[fork_catalogue::ids::gfx::features::SHADER_PATH]);
+        let specs = specs();
+        let presets = presets();
+        let loose = |preset: &str, overrides: Option<&str>| {
+            let overrides = overrides.map(|o| SettingsFile::parse_overrides(o).unwrap());
+            resolve(
+                &Inputs {
+                    specs: &specs,
+                    presets: &presets,
+                    file: None,
+                    override_preset: Some(preset),
+                    overrides: overrides.as_ref(),
+                },
+                &Place::default(),
+            )
+            .module("shaders")
+            .unwrap()
+            .toggle("loose")
+        };
+        for preset in ["original", "modern", "performance"] {
+            assert!(!loose(preset, None), "{preset}");
+        }
+        assert!(loose("original", Some("shaders.loose=true")));
     }
 
     #[test]

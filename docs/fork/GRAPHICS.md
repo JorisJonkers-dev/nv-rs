@@ -368,6 +368,27 @@ Tests: `the_vsync_setting_picks_the_present_mode` (each choice and its fallback 
 0 included), `the_display_is_the_game_s_unless_chosen` (every preset keeps both).
 Not measured in the game (the pull request says why); the setting adds no work to a frame.
 
+### Shaders (`shaders`)
+
+The game makes each of its shaders by name (`SLS2001.vso`, `WATER033.pso`) from its shader package
+(`Data\Shaders\shaderpackageNNN.sdp`) in `BSShader::CompileVertexShaderHLSL` (`00be0fe0`) and
+`CompilePixelShaderHLSL` (`00be1750`). Shader packs (the Vanilla Plus shaders, LOD Flicker Fix, Blood Decal Fix) ship
+compiled replacements under the same names in `Data\Shaders\Loose\` and need the NVSE plugin Shader Loader, which puts
+that folder first. The engine loads no plugin DLL (ADR-0018).
+
+`loose` (nv-rs#524, `engine_core::loose_shaders`): with it on, those two functions first open
+`Data\Shaders\Loose\<name>` through the game's own file finder (loose files, archives and load order as the game sees
+them); a good file is read whole and makes the shader, and the package, the time checks and the HLSL compile are skipped.
+A missing or unreadable file leaves the game's steps, so with no loose shaders installed nothing changes. That is Shader
+Loader's order (its `CreateShader`). The bytes go to the device as the package's do, so a pack's shader is converted and
+cached as any game shader. What Shader Loader also offers other plugins (its exports, the image-space messages NVR uses)
+is not here. Read when the shaders are made, so it applies from the next start. Off by default and under every preset:
+turn it on for a mod that needs Shader Loader.
+
+| Setting | Values | Original | Applies |
+| --- | --- | --- | --- |
+| `loose` | `false`, `true` | `false` | next start |
+
 ## Scripted runs
 
 - `NV_GFX_PRESET=modern`: a preset for the run (wins over the file's).

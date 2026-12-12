@@ -1,0 +1,3 @@
+crates/engine-bs/src/units/bsshader/bsshader.rs  # CompileVertexShaderHLSL and CompilePixelShaderHLSL take a loose shader from Data\Shaders\Loose first while shaders.loose is on (nv-rs#524)
+crates/engine-core/src/lib.rs  # the loose shaders switch module (nv-rs#524)
+crates/engine/src/lib.rs  # re-exports the loose shaders switch for the host's graphics settings (nv-rs#524)

@@ -136,6 +136,8 @@ pub struct Levels {
     /// `display.vsync`: the present mode chosen, `None` for the game's (read when the swap chain is
     /// configured).
     pub vsync: Option<d3d9_wgpu::vsync::Vsync>,
+    /// `shaders.loose` (set at the start only: the game makes its shaders then).
+    pub loose_shaders: bool,
 }
 
 /// The light balance's shares as `f32` bits (the original's), read by the sky's sun light once a
@@ -284,6 +286,7 @@ pub fn apply(mut choice: Choice, r: &Resolved) -> (Choice, Levels) {
                 .expect("built in")
                 .toggle("precise_depth"),
             dither: r.module("textures").expect("built in").toggle("dither"),
+            loose_shaders: r.module("shaders").expect("built in").toggle("loose"),
             present_fx: present_fx(r.module("post").expect("built in")),
             vsync: d3d9_wgpu::vsync::Vsync::parse(display.choice("vsync")),
         },
@@ -372,6 +375,7 @@ pub fn start(
     d3d9_wgpu::format::precise_targets::set(levels.precise_targets);
     d3d9_wgpu::format::precise_depth::set(levels.precise_depth);
     d3d9_wgpu::format::dither::set(levels.dither);
+    engine::loose_shaders::set(levels.loose_shaders);
     d3d9_wgpu::present_fx::set(levels.present_fx);
     d3d9_wgpu::vsync::set(levels.vsync);
     if !r.is_original() {
@@ -574,6 +578,7 @@ mod tests {
             precise_targets: false,
             precise_depth: false,
             dither: false,
+            loose_shaders: false,
             present_fx: d3d9_wgpu::present_fx::Params::ORIGINAL,
             vsync: None,
         }
@@ -828,6 +833,17 @@ mod tests {
     }
 
     #[test]
+    fn loose_shaders_are_looked_for_only_when_chosen() {
+        let on = |pairs: &[(&str, &str)]| {
+            let r = resolve_at(&read(env(pairs), None).unwrap(), &Place::default());
+            apply(Choice::vanilla(), &r).1.loose_shaders
+        };
+        assert!(!on(&[]), "the shader package's shaders by default");
+        assert!(!on(&[("NV_GFX_PRESET", "modern")]));
+        assert!(on(&[("NV_GFX", "shaders.loose=true")]));
+    }
+
+    #[test]
     fn the_last_step_is_dithered_only_when_chosen() {
         let on = |pairs: &[(&str, &str)]| {
             let r = resolve_at(&read(env(pairs), None).unwrap(), &Place::default());
@@ -940,7 +956,7 @@ mod tests {
         let ids: Vec<&str> = builtin::specs().iter().map(|s| s.id).collect();
         assert_eq!(
             ids,
-            ["ao", "shadows", "light", "water", "textures", "post", "display"]
+            ["ao", "shadows", "light", "water", "textures", "post", "display", "shaders"]
         );
     }
 

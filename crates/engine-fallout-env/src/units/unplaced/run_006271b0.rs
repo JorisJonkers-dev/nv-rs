@@ -390,18 +390,13 @@ fn push_body_back(
 // Translated from 00627920 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Multiplies the 4-lane vector at `this` by the vector whose lanes all
 /// equal the first lane of the vector at `other` (`00561240` builds that
-/// vector; `MULPS`).
+/// vector; `MULPS`, with its NaN rules on every processor: [`crate::sse::mulps`]).
 pub fn fn_00627920(e: &mut Engine, this: Ptr, other: Ptr) {
     let value = load_vector(e, this.addr());
     e.with_stack(0x20, |e, splat_at| {
         let splat = e.call(0x0056_1240, &args![other, splat_at]).u32();
         let factor = load_vector(e, splat);
-        let product = [
-            factor[0] * value[0],
-            factor[1] * value[1],
-            factor[2] * value[2],
-            factor[3] * value[3],
-        ];
+        let product = crate::sse::mulps(factor, value);
         store_vector(e, this.addr(), product);
     });
 }
@@ -876,6 +871,29 @@ mod tests {
         store_vector(&mut e, other, [-0.5, 9.0, 9.0, 9.0]);
         e.call(0x0062_7920, &args![this, other]);
         assert_eq!(load_vector(&e, this), [-0.5, -1.0, -1.5, -2.0]);
+    }
+
+    /// `MULPS`'s NaNs on every processor: `0 * inf` is the default NaN `0xffc00000` (an ARM
+    /// processor's own product is `0x7fc00000`), and a NaN operand stays its own NaN, quieted.
+    #[test]
+    fn splat_multiply_gives_the_sse_nans() {
+        let mut e = Engine::new();
+        e.register(0x0056_1240, |e, a| {
+            let x = e.mem.f32(a[0]);
+            store_vector(e, a[1], [x; 4]);
+            ret(a[1])
+        });
+        let this = e.mem.alloc(16);
+        let other = e.mem.alloc(16);
+        let signalling = f32::from_bits(0x7f81_2345);
+        store_vector(&mut e, this, [f32::INFINITY, signalling, 2.0, -0.0]);
+        store_vector(&mut e, other, [0.0, 9.0, 9.0, 9.0]);
+        e.call(0x0062_7920, &args![this, other]);
+        let lanes = (0..4).map(|lane| e.mem.u32(this + 4 * lane));
+        assert_eq!(
+            lanes.collect::<Vec<_>>(),
+            [0xffc0_0000, 0x7fc1_2345, 0, 0x8000_0000]
+        );
     }
 
     #[test]

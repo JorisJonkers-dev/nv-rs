@@ -98,6 +98,19 @@ pub fn stage(
             format!("{} exists", dir.display()),
         ));
     }
+    let empty = empty_data_files(&install.join("Data"))?;
+    if !empty.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "the installation {} is damaged: {} of its data files have 0 bytes ({}); have the store repair it \
+                 (Steam: Verify integrity of game files) before a run",
+                install.display(),
+                empty.len(),
+                empty.join(", ")
+            ),
+        ));
+    }
     let game = dir.join("game");
     fs::create_dir_all(game.join("Data"))?;
     let skip = |n: &str| {
@@ -123,6 +136,35 @@ pub fn stage(
         copy_tree(&t.join("Documents"), &user.join("Documents"))?;
     }
     Ok(Staged { game, xdg })
+}
+
+/// The plugins and archives at the top of `data` (`.esm`, `.esp`, `.bsa`, any case) that are empty, by name,
+/// sorted. None of them is valid with 0 bytes (each starts with a header), yet the engine starts without a word
+/// about them: an installation with 118 truncated files stopped in frame 0 with an unmapped read at `00000028`
+/// in `Tile::SetParent` (`00a087d0`, called by `InterfaceManager::Init` with the null `globals.xml` tile).
+/// A missing `data` folder answers nothing here (the run reports it).
+pub fn empty_data_files(data: &Path) -> io::Result<Vec<String>> {
+    let mut empty = Vec::new();
+    let entries = match fs::read_dir(data) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(empty),
+        Err(e) => return Err(e),
+    };
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let lower = name.to_ascii_lowercase();
+        if !(lower.ends_with(".esm") || lower.ends_with(".esp") || lower.ends_with(".bsa")) {
+            continue;
+        }
+        // Followed through a link: a staged folder's entries are links to the installation's.
+        let meta = fs::metadata(entry.path())?;
+        if meta.is_file() && meta.len() == 0 {
+            empty.push(name);
+        }
+    }
+    empty.sort();
+    Ok(empty)
 }
 
 /// The user-data ini files `set_ini` edits, in order: the game reads `Fallout.ini`, then `FalloutPrefs.ini` over
@@ -446,5 +488,52 @@ mod tests {
         let e = set_ini(&s, "iNothing", "1").unwrap_err().to_string();
         assert!(e.contains("read: FalloutPrefs.ini"), "{e}");
         fs::remove_dir_all(&t).unwrap();
+    }
+}
+
+// No links: these run on every system.
+#[cfg(test)]
+mod damaged_tests {
+    use super::*;
+
+    fn tmp(name: &str) -> PathBuf {
+        let d =
+            std::env::temp_dir().join(format!("fork-scene-damaged-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("Data")).unwrap();
+        d
+    }
+
+    #[test]
+    fn empty_plugins_and_archives_are_named_and_other_empty_files_are_not() {
+        let t = tmp("names");
+        let data = t.join("Data");
+        fs::write(data.join("FalloutNV.esm"), "").unwrap();
+        fs::write(data.join("Fallout - Misc.bsa"), "").unwrap();
+        fs::write(data.join("Mod.ESP"), "").unwrap();
+        fs::write(data.join("Update.bsa"), "BSA").unwrap();
+        // A `.nam` file is empty in a sound installation, and folders are not files.
+        fs::write(data.join("DEADMONEY.NAM"), "").unwrap();
+        fs::create_dir_all(data.join("x.bsa")).unwrap();
+        assert_eq!(
+            empty_data_files(&data).unwrap(),
+            ["Fallout - Misc.bsa", "FalloutNV.esm", "Mod.ESP"]
+        );
+        assert!(empty_data_files(&t.join("none")).unwrap().is_empty());
+        let _ = fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn a_damaged_installation_is_refused_before_anything_is_staged() {
+        let t = tmp("refuse");
+        fs::write(t.join("FalloutNV.exe"), "exe").unwrap();
+        fs::write(t.join("Data/FalloutNV.esm"), "").unwrap();
+        let dir = t.join("v");
+        let err = stage(&t, None, &[], &[], None, &dir).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        assert!(err.to_string().contains("FalloutNV.esm"), "{err}");
+        assert!(err.to_string().contains("Verify integrity"), "{err}");
+        assert!(!dir.exists());
+        let _ = fs::remove_dir_all(&t);
     }
 }
