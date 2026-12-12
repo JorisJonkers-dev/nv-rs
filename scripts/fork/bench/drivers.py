@@ -573,6 +573,25 @@ def place_view(d, view, weather=None, timeout=viewlib.LOAD_TIMEOUT_S):
     d.console_open()
     d.console_line(f"cow WastelandNV {cx} {cy}", 0.3)
     wait_load(d, f"the cells of {view.name}", since)
+    # LOCAL CAPTURE PATCH (not upstream): the cell change sometimes leaves the console (0x3) open under a
+    # message box (0x3e9) that arrives a moment after the load. The console takes the keyboard, so Enter/Down
+    # never reaches the box and the view hangs with its commands on screen. Shut the console first, then
+    # dismiss the box, and only then settle the play screen.
+    d.wait(0.5)
+    for _ in range(8):
+        stack = d.menu_stack() or ()
+        if 0x3 in stack:  # the console: it steals the keyboard from a box
+            d.tap("grave", 0.2)
+        elif MESSAGE_BOX in stack:
+            pic = d.snapshot()  # LOCAL DIAGNOSTIC: keep what the box looks like
+            if pic:
+                w, h, px = pic
+                with open("/tmp/opencode/last-box.ppm", "wb") as fp:
+                    fp.write(f"P6\n{w} {h}\n255\n".encode() + px)
+            d.tap("enter", 0.2)
+        else:
+            break
+        d.wait(0.4)
     d.settle_play(quiet=viewlib.SETTLE_S, timeout=60)
     d.console_open()
     if weather:
