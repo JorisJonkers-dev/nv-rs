@@ -239,7 +239,7 @@ impl Host {
         // The graphics settings (nv-rs#592, ADR-0019): the profile's file in a play run, NV_GFX_FILE,
         // NV_GFX_PRESET and NV_GFX in any; nothing changes without one of them.
         let (detected, gfx_lines) =
-            fork_graphics::start(&detected, |name| std::env::var(name).ok())?;
+            fork_graphics::start(&detected, data, |name| std::env::var(name).ok())?;
         for line in gfx_lines {
             fork_log::info!(target: "host", "{line}");
         }

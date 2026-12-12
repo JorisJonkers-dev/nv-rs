@@ -433,6 +433,6 @@ file. Runtime access counts from `NV_TOUCH` are a separate, private measurement.
 
 14293 accesses skipped: not cross-component, or their type has no owner.
 
-Scanned 6343 Rust source files under `crates/` (2171 with no declared reader).
+Scanned 6351 Rust source files under `crates/` (2179 with no declared reader).
 
 Skipped accesses by reader: ai: 263, audio: 154, forms: 960, havok: 1916, interface: 465, renderer: 616, scene: 9919.
