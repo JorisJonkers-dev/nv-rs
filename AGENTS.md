@@ -95,9 +95,17 @@ is a file of its own, and generated files are written on `fork` by the bot:
   `docs/fork/EXTENDER-MOVE-INVENTORY.md`, `docs/fork/coverage/`, `docs/media/fork-progress*`, `docs/LEDGER.md`. Undo by
   checking the file out from the fork branch. `task catalogue` and preflight count with the change's own capabilities and
   put the file back.
-- README, `docs/STATUS.md` and `docs/FIXES.md` count lines: the lead's, once per batch (above).
+- Rows of upstream-owned tables go in the fork-owned folder next to each (docs/fork/divergence.d/fork-rows-of-upstream-tables.md):
+  a `Fallout.ini` key in `crates/host/data/game_ini.d/<topic>.tsv` (a new row under an `#after<TAB>KEY` line; a row with
+  an existing key replaces it), its launcher text in `crates/nv-launcher/data/plain.d/<topic>.tsv`, a fix in its own
+  module with one `(AFTER.name, FIX)` line in `PLACED` of `crates/host/src/fork_fixes.rs`. Then run
+  `scripts/game-ini-sections.sh`. Never a row in `game_ini.tsv`, `PLAIN` or `FIXES`. `overridable.tsv` stays one table.
+- `docs/FIXES.md` is generated: edit or add a file in `docs/fixes/` (`NNNN-<slug>.md`, one section, numbered between its
+  neighbours), then `python3 -I scripts/fork/fixes_doc.py` (preflight `fixes-index`).
+- README, `docs/STATUS.md` and `docs/fixes/` count lines: the lead's, once per batch (above).
 - A branch started before this layout: `python3 -I scripts/fork/move_entries.py <topic>` after merging the fork branch
-  moves its overlay lines to a file of their own and puts the bot's files back.
+  moves its overlay lines to a file of their own, puts the bot's files back, moves its table rows to the folders and
+  cuts an old whole `docs/FIXES.md` into `docs/fixes/` (on a conflict in a table or FIXES.md, run it before the merge).
 
 ## Machine and checking
 
