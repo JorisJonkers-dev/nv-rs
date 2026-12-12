@@ -35,9 +35,9 @@
 
 use super::{
     actor_alert, actor_ammo, actor_core, actor_core_packages, actor_core_values, actor_dialogue,
-    actor_dismember, actor_factions, actor_life_state, actor_melee, actor_mover, actor_p2_equip,
-    actor_p2_frame, actor_p2_hit, actor_p2_items, actor_p2_sight, actor_p2_speed, actor_p2_trap,
-    actor_p6, actor_p6b, actor_p7, actor_packages, actor_pathing, actor_reactions, mobile_object,
+    actor_factions, actor_life_state, actor_melee, actor_mover, actor_p2_equip, actor_p2_frame,
+    actor_p2_hit, actor_p2_items, actor_p2_sight, actor_p2_speed, actor_p2_trap, actor_p6,
+    actor_p6b, actor_p7, actor_packages, actor_pathing, actor_reactions, mobile_object,
     mobile_object_dialogue, word_as, FAMILY,
 };
 use crate::native::to_float;
@@ -525,18 +525,10 @@ pub fn fn_00891e00(e: &mut Engine, this: Ptr<Actor>, refr: Ptr, count: u32, flag
                 .ptr::<()>();
             if typed_call!(leaf::FAMILY, 0x0045_cd60, leaf::word_at_28(e, acquire)) == 0 {
                 let owner = e.call(REFR_GET_OWNER, &args![refr]).u32();
-                typed_call!(
-                    FAMILY,
+                // Fork: kept on its translation (`crate::kept`), so by address.
+                e.call(
                     0x008b_fa40,
-                    actor_p7::steal_alarm(
-                        e,
-                        this.cast(),
-                        refr,
-                        word_as(base),
-                        word_as(count),
-                        0u32,
-                        owner
-                    )
+                    &args![this.addr(), refr, base, count, 0u32, owner],
                 );
                 if typed_call!(
                     ai_queries::FAMILY,
@@ -1973,9 +1965,8 @@ pub fn actor_queue_attack(e: &mut Engine, this: Ptr<Actor>, anim_group: u32) -> 
     .into_ret()
     .u16();
     if this == player {
-        typed_call!(FAMILY, 0x0089_3a40, actor_start_attack(e, this, anim_group))
-            .into_ret()
-            .bool();
+        // Fork: kept on its translation (`crate::kept`), so by address.
+        e.call(0x0089_3a40, &args![this.addr(), anim_group]).bool();
         return true;
     }
     if typed_call!(
@@ -6454,7 +6445,8 @@ pub fn fn_00898650(e: &mut Engine, this: Ptr<Actor>, attacker: Ptr<Actor>, damag
         .into_ret()
         .bool()
         {
-            typed_call!(FAMILY, 0x0089_d900, actor_kill(e, this, attacker, damage));
+            // Fork: kept on its translation (`crate::kept`), so by address.
+            e.call(0x0089_d900, &args![this.addr(), attacker.addr(), damage]);
         } else {
             let block = typed_call!(crt::FAMILY, 0x0040_1000, crt::crt_a::operator_new(e, 4u32))
                 .into_ret()
@@ -8274,18 +8266,10 @@ fn detect_in_frame(e: &mut Engine, this: Ptr<Actor>, target: Ptr<Actor>, param: 
                                 )
                                 .into_ret()
                                 .u32();
-                                typed_call!(
-                                    FAMILY,
+                                // Fork: kept on its translation (`crate::kept`), so by address.
+                                e.call(
                                     0x008b_fa40,
-                                    actor_p7::steal_alarm(
-                                        e,
-                                        word_as(player_address),
-                                        this.cast(),
-                                        0u32,
-                                        1u32,
-                                        0u32,
-                                        owner
-                                    )
+                                    &args![player_address, this.addr(), 0u32, 1u32, 0u32, owner],
                                 );
                             }
                         } else {
@@ -8398,18 +8382,10 @@ fn detect_in_frame(e: &mut Engine, this: Ptr<Actor>, target: Ptr<Actor>, param: 
                 )
                 .into_ret()
                 .u32();
-                typed_call!(
-                    FAMILY,
+                // Fork: kept on its translation (`crate::kept`), so by address.
+                e.call(
                     0x008b_fa40,
-                    actor_p7::steal_alarm(
-                        e,
-                        word_as(player_address),
-                        this.cast(),
-                        0u32,
-                        1u32,
-                        0u32,
-                        owner
-                    )
+                    &args![player_address, this.addr(), 0u32, 1u32, 0u32, owner],
                 );
             }
         } else {
@@ -9497,11 +9473,8 @@ pub fn actor_combat_hit(
         }
         if !not_a_target {
             let hit_data = hit_data_of(e, holder);
-            typed_call!(
-                FAMILY,
-                0x0089_a760,
-                actor_hit_me(e, word_as(target), word_as(hit_data), word_as(kind))
-            );
+            // Fork: kept on its translation (`crate::kept`), so by address.
+            e.call(0x0089_a760, &args![target, hit_data, kind]);
         }
         typed_call!(
             FAMILY,
@@ -12466,7 +12439,8 @@ pub fn actor_set_life_state(e: &mut Engine, this: Ptr<Actor>, state: u32) {
 /// Stores the critical stage (`eCriticalStage`, Xbox PDB) and applies it.
 pub fn fn_008a1a40(e: &mut Engine, this: Ptr<Actor>, stage: u32) {
     e.set(this, Actor::eCriticalStage, stage);
-    typed_call!(FAMILY, 0x008a_1a70, actor_apply_critical_stage(e, this));
+    // Fork: kept on its translation (`crate::kept`), so by address.
+    e.call(0x008a_1a70, &args![this.addr()]);
 }
 
 // Typed from 008a1a70
@@ -16878,17 +16852,8 @@ fn hit_me_death(e: &mut Engine, s: &mut HitMe) {
                 <= zero
         };
         if announce {
-            typed_call!(
-                FAMILY,
-                0x008b_43a0,
-                actor_dismember::dismember_for_hit(
-                    e,
-                    word_as(this),
-                    word_as(hit),
-                    word_as(attacker_base),
-                    word_as(category)
-                )
-            );
+            // Fork: kept on its translation (`crate::kept`), so by address.
+            e.call(0x008b_43a0, &args![this, hit, attacker_base, category]);
             if aggressor == s.player
                 && s.not_fleeing
                 && !typed_call!(

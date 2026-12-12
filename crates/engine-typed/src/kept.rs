@@ -33,9 +33,28 @@ pub const KEPT_ON_TRANSLATIONS: &[u32] = &[
     0x0079_e0a0, // companion labels clip (MAP_COMPANION_LABEL_CLIPS)
     0x007d_a2c0, // the extra misc stat rows
     0x007e_0b20, // chem durations with perks (PIPBOY_CHEM_DURATION_PERKS)
+    0x0087_dcb0, // follower barks dropped with the actor (FOLLOWER_BARK_USE_AFTER_FREE)
+    0x0088_8b50, // NPC beams and spin weapon sounds (NPC_CONTINUOUS_BEAM, SPIN_WEAPON_SOUND)
     0x0088_b660, // AP regeneration with no weapon counts fists (AP_REGEN_NO_WEAPON_FISTS)
+    0x0088_c830, // ammunition with no process, the Pip-Boy reset, power armour in god mode
+    0x0089_1360, // unplayable explosives damaged and dropped (HIDDEN_FRAGS)
+    0x0089_3a40, // god mode attacks without ammunition, a jam clears forced fire
+    0x0089_5110, // the reload loop with no weapon, no landing sound without a surface (nv-rs#455)
+    0x0089_a760, // combat hit sound cooldown, the explosion push direction
+    0x0089_d900, // no second experience award after kill, the kill challenge's weapon
+    0x008a_1a70, // the disintegrations statistic at the stages' start (DISINTEGRATIONS_STAT)
+    0x008a_2ed0, // the heading target's distance test used (HEADING_TARGET_DISTANCE)
     0x008a_62b0, // no leg cripple sound in god mode (GODMODE_NO_LEG_CRIPPLE_SOUND)
+    0x008a_89a0, // an ammunition entry gone, the follower no-ammo topic with rechargers
+    0x008a_d970, // the search package keeps its target (PACKAGE_TARGET_LEAK)
+    0x008b_43a0, // explosion gibbing with bloody mess (BLOODY_MESS_EXPLOSION_GIBBING)
+    0x008b_52a0, // a limb piece with no limb node (DISMEMBER_NULL_LIMB)
+    0x008b_9830, // crippled limb animations update (CRIPPLED_LIMB_ANIMS)
+    0x008b_9ea0, // an Endurance drop restores no health (ENDURANCE_HEALTH_RESTORE)
     0x008b_a600, // death animations, NPC reloads and the null-weapon reload loop
+    0x008b_cdf0, // the player's leg IK kept in first person (RAGDOLL_CONTROLLER_UPDATE)
+    0x008b_fa40, // stealing with no owner (HANDLE_STEALING_CRASH)
+    0x0093_5d90, // a speaker with no 3D (DIALOG_SPEECH_NULL_CHECK)
     0x0093_e860, // opposite movement keys cancel (OPPOSITE_KEYS_CANCEL)
 ];
 
