@@ -1,34 +1,89 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! AnhNVSE built in: two of the plugin's script commands, the ones the owner's mods call, as an
-//! original implementation for nv-rs written from public documentation (`NOTICE`). No code of
-//! the plugin is read or copied.
+//! AnhNVSE (`AnhNVSE.dll`, version 1.3.0, `PluginInfo::version` 130) built in: its 46 script
+//! commands at their opcodes (`0x3600` to `0x362D`), translated from its source
+//! (`anhatthezoo/AnhNVSE` at b9d79b2, GPL-3.0; `NOTICE`), and its place in xNVSE's plugin list,
+//! so `IsPluginInstalled "AnhNVSE"` answers 1 and `GetPluginVersion "AnhNVSE"` 130.
 //!
-//! - `GetQuestCompletedAlt quest` (`0x3604`): 1 when the quest is completed and not failed
-//!   ([`commands`]);
-//! - `Sv_PadStart text length pad` (`0x361b`): the text padded from its start to the length.
+//! - [`commands`]: the command table as `NVSEPlugin_Load` registers it, `GetQuestCompletedAlt`
+//!   and `Sv_PadStart`;
+//! - [`math`]: angles, hyperbolic functions, the vector and quaternion commands on arrays;
+//! - [`strings`]: key names, padding, capitals, an array as text;
+//! - [`arrays`]: the smallest, largest and range of an array's numbers;
+//! - [`forms`]: weapon setters, armour rating in whole points, encounter zones, the camera's
+//!   field of view;
+//! - [`tube`]: `UpdateTubeMesh`, numbered blocks of a model put on a curve.
 //!
-//! The opcodes are the ones the mods' compiled scripts carry (the plugin's block starts at
-//! [`OPCODE_BASE`]). The plugin's other commands, their number and its version are not known, so
-//! it does not answer "installed": `IsPluginInstalled "AnhNVSE"` stays 0 (the
-//! extender-installed guard, nv-rs#273), and a script that calls one of its other commands fails
-//! at that line, as without the plugin. [`install`] registers the two commands; a second call
-//! does nothing.
+//! The plugin has no listener, no co-save and no game patch. [`install`] registers the commands
+//! and lists the plugin; a second call does nothing.
 
+pub mod arrays;
 pub mod commands;
+pub mod forms;
+pub mod math;
+pub mod strings;
+pub mod tube;
 
 use engine_core::prelude::*;
 
 /// `PluginInfo::name`: what `IsPluginInstalled` is asked for (the mods ask for "AnhNVSE").
 pub const NAME: &str = "AnhNVSE";
+/// `PluginInfo::version` (`NVSEPlugin_Query`: 130).
+pub const VERSION: u32 = 130;
 /// The DLL's file name, as the plugin ships it.
 pub const FILE: &str = "AnhNVSE.dll";
-/// The first opcode of the plugin's block.
+/// `SetOpcodeBase(0x3600)`.
 pub const OPCODE_BASE: u32 = 0x3600;
-/// The commands built, in the order of their opcodes.
-pub const COMMAND_NAMES: [&str; 2] = ["GetQuestCompletedAlt", "Sv_PadStart"];
-/// The block's slots up to the highest opcode the owner's scripts call: at least this many
-/// commands (the real number is not known).
-pub const KNOWN_SLOTS: usize = (commands::SV_PAD_START - OPCODE_BASE + 1) as usize;
+/// The commands, in the order of their opcodes: all the plugin registers.
+pub const COMMAND_NAMES: [&str; 46] = [
+    "DegToRad",
+    "RadToDeg",
+    "ScancodeToChar",
+    "GetAngleQuadrant",
+    "GetQuestCompletedAlt",
+    "Sinh",
+    "Cosh",
+    "Tanh",
+    "SetWeaponAnimJamTime",
+    "SetWeaponAnimReloadTime",
+    "SetWeaponAnimShotsPerSec",
+    "SetWeaponFireDelayMin",
+    "SetWeaponFireDelayMax",
+    "SetWeaponRumbleDuration",
+    "SetWeaponRumbleRightMotor",
+    "SetWeaponRumbleLeftMotor",
+    "SetWeaponRumbleWavelength",
+    "V3NormalizeAlt",
+    "V3CrossproductAlt",
+    "QMultQuatQuatAlt",
+    "QMultQuatVector3Alt",
+    "QNormalizeAlt",
+    "QFromAxisAngleAlt",
+    "QInterpolateAlt",
+    "V3Dotproduct",
+    "GetArmorARAlt",
+    "SetArmorARAlt",
+    "Sv_PadStart",
+    "Sv_PadEnd",
+    "V3Lerp",
+    "GenerateBezierPoint",
+    "UpdateTubeMesh",
+    "V3Mult",
+    "V3MultByScalar",
+    "Sv_Capitalize",
+    "Ar_Min",
+    "Ar_Max",
+    "Ar_RangeMath",
+    "GetZoneMinLevel",
+    "GetZoneMatchLevel",
+    "GetZoneOwner",
+    "GetZoneLevel",
+    "SetZoneMinLevel",
+    "SetZoneOwner",
+    "ArrayToString",
+    "GetCameraFOV",
+];
+/// The block's slots: as many as the commands.
+pub const KNOWN_SLOTS: usize = COMMAND_NAMES.len();
 
 /// The plugin on this engine.
 #[derive(Default)]
@@ -44,8 +99,43 @@ pub fn install(e: &mut Engine) {
     }
     e.ext::<State>().installed = true;
     commands::install(e);
+    nvse::plugins::register(e, plugin());
+}
+
+/// xNVSE's record of the plugin (`NVSEPlugin_Query`): no listener, no co-save.
+fn plugin() -> nvse::plugins::BuiltIn {
+    nvse::plugins::BuiltIn {
+        file: FILE,
+        name: NAME,
+        version: VERSION,
+        opcode_base: OPCODE_BASE,
+        listed: true,
+        listener: None,
+        save: None,
+        load: None,
+        pre_load: None,
+        new_game: None,
+    }
 }
 
 // The unit tests' own program: no other crate's functions are linked in.
 #[cfg(test)]
 engine_core::assemble!();
+
+#[cfg(test)]
+#[path = "arrays_tests.rs"]
+mod arrays_tests;
+#[cfg(test)]
+#[path = "forms_tests.rs"]
+mod forms_tests;
+#[cfg(test)]
+#[path = "math_tests.rs"]
+mod math_tests;
+#[cfg(test)]
+#[path = "strings_tests.rs"]
+mod strings_tests;
+#[cfg(test)]
+pub(crate) mod test_support;
+#[cfg(test)]
+#[path = "tube_tests.rs"]
+mod tube_tests;
