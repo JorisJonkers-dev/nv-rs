@@ -1,0 +1,2 @@
+crates/nvse/src/decompile.rs  # `analyzer_line`: one analyzer line's text, for the data interface's `DecompileScript` (crates/plugin-host)
+crates/nvse/src/decompile_tests.rs  # a test of `analyzer_line`

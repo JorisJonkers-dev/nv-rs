@@ -37,3 +37,4 @@ crates/plugin-host/src/cxx_eh_tests.rs::a_throw_is_caught_two_frames_up_and_the_
 crates/plugin-host/src/cxx_eh_tests.rs::a_throw_nothing_catches_stops_the_call_with_its_type	features.plugins.cxx_exceptions
 crates/plugin-host/src/cxx_eh_tests.rs::a_rethrow_goes_on_to_the_outer_catch	features.plugins.cxx_exceptions
 crates/plugin-host/src/cxx_eh_tests.rs::a_rethrow_outside_a_catch_stops_the_call	features.plugins.cxx_exceptions
+crates/plugin-host/src/interfaces_tests.rs::the_data_interface_functions_work_on_the_built_in_state	features.plugins.nvse_interfaces
