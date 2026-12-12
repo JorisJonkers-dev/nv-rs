@@ -120,7 +120,7 @@ fn word(e: &Engine, object: Ptr, offset: u32) -> u32 {
 
 /// `MemoryManager::Allocate` of `count * size` bytes (all ones when the product overflows).
 fn memory_allocate(e: &mut Engine, count: u32, size: u32) -> u32 {
-    let bytes = count.checked_mul(size).unwrap_or(u32::MAX);
+    let bytes = count.saturating_mul(size);
     e.call(ALLOCATE, &args![MEMORY_MANAGER, bytes]).u32()
 }
 

@@ -220,6 +220,7 @@ fn squared_length(v: [f64; 3]) -> f64 {
 /// elapsed time is `(time - last update) / 0.0333..` (the `double` at `010bfee8`). The velocity loses
 /// `strength * elapsed` of its part along the axis (all of it when that product is above 1.0).
 /// The x87 arithmetic is done instruction by instruction in the exe's order.
+#[allow(clippy::neg_cmp_op_on_partial_ord)] // A NaN takes the branch the exe's x87 compare takes.
 pub fn update(e: &mut Engine, this: Ptr, time: f32, data: Ptr) {
     if !(0.0 < x87_m32(word(e, this, PERCENTAGE))) {
         return;

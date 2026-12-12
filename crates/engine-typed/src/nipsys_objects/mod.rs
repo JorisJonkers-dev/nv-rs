@@ -9,7 +9,7 @@
 //! - [`emitters`]: `NiPSysEmitter`, the volume emitter's object setter and `NiPSysCylinderEmitter`.
 //! - [`ctlr_data`]: `NiPSysEmitterCtlrData`, the emitter controller's old key data.
 //! - [`data`]: `NiPSysData`, the particle system's data (and `NiParticlesData`'s active count).
-//! - [`color_modifier`]: `NiPSysColorModifier`.
+//! - [`color_modifier`]: the colour modifier, `NiPSysColorModifier`.
 //! - [`drag_modifier`]: `NiPSysDragModifier`, the drag modifier's update and its class functions.
 //! - [`drag_field_modifier`]: `NiPSysDragFieldModifier`, the drag field modifier's four updates and
 //!   its class functions.

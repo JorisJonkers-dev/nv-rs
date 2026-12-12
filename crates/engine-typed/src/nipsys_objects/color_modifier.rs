@@ -112,6 +112,7 @@ pub fn rtti(_e: &mut Engine) -> Ptr {
 /// (`NiColorKey::GenInterp`, last index 0) at its age over its life span, raised to the low key
 /// time when not above it and lowered to the high key time when not below it (a NaN takes the key
 /// time).
+#[allow(clippy::neg_cmp_op_on_partial_ord)] // A NaN takes the branch the exe's x87 compare takes.
 pub fn update(e: &mut Engine, this: Ptr, _time: f32, data: Ptr) {
     let data = data.addr();
     let mut color = e.mem.u32(data.wrapping_add(PARTICLE_COLORS));

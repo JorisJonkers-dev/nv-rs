@@ -193,8 +193,8 @@ pub fn create_clone(e: &mut Engine, this: Ptr, process: Ptr) -> Ptr {
     let use_direction = e.mem.u8(this.addr() + USE_DIRECTION);
     e.mem.set_u8(clone.addr() + USE_DIRECTION, use_direction);
     let direction = point(e, this.addr() + DIRECTION);
-    for (i, word) in direction.into_iter().enumerate() {
-        e.mem.set_u32(clone.addr() + DIRECTION + 4 * i as u32, word);
+    for (i, word) in (0u32..).zip(direction) {
+        e.mem.set_u32(clone.addr() + DIRECTION + 4 * i, word);
     }
     clone
 }
@@ -206,6 +206,7 @@ pub fn create_clone(e: &mut Engine, this: Ptr, process: Ptr) -> Ptr {
 /// update) * magnitude`; a drag of 0 leaves the particle alone, as does a squared distance from the
 /// field object above `m_fMaxDistanceSqr` (or a NaN); otherwise, at 1.0 or more (or a NaN) the
 /// velocity becomes `NiPoint3::ZERO`, else it is scaled by `1 - drag`.
+#[allow(clippy::neg_cmp_op_on_partial_ord)] // A NaN takes the branch the exe's x87 compare takes.
 pub fn update_no_attenuation_no_dir(e: &mut Engine, this: Ptr, time: f32, data: Ptr) {
     let data = data.addr();
     e.with_stack(0xa0, |e, frame| {
@@ -283,6 +284,7 @@ pub fn is_equal(e: &mut Engine, this: Ptr, other: Ptr) -> bool {
 /// velocity; at 1.0 or more (or a NaN) the velocity becomes `NiPoint3::ZERO`, otherwise it loses
 /// `velocity * drag`. With a direction equal to `NiPoint3::ZERO` the exe reads a direction it never
 /// wrote (an uninitialised local; here the frame's zeroed memory).
+#[allow(clippy::neg_cmp_op_on_partial_ord)] // A NaN takes the branch the exe's x87 compare takes.
 pub fn update(e: &mut Engine, this: Ptr, time: f32, data: Ptr) {
     let magnitude = x87_m32(word(e, this.addr(), MAGNITUDE));
     if 0.0 == magnitude {
@@ -384,8 +386,8 @@ pub fn update(e: &mut Engine, this: Ptr, time: f32, data: Ptr) {
                     x87_store32(x87_mul(x87_load32(e.mem.u32(info + 4)), drag)),
                     x87_store32(x87_mul(drag, x87_m32(e.mem.u32(info + 8)))),
                 ];
-                for (i, change) in change.into_iter().enumerate() {
-                    let slot = info + 4 * i as u32;
+                for (i, change) in (0u32..).zip(change) {
+                    let slot = info + 4 * i;
                     let value = x87_sub(x87_load32(e.mem.u32(slot)), x87_m32(change));
                     e.mem.set_u32(slot, x87_store32(value));
                 }
