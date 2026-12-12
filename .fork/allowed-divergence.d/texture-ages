@@ -1,0 +1,1 @@
+crates/d3d9-wgpu/src/device.rs  # SetTexture and the present stamp a sampled-only texture's last bind; the ages by size class logged with the size classes (budget::ages_report, nv-rs#699); nothing drawn changes
