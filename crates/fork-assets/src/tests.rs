@@ -279,3 +279,19 @@ fn dropping_the_pool_ends_its_threads() {
     assert_eq!(job.join(), 1);
     drop(pool);
 }
+
+#[test]
+fn a_detached_job_runs_and_a_panic_in_one_leaves_the_worker() {
+    let pool = Pool::new(1);
+    pool.spawn_detached(Priority::Ahead, || panic!("a detached panic"));
+    let (tx, rx) = mpsc::channel();
+    pool.spawn_detached(Priority::Ahead, move || {
+        tx.send(std::thread::current().id()).unwrap()
+    });
+    let ran_on = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_ne!(ran_on, std::thread::current().id());
+    // Both counted: the panicking one too.
+    while pool.stats().jobs_on_workers < 2 {
+        std::thread::yield_now();
+    }
+}

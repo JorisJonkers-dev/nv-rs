@@ -10,7 +10,8 @@
 //!   no worker has started yet is run by the joining thread itself, so a join never waits behind
 //!   a busy pool and the answer comes from the same function either way. [`Job::try_take`]
 //!   answers only a finished job. Dropping a [`Job`] that has not started drops its work unrun
-//!   (work read or decoded ahead that nobody asked for after all).
+//!   (work read or decoded ahead that nobody asked for after all). [`Pool::spawn_detached`]
+//!   queues work nobody joins (a sound decoded ahead, batch after batch).
 //! - [`Pool::bands`] runs `f(0)`, ..., `f(n - 1)` (the bands of one texture level) with the
 //!   calling thread taking bands too, and returns when all are done: the same split the callers
 //!   made with `std::thread::scope`, without starting threads for each level.
@@ -210,6 +211,17 @@ impl Pool {
         Job { slot }
     }
 
+    /// Queues `f` with no [`Job`]: it runs on a worker once one is free, and nothing waits for it
+    /// (a sound decoded ahead in batches, each batch queueing the next). A panic in it ends it and
+    /// is counted as a job on a worker; `f` reports its own end, by its own means, to whoever
+    /// reads what it made.
+    pub fn spawn_detached<F>(&self, priority: Priority, f: F)
+    where
+        F: FnOnce() + Send + 'static,
+    {
+        self.push(priority, Arc::new(Detached(Mutex::new(Some(Box::new(f))))));
+    }
+
     /// Runs `f(0)` to `f(n - 1)`, each exactly once, on the workers and this thread, and returns
     /// once every one has ended; a panic in one comes out here after that (the first one's).
     pub fn bands(&self, n: usize, f: &(dyn Fn(usize) + Sync)) {
@@ -286,6 +298,21 @@ fn worker(shared: &Shared) {
             }
         };
         task.run(&shared.counters);
+    }
+}
+
+/// A job nobody joins ([`Pool::spawn_detached`]).
+struct Detached(Mutex<Option<Box<dyn FnOnce() + Send>>>);
+
+impl Task for Detached {
+    fn run(&self, counters: &Counters) {
+        let Some(work) = lock(&self.0).take() else {
+            return;
+        };
+        // Its panic was printed by the hook; the job's own guards (dropped in the unwind) tell its
+        // readers.
+        let _ = catch_unwind(AssertUnwindSafe(work));
+        counters.jobs_on_workers.fetch_add(1, Ordering::Relaxed);
     }
 }
 

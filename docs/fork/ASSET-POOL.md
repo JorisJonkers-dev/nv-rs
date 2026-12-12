@@ -19,6 +19,7 @@ answer back on the game thread after the join.
 | --- | --- |
 | `Pool::bands(n, f)` | `f(0)` .. `f(n - 1)` on the workers and the calling thread; returns when all ended. Replaces a `std::thread::scope` that started a thread per band |
 | `Pool::spawn(priority, f)` -> `Job` | One job. `Job::join` runs it on the joining thread when no worker started it, else waits; `try_take` answers a finished one; dropping an unstarted `Job` drops its work unrun |
+| `Pool::spawn_detached(priority, f)` | One job nobody joins (a sound decoded ahead, each batch queueing the next); it tells its readers itself how it ended |
 
 `Priority::Now` jobs (somebody waits soon: bands) go before `Priority::Ahead` jobs (read-ahead, decode-ahead). The caller
 of `bands` takes bands itself, and a join steals an unstarted job, so a busy pool slows a call down to the inline speed
