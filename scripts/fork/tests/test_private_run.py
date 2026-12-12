@@ -304,6 +304,17 @@ class WiringTests(unittest.TestCase):
         self.assertEqual(argv[argv.index("--test") + 1], "fork_typed_runtime")
         self.assertEqual(argv[argv.index("--ignored") + 2:], ("typed_script_lines::", "typed_scripts::"))
 
+    def test_the_aggregated_targets_are_modules_of_their_aggregate(self):
+        for (crate, target), aggregate in private_run.IN_AGGREGATE.items():
+            with self.subTest(target=target):
+                source = (self.ROOT / "crates" / crate / "tests" / f"{aggregate}.rs").read_text(encoding="utf-8")
+                self.assertRegex(source, r'#\[path = "' + target + r'\.rs"\]\s*mod ' + target + ";")
+        argv = dict(private_run.COMMANDS)["engine real scda"]
+        self.assertEqual(argv[argv.index("--test") + 1:], ("fork_engine_own", "--", "--ignored", "--nocapture", "real_scda::"))
+        components = (self.ROOT / ".fork" / "components.toml").read_text(encoding="utf-8")
+        for target in {t for (_, t) in private_run.IN_AGGREGATE}:
+            self.assertNotIn(f"--test {target} ", components + " ")
+
     def test_every_private_input_test_is_covered_or_documented(self):
         found = set()
         for path in (self.ROOT / "crates").glob("**/*.rs"):

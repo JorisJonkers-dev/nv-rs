@@ -40,7 +40,9 @@ GATE_COMMANDS = (
     ("engine-havok", ("cargo", "test", "-p", "engine-havok", "--lib", "--", "--nocapture")),
     ("host", ("cargo", "test", "-p", "host", "--lib", "--", "--nocapture")),
     ("reference peer", ("cargo", "test", "-p", "engine", "--test", "diff_reference_peer", "--", "--nocapture")),
-    ("backend gap cases", ("cargo", "test", "-p", "engine", "--test", "backend_gap_diff", "--", "--nocapture")),
+    # A module of the fork aggregate crates/engine/tests/fork_engine_own.rs: its tests by the module's name only.
+    ("backend gap cases", ("cargo", "test", "-p", "engine", "--test", "fork_engine_own", "--", "--nocapture",
+                           "backend_gap_diff::")),
 )
 
 # Private-input integration tests the gate does not drive: each target is `#[ignore]`d and reads its variable
@@ -59,8 +61,25 @@ DATA_TARGETS = (
     ("host static initializers", "host", "static_initializers"),
 )
 
+# Targets compiled as modules of a fork aggregate test binary (crates/<crate>/tests/fork_*.rs), not as binaries of their
+# own: {(crate, file): aggregate}. Kept in step with the aggregates' module lists by test_private_run.py.
+IN_AGGREGATE = {
+    ("engine", "backend_gap_diff"): "fork_engine_own",
+    ("engine", "havok_bodies"): "fork_engine_own",
+    ("engine", "real_scda"): "fork_engine_own",
+}
+
+
+def data_target_argv(crate, target):
+    """The command that runs a private-input target's ignored tests: its own binary, or its module in an aggregate."""
+    aggregate = IN_AGGREGATE.get((crate, target))
+    if aggregate:
+        return ("cargo", "test", "-p", crate, "--test", aggregate, "--", "--ignored", "--nocapture", f"{target}::")
+    return ("cargo", "test", "-p", crate, "--test", target, "--", "--ignored", "--nocapture")
+
+
 COMMANDS = GATE_COMMANDS + tuple(
-    (label, ("cargo", "test", "-p", crate, "--test", target, "--", "--ignored", "--nocapture"))
+    (label, data_target_argv(crate, target))
     for label, crate, target in DATA_TARGETS
 ) + (
     # This nvse lib test needs only NV_DATA; the other ignored one needs NV_COMPILE_PLUGINS and is documented.
