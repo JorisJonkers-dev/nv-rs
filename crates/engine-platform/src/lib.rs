@@ -108,6 +108,8 @@ pub mod dsound;
 pub mod files;
 // Fork-owned: the platform's answers off Windows (docs/fork/LINUX.md).
 pub mod fork_platform;
+// Fork-owned: a missing asset named with the plugins that name it (docs/MODS.md).
+pub mod fork_missing_assets;
 // Fork-owned: archive reads made ahead on the asset services pool (docs/fork/ASSET-POOL.md).
 pub mod fork_read_ahead;
 #[cfg(not(windows))]
