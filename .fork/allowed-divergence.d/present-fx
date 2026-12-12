@@ -1,0 +1,2 @@
+crates/d3d9-wgpu/src/lib.rs  # the fork module present_fx (the picture steps at Present, graphics module post: post.sharpen, nv-rs#643)
+crates/d3d9-wgpu/src/device.rs  # the back buffer drawn through the picture steps at Present before the dithered last step; nothing drawn while every value is the original's (nv-rs#643)

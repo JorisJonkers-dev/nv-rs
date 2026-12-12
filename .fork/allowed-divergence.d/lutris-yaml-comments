@@ -1,0 +1,2 @@
+crates/game-folders/src/lib.rs  # yaml_values ends a plain value at a YAML comment and skips a comment-only key line (Bipboop-beep's fix/lutris-yaml-path-comments, never offered upstream)
+crates/game-folders/src/tests.rs  # its tests

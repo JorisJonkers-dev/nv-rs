@@ -419,16 +419,32 @@ static OPEN_RUNS: [AtomicUsize; 8] = [const { AtomicUsize::new(0) }; 8];
 #[cold]
 fn open_for(run: usize) -> bool {
     OPEN_RUNS.iter().any(|r| r.load(Relaxed) == run)
+        || (OVERFLOW_RUNS.load(Relaxed) != 0 && overflow_runs().contains(&run))
 }
 
-/// `run`'s packet opened ([`begin`]): its run in a free slot (with every slot taken it is not noted, and its
-/// setters beside it skip as before).
+/// The runs with an open packet that found every slot of [`OPEN_RUNS`] taken (tests opening packets on more than eight
+/// engines at once; play has one run). Without them such a run's [`beside`] answered false, so its setters beside its
+/// own packet skipped as if no packet were open.
+static OVERFLOW: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
+/// How many runs [`OVERFLOW`] holds: [`open_for`] takes its lock only when it is not zero.
+static OVERFLOW_RUNS: AtomicUsize = AtomicUsize::new(0);
+
+fn overflow_runs() -> std::sync::MutexGuard<'static, Vec<usize>> {
+    OVERFLOW
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// `run`'s packet opened ([`begin`]): its run in a free slot, or in [`OVERFLOW`] when every slot is taken.
 fn note_open(run: usize) {
     for r in &OPEN_RUNS {
         if r.compare_exchange(0, run, Relaxed, Relaxed).is_ok() {
             return;
         }
     }
+    let mut runs = overflow_runs();
+    runs.push(run);
+    OVERFLOW_RUNS.store(runs.len(), Relaxed);
 }
 
 /// An open packet's count in [`OPEN`] and its run's slot in [`OPEN_RUNS`]: given back by [`end`], or when the packet
@@ -460,6 +476,13 @@ fn note_closed(run: usize) {
         if r.compare_exchange(run, 0, Relaxed, Relaxed).is_ok() {
             return;
         }
+    }
+    if OVERFLOW_RUNS.load(Relaxed) != 0 {
+        let mut runs = overflow_runs();
+        if let Some(at) = runs.iter().position(|&r| r == run) {
+            runs.swap_remove(at);
+        }
+        OVERFLOW_RUNS.store(runs.len(), Relaxed);
     }
 }
 
@@ -2109,6 +2132,34 @@ mod tests {
 
     /// nv-rs#789: a packet dropped without [`end`] gives its slot back: eight such would otherwise fill
     /// [`OPEN_RUNS`], and a later run's setters beside its own packet would skip.
+    /// With every slot of [`OPEN_RUNS`] taken by other runs' packets (tests open packets on many engines at once), a
+    /// run that opens its packet is still noted: its setters beside it must send ([`beside`]).
+    #[test]
+    fn a_packet_opened_with_every_slot_taken_is_still_noted() {
+        // Runs no engine has (`run` is an engine's address): they only fill the slots.
+        let others: Vec<usize> = (1..=OPEN_RUNS.len()).map(|k| usize::MAX - k).collect();
+        for &other in &others {
+            note_open(other);
+        }
+        let e = Engine::new();
+        assert!(begin(&e));
+        let noted = open_for(run(&e));
+        let packet = detach(&e).expect("the packet handed over");
+        drop(packet);
+        let given_back = !open_for(run(&e));
+        for &other in &others {
+            note_closed(other);
+        }
+        assert!(
+            noted,
+            "a run that found every slot taken was not noted as open"
+        );
+        assert!(
+            given_back,
+            "the run stayed noted after its packet was dropped"
+        );
+    }
+
     #[test]
     fn a_packet_dropped_without_an_end_gives_its_slot_back() {
         let e = Engine::new();
