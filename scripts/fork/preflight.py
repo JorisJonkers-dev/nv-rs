@@ -14,7 +14,7 @@ or SKIP, and a failure prints the command that fixes it and the end of its outpu
 
 `--quick` leaves out the checks that run cargo (fmt stays: it compiles nothing). `--all` also runs the checks a change
 does not reach (the script self-tests, the census, the window test). `--title` is the pull request's title (default:
-the branch's first commit subject). Run it with the machine's cargo set-up (on the shared Mac:
+the branch's first commit subject). Run it inside the checkout to check (a copy run from another worktree checks that one). Run it with the machine's cargo set-up (on the shared Mac:
 `. ~/.config/mbx-agents.env` first). The progress check fetches the pinned outside sources once into
 `$XDG_CACHE_HOME/nv-rs/preflight` (default `~/.cache/...`), and the title and attribution checks use the shared
 workflows' scripts at the commit the Pipeline pins, fetched there too. The tree is left as it was: the ledger's
@@ -481,6 +481,17 @@ CHECKS = [
 ]
 
 
+def checkout(cwd: Path) -> Path:
+    """The checkout to check: the git work tree around `cwd` when it holds the fork's scripts (so a copy of this
+    script run from another worktree checks that worktree), else the one this script is in."""
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd, capture_output=True, text=True)
+    if top.returncode == 0:
+        found = Path(top.stdout.strip())
+        if (found / "scripts/fork/verify-sync.sh").exists():
+            return found
+    return ROOT
+
+
 def changed_files(root: Path, base: str, head: str) -> list[str]:
     out = subprocess.run(
         ["git", "diff", "--name-only", "--diff-filter=ACDMRT", f"{base}...{head}"],
@@ -549,7 +560,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{c.name:16} {'cargo' if c.cargo else '     '}  {c.ci}")
         return 0
 
-    root = ROOT
+    root = checkout(Path.cwd())
     base = subprocess.run(["git", "merge-base", args.base, args.head], cwd=root, capture_output=True, text=True)
     if base.returncode != 0:
         print(f"preflight: no merge base of {args.base} and {args.head} (git fetch origin?)", file=sys.stderr)

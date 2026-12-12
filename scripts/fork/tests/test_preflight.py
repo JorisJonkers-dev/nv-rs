@@ -185,6 +185,16 @@ class Runner(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)))
         self.assertTrue(all(c.fix for c in pf.CHECKS))
 
+    def test_the_checkout_is_the_work_tree_around_the_working_directory(self):
+        with tempfile.TemporaryDirectory() as d:
+            other = Path(d)
+            git(other, "init", "-q")
+            self.assertEqual(pf.checkout(other), pf.ROOT)  # not the fork's tree: the script's own
+            (other / "scripts/fork").mkdir(parents=True)
+            (other / "scripts/fork/verify-sync.sh").write_text("")
+            (other / "sub").mkdir()
+            self.assertEqual(pf.checkout(other / "sub").resolve(), other.resolve())
+
     def test_the_hygiene_guard_pin_is_found_in_the_pipeline(self):
         text = (pf.ROOT / ".github/workflows/fork-ci.yml").read_text(encoding="utf-8")
         self.assertRegex(text, r"repository-hygiene-guard\.yml@[0-9a-f]{40}")
