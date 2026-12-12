@@ -528,11 +528,11 @@ fn k32_zero(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
 fn k32_one(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
     Ok(1)
 }
-/// `IsProcessorFeaturePresent(feature)`, as `cpuid` answers ([`x86`]): `cmpxchg8b` (2), SSE (6),
-/// `rdtsc` (8), SSE2 (10) and SSE3 (13) are there; MMX (3), 3DNow (7), the later SSE levels,
+/// `IsProcessorFeaturePresent(feature)`, as `cpuid` answers ([`x86`]): `cmpxchg8b` (2), MMX (3),
+/// SSE (6), `rdtsc` (8), SSE2 (10) and SSE3 (13) are there; 3DNow (7), the later SSE levels,
 /// `int 0x29` fast fail (23) and the rest are not, so a C runtime keeps to what the x86 core runs.
 fn k32_feature(_: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
-    Ok(u32::from(matches!(a[0], 2 | 6 | 8 | 10 | 13)))
+    Ok(u32::from(matches!(a[0], 2 | 3 | 6 | 8 | 10 | 13)))
 }
 fn k32_pid(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
     Ok(1)

@@ -68,7 +68,13 @@ notes = "scas, cmps and lods with rep/repe/repne; cmps and lods through fs: stop
 id = "sse"
 title = "SSE, SSE2 and SSE3 in the x86 core (#802)"
 status = "implemented"
-notes = "xmm registers and mxcsr; scalar and packed single and double arithmetic, compares, conversions under mxcsr's rounding, moves, shuffles, logic and the 0x66 integer forms, with the processor's NaN and integer-indefinite results; rcpps/rsqrtps (the correctly rounded value, inside the processor's error bound), maskmovdqu, fxsave/fxrstor and SSE3 (horizontal and alternating arithmetic, the duplicating moves, lddqu); cpuid and IsProcessorFeaturePresent report fxsave, SSE, SSE2 and SSE3 and nothing more. A misaligned 16-byte operand stops the call. Not built: the MMX register forms (cpuid reports no MMX), clflush, monitor/mwait, SSSE3 and later; arithmetic rounds to nearest whatever mxcsr says, its exception flags are not set"
+notes = "xmm registers and mxcsr; scalar and packed single and double arithmetic, compares, conversions under mxcsr's rounding, moves, shuffles, logic and the 0x66 integer forms, with the processor's NaN and integer-indefinite results; rcpps/rsqrtps (the correctly rounded value, inside the processor's error bound), maskmovdqu, fxsave/fxrstor and SSE3 (horizontal and alternating arithmetic, the duplicating moves, lddqu); cpuid and IsProcessorFeaturePresent report MMX, fxsave, SSE, SSE2 and SSE3 and nothing more. A misaligned 16-byte operand stops the call. Not built: clflush, monitor/mwait, SSSE3 and later; arithmetic rounds to nearest whatever mxcsr says, its exception flags are not set"
+
+[[item]]
+id = "mmx"
+title = "MMX register forms in the x86 core"
+status = "implemented"
+notes = "the mm registers are the x87 registers' significands (top of stack 0 and every register in use after an MMX instruction, emms empties them); movd/movq, the integer opcodes without 0x66, pshufw, pinsrw, pextrw, pmovmskb, psadbw, movntq, maskmovq, paddq/psubq/pmuludq on mm, movq2dq/movdq2q and the conversions cvtpi2ps, cvt(t)ps2pi, cvtpi2pd, cvt(t)pd2pi; cpuid and IsProcessorFeaturePresent report MMX. Not built: 3DNow"
 
 [[item]]
 id = "x87"
@@ -86,7 +92,7 @@ notes = "lock, cmpxchg, cmpxchg8b and xadd; an instruction runs whole before any
 id = "integer_extras"
 title = "The other integer instructions: byte and word multiply and divide, rcl and rcr, bit tests and scans, shld and shrd, flag moves, cpuid (#806)"
 status = "implemented"
-notes = "cpuid offers the FPU, SSE and SSE2 but no MMX; rdtsc counts the instructions run"
+notes = "cpuid offers the FPU, MMX, fxsave, SSE, SSE2 and SSE3; rdtsc counts the instructions run"
 
 [[item]]
 id = "entry_points"

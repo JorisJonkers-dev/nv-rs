@@ -385,8 +385,8 @@ fn integer_lanes() {
     assert_eq!(c.sse.xmm[2], 2 + 1 + 10);
 }
 
-/// `mxcsr` starts at its default; the fences and `prefetch` do nothing; an MMX form and SSSE3
-/// are not built and stop the call.
+/// `mxcsr` starts at its default; the fences and `prefetch` do nothing; a byte shift on `mm`
+/// (which has none) and SSSE3 stop the call.
 #[test]
 fn control_fences_and_what_is_not_built() {
     let code = [
@@ -400,7 +400,10 @@ fn control_fences_and_what_is_not_built() {
     assert!(r.is_ok(), "{r:?}");
     assert_eq!((e.mem.u32(d), e.mem.u32(d + 4)), (MXCSR_DEFAULT, 77));
 
-    for code in [&[0x0f, 0xfe, 0xc1][..], &[0x66, 0x0f, 0x38, 0x00, 0xc1]] {
+    for code in [
+        &[0x0f, 0x73, 0xd8, 0x01][..],
+        &[0x66, 0x0f, 0x38, 0x00, 0xc1],
+    ] {
         let (_, _, r, _) = run(code, &[], |_| {});
         assert!(matches!(r, Err(Stop::BadOpcode { .. })), "{r:?}");
     }
@@ -496,7 +499,7 @@ fn maskmovdqu_writes_the_masked_bytes() {
 }
 
 /// `fxsave` writes the x87, `mxcsr` and `xmm` state in the 512-byte layout and `fxrstor` reads it
-/// back; a misaligned area stops the call. `cpuid` says `fxsave` and SSE3 are there, MMX not.
+/// back; a misaligned area stops the call. `cpuid` says `fxsave`, MMX and SSE3 are there.
 #[test]
 fn fxsave_and_fxrstor_round_trip() {
     let code = [
@@ -521,7 +524,7 @@ fn fxsave_and_fxrstor_round_trip() {
     assert_eq!(c.fpu.top, 7);
     assert_eq!(c.fpu.empty, 0x7f);
     assert_eq!(c.r[ECX] & 1, 1, "SSE3");
-    assert_eq!((c.r[EDX] >> 23) & 3, 0b10, "fxsave, no MMX");
+    assert_eq!((c.r[EDX] >> 23) & 3, 0b11, "MMX and fxsave");
 
     let (_, _, r, _) = run(&[0x0f, 0xae, 0x46, 0x08], &[0; 600], |_| {});
     assert!(matches!(r, Err(Stop::Misaligned { .. })), "{r:?}");

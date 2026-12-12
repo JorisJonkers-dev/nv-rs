@@ -10,9 +10,9 @@
 use super::*;
 
 /// `cpuid` leaf 1's feature bits (`edx`): the FPU (0), `cmpxchg8b` (8), `cmov` with `fcmov`
-/// (15), `fxsave`/`fxrstor` (24), SSE (25) and SSE2 (26) ([`super::sse`]). No MMX (23): its
-/// register forms are not built, and a C runtime picks its SSE2 paths from bit 26 alone.
-pub(crate) const CPUID_FEATURES: u32 = 1 | (1 << 8) | (1 << 15) | (1 << 24) | (1 << 25) | (1 << 26);
+/// (15), MMX (23), `fxsave`/`fxrstor` (24), SSE (25) and SSE2 (26) ([`super::sse`]).
+pub(crate) const CPUID_FEATURES: u32 =
+    1 | (1 << 8) | (1 << 15) | (1 << 23) | (1 << 24) | (1 << 25) | (1 << 26);
 /// `cpuid` leaf 1's `ecx`: SSE3 (0). Nothing later (no SSSE3, no SSE4, no `monitor`).
 pub(crate) const CPUID_FEATURES_ECX: u32 = 1;
 
