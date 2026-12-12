@@ -58,6 +58,11 @@ title = "Film effects"
 status = "implemented"
 
 [[item]]
+id = "lens"
+title = "Lens effects"
+status = "implemented"
+
+[[item]]
 id = "present_mode"
 title = "Presentation and V-Sync"
 status = "implemented"

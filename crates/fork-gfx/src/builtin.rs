@@ -363,11 +363,18 @@ pub static POST: ModuleSpec = ModuleSpec {
         help: "A fine grain that changes every frame, strongest in the middle tones; black and white stay clean. 0 is the game's.",
         applies: Applies::Live,
         kind: Kind::Slider { min: 0.0, max: 1.0, step: 0.05, default: 0.0 },
+    }, Setting {
+        key: "chromatic",
+        label: "Lens fringe",
+        help: "Colour fringes toward the edges, as a cheap camera lens shows: red spreads outward, blue inward; the middle stays sharp. At 1 a corner shows about 8 pixels of fringe at 2560 wide. 0 is the game's.",
+        applies: Applies::Live,
+        kind: Kind::Slider { min: 0.0, max: 1.0, step: 0.05, default: 0.0 },
     }],
     owns: &[
         Owns::Pass { name: "sharpening", at: Insertion::AtPresent },
         Owns::Pass { name: "colour grading", at: Insertion::AtPresent },
         Owns::Pass { name: "film effects", at: Insertion::AtPresent },
+        Owns::Pass { name: "lens fringe", at: Insertion::AtPresent },
     ],
     cost: "docs/fork/GRAPHICS.md, picture",
 };
@@ -679,6 +686,34 @@ mod tests {
         }
         let set = SettingsFile::parse_overrides("post.vignette=0.3,post.grain=0.2").unwrap();
         assert_eq!(at("modern", Some(&set)), [0.3, 0.2]);
+    }
+
+    /// The lens fringe: every preset keeps the game's picture; a value set is taken.
+    #[test]
+    fn the_lens_fringe_is_the_game_s_unless_chosen() {
+        fork_catalogue::covers(&[fork_catalogue::ids::gfx::features::LENS]);
+        let specs = specs();
+        let presets = presets();
+        let at = |id: &str, overrides: Option<&SettingsFile>| {
+            resolve(
+                &Inputs {
+                    specs: &specs,
+                    presets: &presets,
+                    file: None,
+                    override_preset: Some(id),
+                    overrides,
+                },
+                &Place::default(),
+            )
+            .module("post")
+            .unwrap()
+            .slider("chromatic")
+        };
+        for id in ["original", "modern", "performance"] {
+            assert_eq!(at(id, None), 0.0, "{id}");
+        }
+        let set = SettingsFile::parse_overrides("post.chromatic=0.4").unwrap();
+        assert_eq!(at("modern", Some(&set)), 0.4);
     }
 
     /// `display.vsync` and `display.frame_limit` (nv-rs#833): every preset keeps the game's present

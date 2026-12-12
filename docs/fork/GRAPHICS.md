@@ -306,6 +306,7 @@ pictures take the stepped one. Every wgpu backend (Vulkan, Direct3D 12, Metal).
 | `contrast` | 0.5 to 1.5 | 1 (every preset) | live |
 | `vignette` | 0 to 1 | 0 (every preset) | live |
 | `grain` | 0 to 1 | 0 (every preset) | live |
+| `chromatic` | 0 to 1 | 0 (every preset) | live |
 
 `sharpen` (nv-rs#643): contrast-adaptive sharpening adapted from AMD FidelityFX CAS 1.0 (`ffx_cas.h`, the path without
 scaling; MIT, AMD's notice in the source file). Per colour channel, the pixel is pushed away from its four direct
@@ -331,6 +332,13 @@ averages to nothing, spares black and white (the HUD's white text, black bars) a
 changes every frame, and the same frame number gives the same grain in every run. Tests: the vignette's gains (the middle
 1, the corners 0.5 at 1, in linear light), the grain's mean, range and clean ends, and the shader against the maths
 alone and after sharpening and grading.
+
+The lens fringe (`chromatic`, atlas `lens`) comes first, on the pixel itself: red is read from the point `1 + 0.006 c`
+times as far from the frame's middle, blue from `1 - 0.006 c` times as far, each filtered from the four nearest pixels;
+green stays. The middle has no fringe; at 1 a corner of a 2560-wide frame shows about 8 pixels of colour fringe.
+Sharpening's neighbours stay the game's pixels. Tests: the sample points and the four-pixel filter in Rust, and the
+shader against them alone and with sharpening and saturation, within one 8-bit step. The atlas's other lens effects
+(flares, dirt) are not built.
 
 Tests (`present_fx.rs`): the maths in Rust (a flat patch stays flat, a soft step gets steeper and stays in 0..1, a
 neighbourhood spanning black to white is unchanged, 0 is the game's pixel), and the shader on the machine's GPU against

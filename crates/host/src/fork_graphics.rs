@@ -300,6 +300,7 @@ fn present_fx(m: &fork_gfx::ModuleSettings) -> d3d9_wgpu::present_fx::Params {
         contrast: m.slider("contrast") as f32,
         vignette: m.slider("vignette") as f32,
         grain: m.slider("grain") as f32,
+        chromatic: m.slider("chromatic") as f32,
     }
 }
 
@@ -888,6 +889,10 @@ mod tests {
         assert!(!fx(&[("NV_GFX_PRESET", "modern")]).films());
         let p = fx(&[("NV_GFX", "post.vignette=0.25,post.grain=0.5")]);
         assert_eq!((p.vignette, p.grain), (0.25, 0.5));
+        assert!(!fx(&[]).films() && p.chromatic == 0.0);
+        let p = fx(&[("NV_GFX", "post.chromatic=0.6")]);
+        assert!(p.films());
+        assert_eq!(p.chromatic, 0.6);
     }
 
     #[test]

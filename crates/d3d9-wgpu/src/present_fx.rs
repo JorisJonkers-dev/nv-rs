@@ -38,6 +38,12 @@
 //! HUD's white text and black bars stay), most in the middle tones; it changes every frame as
 //! film grain does, and two runs give the same grain for the same frame number.
 //!
+//! **Lens fringe** (`post.chromatic`, the plan's `lens`): first, on the pixel itself (its
+//! neighbours for sharpening stay the game's). Red is read from the point `1 + 0.006 c` times as
+//! far from the frame's middle and blue from `1 - 0.006 c` times as far, each filtered from the
+//! four nearest pixels ([`fringe_points`], [`bilinear`]); green stays. The middle has no fringe;
+//! at 1 a corner of a 2560-wide frame shows about 8 pixels of colour fringe, as a cheap lens does.
+//!
 //! ```text
 //! Copyright (c) 2019 Advanced Micro Devices, Inc. All rights reserved.
 //!
@@ -79,6 +85,8 @@ pub struct Params {
     pub vignette: f32,
     /// `post.grain`: 0 (the game's) to 1.
     pub grain: f32,
+    /// `post.chromatic`: 0 (the game's) to 1.
+    pub chromatic: f32,
 }
 
 impl Params {
@@ -91,6 +99,7 @@ impl Params {
         contrast: 1.0,
         vignette: 0.0,
         grain: 0.0,
+        chromatic: 0.0,
     };
 
     /// Whether the frame is shown as the game drew it (no step drawn).
@@ -100,7 +109,7 @@ impl Params {
 
     /// Whether a film effect is drawn.
     pub fn films(&self) -> bool {
-        self.vignette > 0.0 || self.grain > 0.0
+        self.vignette > 0.0 || self.grain > 0.0 || self.chromatic > 0.0
     }
 
     /// Whether sharpening is drawn.
@@ -135,12 +144,13 @@ impl Params {
             contrast: at(self.contrast, 0.5, 1.5, o.contrast),
             vignette: at(self.vignette, 0.0, 1.0, o.vignette),
             grain: at(self.grain, 0.0, 1.0, o.grain),
+            chromatic: at(self.chromatic, 0.0, 1.0, o.chromatic),
         }
     }
 
     /// The shader's uniform block (48 bytes): sharpen, whether to grade, the exposure gain,
     /// contrast; saturation, the red and blue gains of warmth, unused; vignette, grain, the frame's
-    /// number (as `u32`), unused.
+    /// number (as `u32`), chromatic.
     fn uniform(&self, frame: u32) -> [u8; 48] {
         let words = [
             self.sharpen,
@@ -154,7 +164,7 @@ impl Params {
             self.vignette,
             self.grain,
             f32::from_bits(frame),
-            0.0,
+            self.chromatic,
         ];
         let mut b = [0u8; 48];
         for (i, w) in words.iter().enumerate() {
@@ -240,6 +250,33 @@ pub fn vignette_gain(x: u32, y: u32, w: u32, h: u32, v: f32) -> f32 {
 
 /// The film effects on one pixel's display values `rgb` at (`x`, `y`) of a `w` by `h` frame,
 /// frame number `frame`; `rgb` as it is when `p` has none. The shader does the same.
+/// How far the lens fringe moves red outward and blue inward at `c = 1`, as a share of the
+/// distance from the frame's middle.
+const FRINGE: f32 = 0.006;
+
+/// Where pixel (`x`, `y`) of a `w` by `h` frame reads its red and its blue with `post.chromatic`
+/// at `c`, in pixel units (pixel `i`'s middle at `i + 0.5`).
+pub fn fringe_points(x: u32, y: u32, w: u32, h: u32, c: f32) -> ([f32; 2], [f32; 2]) {
+    let mid = [w as f32 * 0.5, h as f32 * 0.5];
+    let at = [x as f32 + 0.5, y as f32 + 0.5];
+    let scaled = |k: f32| [mid[0] + (at[0] - mid[0]) * k, mid[1] + (at[1] - mid[1]) * k];
+    (scaled(1.0 + FRINGE * c), scaled(1.0 - FRINGE * c))
+}
+
+/// The value at point `p` (pixel units) of a `w` by `h` picture read by `read`, filtered from the
+/// four nearest pixels, edges clamped. The shader does the same.
+pub fn bilinear(read: impl Fn(u32, u32) -> f32, w: u32, h: u32, p: [f32; 2]) -> f32 {
+    let (fx, fy) = (p[0] - 0.5, p[1] - 0.5);
+    let (x0, y0) = (fx.floor(), fy.floor());
+    let (tx, ty) = (fx - x0, fy - y0);
+    let clamp = |v: f32, n: u32| (v as i32).clamp(0, n as i32 - 1) as u32;
+    let (xa, xb) = (clamp(x0, w), clamp(x0 + 1.0, w));
+    let (ya, yb) = (clamp(y0, h), clamp(y0 + 1.0, h));
+    let top = read(xa, ya) * (1.0 - tx) + read(xb, ya) * tx;
+    let bottom = read(xa, yb) * (1.0 - tx) + read(xb, yb) * tx;
+    top * (1.0 - ty) + bottom * ty
+}
+
 pub fn film(rgb: [f32; 3], p: &Params, at: (u32, u32), size: (u32, u32), frame: u32) -> [f32; 3] {
     if !p.films() {
         return rgb;
@@ -287,7 +324,7 @@ pub fn cas(n: [f32; 9], s: f32) -> f32 {
 /// The step: one texel read of the 3x3 neighbourhood per pixel (same size, edges clamped), CAS
 /// per colour channel ([`cas`]); alpha is the game's.
 pub(crate) const SHADER: &str = "
-struct P { sharpen: f32, grade: f32, gain: f32, contrast: f32, saturation: f32, warm_r: f32, warm_b: f32, pad: f32, vignette: f32, grain: f32, frame: u32, pad2: f32 }
+struct P { sharpen: f32, grade: f32, gain: f32, contrast: f32, saturation: f32, warm_r: f32, warm_b: f32, pad: f32, vignette: f32, grain: f32, frame: u32, chromatic: f32 }
 @group(0) @binding(0) var t: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> p: P;
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -309,6 +346,19 @@ fn noise(q: vec2<u32>, frame: u32) -> f32 {
     h = h ^ (h >> 16u);
     return f32(h >> 8u) / 16777216.0 - 0.5;
 }
+fn bilinear(pt: vec2<f32>, m: vec2<i32>) -> vec4<f32> {
+    let f = pt - vec2<f32>(0.5);
+    let o = floor(f);
+    let tt = f - o;
+    let a = vec2<i32>(o);
+    let x0 = clamp(a.x, 0, m.x);
+    let x1 = clamp(a.x + 1, 0, m.x);
+    let y0 = clamp(a.y, 0, m.y);
+    let y1 = clamp(a.y + 1, 0, m.y);
+    let top = mix(textureLoad(t, vec2<i32>(x0, y0), 0), textureLoad(t, vec2<i32>(x1, y0), 0), tt.x);
+    let bottom = mix(textureLoad(t, vec2<i32>(x0, y1), 0), textureLoad(t, vec2<i32>(x1, y1), 0), tt.x);
+    return mix(top, bottom, tt.y);
+}
 fn at(q: vec2<i32>, m: vec2<i32>) -> vec3<f32> {
     return saturate(textureLoad(t, clamp(q, vec2<i32>(0), m), 0).rgb);
 }
@@ -316,7 +366,15 @@ fn at(q: vec2<i32>, m: vec2<i32>) -> vec3<f32> {
     let m = vec2<i32>(textureDimensions(t)) - vec2<i32>(1);
     let q = vec2<i32>(pos.xy);
     let mid = textureLoad(t, q, 0);
-    let e = saturate(mid.rgb);
+    var e = saturate(mid.rgb);
+    if (p.chromatic > 0.0) {
+        let size = vec2<f32>(textureDimensions(t));
+        let middle = size * 0.5;
+        let here = vec2<f32>(q) + vec2<f32>(0.5);
+        let k = 0.006 * p.chromatic;
+        e.r = saturate(bilinear(middle + (here - middle) * (1.0 + k), m).r);
+        e.b = saturate(bilinear(middle + (here - middle) * (1.0 - k), m).b);
+    }
     let s = p.sharpen;
     var rgb = e;
     if (s > 0.0) {
@@ -723,6 +781,21 @@ mod tests {
 
     /// [`cas`] over `pic` at (`x`, `y`), channel `c`, edges clamped as the shader clamps them.
     fn reference(pic: &[[u8; 4]], w: u32, h: u32, x: u32, y: u32, c: usize, s: f32) -> f32 {
+        reference_lens(pic, w, h, x, y, c, s, 0.0)
+    }
+
+    /// [`reference`] with the lens fringe at `k` on the middle pixel.
+    #[allow(clippy::too_many_arguments)]
+    fn reference_lens(
+        pic: &[[u8; 4]],
+        w: u32,
+        h: u32,
+        x: u32,
+        y: u32,
+        c: usize,
+        s: f32,
+        k: f32,
+    ) -> f32 {
         let mut n = [0.0; 9];
         for (k, (dx, dy)) in [
             (-1, -1),
@@ -741,6 +814,11 @@ mod tests {
             let qx = (x as i32 + dx).clamp(0, w as i32 - 1) as u32;
             let qy = (y as i32 + dy).clamp(0, h as i32 - 1) as u32;
             n[k] = f32::from(pic[(qy * w + qx) as usize][c]) / 255.0;
+        }
+        if k > 0.0 && c != 1 {
+            let (red, blue) = fringe_points(x, y, w, h, k);
+            let read = |px: u32, py: u32| f32::from(pic[(py * w + px) as usize][c]) / 255.0;
+            n[4] = bilinear(read, w, h, if c == 0 { red } else { blue }).clamp(0.0, 1.0);
         }
         cas(n, s)
     }
@@ -1132,6 +1210,84 @@ mod tests {
                     let i = (y * w + x) as usize;
                     assert_eq!(got[i][3], pic[i][3], "alpha at ({x}, {y})");
                     let sharp = [0, 1, 2].map(|c| reference(&pic, w, h, x, y, c, p.sharpen));
+                    let want = film(grade(sharp, &p), &p, (x, y), (w, h), FRAME);
+                    for c in 0..3 {
+                        let g = f32::from(got[i][c]);
+                        assert!(
+                            (g - want[c] * 255.0).abs() <= 1.0,
+                            "({x}, {y}) channel {c} with {p:?}: {g} against {}",
+                            want[c] * 255.0
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_lens_fringe_leaves_the_middle_and_moves_red_out_and_blue_in() {
+        let (w, h) = (2560, 1440);
+        let (r, b) = fringe_points(w / 2, h / 2, w, h, 1.0);
+        assert!((r[0] - 1280.5).abs() < 0.01 && (b[0] - 1280.5).abs() < 0.01);
+        let (r, b) = fringe_points(0, 0, w, h, 1.0);
+        // The corner pixel: red read about 7.7 pixels further out, blue as far in.
+        assert!((r[0] - (0.5 - 1279.5 * 0.006)).abs() < 1e-3, "{r:?}");
+        assert!((b[0] - (0.5 + 1279.5 * 0.006)).abs() < 1e-3, "{b:?}");
+        let none = fringe_points(17, 33, w, h, 0.0);
+        assert_eq!(none.0, [17.5, 33.5]);
+        let p = Params {
+            chromatic: 0.5,
+            ..Params::ORIGINAL
+        };
+        assert!(p.films() && !p.is_original());
+        assert_eq!(
+            Params {
+                chromatic: 4.0,
+                ..Params::ORIGINAL
+            }
+            .clamped()
+            .chromatic,
+            1.0
+        );
+    }
+
+    #[test]
+    fn bilinear_reads_a_pixel_at_its_middle_and_blends_between() {
+        let read = |x: u32, y: u32| (x + 10 * y) as f32;
+        assert_eq!(bilinear(read, 4, 4, [1.5, 2.5]), 21.0);
+        assert!((bilinear(read, 4, 4, [2.0, 2.5]) - 21.5).abs() < 1e-6);
+        assert!((bilinear(read, 4, 4, [1.5, 3.0]) - 26.0).abs() < 1e-6);
+        // Past the edge it clamps.
+        assert_eq!(bilinear(read, 4, 4, [-3.0, 0.5]), 0.0);
+        assert_eq!(bilinear(read, 4, 4, [9.0, 3.5]), 33.0);
+    }
+
+    #[test]
+    fn the_shader_draws_the_lens_fringe_as_this_module_works_out() {
+        let Some((device, queue)) = device() else {
+            eprintln!("no adapter: skipped");
+            return;
+        };
+        let (w, h) = (48u32, 16u32);
+        let pic = picture(w, h);
+        for p in [
+            Params {
+                chromatic: 1.0,
+                ..Params::ORIGINAL
+            },
+            Params {
+                chromatic: 0.7,
+                sharpen: 0.5,
+                saturation: 1.2,
+                ..Params::ORIGINAL
+            },
+        ] {
+            let got = run(&device, &queue, w, h, p);
+            for y in 0..h {
+                for x in 0..w {
+                    let i = (y * w + x) as usize;
+                    let sharp = [0, 1, 2]
+                        .map(|c| reference_lens(&pic, w, h, x, y, c, p.sharpen, p.chromatic));
                     let want = film(grade(sharp, &p), &p, (x, y), (w, h), FRAME);
                     for c in 0..3 {
                         let g = f32::from(got[i][c]);
