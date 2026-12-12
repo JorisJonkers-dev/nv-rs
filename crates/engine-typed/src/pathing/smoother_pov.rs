@@ -5,6 +5,7 @@
 use super::FAMILY;
 use crate::archives;
 use crate::game_update;
+use crate::native::{mul64, sub64};
 use engine_core::abi::{Ret, RetVal};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
@@ -2080,7 +2081,7 @@ fn start_inside_target(e: &mut Engine, l: Frame, target: u32) {
         copy3(e, l.at(0x98), l.at(0x80));
     } else {
         let r = f64::from(e.mem.f32(target + POV_RADIUS));
-        let rest = (r * r - f64::from(length) * f64::from(length)) as f32;
+        let rest = sub64(mul64(r, r), mul64(f64::from(length), f64::from(length))) as f32;
         let root = e.call(ROOT, &args![x87_quiet(rest)]).f64() as f32;
         let x = x87_quiet_bits(e.mem.u32(l.at(0x80)));
         let minus_y = x87_quiet_bits(e.mem.u32(l.at(0x7c))) ^ 0x8000_0000;

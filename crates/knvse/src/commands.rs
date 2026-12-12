@@ -24,12 +24,27 @@ use nvse::table::{self, Param, PluginRecord, Returns};
 use nvse::{handled, CommandArgs};
 
 /// The command names the capabilities file lists, in opcode order.
-pub const COMMAND_NAMES: [&str; 5] = [
+pub const COMMAND_NAMES: [&str; 20] = [
     "SetWeaponAnimationPath",
     "SetActorAnimationPath",
     "kNVSEReset",
+    "GetPlayingAnimSequencePaths",
+    "SetAnimCurrentTime",
     "CopyAnimationsToForm",
+    "IsAnimSequencePlaying",
+    "SetAnimWeight",
+    "SetGlobalAnimTime",
+    "GetGlobalAnimTime",
+    "GetAnimCurrentTime",
+    "IsAnimPlayingAlt",
+    "GetAnimPathBySequenceType",
+    "GetAnimHandType",
+    "GetAnimTextKeyTime",
+    "GetAnimWeight",
     "GetDirectoryFiles",
+    "GetActiveAnims",
+    "GetAnimMovementSpeedMult",
+    "CloneAnimation",
 ];
 
 /// The opcodes (the plugin's base `0x3920` plus its registration's place).
@@ -42,12 +57,13 @@ pub const GET_DIRECTORY_FILES: u32 = 0x394d;
 /// The last opcode of the plugin's table at the pinned version (`kNVSEToggleSetting`).
 pub const LAST_OPCODE: u32 = 0x395a;
 
-/// `kParamType_String`, `kParamType_Integer`, `kParamType_AnyForm`.
-const STRING: u32 = 0x00;
-const INT: u32 = 0x01;
+/// `kParamType_String`, `kParamType_Integer`, `kParamType_Float`, `kParamType_AnyForm`.
+pub(crate) const STRING: u32 = 0x00;
+pub(crate) const INT: u32 = 0x01;
+pub(crate) const FLOAT: u32 = 0x02;
 const ANY_FORM: u32 = 0x3d;
 
-const fn p(name: &'static str, kind: u32, optional: bool) -> Param {
+pub(crate) const fn p(name: &'static str, kind: u32, optional: bool) -> Param {
     Param {
         name,
         kind,
@@ -315,16 +331,16 @@ fn guest_params(e: &mut Engine, params: &[Param]) -> u32 {
 }
 
 /// One command of the table.
-struct Command {
-    opcode: u32,
-    name: &'static str,
-    params: &'static [Param],
-    execute: AbiFn,
-    returns: Returns,
+pub(crate) struct Command {
+    pub(crate) opcode: u32,
+    pub(crate) name: &'static str,
+    pub(crate) params: &'static [Param],
+    pub(crate) execute: AbiFn,
+    pub(crate) returns: Returns,
 }
 
 fn commands() -> Vec<Command> {
-    vec![
+    let mut all = vec![
         Command {
             opcode: SET_WEAPON_ANIMATION_PATH,
             name: "SetWeaponAnimationPath",
@@ -360,7 +376,10 @@ fn commands() -> Vec<Command> {
             execute: get_directory_files,
             returns: Returns::Array,
         },
-    ]
+    ];
+    all.extend(crate::playing::commands());
+    all.sort_by_key(|c| c.opcode);
+    all
 }
 
 /// Registers the built commands at their opcodes: the table grown to the plugin's block, each

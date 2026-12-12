@@ -41,6 +41,7 @@ use super::menu_manager_p2::{
     ADD_USER_TRAIT, CONTAINER, FREE, INIT_TILE_POSITION, ITEM_DELETE, TEMPLATE_NAME,
     VALUE_ADD_ACTION, VALUE_CALCULATE,
 };
+use crate::native::{div32, mul64, sub64};
 use crate::scene;
 use crate::{crt, dispatch, draw_f, forms, pathing};
 use engine_core::prelude::*;
@@ -1196,9 +1197,10 @@ pub fn fn_007dfe40(e: &mut Engine, _this: Ptr) -> i32 {
     let base = e.vcall(values, AV_BASE, &args![0x10u32]).i32();
     let base = super::narrow(f64::from(base));
     let value = e.vcall(values, AV_FLOAT, &args![0x10u32]).f64();
-    let missing = super::narrow(f64::from(base) - value);
-    let share = missing / base;
-    let ratio = super::narrow(f64::from(share) * constant(e, FIVE));
+    // An invalid step (`0 / 0` at a base of 0) gives the indefinite on every processor.
+    let missing = super::narrow(sub64(f64::from(base), value));
+    let share = div32(missing, base);
+    let ratio = super::narrow(mul64(f64::from(share), constant(e, FIVE)));
     ftol2(e, f64::from(ratio)).clamp(0, 4)
 }
 

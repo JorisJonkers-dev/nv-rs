@@ -13,7 +13,7 @@ use super::navmesh::{cross_2d, product_below_zero, product_not_above_zero, xy};
 use super::{copy_point, double_global, float, float_global, get, real, FAMILY};
 use crate::culling::layout::NiPoint3;
 use crate::dispatch;
-use crate::native::{float_precision, to_float, Real};
+use crate::native::{div32, div64, float_precision, sub32, sub64, to_float, Double, Real, Single};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::{typed_call, Engine};
@@ -37,7 +37,7 @@ fn dot(e: &mut Engine, a: Ptr<NiPoint3>, b: Ptr<NiPoint3>) -> f32 {
 /// first operand's NaN.
 #[inline(always)]
 fn div_x87_nan(a: f32, b: f32) -> f32 {
-    let q = a / b;
+    let q = div32(a, b);
     if !a.is_nan() || !b.is_nan() {
         return q;
     }
@@ -139,9 +139,9 @@ pub fn barycentric_2d(
     out: Ptr,
 ) -> bool {
     let weights = if float_precision() {
-        barycentric_weights::<f32>(e, p1, p2, p3, p4)
+        barycentric_weights::<Single>(e, p1, p2, p3, p4)
     } else {
-        barycentric_weights::<f64>(e, p1, p2, p3, p4)
+        barycentric_weights::<Double>(e, p1, p2, p3, p4)
     };
     let Some(weights) = weights else {
         return false;
@@ -180,7 +180,7 @@ pub fn distance_to_line(
         let along = dot(e, offset, direction);
         let squared = dot(e, direction, direction);
         // `FLD along; FDIV float; FSTP ratio`: one operation on two floats.
-        let ratio = along / squared;
+        let ratio = div32(along, squared);
         let scaled_point = typed_call!(
             FAMILY,
             0x004a_3760,
@@ -214,9 +214,9 @@ fn dot_2d_r<R: Real>(e: &Engine, this: Ptr<Point2>, other: Ptr<Point2>) -> f32 {
 /// product and the sum at the thread's precision, stored to a float.
 pub fn dot_2d(e: &mut Engine, this: Ptr<Point2>, other: Ptr<Point2>) -> f32 {
     if float_precision() {
-        dot_2d_r::<f32>(e, this, other)
+        dot_2d_r::<Single>(e, this, other)
     } else {
-        dot_2d_r::<f64>(e, this, other)
+        dot_2d_r::<Double>(e, this, other)
     }
 }
 
@@ -313,7 +313,7 @@ pub fn closest_on_segment(
             return out;
         }
         // One operation on two floats: plain `f32`.
-        let ratio = along / squared;
+        let ratio = div32(along, squared);
         let s = typed_call!(
             FAMILY,
             0x004a_3760,
@@ -368,9 +368,9 @@ fn areas(
     p4: Ptr<NiPoint3>,
 ) -> Option<(f32, f32)> {
     if float_precision() {
-        crossing_areas::<f32>(e, p1, p2, p3, p4)
+        crossing_areas::<Single>(e, p1, p2, p3, p4)
     } else {
-        crossing_areas::<f64>(e, p1, p2, p3, p4)
+        crossing_areas::<Double>(e, p1, p2, p3, p4)
     }
 }
 
@@ -404,9 +404,12 @@ pub fn crossing_at(
     };
     // `FLD c; FSUB d; FDIVR c; FSTP t`: two operations, at the thread's precision.
     let t = if float_precision() {
-        third / (third - fourth)
+        div32(third, sub32(third, fourth))
     } else {
-        to_float(f64::from(third) / (f64::from(third) - f64::from(fourth)))
+        to_float(div64(
+            f64::from(third),
+            sub64(f64::from(third), f64::from(fourth)),
+        ))
     };
     e.with_stack(0x24, |e, locals| {
         let slot = |i: u32| locals.byte_add(0xc * i).cast::<NiPoint3>();
