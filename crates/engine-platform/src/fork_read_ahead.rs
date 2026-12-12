@@ -1,10 +1,11 @@
 //! Fork: archive reads made ahead on the asset services pool (nv-rs#254, docs/fork/ASSET-POOL.md,
 //! "Archive reads"). Off unless `NV_ARCHIVE_READ_AHEAD` turns it on ([`setting`]).
 //!
-//! At each `IOManager::UpdateQueue` call main runs the loader's snapshot consumer
-//! (`engine_core::loader_jobs::set_snapshot`): [`snapshot`] takes the next archive reads the
-//! loading threads have still to make (`queued_reads`, offset and size of each queued file task's
-//! archive record), finds each archive's file on this system once (`archive_path`, then
+//! Each time a file task goes into the loader's task map (`00c3fb50`, after its insert and before
+//! the loading thread is signalled) the queuing thread runs the loader's queue consumer
+//! (`engine_core::loader_jobs::set_on_queued`): [`on_queued`] takes the archive read that task
+//! will make (`task_read`, offset and size of its archive record), finds the archive's file on
+//! this system once (`archive_path`, then
 //! `host_paths::host_path`, the path `files.rs` opens) and hands every read not handed on before
 //! to the pool as a `Priority::Ahead` job. The job reads those bytes through its own handle on the
 //! archive and drops them: what it leaves behind is the operating system's file cache holding
@@ -16,7 +17,12 @@
 //! [`LINE_EVERY`] reads, so a load can be timed with the setting off and on (the hitch log's load
 //! lines) and the read-ahead's share seen: the reads handed on, read, their bytes and the
 //! workers' time, the ones left out (already handed on, too big, over the bytes in flight, an
-//! archive that could not be opened) and main's own time in the snapshot.
+//! archive that could not be opened) and the queuing threads' own time in the consumer.
+//!
+//! Before nv-rs#1351 a snapshot of the task map at each `UpdateQueue` looked for queued tasks and
+//! never found one: the one loading thread takes a task as soon as it is signalled, and main
+//! drains what is left itself (`LoadQueuedPriority`) before its next `UpdateQueue`. A read only
+//! gains when several tasks are queued before the loading thread reaches them (a cell's load).
 
 use engine_core::loader_jobs::QueuedRead;
 use engine_core::Engine;
@@ -28,16 +34,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
-/// The reads one snapshot looks at when the setting gives no number.
-pub const DEFAULT_LOOK: usize = 64;
-/// The most reads a number in the setting gives.
-pub const MAX_LOOK: usize = 4096;
 /// A read larger than this is left to the loading thread (a whole archive-sized record is no
 /// read-ahead, and the bytes in flight stay bounded).
 pub const MAX_READ: u32 = 32 << 20;
-/// The most bytes handed on and not read yet; reads past it are left for a later snapshot.
+/// The most bytes handed on and not read yet; reads past it are not read ahead.
 pub const MAX_IN_FLIGHT: u64 = 128 << 20;
-/// How many reads handed on are remembered, so a task still queued at the next snapshot is not
+/// How many reads handed on are remembered, so a task queued again for the same record is not
 /// read again.
 pub const SEEN_LIMIT: usize = 8192;
 /// A counters line every this many reads handed on (and one at the end of the run).
@@ -45,27 +47,26 @@ pub const LINE_EVERY: u64 = 4096;
 /// The bytes a job reads at a time.
 const CHUNK: usize = 1 << 20;
 
-/// The reads a snapshot looks at for an `NV_ARCHIVE_READ_AHEAD` value; `None` (unset, `off`,
-/// `0`, unreadable): the read-ahead is off and no snapshot consumer is installed. `on`, `1` or
-/// `auto`: [`DEFAULT_LOOK`]; a number above 1: that many, at most [`MAX_LOOK`].
-pub fn setting(value: Option<&str>) -> Option<usize> {
-    let v = value?.trim().to_ascii_lowercase();
-    match v.as_str() {
-        "on" | "1" | "auto" | "true" | "yes" => Some(DEFAULT_LOOK),
-        _ => match v.parse::<usize>() {
-            Ok(0) | Err(_) => None,
-            Ok(n) => Some(n.min(MAX_LOOK)),
-        },
-    }
+/// Whether an `NV_ARCHIVE_READ_AHEAD` value turns the read-ahead on: `on`, `1`, `auto`, `true`
+/// or `yes`. Anything else (unset, `off`, `0`, unreadable) leaves it off and installs no queue
+/// consumer. (A number once said how many queued reads a frame's snapshot looked at; the
+/// snapshot found none in the game, nv-rs#1351, and each read is now taken as it is queued.)
+pub fn setting(value: Option<&str>) -> bool {
+    value.is_some_and(|v| {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "on" | "1" | "auto" | "true" | "yes"
+        )
+    })
 }
 
 /// The read-ahead's counters (all since the start).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Counts {
-    /// Snapshots taken, and main's time in them (microseconds).
+    /// Queued tasks looked at, and the queuing threads' time in them (microseconds).
     pub snapshots: u64,
     pub main_us: u64,
-    /// Reads the snapshots saw.
+    /// Archive reads those tasks make.
     pub seen: u64,
     /// Reads handed to the pool.
     pub queued: u64,
@@ -148,7 +149,7 @@ impl ReadAhead {
         }
     }
 
-    /// Hands `reads` on (the snapshot's answer, in the loading threads' order); `name_of` gives an
+    /// Hands `reads` on (in the order their tasks were queued); `name_of` gives an
     /// archive's path as the game opened it (`archive_path`), asked once per archive a call.
     pub fn take(&self, reads: &[QueuedRead], mut name_of: impl FnMut(u32) -> Option<String>) {
         let mut archives: HashMap<u32, Option<PathBuf>> = HashMap::new();
@@ -238,7 +239,7 @@ impl ReadAhead {
         });
     }
 
-    /// Adds one snapshot of main's time `took`.
+    /// Adds one queued task looked at, in the queuing thread's time `took`.
     fn snapshot_took(&self, took: Duration) {
         add(&self.inner.counters.snapshots, 1);
         add(&self.inner.counters.main_us, micros(took));
@@ -292,7 +293,7 @@ impl ReadAhead {
 /// The counters line the log gets.
 pub fn line(c: &Counts) -> String {
     format!(
-        "archive read-ahead: {} snapshots ({:.1} ms on main), {} reads seen, {} handed on, {} read \
+        "archive read-ahead: {} queued tasks ({:.1} ms on the queuing threads), {} reads seen, {} handed on, {} read \
          ({:.1} MB, {:.1} ms on the pool), {} failed; left out: {} handed on before, {} too big, \
          {} over the bytes in flight, {} without a file",
         c.snapshots,
@@ -350,42 +351,46 @@ fn read_some(file: &File, buf: &mut [u8], at: u64) -> std::io::Result<usize> {
     std::os::windows::fs::FileExt::seek_read(file, buf, at)
 }
 
-/// The run's read-ahead and the reads a snapshot looks at, set by [`install`].
-static GLOBAL: OnceLock<Option<(ReadAhead, usize)>> = OnceLock::new();
+/// The run's read-ahead, set by [`install`].
+static GLOBAL: OnceLock<Option<ReadAhead>> = OnceLock::new();
 
-/// The snapshot consumer: the next reads the loading threads will make, handed on.
-fn snapshot(e: &mut Engine) {
-    let Some(Some((ra, look))) = GLOBAL.get() else {
+/// The queue consumer: the read a task just queued will make, handed on (on the queuing thread,
+/// before the loading thread is signalled).
+fn on_queued(e: &mut Engine, task: u32) {
+    let Some(Some(ra)) = GLOBAL.get() else {
         return;
     };
     let start = Instant::now();
-    let reads = engine_core::loader_jobs::queued_reads(e, *look);
-    ra.take(&reads, |a| engine_core::loader_jobs::archive_path(e, a));
+    if let Some(read) = engine_core::loader_jobs::task_read(e, task) {
+        ra.take(&[read], |a| engine_core::loader_jobs::archive_path(e, a));
+    }
     ra.snapshot_took(start.elapsed());
 }
 
 fn exit_line() {
-    if let Some(Some((ra, _))) = GLOBAL.get() {
+    if let Some(Some(ra)) = GLOBAL.get() {
         say(&ra.line());
     }
 }
 
 /// Reads `NV_ARCHIVE_READ_AHEAD` once and, when it is on and the pool is too, installs
-/// [`snapshot`] as the loader's snapshot consumer and the counters line at the end of the run.
+/// [`on_queued`] as the loader's queue consumer and the counters line at the end of the run.
 pub fn install() {
     GLOBAL.get_or_init(|| {
-        let look = setting(std::env::var("NV_ARCHIVE_READ_AHEAD").ok().as_deref())?;
+        if !setting(std::env::var("NV_ARCHIVE_READ_AHEAD").ok().as_deref()) {
+            return None;
+        }
         let Some(pool) = fork_assets::global() else {
             say("archive read-ahead: off, the asset services pool is off (NV_ASSET_POOL)");
             return None;
         };
-        engine_core::loader_jobs::set_snapshot(snapshot);
+        engine_core::loader_jobs::set_on_queued(on_queued);
         crate::on_exit(exit_line);
         say(&format!(
-            "archive read-ahead: on, {look} queued reads looked at a frame, {} pool workers",
+            "archive read-ahead: on, each archive read handed on as its task is queued, {} pool workers",
             pool.workers()
         ));
-        Some((ReadAhead::new(pool, crate::host_paths::host_path), look))
+        Some(ReadAhead::new(pool, crate::host_paths::host_path))
     });
 }
 
@@ -434,14 +439,13 @@ mod tests {
 
     #[test]
     fn the_setting_is_off_unless_asked_for() {
-        assert_eq!(setting(None), None);
-        for off in ["", "off", "0", "no", "nonsense"] {
-            assert_eq!(setting(Some(off)), None, "{off:?}");
+        assert!(!setting(None));
+        for off in ["", "off", "0", "no", "nonsense", "200"] {
+            assert!(!setting(Some(off)), "{off:?}");
         }
-        assert_eq!(setting(Some("on")), Some(DEFAULT_LOOK));
-        assert_eq!(setting(Some(" 1 ")), Some(DEFAULT_LOOK));
-        assert_eq!(setting(Some("200")), Some(200));
-        assert_eq!(setting(Some("100000")), Some(MAX_LOOK));
+        for on in ["on", " 1 ", "auto", "TRUE"] {
+            assert!(setting(Some(on)), "{on:?}");
+        }
     }
 
     #[test]
