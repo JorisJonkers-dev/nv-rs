@@ -4,7 +4,8 @@
 //! calls the same function with the same words as a step run on the poster. A stop inside the step
 //! unwinds at the join with the same stopped calls as an inline step, and a per-call diagnostic
 //! keeps the step on the poster. The inputs are made here: a registered stand-in for the step, not
-//! the game's Havok or a recording. The helper is one per process, so this binary holds one run.
+//! the game's Havok or a recording. The helper is one per process, so the test runs in a process
+//! of its own (`in_own_process!`).
 
 use engine_core::bhk;
 use engine_core::real_threads::on_havok_helper;
@@ -13,8 +14,6 @@ use engine_core::{args, Engine, Ret};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-
-engine_core::assemble!();
 
 const STEP: u32 = 0x00c9_1b10;
 const INNER: u32 = 0x00c9_1b20;
@@ -76,6 +75,7 @@ fn stop_text(payload: Box<dyn std::any::Any + Send>) -> String {
 
 #[test]
 fn the_step_keeps_the_threads_words_and_clock_when_it_goes_on_havok() {
+    in_own_process!();
     let mut e = Engine::new();
     e.repeatable = true;
     // Not the default 0x027f: the helper must take this word from the poster, not from a new

@@ -1500,8 +1500,8 @@ pub fn tes_object_refr_set_3d_very_simple(e: &mut Engine, this: Ptr<TESObjectREF
     if node != 0 {
         e.call(0x0057_c180, &args![this]);
         // The seam at this call (`0x00571090`, ADR-0016): the script extender's OnRefSet3D,
-        // once the loaded data exists.
-        e.site(0x0057_1090, &[this.addr()]);
+        // once the loaded data exists (the new node for its plugin message).
+        e.site(0x0057_1090, &[this.addr(), node]);
         // TESObjectREFR::pLoadedData (Xbox PDB) +0x64
         let loaded = e.get(this, TESObjectREFR::pLoadedData).addr();
         e.call(0x0066_b0d0, &args![loaded + 0x14, node]);

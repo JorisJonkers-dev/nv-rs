@@ -1,0 +1,2 @@
+crates/d3d9-wgpu/src/lib.rs  # the fork module resz (RESZ depth copy into the INTZ texture at sampler 0, nv-rs#683)
+crates/d3d9-wgpu/src/device.rs  # D3DRS_POINTSIZE = RESZ copies the bound depth into the depth texture at sampler 0 (nv-rs#683)

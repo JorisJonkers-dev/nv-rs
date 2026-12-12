@@ -15,8 +15,8 @@
 //! lambda needs any more are destroyed at the tick ([`erase_unused_saved_lists`]).
 //!
 //! Not here: `MarkScriptAsDeleted` (xNVSE hooks the script destructor's call at `0x005AA1A0`
-//! for it; no seam yet, so a deleted lambda's parent script copy is not made) and
-//! `DeleteAllForParentScript` (hot reload, through the plugin API).
+//! for it; no seam yet, so a deleted lambda's parent script copy is not made).
+//! `DeleteAllForParentScript` (hot reload) is [`delete_all_for_parent`], for plugins.
 
 use crate::Nvse;
 use engine_core::prelude::*;
@@ -42,6 +42,11 @@ const DATA_HANDLER: u32 = 0x011c_3f2c;
 const SET_FORM_ID: u32 = 0x128;
 /// `TESForm`'s deleting destructor (`Destroy(bool)`), `+0x10`.
 const DESTROY: u32 = 0x10;
+/// `FormHeap_Free`; `Script`'s `data`, `refList` and `varList` (`tList`s: two words).
+const FORM_HEAP_FREE: u32 = 0x0040_1030;
+const SCRIPT_DATA: u32 = 0x30;
+const SCRIPT_REF_LIST: u32 = 0x44;
+const SCRIPT_VAR_LIST: u32 = 0x4c;
 
 /// `LambdaContext`.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -443,6 +448,54 @@ pub fn erase_unused_saved_lists(e: &mut Engine) {
     }
 }
 
+// Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), LambdaManager.cpp:
+// LambdaManager::DeleteAllForParentScript.
+/// The hot reload's clean-up through the plugin API (`kNVSEData_LambdaDeleteAllForScript`): every
+/// lambda of `parent` loses its data (freed), its parent list and its variable and reference
+/// lists (the forms stay: plugins may hold them), and is forgotten; lambdas that captured one
+/// forget what they captured, and every kept list is dropped (not destroyed, as in xNVSE). The
+/// console says how many when there were any.
+pub fn delete_all_for_parent(e: &mut Engine, parent: u32) {
+    let mut gone: Vec<u32> = state(e)
+        .lambdas
+        .iter()
+        .filter(|(_, c)| c.parent_script == parent)
+        .map(|(&l, _)| l)
+        .collect();
+    gone.sort_unstable();
+    for &lambda in &gone {
+        let data = e.mem.u32(lambda + SCRIPT_DATA);
+        e.call(FORM_HEAP_FREE, &args![data]);
+        if let Some(c) = state(e).lambdas.get_mut(&lambda) {
+            c.parent_list = 0;
+        }
+        e.mem.set_u32(lambda + SCRIPT_DATA, 0);
+        for off in [SCRIPT_VAR_LIST, SCRIPT_REF_LIST] {
+            e.mem.set_u32(lambda + off, 0);
+            e.mem.set_u32(lambda + off + 4, 0);
+        }
+    }
+    let st = state(e);
+    for c in st.lambdas.values_mut() {
+        if c.captured
+            .as_ref()
+            .is_some_and(|v| v.iter().any(|l| gone.contains(l)))
+        {
+            c.captured = None;
+        }
+    }
+    st.by_position.retain(|_, l| !gone.contains(l));
+    st.lambdas.retain(|l, _| !gone.contains(l));
+    st.saved.clear();
+    if !gone.is_empty() {
+        crate::commands::console_print(
+            e,
+            "Invalidated %d lambda(s) which need to be re-initialized",
+            &[gone.len() as u32],
+        );
+    }
+}
+
 /// Whether a list is kept for lambdas (tests and the co-save).
 pub fn is_saved(e: &Engine, list: u32) -> bool {
     e.ext_get::<Nvse>()
@@ -475,3 +528,7 @@ pub fn insert_for_tests(e: &mut Engine, script: u32, parent_list: u32) {
         },
     );
 }
+
+#[cfg(test)]
+#[path = "lambda_tests.rs"]
+mod tests;

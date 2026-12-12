@@ -20,9 +20,11 @@
 //! did without this crate.
 
 pub mod actions;
+pub mod attributes;
 pub mod commands;
 pub mod files;
 pub mod identity;
+pub mod loading;
 pub mod names;
 pub mod playing;
 pub mod priorities;
@@ -30,6 +32,7 @@ pub mod registry;
 pub mod seam;
 pub mod sequences;
 pub mod settings;
+pub mod text_keys;
 
 use engine_core::prelude::*;
 use registry::SetId;

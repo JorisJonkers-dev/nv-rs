@@ -70,10 +70,9 @@ crates/d3d9-wgpu/src/shader_cache.rs
 crates/d3dx-tex/src/fork_modern_dds.rs
 crates/d3dx-tex/src/fork_bands.rs
 crates/d3dx-tex/examples/fork_pool_textures.rs
-crates/d3dx-tex/tests/fork_abgr.rs
-crates/engine-core/tests/scene_jobs_real.rs
-crates/engine-core/tests/job_handoff_stress.rs
-crates/engine-core/tests/scene_jobs_stepped.rs
+crates/d3dx-tex/src/fork_abgr_tests.rs
+# The fork's engine-core integration tests, one test binary (docs/fork/TESTING.md).
+crates/engine-core/tests/fork_seams/
 crates/engine-platform/examples/linux_tables.rs
 crates/engine-platform/src/d3dxshader.rs
 crates/engine-platform/src/fork_d3d9rec.rs
@@ -98,9 +97,12 @@ crates/engine-core/src/units/crt/printf.rs
 crates/engine-core/src/units/crt/trig.rs
 crates/engine-havok/src/units/havok_sdk/hkalookatiksolver.rs
 crates/engine-platform/src/fork_platform.rs
+crates/engine-fallout-misc/src/fork_plugin_list.rs
 crates/engine-platform/src/fork_tables.rs
 crates/engine-platform/src/fork_texture_mem.rs
+crates/engine-fallout-forms/src/fork_load_order.rs
 crates/engine-platform/src/fork_vorbis_pool.rs
+crates/engine-platform/src/fork_texture_mem.rs
 crates/d3d9-wgpu/src/identity.rs
 crates/d3d9-wgpu/src/memstats.rs
 crates/host/src/native_inflate.rs
@@ -110,7 +112,10 @@ crates/d3d9-wgpu/src/gputime.rs
 crates/host/src/fork_prestart.rs
 crates/d3d9-wgpu/src/gfx_overlay.rs
 crates/d3d9-wgpu/src/dither.rs
+crates/d3d9-wgpu/src/hdr_combine.rs
 crates/d3d9-wgpu/src/pass_slots.rs
+crates/d3d9-wgpu/src/effect_chain.rs
+crates/d3d9-wgpu/src/resz.rs
 crates/d3d9-wgpu/src/present_fx.rs
 crates/d3d9-wgpu/src/smaa.rs
 crates/d3d9-wgpu/src/vsync.rs
@@ -136,6 +141,8 @@ crates/engine/tests/stewie_fixes.rs
 crates/engine/tests/stewie_fixes/
 crates/engine/tests/draw_pass_state.rs
 crates/engine/tests/draw_light_rows.rs
+crates/engine/tests/draw_shadow_pass_setups.rs
+crates/engine/tests/draw_land_lights.rs
 # The reference-peer controls of the differential harness (JorisJonkers-dev/nv-rs#924).
 crates/engine/tests/diff_reference_peer.rs
 crates/engine/tests/backend_gap_diff.rs
@@ -146,21 +153,13 @@ crates/engine-core/src/typed/backend_gaps.rs
 crates/engine-core/src/typed/real_gaps.txt
 crates/fos/
 crates/host/src/thread_races.rs
-crates/host/tests/support/
-crates/host/tests/thread_races.rs
-crates/host/tests/thread_races_stepped.rs
-crates/host/tests/thread_races_vanilla.rs
+crates/host/tests/thread_races/
 crates/engine-core/src/bhk.rs
 crates/engine-core/src/real_threads/havok.rs
 crates/engine-core/src/late_ai.rs
-crates/engine-core/tests/bhk_seam.rs
-crates/engine-core/tests/bhk_thread_stepped.rs
 # The loader and garbage collector jobs (JorisJonkers-dev/nv-rs#941).
 crates/engine-core/src/loader_jobs.rs
 crates/engine-core/src/real_threads/loader.rs
-crates/engine-core/tests/loader_job_stepped.rs
-crates/engine-core/tests/late_ai_real.rs
-crates/engine-core/tests/late_ai_stepped.rs
 crates/mcm/
 crates/stewie/
 docs/
@@ -183,6 +182,7 @@ scripts/vorbis-record/
 crates/engine-core/src/lamp_distance.rs
 crates/engine-core/src/land_lights.rs
 crates/engine-core/src/loose_shaders.rs
+crates/engine-core/src/reversed_depth.rs
 crates/engine-typed/src/draw/land_extra.rs
 crates/engine-core/src/typed/form_array.rs
 crates/engine-core/src/typed/form_map.rs
@@ -213,3 +213,8 @@ crates/engine-typed/src/process_fields/
 crates/engine/tests/typed_process_fields.rs
 # The Havok family's plain-float precisions until the Havok translations take the x87's NaN (nv-rs#1009).
 crates/engine-typed/src/havok/plain.rs
+crates/nvse/src/form_extra_data.rs
+crates/nvse/src/form_extra_data_tests.rs
+crates/nvse/src/lambda_tests.rs
+crates/nvse/src/handover.rs
+crates/nvse/src/handover_tests.rs
