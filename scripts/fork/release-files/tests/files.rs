@@ -309,10 +309,7 @@ fn mcm_and_ui_organizer_say_what_they_have() {
         .as_str()
         .unwrap()
         .contains("NV_UIO"));
-    // kNVSE's commands are counted as built, and run only with its row on (nv-rs#1336).
-    let knvse = entry("knvse");
-    assert!(knvse["reported_installed"]
-        .as_str()
-        .unwrap()
-        .contains("NV_KNVSE_INSTALLED"));
+    // kNVSE answers "installed" only with its test row on (nv-rs#1336): no general installed
+    // answer while a command of it is missing (nv-rs#273).
+    assert!(entry("knvse").get("reported_installed").is_none());
 }

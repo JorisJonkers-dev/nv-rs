@@ -1991,7 +1991,6 @@
       "id": "knvse",
       "name": "kNVSE",
       "provided_by_source": "crates/knvse",
-      "reported_installed": "with the fixes row NV_KNVSE_INSTALLED on: off in every preset until its commands are checked in the game (bKNVSEInstalled=1 turns it on); off, none of its commands is registered",
       "version": 40
     },
     {
