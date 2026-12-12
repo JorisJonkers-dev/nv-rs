@@ -264,30 +264,33 @@ They are where a unit test would let the map skip a Diff job.
 
 ## Generated reports
 
-The coverage catalogue reports under `docs/fork/coverage/` and the component census
-(`docs/fork/COMPONENT-CENSUS.md`, written by `research/component-census`) are generated, not edited by
-hand. The census reads field accesses in all of `crates/`, so an engine change makes its committed report
-stale before the change lands. The pipeline handles the two reports alike:
+Three kinds of committed files are generated, not edited by hand, and pull requests do not carry them:
 
-- **On a pull request,** "Repository checks" runs the census tool's own tests. It runs `--check` only when
-  the pull request changes `research/component-census/` or the report itself: such a pull request fails
-  when its committed report does not match a fresh run. A pull request that changes only engine code does
-  not fail on a stale census.
-- **In the nightly run,** "Catalogue results" renders the census and the coverage reports in a clean
-  worktree of the tested commit and uploads them. After `Pipeline Complete` passes, "Catalogue reports"
-  commits the changed files as raul-progress-bot with
-  `chore(catalogue): update the generated reports [skip ci]`, so the commit does not start another run.
-  It commits only when the branch head is the tested commit (or the progress bot's own commit on top of it).
-  The copy into that commit covers every file in `REPORT_FILES`, including the census; an empty report
-  stops the push instead of blanking the copy on `fork`. The progress bot knows the same list, so a
-  progress commit replayed on top of a reports commit is not confused by the census file.
-- Between a merge and that bot commit, `fork` can still hold the previous report. The nightly run
-  regenerates the census rather than checking the committed copy, so a stale report fixes itself on
-  that push instead of blocking merges. A pull request that changes `research/component-census/` is
-  still checked and fails unless its committed report matches the tool.
-- Pull requests do not carry generated files: "Progress counts" refuses changes under
-  `docs/fork/coverage/`. A pull request that changes `research/component-census/` must carry a
-  regenerated `docs/fork/COMPONENT-CENSUS.md`; `--check` fails when it does not match the tool's output.
+- the coverage catalogue reports under `docs/fork/coverage/`, rendered from the test results of the nightly run;
+- the component census (`docs/fork/COMPONENT-CENSUS.md`, written by `research/component-census`), which counts field
+  accesses in every file of `crates/`;
+- the extender move inventory (`docs/fork/EXTENDER-MOVE-INVENTORY.md`, written by
+  `scripts/fork/extender_move_inventory.py`), which names a source line in every built-in extender crate.
+
+The census and the inventory read all of `crates/`, so a committed copy goes stale as soon as another pull request
+merges: a pull request's CI checks the merge with the current `fork`, and a report that matched the branch no longer
+matches that merge (#965, #1309). So:
+
+- **After every push to `fork`,** the progress bot (`fork-progress.yml`, job `count`) regenerates the census and the
+  inventory with the progress pictures and the ledger, and job `commit` commits whichever changed as
+  raul-progress-bot with `chore(progress): update the progress pictures, the function ledger and the generated
+  reports [skip ci]`.
+- **In the nightly run,** "Catalogue results" renders the coverage reports in a clean worktree of the tested commit;
+  after `Pipeline Complete` passes, "Catalogue reports" commits them with
+  `chore(catalogue): update the generated reports [skip ci]`. Each bot accepts the other's files between its tested
+  commit and the branch head.
+- **On a pull request,** "Repository checks" runs the census tool's tests; when the pull request changes
+  `research/component-census/` it also runs the tool, into a scratch file. The inventory step runs
+  `extender_move_inventory.py --rules`: the pinned opcode bases and co-save ids, and no direct access to a moved
+  field. Neither compares a committed report. The step "Generated reports are not carried" fails a pull request whose
+  own changes (from where it left `fork` to its head) touch the census or the inventory, and "Progress counts" fails
+  one that touches `docs/fork/coverage/`. The fix: `git checkout origin/fork -- <file>`. Preflight runs the same
+  checks.
 
 ## What is measured and what is estimated
 

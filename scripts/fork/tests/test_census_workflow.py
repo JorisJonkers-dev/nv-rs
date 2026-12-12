@@ -1,4 +1,5 @@
-"""Tests of the component census contract in fork-ci.yml (no YAML dependency, no cargo).
+"""Tests of the generated-report contract in fork-ci.yml and fork-progress.yml: the component census and the
+extender move inventory are generated on fork, not carried by pull requests (no YAML dependency, no cargo).
 
 Run: python3 -I -m unittest discover -s scripts/fork/tests -v
 """
@@ -45,52 +46,62 @@ def upload_paths():
 
 
 class CensusWorkflowTests(unittest.TestCase):
-    def test_the_pull_request_check_is_limited_to_census_changes(self):
+    def test_the_pull_request_runs_the_tool_only_when_it_changes_and_compares_nothing(self):
         check = step("Component census")
         self.assertIn("github.event_name == 'pull_request'", check)
         self.assertIn("needs.changes.outputs.census == 'true'", check)
-        self.assertIn("--check", check)
+        self.assertNotIn("--check", check)
+        self.assertIn('--out "$RUNNER_TEMP/', check)
 
-    def test_the_changed_files_job_detects_the_tool_and_its_declarations(self):
+    def test_the_changed_files_job_detects_the_tool_and_the_carried_reports(self):
         changes = job("changes")
         self.assertIn("census: ${{ steps.diff.outputs.census }}", changes)
-        self.assertIn("research/component-census/", changes)
-        self.assertIn("docs/fork/COMPONENT-CENSUS.md", changes)
+        self.assertIn("carried: ${{ steps.diff.outputs.carried }}", changes)
+        self.assertIn("PR_HEAD: ${{ github.event.pull_request.head.sha }}", changes)
+        carried = step("Generated reports are not carried")
+        self.assertIn("needs.changes.outputs.carried != ''", carried)
+        self.assertIn("exit 1", carried)
 
-    def test_the_diff_rule_selects_the_tool_and_the_report_only(self):
-        block = WORKFLOW.split("census_files = (", 1)[1].split("\n          '", 1)[0]
-        code = textwrap.dedent("          census_files = (" + block)
+    def selected(self, files):
+        """The census and carried outputs of the diff rule for a pull request whose own changes are `files`."""
+        block = WORKFLOW.split("          own = ", 1)[1].split("\n          '", 1)[0]
+        code = textwrap.dedent("          own = " + block)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            exec(code, {"os": type("os", (), {"environ": {"PR_HEAD": "head"}}), "diff": lambda *_: files})
+        return dict(line.split("=", 1) for line in out.getvalue().splitlines())
 
-        def selected(files):
-            namespace = {"diff": lambda _: files}
-            with contextlib.redirect_stdout(io.StringIO()):
-                exec(code, namespace)
-            return namespace["census"]
+    def test_the_diff_rule_runs_the_tool_for_its_own_files_and_refuses_the_reports(self):
+        self.assertEqual(self.selected(["research/component-census/src/main.rs"])["census"], "true")
+        self.assertEqual(self.selected(["research/component-census/components.tsv"])["census"], "true")
+        self.assertEqual(self.selected(["crates/engine-core/src/lib.rs"]), {"census": "false", "carried": ""})
+        self.assertEqual(self.selected(["docs/fork/COMPONENT-CENSUS.md", "docs/fork/EXTENDER-MOVE-INVENTORY.md"]),
+                         {"census": "false",
+                          "carried": "docs/fork/COMPONENT-CENSUS.md docs/fork/EXTENDER-MOVE-INVENTORY.md"})
+        self.assertEqual(self.selected([]), {"census": "false", "carried": ""})
 
-        self.assertEqual(selected(["research/component-census/src/main.rs"]),
-                         ["research/component-census/src/main.rs"])
-        self.assertEqual(selected(["research/component-census/components.tsv"]),
-                         ["research/component-census/components.tsv"])
-        self.assertEqual(selected(["docs/fork/COMPONENT-CENSUS.md"]), ["docs/fork/COMPONENT-CENSUS.md"])
-        self.assertEqual(selected(["crates/engine-core/src/lib.rs"]), [])
-        self.assertEqual(selected([]), [])
+    def test_the_inventory_step_checks_the_rules_not_the_file(self):
+        self.assertIn("extender_move_inventory.py --rules", step("Extender move inventory"))
 
     def test_the_census_tests_run_in_ci(self):
         self.assertIn("cargo test --locked --manifest-path research/component-census/Cargo.toml",
                       step("Census tool tests"))
 
-    def test_the_report_is_regenerated_on_fork(self):
-        catalogue = job("catalogue")
-        lines = [l.strip() for l in catalogue.splitlines()]
-        render = next(i for i, l in enumerate(lines) if l.startswith('cd "$RUNNER_TEMP/render"'))
-        write = next(i for i, l in enumerate(lines)
-                     if "cargo run --locked --quiet --manifest-path research/component-census/Cargo.toml" in l)
-        self.assertGreater(write, render)
-        self.assertNotIn("--check", lines[write])
+    def test_the_reports_that_read_all_of_crates_are_regenerated_on_every_push_to_fork(self):
+        count = PROGRESS.split("  count:", 1)[1].split("\n  commit:", 1)[0]
+        census = next(l for l in count.splitlines() if "research/component-census/Cargo.toml" in l)
+        self.assertNotIn("--check", census)
+        self.assertIn('--out "$PWD/docs/fork/COMPONENT-CENSUS.md"', count)
+        self.assertIn("extender_move_inventory.py --out docs/fork/EXTENDER-MOVE-INVENTORY.md", count)
+        files = PROGRESS.split("PROGRESS_FILES: >-", 1)[1].split("\njobs:", 1)[0]
+        for f in ("docs/fork/COMPONENT-CENSUS.md", "docs/fork/EXTENDER-MOVE-INVENTORY.md"):
+            self.assertIn(f, files)
+            self.assertIn(f, count.split("upload-artifact", 1)[1])
+            self.assertNotIn(f, report_files())
+            self.assertIn(f, job("reports").split("OTHER_BOT_FILES: >-", 1)[1].split("steps:", 1)[0])
+        self.assertNotIn("component-census", job("catalogue"))
 
-    def test_the_generated_report_is_committed_with_the_other_reports(self):
-        env = WORKFLOW.split("REPORT_FILES: >-", 1)[1].split("jobs:", 1)[0]
-        self.assertIn("docs/fork/COMPONENT-CENSUS.md", env)
+    def test_the_coverage_reports_are_committed_by_the_reports_job(self):
         self.assertIn("chore(catalogue): update the generated reports [skip ci]", WORKFLOW)
         reports = job("reports")
         self.assertIn("github.ref == 'refs/heads/fork' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')", reports)
@@ -108,7 +119,8 @@ class CensusWorkflowTests(unittest.TestCase):
         for f in report_files():
             in_artifact = posixpath.relpath(posixpath.join(render, f), root)
             published = any(
-                in_artifact.startswith(posixpath.relpath(p, root) + "/") if p.endswith("/")
+                # A folder that is the root itself holds every file at the artifact's top level.
+                posixpath.relpath(p, root) in (".", in_artifact.split("/", 1)[0]) if p.endswith("/")
                 else in_artifact == posixpath.relpath(p, root)
                 for p in uploads
             )

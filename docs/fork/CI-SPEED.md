@@ -124,3 +124,24 @@ of every merge, which is never cancelled, and Test impact on a pull request that
   `on: merge_group` in the PR text workflow, whose three checks are required. Not enabled.
 - **PR text in one job.** Its three jobs are separate required checks (their names are in the ruleset). Merging them
   saves 2 slot starts per pull-request event, but needs the ruleset changed at the same time.
+
+## Committed generated files and the merge with `fork` (2026-12-12)
+
+A pull request's CI checks the merge of the pull request with the current `fork`. A committed file generated from
+the whole tree is fresh on the branch and stale on that merge as soon as another pull request that changes its
+inputs merges, and then every open pull request that carries it turns red in turn (#1309: "COMPONENT-CENSUS.md is
+stale", fresh locally). Each generated file the pull-request checks compare, and what happens to it:
+
+| File | Generated from | Stale from another pull request's merge? | Remedy |
+| --- | --- | --- | --- |
+| `docs/fork/COMPONENT-CENSUS.md` | field accesses in every file of `crates/` | yes, on any engine change | generated on `fork` after every push by the progress bot; pull requests run the tool into a scratch file and may not carry the file (made) |
+| `docs/fork/EXTENDER-MOVE-INVENTORY.md` | source lines of every built-in extender crate | yes, on any change to an extender crate (several lanes at once) | the same: generated on `fork` by the progress bot; the pull-request step keeps the real rules (`--rules`: pinned ids, no direct access to a moved field) and drops the file comparison (made) |
+| `docs/fork/coverage/*` | the nightly test results | no: already generated on `fork` and refused in pull requests | none needed |
+| `docs/media/fork-progress*`, `docs/LEDGER.md` | the code and the pinned sources | no: already the progress bot's; "Progress counts" compares counts with the base's summary, not a committed copy | none needed |
+| `scripts/fork/tests/fixtures/workspace-graph.json` | `cargo metadata --no-deps` (one sorted block per crate) | rarely: only when two pull requests change workspace manifests; disjoint changes merge into the right file and changes to the same crate conflict (the pull request shows DIRTY) | none: a conflict is visible and the fixture is a test input |
+| `.fork/capabilities.json` | the command tables (per-extender counts and name lists) | no silent case found: two changes to one extender's table conflict on its count line (DIRTY), changes to different extenders merge correctly | none |
+| `.fork/catalogue/ref/*`, pins | the pinned outside sources | no: inputs are pins, not other pull requests' code; two pin bumps conflict | none |
+| `research/engine-map/frame_wiring.tsv` | frame-model's table (`frame_wiring_tsv_is_current`) | in principle; its inputs last changed in #282 | none now; move it to the bot if it starts changing |
+
+The two reports moved to the progress bot run after every push to `fork` (job `count` of `fork-progress.yml`), and the Catalogue reports job no longer renders the census. Until the first push after this
+change, `fork` holds the census of #972 (the nightly that was to regenerate it has not passed since).
