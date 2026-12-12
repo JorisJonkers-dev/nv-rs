@@ -72,8 +72,8 @@
     "extenders.xnvse.built": 654,
     "extenders.xnvse.reference": 654,
     "extenders.xnvse.tested": 501,
-    "features.declared": 6,
-    "features.done": 6,
+    "features.declared": 7,
+    "features.done": 7,
     "features.reference": 92,
     "native.families": 47,
     "native.stage2_families": 3,
@@ -1276,6 +1276,12 @@
     "capabilities": 92,
     "done": [
       {
+        "id": "shader-path",
+        "settings": [
+          "shaders.loose"
+        ]
+      },
+      {
         "id": "ao",
         "settings": [
           "ao.enabled"
@@ -1315,7 +1321,6 @@
     "declared_untested": [],
     "open": [
       "fx-chain",
-      "shader-path",
       "gfx-menu",
       "depth-read",
       "normals",
