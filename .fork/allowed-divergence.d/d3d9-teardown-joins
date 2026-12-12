@@ -1,0 +1,3 @@
+crates/d3d9-wgpu/src/lighting_ahead.rs  # the lighting worker joins its thread on drop, starts no queued job after, and hands the device's objects back to the dropper (slaterain/nv-rs#1499, open upstream); the worker generic for its tests (fork)
+crates/d3d9-wgpu/src/device.rs  # the sun shadow pipeline threads joined and the lighting worker dropped in Drop for Device (slaterain/nv-rs#1499)
+crates/d3d9-wgpu/src/cache.rs  # the pipeline cache writers joined when the cache file is dropped (slaterain/nv-rs#1499)

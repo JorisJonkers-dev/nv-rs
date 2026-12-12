@@ -32,13 +32,18 @@ pub struct World {
     /// Extra names the file finder lists (as archives hold them: any case, maybe twice).
     pub listed: Vec<Vec<u8>>,
     /// Every `(pattern, path)` the file finder was asked for.
-    pub searched: Vec<(Vec<u8>, Vec<u8>)>,
+    pub searched: Vec<(Vec<u8>, Vec<u8>, u32)>,
     /// Every `(animation, group, slot)` `Animation::StartGroup` was called with.
     pub started: Vec<[u32; 3]>,
+    /// The game's next random numbers.
+    pub random: Vec<u32>,
     /// Names freed, lists deleted.
     pub freed: Vec<u32>,
     pub deleted: Vec<u32>,
 }
+
+/// The group names the stand-in exe table holds, by id (from 0).
+pub const GROUP_NAMES: [&str; 4] = ["Idle", "DynamicIdle", "SpecialIdle", "Forward"];
 
 /// Where the file finder stand-in puts its lists and names.
 const LISTS: u32 = 0x0301_8000;
@@ -53,7 +58,7 @@ fn build_file_list(e: &mut Engine, a: &[u32]) -> Ret {
     let dir = path[..dir_end].to_ascii_lowercase();
     let names: Vec<Vec<u8>> = WORLD.with(|w| {
         let mut w = w.borrow_mut();
-        w.searched.push((pattern, path.clone()));
+        w.searched.push((pattern, path.clone(), a[2]));
         let mut names: Vec<Vec<u8>> = w
             .files
             .iter()
@@ -100,11 +105,57 @@ pub fn engine_as(on: bool) -> Engine {
     WORLD.with(|w| *w.borrow_mut() = World::default());
     crate::SAVED.with(|s| s.take());
     crate::seam::CONDITIONS.with(|c| *c.borrow_mut() = Default::default());
+    crate::seam::COMPILED.with(|c| c.borrow_mut().clear());
     let mut e = Engine::new();
     e.map(0x0118_e000, 0x9000);
     e.map(0x011c_3000, 0x1000);
     e.map(0x011d_e000, 0x1000);
     e.map(0x0300_0000, 0x40000);
+    // The exe's group, move type and hand type names (`files::group_of`).
+    e.map(0x0119_7000, 0x3000);
+    let mut text = 0x0119_9000;
+    for (i, name) in GROUP_NAMES.iter().enumerate() {
+        e.mem.write(text, name.as_bytes());
+        e.mem.set_u8(text + name.len() as u32, 0);
+        e.mem.set_u32(0x0119_77d8 + 0x24 * i as u32, text);
+        text += 0x20;
+    }
+    for (at, name) in [(0x0119_7798, "Sneak"), (0x0119_77a8, "1HP")] {
+        e.mem.write(text, name.as_bytes());
+        e.mem.set_u8(text + name.len() as u32, 0);
+        e.mem.set_u32(at, text);
+        text += 0x20;
+    }
+    // `GetMoveHandAndPowerArmorTypeFromAnimName`: the hand type 3 for a path naming `1hp`.
+    e.register(0x005f_38d0, |e, a| {
+        let path = e.mem.cstr(a[0]).to_ascii_lowercase();
+        let hand = u32::from(path.windows(3).any(|w| w == b"1hp")) * 3;
+        e.mem.set_u32(a[2], hand);
+        Ret::default()
+    });
+    // The game's random numbers: the queued ones, else 0.
+    e.register(0x00aa_5230, |_, a| {
+        let n = WORLD.with(|w| {
+            let mut w = w.borrow_mut();
+            if w.random.is_empty() {
+                0
+            } else {
+                w.random.remove(0)
+            }
+        });
+        assert!(n < a[1], "a random number below {}", a[1]);
+        Ret {
+            eax: n,
+            ..Ret::default()
+        }
+    });
+    // No override folder: `FindFirstFileA` finds nothing.
+    e.register(0x00fd_f070, |_, _| Ret {
+        eax: 0xffff_ffff,
+        ..Ret::default()
+    });
+    // The animation's map of groups finds nothing (no idle plays).
+    e.register(0x0049_c390, |_, _| Ret::default());
     e.set_global(0x011c_3b3c, LOADER);
     e.register(0x0044_71c0, |e, a| {
         let name = e.mem.cstr(a[1]).to_ascii_lowercase();
@@ -301,14 +352,6 @@ pub fn set_script_ref(e: &mut Engine, index: u16, form: u32) {
         };
     }
     e.mem.set_u32(node, ref_var);
-}
-
-/// Makes the calling script belong to mod `index` (its form's file list holds one file).
-pub fn set_script_mod(e: &mut Engine, index: u8) {
-    let file = 0x0300_e000;
-    e.mem.set_u32(SCRIPT + 0x10, file);
-    e.mem.set_u32(SCRIPT + 0x14, 0);
-    e.mem.set_u8(file + 0x40c, index);
 }
 
 /// The slot of every group's type in the stand-in (where a start with -1 plays).
