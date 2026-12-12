@@ -1925,13 +1925,28 @@
     },
     {
       "commands": {
-        "implemented": 5,
+        "implemented": 20,
         "implemented_names": [
           "SetWeaponAnimationPath",
           "SetActorAnimationPath",
           "kNVSEReset",
+          "GetPlayingAnimSequencePaths",
+          "SetAnimCurrentTime",
           "CopyAnimationsToForm",
-          "GetDirectoryFiles"
+          "IsAnimSequencePlaying",
+          "SetAnimWeight",
+          "SetGlobalAnimTime",
+          "GetGlobalAnimTime",
+          "GetAnimCurrentTime",
+          "IsAnimPlayingAlt",
+          "GetAnimPathBySequenceType",
+          "GetAnimHandType",
+          "GetAnimTextKeyTime",
+          "GetAnimWeight",
+          "GetDirectoryFiles",
+          "GetActiveAnims",
+          "GetAnimMovementSpeedMult",
+          "CloneAnimation"
         ],
         "total": 59
       },
