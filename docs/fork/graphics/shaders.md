@@ -35,14 +35,16 @@ from the next start. In the graphics atlas it is the capability "Far-view behavi
 | `reversed_depth` | `false`, `true`; turns `loose` on | `false` | next start |
 | `depth_resolve` | `false`, `true`; taken only with `reversed_depth` | `false` | next start |
 
-`depth_resolve` (nv-rs#520, `engine_core::depth_resolve`): the engine half of the NVSE plugin Depth Resolve (its DLL is read,
+`depth_resolve` (nv-rs#520, `engine_core::depth_resolve`) is **partial**: one of Depth Resolve's changes is built, and
+the game's shaders do not get the scene's depth from it yet. It is the engine half of the NVSE plugin Depth Resolve (its DLL is read,
 not loaded; its shaders need Shader Loader and the reversed depth's LOD Flicker Fix pack, which `reversed_depth` turns on). The plugin makes the game's depth
 readable: the scene's depth is copied into an `INTZ` texture (the layer's RESZ copy, "Readable depth" in [GRAPHICS.md](../GRAPHICS.md)) and the passes
 that read depth take it from there. This first part makes the plugin's one change to the world draw that does not depend on
 that texture: the water pass's first-person block (`00870bd0`: the `jne` at `00870eb3` becomes `jmp 00870ee8`, so the block
 with `008746d0` and `00874b50` does not run and its stage flag stays clear). Read from the plugin's `NVSEPlugin_Load`, which
 writes that patch. Off by default and under every preset; taken only with `reversed_depth` (one log line says so otherwise);
-applies from the next start. In the graphics atlas it is the capability "Readable depth" (`depth-read`).
+applies from the next start. In the graphics atlas it is the capability "Readable depth" (`depth-read`), `partial` in the catalogue (the
+module's `PARTIAL`) until the `INTZ` texture's seams below exist.
 
 Left out, each because the change needs the depth texture or a part of the plugin not yet read: the depth texture answer
 `00b54090` and its `INTZ` texture with a copy of the vtable of `BSD3DTexture` (the plugin's `GetDepthTexture`; the texture

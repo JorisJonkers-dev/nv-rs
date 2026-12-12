@@ -15,7 +15,7 @@ status = "implemented"
 [[item]]
 id = "depth_read"
 title = "Readable depth"
-status = "implemented"
+status = "partial"
 
 [[item]]
 id = "hdr_tonemap"

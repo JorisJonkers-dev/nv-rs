@@ -23,7 +23,7 @@ pub static SHADERS: ModuleSpec = ModuleSpec {
     }, Setting {
         key: "depth_resolve",
         label: "Depth Resolve",
-        help: "Makes the changes the NVSE plugin Depth Resolve makes to the game's depth passes, so its shaders can read the scene's depth. Only the water pass's first-person block is changed so far; the depth copy itself is the graphics layer's. Needs reversed depth on; without it not used.",
+        help: "Makes the changes the NVSE plugin Depth Resolve makes to the game's depth passes, so its shaders can read the scene's depth. Partial: only the water pass's first-person block is changed so far, and the game's shaders do not get the depth yet; the depth copy itself is the graphics layer's. Needs reversed depth on; without it not used.",
         applies: Applies::NextStart,
         kind: Kind::Toggle { default: false },
     }],
@@ -43,6 +43,11 @@ pub const ATLAS: &[(&str, &[&str])] = &[
     ("shaders.reversed_depth", &["far-behave"]),
     ("shaders.depth_resolve", &["depth-read"]),
 ];
+
+/// Capabilities above built only in part: Depth Resolve has one of its seams (the water pass's
+/// first-person block); the game's depth texture answered by the copy (its `INTZ` texture) is not
+/// built yet.
+pub const PARTIAL: &[&str] = &["depth-read"];
 
 #[cfg(test)]
 mod tests {
