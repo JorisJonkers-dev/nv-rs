@@ -136,8 +136,12 @@ const ANSWERED: &[(&str, Answer, &str)] = &[
 ];
 
 /// What the engine has for the plugin DLL named `file` (any case): the answer and a short note.
+/// The run's own answer ([`set_answer`]) wins over the table's.
 pub fn answer_for(file: &str) -> (Answer, &'static str) {
     let lower = file.to_ascii_lowercase();
+    if let Some(&(a, n)) = state().answers.get(&lower) {
+        return (a, n);
+    }
     ANSWERED
         .iter()
         .find(|(name, _, _)| *name == lower)
@@ -195,6 +199,9 @@ struct State {
     /// The file the runner is compiling now.
     current: Option<String>,
     summary_said: bool,
+    /// This run's answers that a switch decides (a built-in that is on or off), by lower-case
+    /// file name ([`set_answer`]).
+    answers: BTreeMap<String, (Answer, &'static str)>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -206,10 +213,19 @@ static STATE: Mutex<State> = Mutex::new(State {
     },
     current: None,
     summary_said: false,
+    answers: BTreeMap::new(),
 });
 
 fn state() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// This run's answer for the plugin DLL `file` (any case), for a built-in a switch turns on or off
+/// (kNVSE's row `NV_KNVSE_INSTALLED`): it replaces the table's ([`answer_for`]).
+pub fn set_answer(file: &str, answer: Answer, note: &'static str) {
+    state()
+        .answers
+        .insert(file.to_ascii_lowercase(), (answer, note));
 }
 
 /// Gives the data folder (once, at start); files are traced to their mods against it.
@@ -758,6 +774,7 @@ pub fn reset() {
     st.current = None;
     st.summary_said = false;
     st.report = Report::default();
+    st.answers.clear();
 }
 
 #[cfg(all(test, unix))]
@@ -995,6 +1012,20 @@ mod tests {
             Some("b.dll")
         );
         assert_eq!(owner_of("CmdY", &plugins, &mut read), None);
+    }
+
+    /// A switch's answer for a DLL replaces the table's for the run (kNVSE's built-in on or off),
+    /// whatever the file name's case.
+    #[test]
+    fn the_runs_answer_replaces_the_tables() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        reset();
+        assert_eq!(answer_for("kNVSE.dll").0, Answer::None);
+        set_answer("kNVSE.dll", Answer::BuiltIn, "built in");
+        assert_eq!(answer_for("KNVSE.DLL"), (Answer::BuiltIn, "built in"));
+        assert_eq!(answer_for("jip_nvse.dll").0, Answer::BuiltIn);
+        reset();
+        assert_eq!(answer_for("knvse.dll").0, Answer::None);
     }
 
     static TEST_LOCK: Mutex<()> = Mutex::new(());

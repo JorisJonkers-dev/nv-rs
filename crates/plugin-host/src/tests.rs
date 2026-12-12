@@ -1106,6 +1106,33 @@ mod verdict_tests {
         assert_eq!(Choice::parse(None, Some("")), Choice::default());
     }
 
+    /// A built-in that is off in this run carries nothing: its DLL is decided and judged as a
+    /// plugin with no built-in counterpart, and the player's skip still wins (nv-rs#1336).
+    #[test]
+    fn a_dll_whose_built_in_is_off_is_loaded_as_any_plugin() {
+        use verdicts::{decide, verdict_with, Choice, Decision};
+        let off = Choice::default().with_built_in_off("kNVSE.dll");
+        assert_eq!(decide("KNVSE.DLL", &off), Decision::Load);
+        assert_eq!(
+            decide("JIP_NVSE.dll", &off),
+            Decision::Carried(Class::BuiltIn)
+        );
+        let v = verdict_with("kNVSE.dll", None, &off);
+        assert_eq!(v.verdict, "not working");
+        assert!(
+            v.reason
+                .starts_with("the engine's built-in is off in this run"),
+            "{}",
+            v.reason
+        );
+        assert_ne!(
+            verdict_with("kNVSE.dll", None, &Choice::default()).verdict,
+            v.verdict
+        );
+        let skipped = Choice::parse(None, Some("knvse.dll")).with_built_in_off("kNVSE.dll");
+        assert_eq!(decide("kNVSE.dll", &skipped), Decision::Skipped);
+    }
+
     #[test]
     fn a_picked_or_skipped_dll_says_so_in_its_verdict() {
         use verdicts::{verdict_with, Choice};

@@ -309,4 +309,10 @@ fn mcm_and_ui_organizer_say_what_they_have() {
         .as_str()
         .unwrap()
         .contains("NV_UIO"));
+    // kNVSE's commands are counted as built, and run only with its row on (nv-rs#1336).
+    let knvse = entry("knvse");
+    assert!(knvse["reported_installed"]
+        .as_str()
+        .unwrap()
+        .contains("NV_KNVSE_INSTALLED"));
 }

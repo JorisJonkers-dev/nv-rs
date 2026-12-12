@@ -33,6 +33,61 @@ pub fn choice_from_env() -> plugin_host::verdicts::Choice {
     )
 }
 
+/// kNVSE's DLL, which the engine carries only while its built-in answers "installed" (the row
+/// `NV_KNVSE_INSTALLED`, `crates/knvse`).
+pub const KNVSE_DLL: &str = "kNVSE.dll";
+
+/// The player's choice ([`choice_from_env`]) with the run's built-ins that are off: while kNVSE
+/// answers "not installed", its DLL is a plugin with no built-in counterpart (nv-rs#1336). Read
+/// after the extenders installed.
+pub fn choice_for(e: &mut Engine) -> plugin_host::verdicts::Choice {
+    let choice = choice_from_env();
+    if knvse::answers_installed(e) {
+        choice
+    } else {
+        choice.with_built_in_off(KNVSE_DLL)
+    }
+}
+
+/// The one start line on the kNVSE the player gets (`built_in`: it answers "installed"; `dll`: the
+/// data folder's `NVSE\Plugins` holds `kNVSE.dll`; `loader`: `NV_PLUGIN_DLLS` is on).
+pub fn knvse_line(built_in: bool, dll: bool, loader: bool) -> String {
+    let what = match (built_in, dll, loader) {
+        (true, true, _) => "built in (row NV_KNVSE_INSTALLED); kNVSE.dll is not loaded".to_string(),
+        (true, false, _) => "built in (row NV_KNVSE_INSTALLED)".to_string(),
+        (false, true, true) => format!(
+            "the built-in is off (row NV_KNVSE_INSTALLED), so kNVSE.dll goes to the plugin loader ({ENV}) as any plugin: its line says whether it loaded"
+        ),
+        (false, true, false) => format!(
+            "none: the built-in is off (row NV_KNVSE_INSTALLED) and plugin DLLs are off ({ENV}), so kNVSE.dll is not loaded and its commands are missing"
+        ),
+        (false, false, _) => "none: the built-in is off (row NV_KNVSE_INSTALLED) and there is no kNVSE.dll".to_string(),
+    };
+    format!("kNVSE: {what}")
+}
+
+/// [`knvse_line`] for this engine, with the mod-support report told the same answer.
+fn knvse_start(e: &mut Engine, loader: bool) -> String {
+    let built_in = knvse::answers_installed(e);
+    let dll = dll_names(e)
+        .iter()
+        .any(|n| n.eq_ignore_ascii_case(KNVSE_DLL));
+    fork_log::support::set_answer(
+        KNVSE_DLL,
+        if built_in {
+            fork_log::support::Answer::BuiltIn
+        } else {
+            fork_log::support::Answer::None
+        },
+        if built_in {
+            "kNVSE: built in (row NV_KNVSE_INSTALLED)"
+        } else {
+            "the built-in kNVSE is off (row NV_KNVSE_INSTALLED)"
+        },
+    );
+    knvse_line(built_in, dll, loader)
+}
+
 /// What the loader does with each DLL of `files`: the files to load, in the given order, and a
 /// log line for each one it leaves out.
 pub fn plan(
@@ -84,7 +139,8 @@ fn dll_names(e: &Engine) -> Vec<String> {
 /// fix for needs no run. Returns the line for the log.
 pub fn write_verdicts(e: &mut Engine, path: &str) -> String {
     let names = dll_names(e);
-    let v = plugin_host::verdicts::verdicts_with(e, &names, &choice_from_env());
+    let choice = choice_for(e);
+    let v = plugin_host::verdicts::verdicts_with(e, &names, &choice);
     match std::fs::write(path, plugin_host::verdicts::to_json(&v)) {
         Ok(()) => format!("plugin DLLs: {} verdict(s) written to {path}", v.len()),
         Err(err) => format!("plugin DLLs: verdicts not written to {path}: {err}"),
@@ -92,9 +148,15 @@ pub fn write_verdicts(e: &mut Engine, path: &str) -> String {
 }
 
 /// Switches the loader on when the variable says so and loads the folder's DLLs. Returns the lines
-/// for the log.
+/// for the log: first the one on the kNVSE the player gets ([`knvse_line`]), in every run.
 pub fn load_all(e: &mut Engine, var: Option<&str>) -> Vec<String> {
-    load_with(e, var, std::env::var(RUNTIME_ENV).ok().as_deref())
+    let mut lines = vec![knvse_start(e, plugin_host::wanted(var))];
+    lines.extend(load_with(
+        e,
+        var,
+        std::env::var(RUNTIME_ENV).ok().as_deref(),
+    ));
+    lines
 }
 
 /// The runtime DLLs of `dir`, mapped: one line for each.
@@ -151,7 +213,8 @@ pub fn load_with(e: &mut Engine, var: Option<&str>, runtime: Option<&str>) -> Ve
             Err(err) => format!("plugin DLLs: {path} cannot be read: {err}"),
         });
     }
-    let (wanted, left_out) = plan(&files, &choice_from_env());
+    let choice = choice_for(e);
+    let (wanted, left_out) = plan(&files, &choice);
     lines.extend(left_out);
     let mut todo: Vec<(String, Vec<u8>)> = Vec::new();
     for file in wanted {
@@ -225,6 +288,40 @@ mod tests {
         assert!(lines[6].contains("CrashLogger.dll: not loaded, the engine does not need it"));
     }
 
+    /// While kNVSE answers "not installed" its DLL is planned as any plugin; once its row
+    /// switched it on, the DLL is carried (nv-rs#1336).
+    #[test]
+    fn knvse_dll_is_carried_only_while_the_built_in_answers() {
+        let all = files(&["kNVSE.dll", "JIP_NVSE.dll"]);
+        let mut e = Engine::new();
+        assert!(!knvse::answers_installed(&mut e));
+        let (load, lines) = plan(&all, &choice_for(&mut e));
+        assert_eq!(load, files(&["kNVSE.dll"]));
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].contains("JIP_NVSE.dll: not loaded"));
+        e.ext::<knvse::State>().answering = true;
+        let (load, lines) = plan(&all, &choice_for(&mut e));
+        assert!(load.is_empty(), "{load:?}");
+        assert!(lines[0].contains("kNVSE.dll: not loaded, the engine has it built in"));
+    }
+
+    /// One start line says which kNVSE the player gets, in each case.
+    #[test]
+    fn the_start_line_names_the_knvse_the_player_gets() {
+        assert_eq!(
+            knvse_line(true, true, true),
+            "kNVSE: built in (row NV_KNVSE_INSTALLED); kNVSE.dll is not loaded"
+        );
+        assert_eq!(
+            knvse_line(true, false, false),
+            "kNVSE: built in (row NV_KNVSE_INSTALLED)"
+        );
+        assert!(knvse_line(false, true, true).contains("goes to the plugin loader"));
+        assert!(knvse_line(false, true, false).starts_with("kNVSE: none: the built-in is off"));
+        assert!(knvse_line(false, true, false).contains("its commands are missing"));
+        assert!(knvse_line(false, false, true).ends_with("there is no kNVSE.dll"));
+    }
+
     #[test]
     fn the_players_pick_loads_a_carried_dll_and_skip_keeps_any_out() {
         let all = files(&["johnnyguitar.dll", "AnhNVSE.dll", "ShowOffNVSE.dll"]);
@@ -254,8 +351,9 @@ mod tests {
         let mut e = Engine::new();
         let lines = load_all(&mut e, Some("1"));
         assert!(plugin_host::enabled(&mut e));
-        assert_eq!(lines.len(), 1, "{lines:?}");
-        assert!(lines[0].contains("0 in Data"), "{lines:?}");
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[0].starts_with("kNVSE: none"), "{lines:?}");
+        assert!(lines[1].contains("0 in Data"), "{lines:?}");
         assert!(plugin_host::plugins_loaded(&mut e).is_empty());
     }
 
@@ -297,8 +395,10 @@ mod tests {
     #[test]
     fn off_without_the_variable() {
         let mut e = Engine::new();
-        assert!(load_all(&mut e, None).is_empty());
-        assert!(load_all(&mut e, Some("0")).is_empty());
+        // Only the line on kNVSE, which every start has.
+        let only_knvse = vec![knvse_line(false, false, false)];
+        assert_eq!(load_all(&mut e, None), only_knvse);
+        assert_eq!(load_all(&mut e, Some("0")), only_knvse);
         assert!(!plugin_host::enabled(&mut e));
     }
 }
