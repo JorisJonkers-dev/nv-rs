@@ -7,7 +7,7 @@
 # Each binary's output goes to the log after a `Running tests/<file>.rs (<executable>)` line, as cargo writes it, so
 # `tally ingest --libtest` reads the log as before. Never hides a failure: the exit status is non-zero when the build
 # or any binary failed.
-# Usage: tagged-engine-tests.sh <log file>
+# Usage: [TESTS="<file stem> ..."] tagged-engine-tests.sh <log file>
 set -uo pipefail
 
 LOG="${1:?the log file to write}"
@@ -17,8 +17,13 @@ WORK="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/tagged-engine.XXXXXX")"
 mkdir -p "$(dirname "$LOG")"
 
 files=()
-while IFS= read -r t; do files+=("$t"); done < <(
-  grep -o '^crates/engine/tests/[a-z0-9_]*\.rs' .fork/catalogue/covers.d/engine_typed.tsv | sed 's|.*/||; s|\.rs$||' | sort -u)
+if [ -n "${TESTS:-}" ]; then
+  # TESTS="a b c": these engine test files instead of the tagged ones (the macOS job's arm64 check).
+  read -r -a files <<<"$TESTS"
+else
+  while IFS= read -r t; do files+=("$t"); done < <(
+    grep -o '^crates/engine/tests/[a-z0-9_]*\.rs' .fork/catalogue/covers.d/engine_typed.tsv | sed 's|.*/||; s|\.rs$||' | sort -u)
+fi
 if [ ${#files[@]} -eq 0 ]; then
   echo "no tagged engine test files" | tee "$LOG"
   exit 0
