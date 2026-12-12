@@ -338,7 +338,170 @@ fn set_end_of_file(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
         }
     }
 }
+/// `CreateEventW(attributes, manual_reset, initial_state, name)`: an event as a handle of its own
+/// (a named one is not shared: no other process or plugin thread runs to open it).
+fn create_event(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let h = e.mem.alloc(4);
+    rt(e).events.insert(h, (a[1] != 0, a[2] != 0));
+    Ok(h)
+}
+/// `SetEvent(h)` and `ResetEvent(h)`.
+fn set_event(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    event_to(e, a[0], true)
+}
+fn reset_event(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    event_to(e, a[0], false)
+}
+fn event_to(e: &mut Engine, h: u32, on: bool) -> Result<u32, Stop> {
+    match rt(e).events.get_mut(&h) {
+        Some(ev) => {
+            ev.1 = on;
+            Ok(1)
+        }
+        None => {
+            rt(e).last_error = 6; // ERROR_INVALID_HANDLE
+            Ok(0)
+        }
+    }
+}
+/// `WaitForSingleObject(h, ms)` on an event: signalled, `WAIT_OBJECT_0` (an auto-reset event
+/// resets); not signalled, `WAIT_TIMEOUT` for a finite wait. One thread runs plugin code, so an
+/// endless wait on an event nothing can set would never end: the call stops, reported. Any other
+/// handle (a file) counts as signalled.
+fn wait_for_single_object(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let Some(ev) = rt(e).events.get_mut(&a[0]) else {
+        return Ok(0);
+    };
+    if ev.1 {
+        if !ev.0 {
+            ev.1 = false;
+        }
+        return Ok(0);
+    }
+    if a[1] == u32::MAX {
+        return Err(Stop::Missing(
+            "an endless wait on an event no other thread can set (WaitForSingleObject)".into(),
+        ));
+    }
+    Ok(0x102)
+}
+/// `GetCPInfo(code_page, info)`: every code page as a single-byte one (the game's 1252): the
+/// largest character 1 byte, `?` the default, no lead bytes.
+fn cp_info(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let mut info = [0u8; 18];
+    info[0] = 1;
+    info[4] = b'?';
+    wr(e, a[1], &info)?;
+    Ok(1)
+}
+/// The UTF-16 units of a string given with a count, or up to and with its NUL for a count of -1.
+fn wide_units(e: &mut Engine, at: u32, count: u32) -> Result<Vec<u16>, Stop> {
+    let mut out = Vec::new();
+    let mut p = at;
+    loop {
+        if count != u32::MAX && out.len() as u32 >= count {
+            return Ok(out);
+        }
+        let b = rd(e, p, 2)?;
+        let c = u16::from_le_bytes([b[0], b[1]]);
+        out.push(c);
+        if count == u32::MAX && c == 0 {
+            return Ok(out);
+        }
+        if out.len() > 0x10_0000 {
+            return Err(Stop::Fault {
+                addr: p,
+                write: false,
+            });
+        }
+        p = p.wrapping_add(2);
+    }
+}
+/// `GetStringTypeW(info_type, text, count, types)`: for `CT_CTYPE1` the C1 class of each unit as
+/// the C locale has it for ASCII (Latin-1 letters as letters); `CT_CTYPE2` and `CT_CTYPE3` zeros.
+fn string_type_w(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let units = wide_units(e, a[1], a[2])?;
+    let mut out = Vec::with_capacity(units.len() * 2);
+    for &c in &units {
+        let t: u16 = if a[0] == 1 { c1_type(c) } else { 0 };
+        out.extend_from_slice(&t.to_le_bytes());
+    }
+    wr(e, a[3], &out)?;
+    Ok(1)
+}
+/// The `C1_*` bits of one UTF-16 unit (`UPPER` 1, `LOWER` 2, `DIGIT` 4, `SPACE` 8, `PUNCT` 0x10,
+/// `CNTRL` 0x20, `BLANK` 0x40, `XDIGIT` 0x80, `ALPHA` 0x100, `DEFINED` 0x200).
+fn c1_type(c: u16) -> u16 {
+    let Some(ch) = char::from_u32(u32::from(c)) else {
+        return 0;
+    };
+    let mut t = 0x200;
+    if ch.is_uppercase() {
+        t |= 1 | 0x100;
+    } else if ch.is_lowercase() {
+        t |= 2 | 0x100;
+    } else if ch.is_alphabetic() {
+        t |= 0x100;
+    }
+    if ch.is_ascii_digit() {
+        t |= 4;
+    }
+    if ch.is_ascii_hexdigit() {
+        t |= 0x80;
+    }
+    if matches!(ch, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c') {
+        t |= 8;
+    }
+    if matches!(ch, ' ' | '\t') {
+        t |= 0x40;
+    }
+    if ch.is_control() {
+        t |= 0x20;
+    }
+    if ch.is_ascii_punctuation() {
+        t |= 0x10;
+    }
+    t
+}
+/// `LCMapStringEx(locale, flags, text, count, out, out_count, ...)`: with `LCMAP_LOWERCASE`
+/// (0x100) or `LCMAP_UPPERCASE` (0x200) each unit mapped one to one (letters outside Latin-1
+/// too, where the mapping stays one unit); any other flag copies the text. An `out_count` of 0
+/// answers the length needed; one too small answers 0 with `ERROR_INSUFFICIENT_BUFFER`.
+fn lc_map_string_ex(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let units = wide_units(e, a[2], a[3])?;
+    let one = |c: u16, up: bool| -> u16 {
+        let Some(ch) = char::from_u32(u32::from(c)) else {
+            return c;
+        };
+        let m: Vec<char> = if up {
+            ch.to_uppercase().collect()
+        } else {
+            ch.to_lowercase().collect()
+        };
+        match m[..] {
+            [x] if (x as u32) < 0x1_0000 => x as u16,
+            _ => c,
+        }
+    };
+    let mapped: Vec<u16> = match a[1] & 0x300 {
+        0x100 => units.iter().map(|&c| one(c, false)).collect(),
+        0x200 => units.iter().map(|&c| one(c, true)).collect(),
+        _ => units,
+    };
+    let n = mapped.len() as u32;
+    if a[5] == 0 {
+        return Ok(n);
+    }
+    if a[5] < n {
+        rt(e).last_error = 122; // ERROR_INSUFFICIENT_BUFFER
+        return Ok(0);
+    }
+    let bytes: Vec<u8> = mapped.iter().flat_map(|c| c.to_le_bytes()).collect();
+    wr(e, a[4], &bytes)?;
+    Ok(n)
+}
 fn close_handle(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    rt(e).events.remove(&a[0]);
     if let Some(f) = rt(e).files.remove(&a[0]) {
         if f.write && f.dirty {
             let _ = engine_core::mod_files::write(e, &f.name, &f.data);
@@ -600,6 +763,13 @@ pub const KERNEL32: &[(&str, HostFn, u32)] = &[
     ("SetFilePointerEx", set_file_pointer_ex, 5),
     ("SetEndOfFile", set_end_of_file, 1),
     ("InterlockedFlushSList", flush_slist, 1),
+    ("CreateEventW", create_event, 4),
+    ("SetEvent", set_event, 1),
+    ("ResetEvent", reset_event, 1),
+    ("WaitForSingleObject", wait_for_single_object, 2),
+    ("GetCPInfo", cp_info, 2),
+    ("GetStringTypeW", string_type_w, 4),
+    ("LCMapStringEx", lc_map_string_ex, 9),
     ("DeleteCriticalSection", zero, 1),
     ("TryEnterCriticalSection", one, 1),
     ("AcquireSRWLockExclusive", zero, 1),
