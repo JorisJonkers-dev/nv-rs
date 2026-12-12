@@ -10,6 +10,9 @@
 //! - [`ctlr_data`]: `NiPSysEmitterCtlrData`, the emitter controller's old key data.
 //! - [`data`]: `NiPSysData`, the particle system's data (and `NiParticlesData`'s active count).
 //! - [`color_modifier`]: `NiPSysColorModifier`.
+//! - [`drag_modifier`]: `NiPSysDragModifier`, the drag modifier's update and its class functions.
+//! - [`drag_field_modifier`]: `NiPSysDragFieldModifier`, the drag field modifier's four updates and
+//!   its class functions.
 //!
 //! **Why a family of its own.** These are `NiParticle` classes, not the `NiMain` classes of
 //! [`crate::nimain_data`], and the update half of the particle systems is upstream's `particles`
@@ -41,6 +44,8 @@ pub mod color_modifier;
 pub mod controllers;
 pub mod ctlr_data;
 pub mod data;
+pub mod drag_field_modifier;
+pub mod drag_modifier;
 pub mod emitters;
 
 /// This family's bit: what each `typed_call!` of it names. Id 208, a fork number
@@ -253,5 +258,25 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00c2_d1f0, color_modifier::scalar_deleting_destructor(Ptr, u32) -> Ptr),
         entry!(0x00c2_d240, color_modifier::create_clone(Ptr, Ptr) -> Ptr),
         entry!(0x00c2_d2a0, color_modifier::get_viewer_strings(Ptr, Ptr)),
+        entry!(0x00c2_3cf0, drag_modifier::scalar_deleting_destructor(Ptr, u32) -> Ptr),
+        entry!(0x00c2_c030, drag_modifier::fn_00c2c030(Ptr) -> Ptr),
+        entry!(0x00c2_c080, drag_modifier::stream_creator() -> Ptr),
+        entry!(0x00c2_c0a0, drag_modifier::rtti() -> u32),
+        entry!(0x00c2_c0b0, drag_modifier::create_clone(Ptr, Ptr) -> Ptr),
+        entry!(0x00c2_c170, drag_modifier::update(Ptr, f32, Ptr)),
+        entry!(0x00c2_c450, drag_modifier::load_binary(Ptr, Ptr)),
+        entry!(0x00c2_c4f0, drag_modifier::save_binary(Ptr, Ptr)),
+        entry!(0x00c2_c590, drag_modifier::is_equal(Ptr, Ptr) -> bool),
+        entry!(0x00c2_c620, drag_modifier::get_viewer_strings(Ptr, Ptr)),
+        entry!(0x00c2_c800, drag_field_modifier::rtti() -> u32),
+        entry!(0x00c2_c810, drag_field_modifier::scalar_deleting_destructor(Ptr, u32) -> Ptr),
+        entry!(0x00c2_c830, drag_field_modifier::update_plain(Ptr, f32, Ptr)),
+        entry!(0x00c2_c8d0, drag_field_modifier::create_clone(Ptr, Ptr) -> Ptr),
+        entry!(0x00c2_c950, drag_field_modifier::update_no_attenuation_no_dir(Ptr, f32, Ptr)),
+        entry!(0x00c2_cae0, drag_field_modifier::is_equal(Ptr, Ptr) -> bool),
+        entry!(0x00c2_cb20, drag_field_modifier::update(Ptr, f32, Ptr)),
+        entry!(0x00c2_ce10, drag_field_modifier::load_binary(Ptr, Ptr)),
+        entry!(0x00c2_ce70, drag_field_modifier::save_binary(Ptr, Ptr)),
+        entry!(0x00c2_cec0, drag_field_modifier::get_viewer_strings(Ptr, Ptr)),
     ]
 }

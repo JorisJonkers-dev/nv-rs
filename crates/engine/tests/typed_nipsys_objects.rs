@@ -14,5 +14,9 @@ mod controllers;
 mod ctlr_data;
 #[path = "typed_nipsys_objects/data.rs"]
 mod data;
+#[path = "typed_nipsys_objects/drag_field_modifier.rs"]
+mod drag_field_modifier;
+#[path = "typed_nipsys_objects/drag_modifier.rs"]
+mod drag_modifier;
 #[path = "typed_nipsys_objects/emitters.rs"]
 mod emitters;
