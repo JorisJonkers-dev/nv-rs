@@ -1191,6 +1191,8 @@ fn fn_00703be0_diff() {
 #[test]
 fn fn_00703c00_diff() {
     Diff::new((0x0070_3c00, interface::interface_cpp::fn_00703c00 as AbiFn))
+        // Fork: the kept console print's translation (engine_typed::kept) reaches the leaves.
+        .family(&engine_core::typed::leaf::LEAVES)
         .in_arena_and(
             &[Arg::Word, Arg::Word, Arg::Word, Arg::Word],
             CALLEES,
@@ -1208,6 +1210,8 @@ fn interface_print_line_diff() {
         0x0070_3c80,
         interface::interface_cpp::interface_print_line as AbiFn,
     ))
+    // Fork: the kept console print's translation (engine_typed::kept) reaches the leaves.
+    .family(&engine_core::typed::leaf::LEAVES)
     .in_arena_and(
         &[Arg::Word, Arg::Word, Arg::Word, Arg::Word],
         CALLEES,
@@ -7028,7 +7032,6 @@ fn no_member_of_a_family_on_by_default_holds_a_seam() {
         (0x0070_52b8, "interface"),
         (0x0079_8bb1, "interface"),
         (0x0070_535c, "interface"),
-        (0x0071_d0d2, "interface"),
         (0x0079_0461, "interface"),
         (0x0079_0966, "interface"),
         (0x0078_f8e5, "interface"),
@@ -7040,10 +7043,6 @@ fn no_member_of_a_family_on_by_default_holds_a_seam() {
         (0x007a_becc, "interface"),
         (0x007a_c179, "interface"),
         (0x0079_d330, "interface"),
-        (0x007b_800e, "interface"),
-        (0x007b_d47d, "interface"),
-        (0x007b_d4a0, "interface"),
-        (0x007b_d4dd, "interface"),
         (0x00a7_d7c3, "nimain"),
         (0x0040_6720, "magic"),
         (0x0040_686d, "magic"),
@@ -13001,6 +13000,8 @@ fn repair_do_click_diff() {
         0x007b_7d80,
         interface::repair_services_menu::repair_services_menu_do_click(Ptr, i32, u32)
     ))
+    // Fork: the kept repair translation (engine_typed::kept) reaches the leaves.
+    .family(&engine_core::typed::leaf::LEAVES)
     .in_arena(
         &[Arg::Ptr, Arg::RepairServicesId, Arg::Word],
         REPAIR_CALLEES,
@@ -13027,6 +13028,8 @@ fn repair_all_func_diff() {
         0x007b_82c0,
         interface::repair_services_menu::repair_services_menu_repair_all_func(u32, u32)
     ))
+    // Fork: the kept repair translation (engine_typed::kept) reaches the leaves.
+    .family(&engine_core::typed::leaf::LEAVES)
     .in_arena(&[Arg::Word, Arg::Word], REPAIR_CALLEES, &[0x007b_7f70])
     .run()
     .assert_same();
@@ -15077,6 +15080,8 @@ fn menu_console_print_line_diff() {
         0x0071_d030,
         interface::menu_console::print_line_entry as AbiFn,
     ))
+    // Fork: the kept console print's translation (engine_typed::kept) reaches the leaves.
+    .family(&engine_core::typed::leaf::LEAVES)
     .in_arena_and(
         &[Arg::Object, Arg::Word, Arg::Word, Arg::Word],
         CALLEES,
@@ -15129,6 +15134,8 @@ fn menu_console_dump_textures_diff() {
             Ptr<interface::menu_console::MenuConsole>,
         )
     ))
+    // Fork: the kept console print's translation (engine_typed::kept) reaches the leaves.
+    .family(&engine_core::typed::leaf::LEAVES)
     .in_arena_and(&[Arg::Object], CALLEES, &[], &[0], |e, _| {
         // The console the final message prints through, shaped like the print's own test.
         console_world(e, 0);
