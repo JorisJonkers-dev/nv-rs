@@ -151,10 +151,6 @@ jobs:
       PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
       # Linux jobs that run in the flake's ci shell.
       IN_NIX: ${{ matrix.os == 'ubuntu-latest' && (matrix.component == 'rendering' || matrix.component == 'platform') && '1' || '' }}
-      # Trial (docs/fork/CI-SPEED.md, "mbx through its action"): these two jobs cache through jdx/mr-boxington-action,
-      # every other job keeps Swatinem/rust-cache as the control in the same run.
-      # Only on a pull request with the label ci:mbx-trial: every other run is unaffected.
-      MBX_TRIAL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:mbx-trial') && ((matrix.os == 'ubuntu-latest' && contains(matrix.name, 'typed AI processes')) || (matrix.os == 'windows-latest' && matrix.cache == 'group-medium crates')) && '1' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -166,35 +162,10 @@ jobs:
         run: rustup toolchain install
       # Only the crates.io dependencies are restored (workspace crates are not cached): worth about 45 s.
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        if: ${{ env.MBX_TRIAL != '1' }}
         with:
           workspaces: ${{ matrix.workspaces }}
           shared-key: ${{ matrix.cache }}-${{ runner.os }}${{ env.IN_NIX == '1' && '-nix' || '' }}
           save-if: ${{ github.ref == 'refs/heads/fork' }}
-      # The `target` payload: Cargo's pruned target/ with the registry, keyed on the dependency digest, and rustc's
-      # incremental state of the workspace crates in an entry of its own. The trial saves on its pull request (that
-      # pull request's own cache scope) so the second run measures a warm cache; fork pushes save by default.
-      - uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1.10.0
-        if: ${{ env.MBX_TRIAL == '1' }}
-        with:
-          version: 2.0.1
-          cache-key-suffix: ${{ contains(matrix.name, 'typed AI processes') && 'typed-ai' || 'medium-crates' }}
-          save-on-pull-request: true
-      # The jobs run `cargo` (run-component.sh), so the Cargo shim of `mbx setup` goes first on PATH.
-      - name: mbx Cargo shim
-        if: ${{ env.MBX_TRIAL == '1' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          out="$(mbx setup 2>&1)"
-          echo "$out"
-          shim=""
-          for w in $out; do
-            w="${w%[.,:]}"
-            case "$w" in */cargo|*/cargo.exe|*\\cargo.exe) [ -f "$w" ] && shim="$w" ;; esac
-          done
-          if [ -z "$shim" ]; then echo "::error title=mbx::no Cargo shim in the output of mbx setup"; exit 1; fi
-          dirname "$shim" >>"$GITHUB_PATH"
       # The repository only allows GitHub-owned and a few listed actions, so Nix comes from its own installer
       # (single user), as in fork-release-build.yml. Binary cache: cache.nixos.org only (docs/fork/CI-NIX.md).
       - name: Nix and the ci shell
