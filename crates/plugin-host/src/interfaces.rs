@@ -12,7 +12,7 @@
 //! | 4 | string variables | [`nvse::vars`], `Assign` as xNVSE's string commands assign |
 //! | 5 | array variables | [`nvse::vars`] |
 //! | 6 | script | user functions ([`nvse::functions`]), the argument reader ([`nvse::args`]), format strings, the run-time compile, the decompiler |
-//! | 7 | data | the lambda functions and the script data cache; xNVSE's C++ singletons are not given |
+//! | 7 | data | the inventory reference, variable map, lambda and script analysis functions ([`nvse::invref`], [`nvse::vars`], [`nvse::decompile`]), the script data cache; the array and string maps as handles; the input hook object, the inventory reference map and the form extra data functions are not given |
 //! | 8 | event manager | plugin events, native handlers and dispatches with result and post callbacks ([`nvse::events`]) |
 //! | 9 | logging | the plugin log folder: the game folder |
 //!
@@ -89,6 +89,13 @@ pub struct Ifaces {
     save_path: Option<(u32, Vec<u8>)>,
     /// `g_NativeHandlerResult`: the element a plugin handler set while it ran.
     native_result: Option<u32>,
+    /// The handles `GetSingleton` gives for the array and string maps (`kNVSEData_ArrayMap`,
+    /// `kNVSEData_StringMap`).
+    var_maps: [u32; 2],
+    /// The guest block standing for each inventory reference a plugin was given (by the
+    /// temporary reference's id), and back.
+    invref_blocks: std::collections::HashMap<u32, u32>,
+    invref_ids: std::collections::HashMap<u32, u32>,
 }
 
 fn ifaces(e: &mut Engine) -> &mut Ifaces {
@@ -1162,9 +1169,20 @@ fn script_compile_expression(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
 
 // ---- data ------------------------------------------------------------------------------------
 
-/// `GetSingleton(id)`: xNVSE's C++ objects (the input hook, the array and string maps) have no
-/// guest form here; 0, and a report line naming the one asked for.
+/// `GetSingleton(id)`: the array map (2) and the string map (3) as handles a plugin passes back
+/// to `DeleteBySelf` (their contents are not xNVSE's C++ maps: the variables live in
+/// [`nvse::vars`]); the input hook object (1) and the inventory reference map (4) have no guest
+/// form here: 0, and a report line naming the one asked for.
 fn data_singleton(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    if let 2 | 3 = a[0] {
+        let i = a[0] as usize - 2;
+        if ifaces(e).var_maps[i] == 0 {
+            let h = e.mem.alloc(4);
+            e.mem.set_u32(h, 0);
+            ifaces(e).var_maps[i] = h;
+        }
+        return Ok(ifaces(e).var_maps[i]);
+    }
     let who = current(e)?;
     let file = state(e).plugins[who].file.clone();
     report(
@@ -1175,6 +1193,143 @@ fn data_singleton(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
         ),
     );
     Ok(0)
+}
+
+/// The guest block standing for the inventory reference of temporary reference id `id`: its
+/// `Data` (item, entry, extra data list), container and temporary reference, at the offsets of
+/// xNVSE's `InventoryReference`, refreshed each time it is handed out.
+fn invref_block(e: &mut Engine, id: u32) -> u32 {
+    let Some(r) = nvse::invref::get(e, id) else {
+        return 0;
+    };
+    let words = [
+        r.data.item,
+        r.data.entry,
+        r.data.xdata,
+        r.container,
+        r.temp_ref,
+    ];
+    let block = match ifaces(e).invref_blocks.get(&id) {
+        Some(&b) => b,
+        None => {
+            let b = e.mem.alloc(0x20);
+            e.mem.zero(b, 0x20);
+            ifaces(e).invref_blocks.insert(id, b);
+            ifaces(e).invref_ids.insert(b, id);
+            b
+        }
+    };
+    for (i, w) in words.iter().enumerate() {
+        e.mem.set_u32(block + 4 * i as u32, *w);
+    }
+    block
+}
+
+/// A word a plugin passed a pointer to.
+fn rd_u32(e: &mut Engine, a: u32) -> Result<u32, Stop> {
+    let b = rd(e, a, 4)?;
+    Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+/// The temporary reference's id of a reference's address.
+fn ref_id(e: &mut Engine, refr: u32) -> u32 {
+    if refr == 0 {
+        0
+    } else {
+        e.mem.u32(refr + 0xc)
+    }
+}
+
+// Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), InventoryReference.cpp:
+// CreateInventoryRef.
+/// `CreateInventoryRef(container, const Data &data, bValidate)`: the new inventory reference.
+fn invref_create(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let data = nvse::invref::Data {
+        item: rd_u32(e, a[1])?,
+        entry: rd_u32(e, a[1] + 4)?,
+        xdata: rd_u32(e, a[1] + 8)?,
+    };
+    let refr = nvse::invref::create(e, a[0], data, a[2] & 0xff != 0);
+    let id = ref_id(e, refr);
+    Ok(invref_block(e, id))
+}
+
+// Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), InventoryReference.cpp: GetForRefID.
+/// `InventoryReference::GetForRefID(refID)`: the inventory reference when it is valid, else 0.
+fn invref_for_ref_id(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    if !nvse::invref::for_ref_id(e, a[0]) {
+        return Ok(0);
+    }
+    Ok(invref_block(e, a[0]))
+}
+
+/// `InventoryReference::GetRefBySelf(self)`: `self->GetRef()`, the temporary reference when
+/// valid.
+fn invref_ref_by_self(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    match ifaces(e).invref_ids.get(&a[0]).copied() {
+        Some(id) => Ok(nvse::invref::get_ref(e, id)),
+        None => Ok(0),
+    }
+}
+
+// Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), InventoryReference.cpp:
+// CreateInventoryRefEntry.
+/// `CreateInventoryRefEntry(container, item, countDelta, xData)`: the temporary reference.
+fn invref_create_entry(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    Ok(nvse::invref::create_entry(e, a[0], a[1], a[2] as i32, a[3]))
+}
+
+/// `ArrayVarMap::DeleteBySelf(self, id)` / `StringVarMap::DeleteBySelf`: the variable deleted
+/// when `self` is given.
+fn array_delete_by_self(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    if a[0] != 0 {
+        vars::delete_array(e, a[1]);
+    }
+    Ok(0)
+}
+fn string_delete_by_self(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    if a[0] != 0 {
+        vars::delete_string(e, a[1]);
+    }
+    Ok(0)
+}
+
+/// `ScriptParsing::ScriptContainsCommand(script, info, eventBlock)`.
+fn script_contains_command(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    Ok(u32::from(nvse::decompile::contains_command(
+        e, a[0], a[1], a[2],
+    )))
+}
+
+// Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), ScriptAnalyzer.cpp:
+// PluginDecompileScript.
+/// `ScriptParsing::PluginDecompileScript(script, lineNumber, buffer, bufferSize)`: the whole
+/// script (`lineNumber` -1) or one line, copied with its NUL; false when it does not parse, the
+/// line is not there or the text does not fit (xNVSE's `strcpy_s` of a text exactly the buffer's
+/// size fails as well, through the C runtime's invalid parameter handler: false here).
+fn plugin_decompile(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let (script, line, buffer, size) = (a[0], a[1] as i32, a[2], a[3]);
+    if script == 0 || !nvse::decompile::parses(e, script) {
+        return Ok(0);
+    }
+    let text = if line == -1 {
+        nvse::decompile::decompile(e, script)
+    } else {
+        match usize::try_from(line)
+            .ok()
+            .and_then(|n| nvse::decompile::analyzer_line(e, script, n))
+        {
+            Some(t) => t,
+            None => return Ok(0),
+        }
+    };
+    if text.len() as u64 >= u64::from(size) {
+        return Ok(0);
+    }
+    let mut b = text;
+    b.push(0);
+    wr(e, buffer, &b)?;
+    Ok(1)
 }
 
 fn lambda_save(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
@@ -1189,20 +1344,31 @@ fn is_lambda(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     Ok(u32::from(nvse::lambda::is_lambda(e, a[0])))
 }
 
-/// `GetFunc(id)`: the lambda functions (8, 9, 10); the others are not given (0, reported).
+/// `GetFunc(id)` (`PluginManager::GetFunc`): the inventory reference functions (1, 2, 3, 7),
+/// the variable maps' `DeleteBySelf` (4, 5), the lambda functions (8, 9, 10) and the script
+/// analysis (11, 12), all cdecl; the others (6, the hot reload's lambda clean-up, and the form
+/// extra data functions 13 to 22) are not given (0, reported).
 fn data_func(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
-    let f: Option<(&str, HostFn)> = match a[0] {
-        8 => Some(("LambdaSaveVariableList", lambda_save)),
-        9 => Some(("LambdaUnsaveVariableList", lambda_unsave)),
-        10 => Some(("IsScriptLambda", is_lambda)),
+    let f: Option<(&str, HostFn, u32)> = match a[0] {
+        1 => Some(("InventoryReferenceCreate", invref_create, 3)),
+        2 => Some(("InventoryReferenceGetForRefID", invref_for_ref_id, 1)),
+        3 => Some(("InventoryReferenceGetRefBySelf", invref_ref_by_self, 1)),
+        4 => Some(("ArrayVarMapDeleteBySelf", array_delete_by_self, 2)),
+        5 => Some(("StringVarMapDeleteBySelf", string_delete_by_self, 2)),
+        7 => Some(("InventoryReferenceCreateEntry", invref_create_entry, 4)),
+        8 => Some(("LambdaSaveVariableList", lambda_save, 1)),
+        9 => Some(("LambdaUnsaveVariableList", lambda_unsave, 1)),
+        10 => Some(("IsScriptLambda", is_lambda, 1)),
+        11 => Some(("HasScriptCommand", script_contains_command, 3)),
+        12 => Some(("DecompileScript", plugin_decompile, 4)),
         _ => None,
     };
     match f {
-        Some((name, f)) => Ok(thunk(
+        Some((name, f, argc)) => Ok(thunk(
             e,
             &format!("NVSEDataInterface.{name}"),
             Some(f),
-            1,
+            argc,
             false,
         )),
         None => {
