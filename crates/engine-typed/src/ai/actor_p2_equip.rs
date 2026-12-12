@@ -270,10 +270,18 @@ pub fn queue_equip_object(
                     )
                 };
             if at_once {
-                typed_call!(
-                    FAMILY,
+                // Fork: kept on its translation (`crate::kept`), so by address.
+                e.call(
                     0x0088_c830,
-                    equip_object(e, this, item, count, extra, flag_a, flag_b, flag_c)
+                    &args![
+                        actor,
+                        item.addr(),
+                        count as u32,
+                        extra.addr(),
+                        u32::from(flag_a),
+                        u32::from(flag_b),
+                        u32::from(flag_c)
+                    ],
                 );
             } else {
                 e.vcall(
@@ -286,10 +294,18 @@ pub fn queue_equip_object(
             }
         }
         BOOK | FOOD | POTION => {
-            typed_call!(
-                FAMILY,
+            // Fork: kept on its translation (`crate::kept`), so by address.
+            e.call(
                 0x0088_c830,
-                equip_object(e, this, item, count, extra, flag_a, flag_b, flag_c)
+                &args![
+                    actor,
+                    item.addr(),
+                    count as u32,
+                    extra.addr(),
+                    u32::from(flag_a),
+                    u32::from(flag_b),
+                    u32::from(flag_c)
+                ],
             );
             if e.hook_users(Hook::EquipAidItem) != 0 {
                 e.site(0x0088_c74e, &[item.addr(), actor]);

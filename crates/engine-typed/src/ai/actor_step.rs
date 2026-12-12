@@ -414,11 +414,8 @@ pub fn pending_actions(e: &mut Engine, this: Ptr) {
     };
     let queued = e.mem.u32(actor.wrapping_add(QUEUED_ATTACK));
     if queued != 0xff {
-        typed_call!(
-            FAMILY,
-            0x0089_3a40,
-            actor_p3::actor_start_attack(e, Ptr::new(actor), queued)
-        );
+        // Fork: kept on its translation (`crate::kept`), so by address.
+        e.call(0x0089_3a40, &args![actor, queued]);
         let process = process_of(e, actor);
         // `FCOMP` with 0.0, `TEST AH, 0x44`, `JP`: only an equal delay (not a NaN) is over.
         let over = !automatic_fire_slot(e, process) || {

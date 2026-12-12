@@ -21,7 +21,7 @@
 //! thread's precision, stored as a float) and the script's doubled actor value (an x87 `FADD`,
 //! stored as a float), each pushed as the exe pushes it.
 
-use super::{actor_alert, actor_frame, actor_limbs, actor_update, word_as, FAMILY};
+use super::{actor_alert, actor_frame, actor_update, word_as, FAMILY};
 use crate::{
     ai_queries, animation, crt, dispatch, extra_data, game_update, magic, multibound, pathing,
     scene,
@@ -855,19 +855,18 @@ pub fn dismember(
                         ],
                     );
                     if !typed_call!(FAMILY, 0x008c_7aa0, actor_update::thread_is_special(e)) {
-                        typed_call!(
-                            FAMILY,
+                        // Fork: kept on its translation (`crate::kept`), so by address.
+                        e.call(
                             0x008b_52a0,
-                            actor_limbs::limb_piece(
-                                e,
-                                Ptr::new(actor),
-                                actor_value,
+                            &args![
+                                actor,
+                                actor_value as u32,
                                 index as u32,
-                                outcome_40,
-                                u8::from(rolled == 0),
-                                1,
-                                0
-                            )
+                                u32::from(outcome_40),
+                                u32::from(rolled == 0),
+                                1u32,
+                                0u32
+                            ],
                         );
                     } else {
                         let queue =
