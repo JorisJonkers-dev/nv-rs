@@ -45,7 +45,7 @@ pub(crate) const ANIMATION_ACTOR: u32 = 0x4;
 /// `Animation +0xd8`: `NiPointer<NiControllerManager>`.
 pub(crate) const ANIMATION_MANAGER: u32 = 0xd8;
 /// `Animation +0xdc`: its map of groups (`mapAnimSequenceBase`).
-const ANIMATION_MAP: u32 = 0xdc;
+pub(crate) const ANIMATION_MAP: u32 = 0xdc;
 /// `TESForm +0x4` (type) and `+0xC` (form id).
 pub(crate) const FORM_TYPE: u32 = 0x4;
 pub(crate) const FORM_ID: u32 = 0xc;
@@ -71,7 +71,7 @@ pub(crate) const ACCUM_ROOT_NAME: u32 = 0x011f_49e0;
 /// `NiTPointerMap<AnimSequenceBase*>::Lookup` (`0049c390`, thiscall: map, key, out).
 pub(crate) const MAP_LOOKUP: u32 = 0x0049_c390;
 /// `AnimSequenceBase::GetSequenceByIndex` (virtual, `+0x10`).
-const GET_SEQUENCE_BY_INDEX: u32 = 0x10;
+pub(crate) const GET_SEQUENCE_BY_INDEX: u32 = 0x10;
 /// `NiControllerSequence +0x8`: its name.
 pub(crate) const SEQUENCE_NAME: u32 = 0x8;
 
@@ -144,7 +144,7 @@ fn form_id(e: &Engine, form: u32) -> u32 {
 }
 
 /// The held weapon's inventory entry (`BaseProcess::GetWeaponInfo`), 0 for none.
-fn weapon_info(e: &mut Engine, actor: u32) -> u32 {
+pub(crate) fn weapon_info(e: &mut Engine, actor: u32) -> u32 {
     let process = e.mem.u32(actor + ACTOR_PROCESS);
     if process == 0 {
         return 0;
@@ -336,6 +336,22 @@ fn find(
         }
     }
     (None, polled)
+}
+
+/// `Overrides::Find(group, animation)` for a script command: the files of the first candidate set
+/// of the animation's actor that plays for the group, none when the animation has no actor or the
+/// actor no process, or no set plays. Every file counts (`IsFileEnabled`: the port has no menu
+/// where a user turns a file off).
+pub(crate) fn override_files(e: &mut Engine, animation: u32, group: u16) -> Option<Vec<Vec<u8>>> {
+    let actor = e.mem.u32(animation + ANIMATION_ACTOR);
+    if actor == 0 || e.mem.u32(actor + ACTOR_PROCESS) == 0 {
+        return None;
+    }
+    let first_person = is_first_person(e, actor, animation);
+    let identity = identity(e, actor);
+    let set = find(e, animation, actor, &identity, first_person, group).0?;
+    let s = e.ext::<State>().registry.set(set);
+    Some(s.anims.iter().map(|a| a.path.clone()).collect())
 }
 
 /// `Overrides::FindForGroup`: a set of the base group that matches every variant of it

@@ -20,6 +20,7 @@
 //! did without this crate.
 
 pub mod actions;
+pub mod attributes;
 pub mod commands;
 pub mod files;
 pub mod identity;

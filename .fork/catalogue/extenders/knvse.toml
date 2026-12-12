@@ -181,3 +181,45 @@ id = "erasecurrentanimaction"
 title = "EraseCurrentAnimAction"
 status = "implemented"
 ref = ["knvse:erasecurrentanimaction"]
+
+[[item]]
+id = "forcestopidle"
+title = "ForceStopIdle"
+status = "implemented"
+ref = ["knvse:forcestopidle"]
+
+[[item]]
+id = "createidleanimform"
+title = "CreateIdleAnimForm"
+status = "implemented"
+ref = ["knvse:createidleanimform"]
+
+[[item]]
+id = "ejectweapon"
+title = "EjectWeapon"
+status = "implemented"
+ref = ["knvse:ejectweapon"]
+
+[[item]]
+id = "forcefireweapon"
+title = "ForceFireWeapon"
+status = "implemented"
+ref = ["knvse:forcefireweapon"]
+
+[[item]]
+id = "getplayinganimbysequencetype"
+title = "GetPlayingAnimBySequenceType"
+status = "implemented"
+ref = ["knvse:getplayinganimbysequencetype"]
+
+[[item]]
+id = "getanimationattributes"
+title = "GetAnimationAttributes"
+status = "implemented"
+ref = ["knvse:getanimationattributes"]
+
+[[item]]
+id = "getanimationsbyanimgroup"
+title = "GetAnimationsByAnimGroup"
+status = "implemented"
+ref = ["knvse:getanimationsbyanimgroup"]
