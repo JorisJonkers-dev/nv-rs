@@ -336,3 +336,86 @@ timers around the parts of a differential case, whose measurement became #7 and 
 `probe/linux-m0-6` (the Linux build and test series of the M0 pull request: check, clippy, fmt, test per crate,
 and the engine's tests). Their results are in `LINUX.md` and above. The branches were deleted once the results
 were recorded here.
+
+## 10. Inventory of the integration test binaries (2026-12-12)
+
+The question of this section: which integration tests (`crates/*/tests/*.rs`) could be unit tests in the crate that
+owns the code, and which test the same thing twice. Source: the nightly run 48858624853 (fork at `35495ceb`, every
+component on Linux), libtest's "finished in" and the passed count of each binary in the job logs; the same numbers are
+in [`.fork/test-timings.json`](../../.fork/test-timings.json) (`tests` seconds, `counts` tests). Per-test times come
+from local runs with `--report-time` on macOS arm64, opt-level 0. Owner: "upstream" when the file is on `main`.
+
+### 10.1 What the integration binaries are
+
+| Group | Binaries | Tests | Seconds | What they need |
+| --- | ---: | ---: | ---: | --- |
+| `engine/tests/typed_*.rs`, upstream | 106 | 9,808 | 2,297 | a typed family and its translations in the part crates: the whole assembly |
+| `engine/tests/typed_*.rs`, fork | 7 | 316 | 16 | the same: their translations are in the fallout crates |
+| other `engine/tests`, upstream | 18 | 72 | 59 | translations of several part crates; real or stepped threads |
+| other `engine/tests`, fork | 5 | 41 | 1 | translations of several part crates, the backend peer, the judge's control |
+| `engine-core/tests` | 12 | 13 | 1 | engine-core only, one run per process (a helper thread per process) or a scan of the sources |
+| `d3d9-wgpu`, `d3d9-replay`, `d3dx-shader` | 9 | 206 | 162 | a wgpu device (lavapipe) or libvkd3d-shader |
+| `esm`, `bsa`, `d3dx-tex` | 10 | 73 | 1 | the crate's public interface |
+| `engine-platform`, `engine-havok` | 6 | 10 | 1 | one switch state per process; Havok and the crates below it |
+| `fork-window`, `fork-log`, `fork-hitch`, `host` (`linux_saves`), `nvinspect` | 8 | 108 | 15 | a window, a child process, process-wide logger state, the whole engine, the repository's files |
+
+Not in the table: host's other tests, `water_clip_plane`, `xinput_pad` (Windows aggregator) and `metal_surface`,
+`macos_window` (macOS); the aggregator failed in that nightly. For comparison: 72,503 tests ran in all; 61,454 of them are
+`lib` targets (281 s), 56,647 in the engine crates at about 3 ms each.
+
+### 10.2 Verdicts
+
+- **The 106 upstream typed suites (90 % of the integration seconds): keep.** Each compares a typed function with its
+  translation, and the translations are in the part crates, so the assembly is the thing under test. A unit test in
+  `engine-typed` has no translation to compare with (`engine-typed` depends on `engine-core` alone). They are
+  upstream's files: the first try at moving tests out of the engine crate was reverted for that reason (nv-rs#1242),
+  and fewer cases per pull request was already rejected (9.2).
+- **The fork's seven typed suites: keep.** They call translations in the fallout crates (`engine-fallout-forms`, `-cell`, `-misc`
+  and others), and they are the porting factory's suite files: `scripts/fork/family_lab.py`, `port_check.py` and
+  `factory_worker.py` find a family's cases in `crates/engine/tests/typed_<family>.rs`, and `fuzz_gate.py` replays the
+  fuzz target through `replay_bytes` of `typed_004a4020.rs`. Moving them would break those tools for 16 s of tests.
+- **The fork's other engine tests: keep.** `stewie_fixes` and `save_changes_map` run the exe's translated callers with a
+  row on and off; `draw_pass_state` runs `engine-typed`'s draw family over translations in `engine-gamebryo` and
+  `engine-bs`; `backend_gap_diff` needs the decomp backend peer; `diff_reference_peer` is the protected control
+  (`scripts/fork/private_integrity.py`). None needs `engine-core` or `engine-typed` alone.
+- **`engine-core`'s fork binaries (`bhk_thread_stepped`, `late_ai_*`, `loader_job_stepped`, `scene_jobs_*`): keep.**
+  One helper per process, so one run per binary is the design; as unit tests they would share the helper.
+- **Rendering, formats, the fork's window, log and hitch crates: keep.** A device, a window, a child process or
+  process-wide state is what they test; the formats binaries cost under a second and test the public interface.
+- **Duplicate coverage:** the ten tagged engine files run in a Linux typed job, in the Windows aggregator and in the
+  macOS job. That is the catalogue's evidence per system (CATALOGUE.md), a choice of the workflows, not of the tests.
+
+So no integration test that the fork owns is a unit test in disguise, and converting all twelve of the fork's engine
+binaries would save at most 17 s of test time and twelve links.
+
+### 10.3 Where the minutes of the typed jobs are now
+
+| Job (Linux) | Job s | Compile s | Test s | Binaries | Slowest binary s |
+| --- | ---: | ---: | ---: | ---: | --- |
+| typed native code from the sync to 0b057a66 | 1,079 | 236 | 818 | 50 | `typed_trees` 179 |
+| typed runtime: process, HUD, facegen and save | 756 | 233 | 490 | 23 | `typed_cell_refs` 201 |
+| typed AI processes and forms | 743 | 281 | 383 | 16 | `typed_forms` 100 |
+| typed draw, render and scene queries | 503 | 278 | 202 | 14 | `typed_dispatch` 58 |
+| typed geometry, pathing and animation | 460 | 185 | 252 | 7 | `typed_pathing` 175 |
+| typed interface (two shards) | 354, 252 | 262, 171 | 64, 62 | 1 | |
+| typed Havok and the engine's own tests | 314 | 179 | 100 and the lib | 13 | `typed_havok` 52 |
+| typed shader family | 255 | 182 | 49 | 1 | |
+
+- The tests are CPU-bound, not waiting: a local `typed_trees` used 367 CPU-seconds in 104 s of wall time on four
+  threads. A binary's start-up costs nothing on Linux (under 0.1 s from `Running` to `running N tests`; on macOS
+  about 6 s, the loader on a binary of that size). Only five Linux tests ran over 60 s (`b28_run_pov_search` 96 s,
+  `area_bound_update` 86 s, `geometry_create_leaves_floats` 64 s, `art_create` 64 s,
+  `geometry_create_branches_floats` 60 s), so no single test is the floor of a job.
+- `select_pass` (section 3.2, once 820 s) is no longer slow: the whole shader binary is 49 s.
+- Proposals 2 and 3 are in (section 9.1), and upstream has since kept the function table itself and cut each run's
+  fixed cost further (its "diff harness" commits replayed in the sync to 0b057a66).
+
+What would still shorten the run is outside the test code: the typed native code job is 818 s of tests in one job
+and could be two by measured time (the numbers are in `.fork/test-timings.json` now); a reduced assembly per
+family ([`FAMILY-LAB.md`](FAMILY-LAB.md)) as the unit CI compiles would cut the compile (a crate-layout change); and
+cheaper Diff cases are upstream's harness to change (offer as in section 6).
+
+Found on the way, not fixed here: on macOS arm64 `typed_trees` fails `area_bound_scale_by`, `contacts_update` and
+`contacts_update_rounding`, and `typed_gamebryo_animation` fails `bspline_color::update_evaluates_the_curve` and
+`path_interp::path_interp_calc_ref_frame` (local run, `35495ceb`); the macOS job runs only the tagged files, so CI does
+not see them.

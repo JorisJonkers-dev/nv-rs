@@ -447,3 +447,56 @@ fn the_panel_scale_follows_the_height() {
         [1.0, 1.0, 1.0, 2.0, 3.0]
     );
 }
+
+/// The layers by place apply while playing: when the player moves into a cell with a layer of its
+/// own the values there are handed on for the next frame, and handed back on leaving it; a move
+/// that changes no value, or no move, hands nothing on.
+#[test]
+fn the_values_follow_the_player_from_place_to_place() {
+    use d3d9_wgpu::gfx_overlay::Session;
+    use std::sync::{Arc, Mutex};
+    let text =
+        "version = 1\n[global.ao]\nstrength = 0.5\n[cell.GSDocMitchellHouse.ao]\nstrength = 0.3\n";
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let mut live = fork_gfx::Live::new(builtin::specs(), builtin::presets());
+    live.set_file(Some(SettingsFile::parse(text)));
+    let s2 = seen.clone();
+    let mut session = Session::new(
+        live,
+        None,
+        Box::new(move |r: &fork_gfx::Resolved| {
+            s2.lock()
+                .unwrap()
+                .push(r.module("ao").unwrap().slider("strength"))
+        }),
+    );
+    let outside = |cell: u32| Place {
+        worldspace: Some(PlaceName::editor_id("WastelandNV")),
+        interior: false,
+        cell: Some(PlaceName {
+            editor_id: None,
+            form_id: Some(cell),
+        }),
+    };
+    let house = Place {
+        worldspace: None,
+        interior: true,
+        cell: Some(PlaceName {
+            editor_id: Some("GSDocMitchellHouse".into()),
+            form_id: Some(0x0010_4c7c),
+        }),
+    };
+    assert!(
+        !session.move_to(outside(0x000d_e4c2)),
+        "outdoors the global layer, as at the start"
+    );
+    assert!(session.move_to(house.clone()), "the cell's own layer");
+    assert!(!session.move_to(house), "the same place again");
+    assert!(session.move_to(outside(0x000d_e4c3)), "back out");
+    assert!(
+        !session.move_to(outside(0x000d_e4c4)),
+        "the next cell outdoors: nothing changes"
+    );
+    assert_eq!(*seen.lock().unwrap(), vec![0.3, 0.5]);
+    assert_eq!(session.place, outside(0x000d_e4c4), "the panel's place");
+}
