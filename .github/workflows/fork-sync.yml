@@ -33,6 +33,7 @@ jobs:
       contents: read
       id-token: write
       issues: write
+      actions: read
     steps:
       - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         id: app-token
@@ -162,6 +163,24 @@ jobs:
           if [ -s "$RUNNER_TEMP/sync-dropped" ]; then
             { echo "### Left out of the replay (the fork owns these paths)"; echo; python3 -I "$RUNNER_TEMP/fork-scripts/sync_report.py" summary --dropped-file "$RUNNER_TEMP/sync-dropped"; } >>"$GITHUB_STEP_SUMMARY"
           fi
+
+      # Upstream's workflows live on main (the copy) and run there; a workflow upstream adds is active again in the
+      # repository after the sync brings it, though the fork disabled its others (other-systems.yml, play-sh.yml). A
+      # warning names every active workflow whose file is not on fork, so it can be disabled the same way.
+      - name: Active workflows that are not on fork
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$REPO/actions/workflows?per_page=100" --jq '.workflows[] | select(.state == "active") | .path' |
+            while IFS= read -r path; do
+              case "$path" in .github/workflows/*) ;; *) continue ;; esac
+              if ! git cat-file -e "origin/fork:$path" 2>/dev/null; then
+                echo "::warning title=Upstream workflow active::$path is active but not on fork (it runs upstream's code on main); disable it: gh workflow disable $(basename "$path") -R $REPO"
+              fi
+            done
 
       # One issue, labelled sync-blocked, for a stopped or failed run: opened, or updated when it is already open.
       # The issue uses the job's own token (issues: write); the copy of the scripts exists once the checkout worked.
