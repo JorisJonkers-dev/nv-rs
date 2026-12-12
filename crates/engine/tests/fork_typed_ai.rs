@@ -34,6 +34,8 @@ mod typed_form_array;
 mod typed_form_map;
 #[path = "typed_forms.rs"]
 mod typed_forms;
+#[path = "typed_process_fields.rs"]
+mod typed_process_fields;
 #[path = "typed_s36e3734a7b8ae1e9.rs"]
 mod typed_s36e3734a7b8ae1e9;
 #[path = "typed_s680707dea67c970e.rs"]

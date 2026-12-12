@@ -506,6 +506,9 @@ class Model:
         if data is not None and "binaries" not in data:
             return set(data["files"])
         c = self.comps[comp]
+        here = os.path.dirname(os.path.abspath(__file__))
+        if here not in sys.path:  # `python3 -I` leaves the script's own folder off the import path
+            sys.path.insert(0, here)
         from test_impact import binaries  # noqa: PLC0415 (a sibling script; imported only when a map is used)
         index = getattr(self, "_impact_index", None)
         if index is None or index[0] is not impact_jobs:

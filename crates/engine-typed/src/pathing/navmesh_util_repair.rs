@@ -12,7 +12,7 @@
 use super::layout::{EdgeInfo, NavMesh, NavMeshGrid, NavMeshTriangle};
 use super::{float, float_global, low_word, real};
 use super::{FAMILY, FLOAT_MAX};
-use crate::native::{float_precision, Real};
+use crate::native::{float_precision, Double, Real, Single};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::x87::fistp_chop64;
@@ -418,9 +418,9 @@ pub fn mesh_bounds(e: &mut Engine, this: Ptr<NavMesh>, min: Ptr, max: Ptr) {
 /// are left out; so is the "listed" flag it keeps.
 pub fn rebuild_grid(e: &mut Engine, this: Ptr<NavMesh>) {
     if float_precision() {
-        rebuild_grid_at::<f32>(e, this);
+        rebuild_grid_at::<Single>(e, this);
     } else {
-        rebuild_grid_at::<f64>(e, this);
+        rebuild_grid_at::<Double>(e, this);
     }
 }
 
