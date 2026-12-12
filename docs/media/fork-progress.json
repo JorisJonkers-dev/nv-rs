@@ -63,7 +63,7 @@
     "extenders.johnnyguitar.built": 67,
     "extenders.johnnyguitar.reference": 412,
     "extenders.johnnyguitar.tested": 67,
-    "extenders.knvse.built": 29,
+    "extenders.knvse.built": 41,
     "extenders.knvse.reference": 59,
     "extenders.knvse.tested": 3,
     "extenders.mcm.built": 9,
@@ -81,12 +81,12 @@
     "extenders.xnvse.built": 654,
     "extenders.xnvse.reference": 654,
     "extenders.xnvse.tested": 624,
-    "features.declared": 16,
-    "features.done": 16,
+    "features.declared": 18,
+    "features.done": 18,
     "features.reference": 92,
     "native.families": 48,
     "native.stage2_families": 3,
-    "native.typed": 11239
+    "native.typed": 11243
   },
   "engine_port": {
     "game_functions": 69459,
@@ -99,7 +99,7 @@
     "library": 16
   },
   "native_64bit": {
-    "typed": 11239,
+    "typed": 11243,
     "translated_by_hand": 47733,
     "families": [
       "ai",
@@ -1056,7 +1056,14 @@
       "total": 59,
       "tested": 3,
       "untested": [
+        "ForceStopIdle",
+        "CreateIdleAnimForm",
+        "EjectWeapon",
+        "GetPlayingAnimBySequenceType",
         "GetPlayingAnimSequencePaths",
+        "GetAnimationAttributes",
+        "GetAnimationsByAnimGroup",
+        "ForceFireWeapon",
         "EraseCurrentAnimAction",
         "SetAnimCurrentTime",
         "CopyAnimationsToForm",
@@ -1067,18 +1074,23 @@
         "GetAnimCurrentTime",
         "GetAnimInterpPriority",
         "SetAnimInterpPriority",
+        "AddAnimTextKey",
+        "RemoveAnimTextKey",
         "CopyAnimPriorities",
         "IsAnimPlayingAlt",
+        "SetAnimDestFrame",
         "GetAnimPathBySequenceType",
         "GetAnimHandType",
         "GetAnimTextKeyTime",
         "GetAnimWeight",
         "GetDirectoryFiles",
         "GetActiveAnims",
+        "SetAnimCycleType",
         "GetAnimMovementSpeedMult",
         "CloneAnimation",
         "PlayAnimSequenceEx",
         "SetAnimSequenceFrequencyAlt",
+        "LoadAnimation",
         "GetkNVSESetting",
         "SetkNVSESetting",
         "kNVSEToggleSetting"
@@ -1086,14 +1098,7 @@
       "missing": [
         "ForcePlayIdle",
         "PlayAnimationPath",
-        "ForceStopIdle",
         "PlayGroupAlt",
-        "CreateIdleAnimForm",
-        "EjectWeapon",
-        "GetPlayingAnimBySequenceType",
-        "GetAnimationAttributes",
-        "GetAnimationsByAnimGroup",
-        "ForceFireWeapon",
         "SetAnimTextKeys",
         "ActivateAnim",
         "DeactivateAnim",
@@ -1103,16 +1108,11 @@
         "RegisterCustomAnimGroup",
         "QueueNextAnim",
         "IsAnimQueued",
-        "AddAnimTextKey",
-        "RemoveAnimTextKey",
-        "SetAnimDestFrame",
         "SetAnimAdditive",
         "ThisAnim",
         "ThisAnimDir",
         "IsAnimAdditive",
-        "SetAnimCycleType",
         "SetAnimAdditiveInterpsWeightMult",
-        "LoadAnimation",
         "CanFireWeapon"
       ]
     },
@@ -1186,9 +1186,21 @@
         ]
       },
       {
+        "id": "hdr-tonemap",
+        "settings": [
+          "post.tonemap"
+        ]
+      },
+      {
         "id": "color-grade",
         "settings": [
           "post.saturation"
+        ]
+      },
+      {
+        "id": "bloom",
+        "settings": [
+          "post.bloom"
         ]
       },
       {
@@ -1254,6 +1266,7 @@
       {
         "id": "far-behave",
         "settings": [
+          "shaders.reversed_depth",
           "textures.precise_depth"
         ]
       },
@@ -1284,9 +1297,7 @@
       "normals",
       "preset-import",
       "location-presets",
-      "hdr-tonemap",
       "adaptation",
-      "bloom",
       "ssil",
       "dof",
       "godrays",
