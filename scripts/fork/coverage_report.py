@@ -166,17 +166,23 @@ def load_plan(path, directory, required=False):
 
 
 def fork_owned_crates(root="."):
-    """Crates only the fork has: directories named in .fork/overlay-paths (crates/<name>/), and the crates of a
+    """Crates only the fork has: directories named in .fork/overlay-paths or .fork/overlay-paths.d/ (crates/<name>/), and the crates of a
     component whose purpose says "Fork-owned" (.fork/components.toml), plus `extra_crates` of coverage-gate.toml."""
     crates = set()
-    try:
-        with open(os.path.join(root, ".fork/overlay-paths"), encoding="utf-8") as fh:
-            for line in fh:
-                m = re.match(r"^crates/([^/\s#]+)/\s*(#.*)?$", line.strip())
-                if m:
-                    crates.add(m.group(1))
-    except OSError:
-        pass
+    # The old list (frozen) and one file per topic in .fork/overlay-paths.d/.
+    lists = [os.path.join(root, ".fork/overlay-paths")]
+    folder = os.path.join(root, ".fork/overlay-paths.d")
+    if os.path.isdir(folder):
+        lists += [os.path.join(folder, n) for n in sorted(os.listdir(folder)) if not n.startswith(".")]
+    for path in lists:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                for line in fh:
+                    m = re.match(r"^crates/([^/\s#]+)/\s*(#.*)?$", line.strip())
+                    if m:
+                        crates.add(m.group(1))
+        except OSError:
+            pass
     try:
         with open(os.path.join(root, ".fork/components.toml"), "rb") as fh:
             for comp in tomllib.load(fh).get("component", []):

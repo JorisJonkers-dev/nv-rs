@@ -59,7 +59,7 @@ def real_model(**kw):
         cfg = components.tomllib.load(fh)
     with open(FIXTURE, encoding="utf-8") as fh:
         meta = json.load(fh)
-    m = components.Model(cfg, meta, root=str(REPO), overlay=components.read_list(REPO / ".fork" / "overlay-paths"),
+    m = components.Model(cfg, meta, root=str(REPO), overlay=components.read_lists(REPO / ".fork" / "overlay-paths"),
                          linux_ok=kw.get("linux_ok", components.read_list(REPO / ".fork" / "linux-ok.txt")))
     m.check()
     return m

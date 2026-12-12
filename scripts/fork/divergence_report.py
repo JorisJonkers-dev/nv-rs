@@ -144,6 +144,10 @@ def load_budget(text):
 def analyse(base, head, root="."):
     os.chdir(root)
     overlay = read_patterns(show(head, ".fork/overlay-paths"))
+    # One file per topic: every file of .fork/overlay-paths.d/ at `head` adds its paths.
+    for name in sorted(git("ls-tree", "--name-only", head, ".fork/overlay-paths.d/", check=False).split()):
+        if not os.path.basename(name).startswith("."):
+            overlay += read_patterns(show(head, name))
     allowed = read_patterns(show(head, ".fork/allowed-divergence"))
     # One file per entry (nv-rs#438): every file of the folder at `head` adds its paths.
     for name in sorted(git("ls-tree", "--name-only", head, ".fork/allowed-divergence.d/", check=False).split()):

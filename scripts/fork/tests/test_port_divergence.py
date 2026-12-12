@@ -73,9 +73,10 @@ class Declare(Repo):
         got = port_divergence.declare(self.root, self.base, ["00a00010"])
         self.assertEqual((got["declared"], got["overlay"]), ([], ["crates/engine-typed/src/new_part.rs"]))
         self.assertIsNone(self.declared())
-        overlay = (self.root / ".fork" / "overlay-paths").read_text(encoding="utf-8")
-        self.assertTrue(overlay.endswith("crates/engine-typed/src/new_part.rs  # typed port of 00a00010 "
-                                         "(porting factory)\n"))
+        # A file of its own in the folder, never a line appended to the old list: two ports do not conflict.
+        overlay = (self.root / ".fork" / "overlay-paths.d" / "port-00a00010").read_text(encoding="utf-8")
+        self.assertEqual(overlay, "crates/engine-typed/src/new_part.rs  # typed port of 00a00010 (porting factory)\n")
+        self.assertEqual((self.root / ".fork" / "overlay-paths").read_text(encoding="utf-8"), OVERLAY)
         self.assertEqual(port_divergence.declare(self.root, self.base, ["00a00010"])["overlay"], [])
 
     def test_committed_changes_count_and_the_lists_themselves_are_never_declared(self):
@@ -97,15 +98,6 @@ class Declare(Repo):
         got = port_divergence.declare(self.root, self.base, ["00a00020", "00a00010"])
         self.assertEqual(got["file"], ".fork/allowed-divergence.d/port-00a00010")
         self.assertIn("typed port of 00a00010, 00a00020", self.declared())
-
-    def test_an_overlay_without_a_final_newline_gets_one_before_the_new_line(self):
-        (self.root / ".fork" / "overlay-paths").write_text("crates/fork-only/", encoding="utf-8")
-        git(self.root, "commit", "-qam", "no newline")
-        base = git(self.root, "rev-parse", "HEAD").strip()
-        self.edit("crates/engine-typed/src/n.rs", "1\n")
-        port_divergence.declare(self.root, base, ["00a00010"])
-        self.assertEqual((self.root / ".fork" / "overlay-paths").read_text(encoding="utf-8").splitlines()[:2],
-                         ["crates/fork-only/", "crates/engine-typed/src/n.rs  # typed port of 00a00010 (porting factory)"])
 
     def test_a_missing_list_is_no_entry(self):
         (self.root / ".fork" / "allowed-divergence").unlink()

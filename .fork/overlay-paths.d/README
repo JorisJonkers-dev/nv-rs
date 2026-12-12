@@ -1,0 +1,6 @@
+# One file per topic. Each file lists paths only the fork has, one per line (a folder ends in /; `#` starts a comment),
+# and is named for the feature or change that adds them (`asset-pool`, `port-00a00010`): lower case, words joined by `-`.
+# The old list `.fork/overlay-paths` is frozen: a pull request adds a file here and never a line there, so two pull
+# requests that each add fork-only files do not conflict. Both are read, the old list first and these files in sorted
+# order, by verify-sync.sh, replay-upstream.sh, components.py, sync_report.py, divergence_report.py, coverage_report.py,
+# port_divergence.py and the pipeline's `changes` job. Every line of this file is a comment, because it is read too.

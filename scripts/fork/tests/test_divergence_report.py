@@ -107,6 +107,8 @@ class Repo(unittest.TestCase):
         w("crates/a/src/known.rs", "1\n")
         w(".fork/overlay-paths", "docs/fork/\n.fork/\n")
         w(".fork/allowed-divergence", "crates/a/src/known.rs\n")
+        w(".fork/overlay-paths.d/tools", "tools/  # one file per topic: fork-owned like the old list's paths\n")
+        w("tools/x.py", "1\n")
         w(".fork/allowed-divergence.d/second", "crates/a/src/second.rs  # its own file\n")
         w("crates/a/src/second.rs", "1\n")
         w("crates/a/src/own.rs", "1\n")
@@ -122,6 +124,7 @@ class Repo(unittest.TestCase):
         w("docs/fork/divergence.d/own-file.md", "### Own file\n- Files: `crates/a/src/own.rs`\n- Upstream approach: u\n"
           "- Fork approach: f\n- Decision: keep\n- Reason: r\n- Evidence: e\n")
         w("docs/fork/NOTE.md", "x\n")
+        w("tools/x.py", "1\n2\n")
         git("add", "-A")
         git("commit", "-qm", "change")
         res = dr.analyse("fork", "pr", d)
@@ -133,7 +136,7 @@ class Repo(unittest.TestCase):
         self.assertTrue(paths["crates/a/src/lib.rs"]["new"])
         self.assertEqual(paths["crates/a/src/lib.rs"]["record"], "missing")
         self.assertTrue(paths["crates/a/src/known.rs"]["listed"])
-        self.assertEqual(res["fork_files"], 2)
+        self.assertEqual(res["fork_files"], 3)  # the record, the note, and tools/x.py (listed in overlay-paths.d/)
         self.assertEqual(res["pr_upstream_lines"], 5)  # lib.rs 2, known.rs 1, second.rs 1, own.rs 1
 
 

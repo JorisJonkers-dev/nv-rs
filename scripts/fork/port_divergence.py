@@ -5,14 +5,14 @@
     python3 -I scripts/fork/port_divergence.py WORKTREE --address ADDR [--address ...] [--base REF]
 
 `verify-sync.sh` fails a fork whose copy of an upstream file differs from upstream's unless the file is declared
-in `.fork/allowed-divergence.d/`, and a fork-only file unless `.fork/overlay-paths` lists it. A typed port edits
+in `.fork/allowed-divergence.d/`, and a fork-only file unless `.fork/overlay-paths` or `.fork/overlay-paths.d/` lists it. A typed port edits
 upstream's typed modules and suites, and the implementer may edit only those, so the factory declares the change
 when it turns the implementer's work into an attempt, as the benchmark's blind workspace does with `bench-ADDRESS`.
 
 Every file the worktree changed against `--base` (committed, staged, unstaged or untracked and not ignored; the
 `.fork/` lists themselves aside) that the base has and no list covers yet is written to
-`.fork/allowed-divergence.d/port-ADDR` (the first address, sorted); every new file no list covers is added to
-`.fork/overlay-paths`. Each line carries the reason `# typed port of ADDR (porting factory)`. A rerun adds nothing
+`.fork/allowed-divergence.d/port-ADDR` (the first address, sorted); every new file no list covers is written to
+`.fork/overlay-paths.d/port-ADDR` (the old list `.fork/overlay-paths` is frozen). Each line carries the reason `# typed port of ADDR (porting factory)`. A rerun adds nothing
 twice. One JSON object on stdout: the files declared, the files added to the overlay and the declaration file.
 """
 import argparse
@@ -25,6 +25,7 @@ from typing import Any
 
 FORK_LISTS = Path(".fork")
 OVERLAY = FORK_LISTS / "overlay-paths"
+OVERLAY_DIR = FORK_LISTS / "overlay-paths.d"
 ALLOWED = FORK_LISTS / "allowed-divergence"
 ALLOWED_DIR = FORK_LISTS / "allowed-divergence.d"
 ADDRESS = re.compile(r"^(?:0x)?([0-9a-f]{4})_?([0-9a-f]{4})$")
@@ -45,7 +46,7 @@ def normalise(address: str) -> str:
 
 def entries(root: Path) -> list[str]:
     """The paths the lists already name (a folder ends in /)."""
-    files = [root / OVERLAY, root / ALLOWED, *sorted((root / ALLOWED_DIR).glob("*"))]
+    files = [root / OVERLAY, *sorted((root / OVERLAY_DIR).glob("*")), root / ALLOWED, *sorted((root / ALLOWED_DIR).glob("*"))]
     found: list[str] = []
     for path in files:
         if path.is_file():
@@ -97,7 +98,7 @@ def declare(root: str | Path, base: str, addresses: list[str], only: list[str] |
     if declared:
         append(root / target, [name + reason for name in declared])
     if overlay:
-        append(root / OVERLAY, [name + reason for name in overlay])
+        append(root / OVERLAY_DIR / f"port-{wanted[0]}", [name + reason for name in overlay])
     return {"declared": declared, "overlay": overlay, "file": target.as_posix()}
 
 

@@ -28,7 +28,7 @@ with open(repo + "/.fork/components.toml", "rb") as fh:
     cfg = tomllib.load(fh)
 with open(fixture, encoding="utf-8") as fh:
     meta = json.load(fh)
-m = c.Model(cfg, meta, root=repo, overlay=c.read_list(repo + "/.fork/overlay-paths"),
+m = c.Model(cfg, meta, root=repo, overlay=c.read_lists(repo + "/.fork/overlay-paths"),
             linux_ok=c.read_list(repo + "/.fork/linux-ok.txt"))
 m.check()
 keys = {e["key"] for e in m.impact_jobs()}
