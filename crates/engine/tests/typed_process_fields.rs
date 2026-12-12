@@ -1224,3 +1224,251 @@ fn actor_pathing_queue_try_pop() {
     .run()
     .assert_same();
 }
+
+/// Doubles of the save and load buffers' calls and of the form lookups the detection functions
+/// make, so their cases need no save file and no form map:
+/// - the byte writer, the time stamp's save and load, the base parts' save and load and
+///   `save_form_id` only return;
+/// - the byte reader fills its destination with `0xa5` bytes, the form ID readers give
+///   `0x0001_2340`;
+/// - `form_by_id` answers a form ID with `0x1000_0000 + id`, and the cast keeps an even form and
+///   answers null for an odd one;
+/// - `first_float` reads the float at its argument, `set_targeted` only returns;
+/// - the buffer's virtual slot 0 (the save version) answers the word at the buffer's +4.
+fn save_doubles(e: &mut Engine) {
+    fn nothing(_: &mut Engine, _: &[u32]) -> Ret {
+        Ret::default()
+    }
+    for callee in [
+        0x0086_5e50,
+        0x009a_5f90,
+        0x009a_5ff0,
+        0x006d_c890,
+        0x006d_c910,
+        0x0086_5df0,
+        0x0056_4db0,
+    ] {
+        e.register(callee, nothing);
+    }
+    e.register(0x0086_4980, |e, words| {
+        for i in 0..words[2] {
+            e.mem.set_u8(words[1] + i, 0xa5);
+        }
+        Ret::default()
+    });
+    e.register(0x0086_48e0, |e, words| {
+        e.mem.set_u32(words[1], 0x0001_2340);
+        Ret::default()
+    });
+    e.register(0x0086_48a0, |_, _| Ret {
+        eax: 0x0001_2340,
+        ..Ret::default()
+    });
+    e.register(0x0048_39c0, |_, words| Ret {
+        eax: 0x1000_0000 + words[0],
+        ..Ret::default()
+    });
+    e.register(0x00ec_43fb, |_, words| Ret {
+        eax: if words[0] & 1 == 0 { words[0] } else { 0 },
+        ..Ret::default()
+    });
+    e.register(0x006a_7f50, |e, words| Ret {
+        st0: f64::from(e.mem.f32(words[0])),
+        ..Ret::default()
+    });
+    e.register(SAVE_VERSION, |e, words| Ret {
+        eax: e.mem.u32(words[0] + 4),
+        ..Ret::default()
+    });
+}
+
+/// Where the cases put the save buffer's version double.
+const SAVE_VERSION: u32 = 0x00ff_0020;
+
+/// The functions the detection cases reach through `typed_call!` that run as doubles.
+const DETECTION_DOUBLES: &[u32] = &[
+    0x0086_5df0,
+    0x0048_39c0,
+    0x00ec_43fb,
+    0x0056_4db0,
+    0x006a_7f50,
+];
+
+/// A save buffer whose version (its virtual slot 0) is `version`.
+fn buffer(e: &mut Engine, version: u32) -> u32 {
+    let vtable = e.mem.alloc(4);
+    e.mem.set_u32(vtable, SAVE_VERSION);
+    let buffer = e.mem.alloc(8);
+    e.mem.set_u32(buffer, vtable);
+    e.mem.set_u32(buffer + 4, version);
+    buffer
+}
+
+#[test]
+fn assign_detection_state() {
+    Diff::new(entry!(
+        0x008d_6fc0,
+        high_process::assign_detection_state(Ptr<_>, Ptr<_>)
+    ))
+    .goes_by_address(DETECTION_DOUBLES)
+    .inputs(&[Input::Of(SEEDS), Input::Of(TIMES)])
+    .setup(|e, case: &Case| {
+        save_doubles(e);
+        // `FLT_MAX`, the float at `01087820`.
+        e.mem.map(0x0108_7000, 0x1000);
+        e.mem.set_u32(0x0108_7820, 0x7f7f_ffff);
+        let source = object(e, case.word(0));
+        e.mem.set_u32(source + 0x18, case.word(1));
+        vec![object(e, 1), source]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn save_detection_state() {
+    Diff::new(entry!(
+        0x008d_7070,
+        high_process::save_detection_state(Ptr<_>, Ptr<_>)
+    ))
+    .goes_by_address(DETECTION_DOUBLES)
+    .inputs(&[Input::Of(SEEDS)])
+    .setup(|e, case: &Case| {
+        save_doubles(e);
+        vec![object(e, case.word(0)), buffer(e, 8)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn load_detection_state() {
+    Diff::new(entry!(
+        0x008d_7140,
+        high_process::load_detection_state(Ptr<_>, Ptr<_>)
+    ))
+    .inputs(&[Input::Of(SEEDS), Input::Of(&[0, 7, 8, 9, 0x108])])
+    .setup(|e, case: &Case| {
+        save_doubles(e);
+        vec![object(e, case.word(0)), buffer(e, case.word(1))]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn resolve_detection_actor() {
+    Diff::new(entry!(
+        0x008d_7220,
+        high_process::resolve_detection_actor(Ptr<_>)
+    ))
+    .goes_by_address(DETECTION_DOUBLES)
+    .inputs(&[Input::Of(&[0, 1, 2, 0x0001_2340])])
+    .setup(|e, case: &Case| {
+        save_doubles(e);
+        let this = object(e, 1);
+        e.mem.set_u32(this, case.word(0));
+        vec![this]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn save_detection_event() {
+    Diff::new(entry!(
+        0x008d_7270,
+        high_process::save_detection_event(Ptr<_>, Ptr<_>)
+    ))
+    .goes_by_address(DETECTION_DOUBLES)
+    .inputs(&[Input::Of(SEEDS)])
+    .setup(|e, case: &Case| {
+        save_doubles(e);
+        vec![object(e, case.word(0)), buffer(e, 8)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn load_detection_event() {
+    Diff::new(entry!(
+        0x008d_72e0,
+        high_process::load_detection_event(Ptr<_>, Ptr<_>)
+    ))
+    .inputs(&[Input::Of(SEEDS)])
+    .setup(|e, case: &Case| {
+        save_doubles(e);
+        vec![object(e, case.word(0)), buffer(e, 8)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn resolve_detection_event_reference() {
+    Diff::new(entry!(
+        0x008d_7340,
+        high_process::resolve_detection_event_reference(Ptr<_>)
+    ))
+    .goes_by_address(DETECTION_DOUBLES)
+    .inputs(&[Input::Of(&[0, 1, 2, 0x0001_2340])])
+    .setup(|e, case: &Case| {
+        save_doubles(e);
+        let this = object(e, 1);
+        e.mem.set_u32(this + 0x18, case.word(0));
+        vec![this]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn save_detection_object() {
+    Diff::new(entry!(
+        0x008d_73b0,
+        high_process::save_detection_object(Ptr<_>, Ptr<_>)
+    ))
+    .goes_by_address(DETECTION_DOUBLES)
+    .inputs(&[Input::Of(SEEDS)])
+    .setup(|e, case: &Case| {
+        save_doubles(e);
+        vec![object(e, case.word(0)), buffer(e, 8)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn load_detection_object() {
+    Diff::new(entry!(
+        0x008d_7420,
+        high_process::load_detection_object(Ptr<_>, Ptr<_>)
+    ))
+    .goes_by_address(DETECTION_DOUBLES)
+    .inputs(&[Input::Of(SEEDS)])
+    .setup(|e, case: &Case| {
+        save_doubles(e);
+        vec![object(e, case.word(0)), buffer(e, 8)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn resolve_detection_object_reference() {
+    Diff::new(entry!(
+        0x008d_74a0,
+        high_process::resolve_detection_object_reference(Ptr<_>)
+    ))
+    .goes_by_address(DETECTION_DOUBLES)
+    .inputs(&[Input::Of(&[0, 1, 2, 0x0001_2340])])
+    .setup(|e, case: &Case| {
+        save_doubles(e);
+        let this = object(e, 1);
+        e.mem.set_u32(this + 0x30, case.word(0));
+        vec![this]
+    })
+    .run()
+    .assert_same();
+}

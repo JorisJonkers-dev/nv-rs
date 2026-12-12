@@ -129,5 +129,15 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x008d_8700, high_process::set_force_next_update(Ptr, u8)),
         entry!(0x006e_c0d0, high_process::actor_pathing_queue_try_push(Ptr, Ptr) -> bool),
         entry!(0x006e_c390, high_process::actor_pathing_queue_try_pop(Ptr, Ptr) -> bool),
+        entry!(0x008d_6fc0, high_process::assign_detection_state(Ptr, Ptr)),
+        entry!(0x008d_7070, high_process::save_detection_state(Ptr, Ptr)),
+        entry!(0x008d_7140, high_process::load_detection_state(Ptr, Ptr)),
+        entry!(0x008d_7220, high_process::resolve_detection_actor(Ptr)),
+        entry!(0x008d_7270, high_process::save_detection_event(Ptr, Ptr)),
+        entry!(0x008d_72e0, high_process::load_detection_event(Ptr, Ptr)),
+        entry!(0x008d_7340, high_process::resolve_detection_event_reference(Ptr)),
+        entry!(0x008d_73b0, high_process::save_detection_object(Ptr, Ptr)),
+        entry!(0x008d_7420, high_process::load_detection_object(Ptr, Ptr)),
+        entry!(0x008d_74a0, high_process::resolve_detection_object_reference(Ptr)),
     ]
 }
