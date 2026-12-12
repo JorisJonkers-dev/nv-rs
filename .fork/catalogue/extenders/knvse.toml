@@ -253,3 +253,105 @@ id = "loadanimation"
 title = "LoadAnimation"
 status = "implemented"
 ref = ["knvse:loadanimation"]
+
+[[item]]
+id = "setanimtextkeys"
+title = "SetAnimTextKeys"
+status = "implemented"
+ref = ["knvse:setanimtextkeys"]
+
+[[item]]
+id = "forceplayidle"
+title = "ForcePlayIdle"
+status = "implemented"
+ref = ["knvse:forceplayidle"]
+
+[[item]]
+id = "playanimationpath"
+title = "PlayAnimationPath"
+status = "implemented"
+ref = ["knvse:playanimationpath"]
+
+[[item]]
+id = "playgroupalt"
+title = "PlayGroupAlt"
+status = "implemented"
+ref = ["knvse:playgroupalt"]
+
+[[item]]
+id = "activateanim"
+title = "ActivateAnim"
+status = "implemented"
+ref = ["knvse:activateanim"]
+
+[[item]]
+id = "deactivateanim"
+title = "DeactivateAnim"
+status = "implemented"
+ref = ["knvse:deactivateanim"]
+
+[[item]]
+id = "crossfadeanims"
+title = "CrossFadeAnims"
+status = "implemented"
+ref = ["knvse:crossfadeanims"]
+
+[[item]]
+id = "blendtoanimfrompose"
+title = "BlendToAnimFromPose"
+status = "implemented"
+ref = ["knvse:blendtoanimfrompose"]
+
+[[item]]
+id = "blendtoanim"
+title = "BlendToAnim"
+status = "implemented"
+ref = ["knvse:blendtoanim"]
+
+[[item]]
+id = "queuenextanim"
+title = "QueueNextAnim"
+status = "implemented"
+ref = ["knvse:queuenextanim"]
+
+[[item]]
+id = "isanimqueued"
+title = "IsAnimQueued"
+status = "implemented"
+ref = ["knvse:isanimqueued"]
+
+[[item]]
+id = "setanimadditive"
+title = "SetAnimAdditive"
+status = "implemented"
+ref = ["knvse:setanimadditive"]
+
+[[item]]
+id = "isanimadditive"
+title = "IsAnimAdditive"
+status = "implemented"
+ref = ["knvse:isanimadditive"]
+
+[[item]]
+id = "setanimadditiveinterpsweightmult"
+title = "SetAnimAdditiveInterpsWeightMult"
+status = "implemented"
+ref = ["knvse:setanimadditiveinterpsweightmult"]
+
+[[item]]
+id = "registercustomanimgroup"
+title = "RegisterCustomAnimGroup"
+status = "implemented"
+ref = ["knvse:registercustomanimgroup"]
+
+[[item]]
+id = "thisanim"
+title = "ThisAnim"
+status = "implemented"
+ref = ["knvse:thisanim"]
+
+[[item]]
+id = "thisanimdir"
+title = "ThisAnimDir"
+status = "implemented"
+ref = ["knvse:thisanimdir"]

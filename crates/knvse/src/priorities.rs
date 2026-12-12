@@ -76,7 +76,7 @@ pub(crate) fn for_ref(e: &mut Engine, reference: u32, path: &[u8]) -> u32 {
 
 /// `GetControlledBlock(text)`: the block whose id tag names the object `name` (the first), none
 /// when no tag does.
-fn controlled_block(e: &Engine, sequence: u32, name: &[u8]) -> Option<u32> {
+pub(crate) fn controlled_block(e: &Engine, sequence: u32, name: &[u8]) -> Option<u32> {
     let count = e.mem.u32(sequence + SEQUENCE_ARRAY_SIZE);
     let tags = e.mem.u32(sequence + SEQUENCE_ID_TAGS);
     let blocks = e.mem.u32(sequence + SEQUENCE_INTERP_ARRAY);

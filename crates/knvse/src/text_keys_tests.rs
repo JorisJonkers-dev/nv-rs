@@ -167,3 +167,151 @@ fn remove_anim_text_key_keeps_the_keys_from_the_index() {
     assert_eq!(r, 0.0);
     assert_eq!(keys(&e).len(), 2);
 }
+
+mod set_anim_text_keys {
+    use super::super::*;
+    use crate::test_support::rig::{self, calls, calls_of, sequence, ACTOR};
+    use crate::test_support::{add_local, array_expr, call_expr, string_expr};
+    use fork_catalogue::{covers, ids};
+    use nvse::vars::{self, Key, Value};
+    use std::cell::RefCell;
+
+    const NEW_GROUP: u32 = rig::R + 0xa000;
+
+    /// What `TESAnimGroup::Init` saw: the sequence's name and its keys' texts.
+    type Seen = (Vec<u8>, Vec<Vec<u8>>);
+
+    thread_local! {
+        static SEEN: RefCell<Vec<Seen>> = const { RefCell::new(Vec::new()) };
+        static REFUSE: RefCell<bool> = const { RefCell::new(false) };
+    }
+
+    fn texts(e: &Engine, data: u32) -> Vec<(f32, Vec<u8>)> {
+        let items = e.mem.u32(data + KEY_ITEMS);
+        (0..e.mem.u32(data + KEY_COUNT))
+            .map(|i| {
+                let k = items + KEY_SIZE * i;
+                (e.mem.f32(k), e.mem.cstr(e.mem.u32(k + 4)).to_vec())
+            })
+            .collect()
+    }
+
+    /// The rig with a sequence of group 3 (named "Forward" in the stand-in's table) holding one
+    /// key, and two arrays in locals 1 and 2.
+    fn world(times: &[f64], values: &[&str]) -> (Engine, u32) {
+        SEEN.with(|s| s.borrow_mut().clear());
+        REFUSE.with(|r| *r.borrow_mut() = false);
+        let mut e = rig::engine();
+        e.mem
+            .set_u32(crate::test_support::SCRIPT + 0xc, 0x0500_0d00);
+        let seq = sequence(&mut e, 0, "a\\walk.kf", Some((3, [0, 0, 0])));
+        add_key(&mut e, seq + 0x100, b"old", 0.5);
+        e.register(ANIM_GROUP_INIT, |e, a| {
+            let seq = a[0];
+            let name = e.mem.cstr(e.mem.u32(seq + 8)).to_vec();
+            let keys = texts(e, e.mem.u32(seq + 0x20))
+                .into_iter()
+                .map(|(_, t)| t)
+                .collect();
+            SEEN.with(|s| s.borrow_mut().push((name, keys)));
+            assert_eq!(e.mem.u32(seq + 0x74), 0, "no group while parsing");
+            (if REFUSE.with(|r| *r.borrow()) {
+                0
+            } else {
+                NEW_GROUP
+            })
+            .into_ret()
+        });
+        for (local, items) in [
+            (
+                1u16,
+                times.iter().map(|&t| Value::Number(t)).collect::<Vec<_>>(),
+            ),
+            (
+                2u16,
+                values
+                    .iter()
+                    .map(|v| Value::Str(v.as_bytes().to_vec()))
+                    .collect(),
+            ),
+        ] {
+            let id = vars::create_array(&mut e, vars::KEY_NUMBER, true, 5);
+            for (i, v) in items.into_iter().enumerate() {
+                vars::set_element(&mut e, id, &Key::Number(i as f64), v);
+            }
+            add_local(&mut e, local, &format!("a{local}"), f64::from(id));
+        }
+        (e, seq)
+    }
+
+    fn set(e: &mut Engine) -> f64 {
+        let args = [string_expr("A\\Walk.kf"), array_expr(1), array_expr(2)];
+        let (ok, r) = call_expr(e, SET_ANIM_TEXT_KEYS, ACTOR, &args);
+        assert_eq!(ok, 1);
+        r
+    }
+
+    /// The keys replaced, the game asked to parse them with the sequence named after its group,
+    /// the new group taken and the name given back; the old keys' block freed.
+    #[test]
+    fn the_keys_are_replaced_and_parsed_into_a_new_group() {
+        covers(&[ids::extenders::knvse::SETANIMTEXTKEYS]);
+        let (mut e, seq) = world(&[0.0, 1.5], &["start", "hit"]);
+        let old_items = e.mem.u32(seq + 0x100 + KEY_ITEMS);
+        assert_eq!(set(&mut e), 1.0);
+        assert_eq!(
+            texts(&e, seq + 0x100),
+            vec![(0.0, b"start".to_vec()), (1.5, b"hit".to_vec())]
+        );
+        let seen = SEEN.with(|s| s.borrow().clone());
+        assert_eq!(
+            seen,
+            vec![(
+                b"Forward".to_vec(),
+                vec![b"start".to_vec(), b"hit".to_vec()]
+            )]
+        );
+        assert_eq!(e.mem.u32(seq + 0x74), NEW_GROUP);
+        assert_eq!(e.mem.u32(NEW_GROUP + 4), 1, "the sequence's reference");
+        assert_eq!(e.mem.cstr(e.mem.u32(seq + 8)), b"a\\walk.kf");
+        let all = calls();
+        let freed = calls_of(&all, HEAP_FREE);
+        assert!(freed.iter().any(|f| f[1] == old_items - 4));
+        // The old group lost the sequence's reference, its last.
+        assert_eq!(
+            calls_of(&all, rig::GROUP_DELETED),
+            vec![vec![seq + 0x140, 1]]
+        );
+    }
+
+    /// The game refuses the keys: the old keys and group stay, the answer is 0. Arrays of
+    /// different sizes or a playing sequence change nothing.
+    #[test]
+    fn refused_or_mismatched_keys_change_nothing() {
+        covers(&[ids::extenders::knvse::SETANIMTEXTKEYS]);
+        let (mut e, seq) = world(&[0.0, 1.5], &["start", "hit"]);
+        let group = e.mem.u32(seq + 0x74);
+        REFUSE.with(|r| *r.borrow_mut() = true);
+        assert_eq!(set(&mut e), 0.0);
+        assert_eq!(texts(&e, seq + 0x100), vec![(0.5, b"old".to_vec())]);
+        assert_eq!(e.mem.u32(seq + 0x74), group);
+        let (mut e, seq) = world(&[0.0], &["start", "hit"]);
+        assert_eq!(set(&mut e), 0.0);
+        assert!(SEEN.with(|s| s.borrow().is_empty()));
+        let (mut e, seq2) = world(&[0.0], &["start"]);
+        e.mem.set_u32(seq2 + 0x44, 1);
+        assert_eq!(set(&mut e), 0.0);
+        assert_eq!(texts(&e, seq + 0x100), vec![(0.5, b"old".to_vec())]);
+    }
+
+    /// A sequence without a group just takes the keys.
+    #[test]
+    fn a_sequence_without_a_group_takes_the_keys() {
+        covers(&[ids::extenders::knvse::SETANIMTEXTKEYS]);
+        let (mut e, seq) = world(&[2.0], &["x"]);
+        e.mem.set_u32(seq + 0x74, 0);
+        assert_eq!(set(&mut e), 1.0);
+        assert_eq!(texts(&e, seq + 0x100), vec![(2.0, b"x".to_vec())]);
+        assert!(SEEN.with(|s| s.borrow().is_empty()));
+    }
+}
