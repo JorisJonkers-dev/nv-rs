@@ -112,6 +112,14 @@ pub struct State {
     /// That co-save's file list (`MODS`, names as saved), which the kept sections' mod indexes
     /// refer to.
     pub kept_mods: Vec<Vec<u8>>,
+    /// The co-save last saved or read (`g_savePath`): empty before the first.
+    pub save_path: Vec<u8>,
+}
+
+/// `Serialization::GetSavePath`: the co-save of the last save or load (`g_savePath`), empty
+/// before the first.
+pub fn save_path(e: &mut Engine) -> Vec<u8> {
+    e.ext::<Nvse>().saveload.save_path.clone()
 }
 
 /// How many new games and loaded saves began, and which was the last: the host's game trace
@@ -501,6 +509,7 @@ pub fn save_game(e: &mut Engine, name: u32) {
     events::message(e, events::id::SAVE_GAME, name);
     plugins::dispatch_guest_text(e, msg::SAVE_GAME, name);
     let path = co_save_path(e, name);
+    e.ext::<Nvse>().saveload.save_path = path.clone();
     let mut sections = vec![Plugin {
         opcode_base: cosave::CORE_OPCODE_BASE,
         chunks: core_chunks(e),
@@ -560,6 +569,7 @@ enum Pass {
 /// Reads the co-save of the save `name` for `pass`; whether there was one to read.
 fn handle_load(e: &mut Engine, name: u32, pass: Pass) -> bool {
     let path = co_save_path(e, name);
+    e.ext::<Nvse>().saveload.save_path = path.clone();
     let Some(bytes) = read_file(e, &path) else {
         if pass == Pass::Load {
             handle_new_game(e);

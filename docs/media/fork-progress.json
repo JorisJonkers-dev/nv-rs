@@ -33,6 +33,12 @@
       "version": "40"
     },
     {
+      "id": "anh-nvse",
+      "repo": "anhatthezoo/AnhNVSE",
+      "commit": "b9d79b2942b5c2d99349936915725cd43d34acc4",
+      "version": "1.3.0"
+    },
+    {
       "id": "d3d9-headers",
       "repo": "mingw-w64/mingw-w64",
       "commit": "de62c283f3383bd825c98518cb0a42ba071d4ac2",
@@ -57,9 +63,12 @@
     "extenders.johnnyguitar.built": 67,
     "extenders.johnnyguitar.reference": 412,
     "extenders.johnnyguitar.tested": 67,
-    "extenders.knvse.built": 1,
+    "extenders.knvse.built": 5,
     "extenders.knvse.reference": 59,
-    "extenders.knvse.tested": 1,
+    "extenders.knvse.tested": 3,
+    "extenders.mcm.built": 9,
+    "extenders.mcm.reference": 9,
+    "extenders.mcm.tested": 0,
     "extenders.showoff.built": 35,
     "extenders.showoff.reference": 215,
     "extenders.showoff.tested": 35,
@@ -72,12 +81,12 @@
     "extenders.xnvse.built": 654,
     "extenders.xnvse.reference": 654,
     "extenders.xnvse.tested": 501,
-    "features.declared": 7,
-    "features.done": 7,
+    "features.declared": 13,
+    "features.done": 13,
     "features.reference": 92,
-    "native.families": 47,
+    "native.families": 48,
     "native.stage2_families": 3,
-    "native.typed": 11101
+    "native.typed": 11131
   },
   "engine_port": {
     "game_functions": 69459,
@@ -90,7 +99,7 @@
     "library": 16
   },
   "native_64bit": {
-    "typed": 11101,
+    "typed": 11131,
     "translated_by_hand": 47733,
     "families": [
       "ai",
@@ -127,6 +136,7 @@
       "particles",
       "pathing",
       "process",
+      "process_fields",
       "render",
       "s36e3734a7b8ae1e9",
       "s680707dea67c970e",
@@ -1169,14 +1179,15 @@
       "reference": "korri123/kNVSE 40 (0777ffb)",
       "crate": "crates/knvse",
       "total": 59,
-      "tested": 1,
-      "untested": [],
+      "tested": 3,
+      "untested": [
+        "CopyAnimationsToForm",
+        "GetDirectoryFiles"
+      ],
       "missing": [
         "ForcePlayIdle",
-        "SetWeaponAnimationPath",
         "PlayAnimationPath",
         "ForceStopIdle",
-        "kNVSEReset",
         "PlayGroupAlt",
         "CreateIdleAnimForm",
         "EjectWeapon",
@@ -1188,7 +1199,6 @@
         "SetAnimTextKeys",
         "EraseCurrentAnimAction",
         "SetAnimCurrentTime",
-        "CopyAnimationsToForm",
         "IsAnimSequencePlaying",
         "ActivateAnim",
         "DeactivateAnim",
@@ -1216,7 +1226,6 @@
         "ThisAnim",
         "ThisAnimDir",
         "GetAnimWeight",
-        "GetDirectoryFiles",
         "GetActiveAnims",
         "IsAnimAdditive",
         "SetAnimCycleType",
@@ -1264,11 +1273,31 @@
     {
       "id": "anh-nvse",
       "name": "AnhNVSE",
-      "reference": "no public source: the plugin's slot count from .fork/capabilities.json",
+      "reference": "anhatthezoo/AnhNVSE 1.3.0 (b9d79b2)",
       "crate": "crates/anh-nvse",
       "total": 46,
       "tested": 46,
       "untested": [],
+      "missing": []
+    },
+    {
+      "id": "mcm",
+      "name": "MCM Extensions",
+      "reference": "no public source: the plugin's slot count from .fork/capabilities.json",
+      "crate": "crates/mcm",
+      "total": 9,
+      "tested": 0,
+      "untested": [
+        "GetModINISetting",
+        "SetModINISetting",
+        "GetMCMFloat",
+        "SetMCMFloat",
+        "SetMCMString",
+        "SetMCMFloatMass",
+        "SetMCMStringMass",
+        "SetMCMModList",
+        "GetMCMListWidth"
+      ],
       "missing": []
     }
   ],
@@ -1282,9 +1311,27 @@
         ]
       },
       {
+        "id": "color-grade",
+        "settings": [
+          "post.saturation"
+        ]
+      },
+      {
         "id": "ao",
         "settings": [
           "ao.enabled"
+        ]
+      },
+      {
+        "id": "sharpen",
+        "settings": [
+          "post.sharpen"
+        ]
+      },
+      {
+        "id": "cinematic",
+        "settings": [
+          "post.grain"
         ]
       },
       {
@@ -1312,9 +1359,27 @@
         ]
       },
       {
+        "id": "far-behave",
+        "settings": [
+          "textures.precise_depth"
+        ]
+      },
+      {
         "id": "aniso",
         "settings": [
           "textures.anisotropy"
+        ]
+      },
+      {
+        "id": "present-mode",
+        "settings": [
+          "display.vsync"
+        ]
+      },
+      {
+        "id": "frame-pacing",
+        "settings": [
+          "display.frame_limit"
         ]
       }
     ],
@@ -1327,16 +1392,13 @@
       "preset-import",
       "location-presets",
       "hdr-tonemap",
-      "color-grade",
       "adaptation",
       "bloom",
       "ssil",
       "dof",
       "aa",
-      "sharpen",
       "godrays",
       "lens",
-      "cinematic",
       "motion-blur",
       "screen-fx",
       "upscale",
@@ -1361,7 +1423,6 @@
       "fog",
       "imagespace",
       "object-swap",
-      "far-behave",
       "hires-ui",
       "rt-accel",
       "rt-shadows",
@@ -1382,8 +1443,6 @@
       "xess",
       "neural-render",
       "render-scale",
-      "present-mode",
-      "frame-pacing",
       "latency",
       "window-mode",
       "photo-mode",

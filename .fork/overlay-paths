@@ -44,6 +44,7 @@ crates/fork-log/
 crates/d3d9-replay/
 crates/fork-hitch/
 crates/fork-memlog/
+crates/fork-assets/
 crates/fork-presence/
 crates/fork-window/
 crates/d3dx-shader/
@@ -67,8 +68,11 @@ crates/d3d9-wgpu/src/perf.rs
 crates/d3d9-wgpu/src/precompile.rs
 crates/d3d9-wgpu/src/shader_cache.rs
 crates/d3dx-tex/src/fork_modern_dds.rs
+crates/d3dx-tex/src/fork_bands.rs
+crates/d3dx-tex/examples/fork_pool_textures.rs
 crates/d3dx-tex/tests/fork_abgr.rs
 crates/engine-core/tests/scene_jobs_real.rs
+crates/engine-core/tests/job_handoff_stress.rs
 crates/engine-core/tests/scene_jobs_stepped.rs
 crates/engine-platform/examples/linux_tables.rs
 crates/engine-platform/src/d3dxshader.rs
@@ -93,6 +97,7 @@ crates/engine-core/src/units/crt/trig.rs
 crates/engine-havok/src/units/havok_sdk/hkalookatiksolver.rs
 crates/engine-platform/src/fork_platform.rs
 crates/engine-platform/src/fork_tables.rs
+crates/engine-platform/src/fork_vorbis_pool.rs
 crates/d3d9-wgpu/src/identity.rs
 crates/d3d9-wgpu/src/memstats.rs
 crates/host/src/native_inflate.rs
@@ -102,6 +107,8 @@ crates/d3d9-wgpu/src/gputime.rs
 crates/host/src/fork_prestart.rs
 crates/d3d9-wgpu/src/gfx_overlay.rs
 crates/d3d9-wgpu/src/dither.rs
+crates/d3d9-wgpu/src/present_fx.rs
+crates/d3d9-wgpu/src/vsync.rs
 crates/d3d9-wgpu/tests/gfx_overlay.rs
 # The progress pictures and their summary (scripts/fork/progress, docs/fork/PROGRESS.md), fork-only files in upstream's
 # docs/media/ beside upstream's own progress.svg.
@@ -197,5 +204,7 @@ crates/engine/tests/typed_004a4020.rs
 crates/engine-typed/src/s680707dea67c970e/globals.rs
 crates/engine-typed/src/s680707dea67c970e/mod.rs
 crates/engine/tests/typed_s680707dea67c970e.rs
+crates/engine-typed/src/process_fields/
+crates/engine/tests/typed_process_fields.rs
 # The Havok family's plain-float precisions until the Havok translations take the x87's NaN (nv-rs#1009).
 crates/engine-typed/src/havok/plain.rs

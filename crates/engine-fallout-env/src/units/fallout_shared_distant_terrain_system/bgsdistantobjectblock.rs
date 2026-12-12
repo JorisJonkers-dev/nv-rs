@@ -900,8 +900,10 @@ fn prepared_meshes(e: &mut Engine, base: u32) -> Vec<u32> {
     let mut out = vec![first];
     let node = pointer(e, base + BLOCK_SCENE_NODE);
     if node != 0 && node != first {
-        let count = e.call(CHILD_COUNT_00453470, &args![node]).u32();
-        for index in 0..count {
+        // The child array's used length, the bound `0045bc00` checks: an empty slot counts, so the
+        // shapes after one are reached (`00453470`'s count of the non-empty ones would stop short).
+        let slots = u32::from(e.call(CHILD_SLOTS_0043B480, &args![node]).u16());
+        for index in 0..slots {
             let child = e.call(NODE_FIND_MESH, &args![node, index]).u32();
             if child == 0 || out.contains(&child) {
                 continue;
@@ -960,8 +962,9 @@ fn far_lights_shapes(e: &mut Engine, base: u32) -> Vec<u32> {
     if node == 0 || node == mesh(e, base) {
         return Vec::new();
     }
-    let count = e.call(CHILD_COUNT_00453470, &args![node]).u32();
-    (0..count)
+    // Over the child array's used length, as `prepared_meshes`: the shapes after an empty slot too.
+    let slots = u32::from(e.call(CHILD_SLOTS_0043B480, &args![node]).u16());
+    (0..slots)
         .filter_map(|index| {
             let child = e.call(NODE_FIND_MESH, &args![node, index]).u32();
             (child != 0
@@ -1431,6 +1434,10 @@ const TASK_DESCRIPTION_FORMAT: u32 = 0x0106_dcbc;
 const SET_HIDDEN_00450F90: u32 = 0x0045_0f90;
 /// `00453470` (no stack word): a node's child count.
 const CHILD_COUNT_00453470: u32 = 0x0045_3470;
+/// thiscall (node): the used length of the node's child array (`0043b480`: the array at +0x9C, its
+/// 16-bit word at +0xA), the bound `0045bc00` checks; empty slots count, unlike `00453470`'s count
+/// of the non-empty ones (the array's +0xC).
+const CHILD_SLOTS_0043B480: u32 = 0x0043_b480;
 /// `0045bb80` (no stack word): an object's world position.
 const WORLD_POSITION_0045BB80: u32 = 0x0045_bb80;
 /// The `TES` singleton pointer.
@@ -2575,7 +2582,10 @@ mod tests {
         let mut e = engine();
         let block = e.mem.alloc(0x80);
         e.mem.set_u32(block + BLOCK_NODE, 0x4300);
-        e.register(CHILD_COUNT_00453470, |e, a| ret(e.mem.u32(a[0] + 8)));
+        // The used length (empty slot included) at +8, the non-empty children at +4: the shapes after
+        // the empty slot are reached only by a walk over the used length.
+        e.register(CHILD_SLOTS_0043B480, |e, a| ret(e.mem.u32(a[0] + 8)));
+        e.register(CHILD_COUNT_00453470, |e, a| ret(e.mem.u32(a[0] + 4)));
         e.register(NODE_FIND_MESH, |e, a| ret(e.mem.u32(a[0] + 0xc + 4 * a[1])));
         const LEAF_SLOT_DOUBLE: u32 = 0xdead_4090;
         e.register(LEAF_SLOT_DOUBLE, |_, _| ret(0));
@@ -2589,6 +2599,10 @@ mod tests {
         let children = [first, nested, 0, second, bare, third];
         let node = e.mem.alloc(0x40);
         e.mem.set_u32(node + 8, children.len() as u32);
+        e.mem.set_u32(
+            node + 4,
+            children.iter().filter(|c| **c != 0).count() as u32,
+        );
         for (i, child) in (0u32..).zip(children) {
             e.mem.set_u32(node + 0xc + 4 * i, child);
         }
@@ -2738,7 +2752,7 @@ mod tests {
     fn block_with_far_lights(e: &mut Engine) -> (u32, u32, u32, u32) {
         let block = e.mem.alloc(0x80);
         e.mem.set_u32(block + BLOCK_NODE, 0x4300);
-        e.register(CHILD_COUNT_00453470, |e, a| ret(e.mem.u32(a[0] + 8)));
+        e.register(CHILD_SLOTS_0043B480, |e, a| ret(e.mem.u32(a[0] + 8)));
         e.register(NODE_FIND_MESH, |e, a| ret(e.mem.u32(a[0] + 0xc + 4 * a[1])));
         const LEAF_SLOT_DOUBLE: u32 = 0xdead_4090;
         e.register(LEAF_SLOT_DOUBLE, |_, _| ret(0));
@@ -2846,7 +2860,7 @@ mod tests {
         e.call_log = Some(vec![]);
         far_lights_frame(&mut e, 0.5);
         assert!(calls(&e, SET_HIDDEN_00450F90).is_empty());
-        assert!(calls(&e, CHILD_COUNT_00453470).is_empty());
+        assert!(calls(&e, CHILD_SLOTS_0043B480).is_empty());
         // Night: full.
         far_lights_frame(&mut e, 1.0);
         assert_eq!(e.mem.f32(unlit + 0x28), 1.0);
