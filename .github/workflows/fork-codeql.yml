@@ -1,0 +1,44 @@
+# Fork-only (JorisJonkers-dev/nv-rs). CodeQL for the workflows, in place of the repository's default setup, which ran
+# on every pull request and push whatever it changed (about 0.9 runner-minutes each, docs/fork/CI-SPEED.md). The same
+# language and query suite as that setup had (`actions`, default suite): weekly on fork, on a pull request or push to
+# fork that changes a workflow or a local action, and by hand. The Rust code is not analysed (default setup did not
+# either). Default setup must be turned off once this file is on fork: GitHub refuses advanced-setup results while it
+# is on.
+name: CodeQL
+
+on:
+  schedule:
+    - cron: '41 4 * * 1'
+  pull_request:
+    paths: ['.github/workflows/**', '.github/actions/**']
+  push:
+    branches: [fork]
+    paths: ['.github/workflows/**', '.github/actions/**']
+  workflow_dispatch:
+
+concurrency:
+  group: codeql-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: CodeQL (actions)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: actions
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          category: /language:actions
