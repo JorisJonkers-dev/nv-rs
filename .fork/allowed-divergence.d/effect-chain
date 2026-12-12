@@ -1,0 +1,2 @@
+crates/d3d9-wgpu/src/lib.rs  # the fork module effect_chain (ordered passes per pass slot, nv-rs#289/#609/#623)
+crates/d3d9-wgpu/src/device.rs  # SMAA and the picture steps run as passes of the effect chain, not as calls of their own; passes not wanted free what they made (nv-rs#623)

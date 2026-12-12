@@ -5,7 +5,7 @@
 //! settings (raul) reads them without linking the engine. The engine's side (`host::gfx`) holds a
 //! test that every module here is applied and nothing else is.
 
-use crate::schema::{Applies, Choice, Insertion, Kind, ModuleSpec, Owns, Setting};
+use crate::schema::{Applies, Choice, Input, Insertion, Kind, ModuleSpec, Owns, Setting};
 use crate::settings::{Preset, Presets, SettingsFile};
 
 static AO_QUALITY: [Choice; 3] = [
@@ -54,7 +54,7 @@ pub static AO: ModuleSpec = ModuleSpec {
     owns: &[
         Owns::Switch("NV_AO"),
         Owns::Switch("NV_AO_STRENGTH"),
-        Owns::Pass { name: "gtao", at: Insertion::AfterWorld },
+        Owns::Pass { name: "gtao", at: Insertion::AfterWorld, reads: &[Input::Colour, Input::Depth] },
     ],
     cost: "docs/fork/GRAPHICS.md, ambient occlusion",
 };
@@ -113,7 +113,7 @@ pub static SHADOWS: ModuleSpec = ModuleSpec {
         Owns::Switch("NV_SUN_SHADOWS"),
         Owns::Switch("NV_SUN_SHADOWS_CHARACTERS"),
         Owns::Switch("NV_SUN_LIGHT_FROM_SKY"),
-        Owns::Pass { name: "sun shadow maps", at: Insertion::AfterWorld },
+        Owns::Pass { name: "sun shadow maps", at: Insertion::AfterWorld, reads: &[Input::Colour, Input::Depth] },
     ],
     cost: "docs/fork/GRAPHICS.md, sun shadows",
 };
@@ -316,6 +316,25 @@ pub static WATER: ModuleSpec = ModuleSpec {
     cost: "docs/fork/GRAPHICS.md, water",
 };
 
+static TONEMAP: [Choice; 4] = [
+    Choice {
+        id: "game",
+        label: "None (original)",
+    },
+    Choice {
+        id: "neutral",
+        label: "Neutral",
+    },
+    Choice {
+        id: "aces",
+        label: "ACES film",
+    },
+    Choice {
+        id: "reinhard",
+        label: "Reinhard",
+    },
+];
+
 /// The port's picture steps on the finished frame (`d3d9_wgpu::present_fx`), at the present.
 pub static POST: ModuleSpec = ModuleSpec {
     id: "post",
@@ -375,13 +394,26 @@ pub static POST: ModuleSpec = ModuleSpec {
         help: "Smooths the stair steps along edges the game's anti-aliasing leaves (SMAA 1x, without its diagonal search): low and medium find strong edges over short runs, high and ultra fainter ones over longer runs and keep sharp corners. Off is the game's frame.",
         applies: Applies::Live,
         kind: Kind::Choice { options: &SMAA, default: "off" },
+    }, Setting {
+        key: "tonemap",
+        label: "Tone curve",
+        help: "How the game's bright light becomes the screen's colours. The original has none: everything above white is cut off, so a bright sky or lamp turns into flat white. Neutral (Khronos PBR Neutral) keeps colours as they are up to three quarters of white and rolls brighter ones off toward white; ACES gives a film look, darker shadows and a soft roll-off; Reinhard compresses every tone and looks flatter and darker. Needs the game's HDR on.",
+        applies: Applies::Live,
+        kind: Kind::Choice { options: &TONEMAP, default: "game" },
+    }, Setting {
+        key: "bloom",
+        label: "Bloom strength",
+        help: "How strongly bright light glows over its surroundings, as a multiple of the game's bloom: 0 takes the glow away, 2 doubles it. 1 is the game's. Needs the game's HDR on.",
+        applies: Applies::Live,
+        kind: Kind::Slider { min: 0.0, max: 3.0, step: 0.05, default: 1.0 },
     }],
     owns: &[
-        Owns::Pass { name: "smaa", at: Insertion::BeforeInterface },
-        Owns::Pass { name: "sharpening", at: Insertion::BeforeInterface },
-        Owns::Pass { name: "colour grading", at: Insertion::BeforeInterface },
-        Owns::Pass { name: "film effects", at: Insertion::BeforeInterface },
-        Owns::Pass { name: "lens fringe", at: Insertion::BeforeInterface },
+        // The HDR seam: the port draws the HDR step's last pass itself (not a slot of the effect chain).
+        Owns::Pass { name: "tone curve", at: Insertion::InHdrStep, reads: &[Input::Colour, Input::Exposure] },
+        Owns::Pass { name: "bloom strength", at: Insertion::InHdrStep, reads: &[Input::Colour, Input::Exposure] },
+        Owns::Pass { name: "smaa", at: Insertion::BeforeInterface, reads: &[Input::Colour] },
+        // Sharpening, colour grading, film effects and the lens fringe: one pass.
+        Owns::Pass { name: "picture steps", at: Insertion::BeforeInterface, reads: &[Input::Colour] },
     ],
     cost: "docs/fork/GRAPHICS.md, picture",
 };
@@ -483,10 +515,19 @@ pub static SHADERS: ModuleSpec = ModuleSpec {
         help: "Uses a shader pack's replacement shaders from Data\\Shaders\\Loose before the shader package's, by name, as Shader Loader does. Turn it on when a mod needs Shader Loader; with no loose shaders installed it changes nothing.",
         applies: Applies::NextStart,
         kind: Kind::Toggle { default: false },
+    }, Setting {
+        key: "reversed_depth",
+        label: "Reversed depth (LOD Flicker Fix)",
+        help: "Turns the depth range round, the far plane at 0 and the near plane at 1, as the NVSE plugin LOD Flicker Fix does, so distant land and far objects no longer flicker against each other. Needs the LOD Flicker Fix pack's shaders and loose shaders on; without loose shaders it is not used.",
+        applies: Applies::NextStart,
+        kind: Kind::Toggle { default: false },
     }],
-    owns: &[Owns::GameValue(
-        "the bytes each named shader of the shader package is made from",
-    )],
+    owns: &[
+        Owns::GameValue("the bytes each named shader of the shader package is made from"),
+        Owns::GameValue(
+            "the renderer's depth clear value, depth bias, depth function and the projection's depth terms",
+        ),
+    ],
     cost: "docs/fork/GRAPHICS.md, shaders",
 };
 
@@ -845,6 +886,69 @@ mod tests {
         assert_eq!(at("modern", Some(&set)), "high");
     }
 
+    /// `post.tonemap` (nv-rs#715): every preset keeps the game's HDR pass; a curve set is taken.
+    /// `modern` too: measured on the GPU, every curve moves mid-grey by more than four steps an eye
+    /// sees (`neutral`: 8-bit 128 to 117; docs/fork/GRAPHICS.md, Picture, and `d3d9_wgpu`'s
+    /// `every_curve_keeps_the_highlights_and_moves_mid_grey_visibly`).
+    #[test]
+    fn the_tone_curve_is_the_game_s_unless_chosen() {
+        fork_catalogue::covers(&[fork_catalogue::ids::gfx::features::HDR_TONEMAP]);
+        let specs = specs();
+        let presets = presets();
+        let at = |id: &str, overrides: Option<&SettingsFile>| {
+            resolve(
+                &Inputs {
+                    specs: &specs,
+                    presets: &presets,
+                    file: None,
+                    override_preset: Some(id),
+                    overrides,
+                },
+                &Place::default(),
+            )
+            .module("post")
+            .unwrap()
+            .choice("tonemap")
+            .to_string()
+        };
+        for id in ["original", "modern", "performance"] {
+            assert_eq!(at(id, None), "game", "{id}");
+        }
+        let set = SettingsFile::parse_overrides("post.tonemap=neutral").unwrap();
+        assert_eq!(at("modern", Some(&set)), "neutral");
+        // The choices are the curves the seam knows, in its order.
+        let ids: Vec<&str> = TONEMAP.iter().map(|c| c.id).collect();
+        assert_eq!(ids, ["game", "neutral", "aces", "reinhard"]);
+    }
+
+    /// `post.bloom` (nv-rs#635): every preset keeps the game's bloom; a strength set is taken.
+    #[test]
+    fn the_bloom_is_the_game_s_unless_chosen() {
+        fork_catalogue::covers(&[fork_catalogue::ids::gfx::features::BLOOM]);
+        let specs = specs();
+        let presets = presets();
+        let at = |id: &str, overrides: Option<&SettingsFile>| {
+            resolve(
+                &Inputs {
+                    specs: &specs,
+                    presets: &presets,
+                    file: None,
+                    override_preset: Some(id),
+                    overrides,
+                },
+                &Place::default(),
+            )
+            .module("post")
+            .unwrap()
+            .slider("bloom")
+        };
+        for id in ["original", "modern", "performance"] {
+            assert_eq!(at(id, None), 1.0, "{id}");
+        }
+        let set = SettingsFile::parse_overrides("post.bloom=0.5").unwrap();
+        assert_eq!(at("modern", Some(&set)), 0.5);
+    }
+
     /// `world.fog` (nv-rs#544): every preset keeps the game's fog distances; a value set is taken.
     #[test]
     fn the_fog_is_the_game_s_unless_chosen() {
@@ -900,6 +1004,34 @@ mod tests {
             assert!(!loose(preset, None), "{preset}");
         }
         assert!(loose("original", Some("shaders.loose=true")));
+    }
+
+    /// nv-rs#533: the reversed depth stays off under every preset (the original's range); only a choice
+    /// turns `shaders.reversed_depth` on.
+    #[test]
+    fn reversed_depth_is_used_only_when_chosen() {
+        let specs = specs();
+        let presets = presets();
+        let reversed = |preset: &str, overrides: Option<&str>| {
+            let overrides = overrides.map(|o| SettingsFile::parse_overrides(o).unwrap());
+            resolve(
+                &Inputs {
+                    specs: &specs,
+                    presets: &presets,
+                    file: None,
+                    override_preset: Some(preset),
+                    overrides: overrides.as_ref(),
+                },
+                &Place::default(),
+            )
+            .module("shaders")
+            .unwrap()
+            .toggle("reversed_depth")
+        };
+        for preset in ["original", "modern", "performance"] {
+            assert!(!reversed(preset, None), "{preset}");
+        }
+        assert!(reversed("original", Some("shaders.reversed_depth=true")));
     }
 
     #[test]

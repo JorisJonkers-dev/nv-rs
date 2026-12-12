@@ -5,6 +5,8 @@
 //!
 //! - [`Slot::AfterWorld`]: the world is in the scene target, nothing after it yet
 //!   (`engine_core::world_drawn`); the ambient occlusion and the sun shadows run there.
+//! - Inside the game's HDR step, its last pass (no slot of this list: the device draws that pass
+//!   itself while a tone curve or bloom strength is chosen, [`crate::hdr_combine`]).
 //! - [`Slot::BeforeInterface`]: the game's image space (its HDR step with it) has made the finished
 //!   3D frame and the HUD and menus are not drawn yet (`engine_core::world_drawn::interface_starts`,
 //!   before `Interface::Click` at `00870417`). The platform records [`BEFORE_INTERFACE_STATE`] there
@@ -28,11 +30,11 @@ pub enum Slot {
 /// transform has, as [`crate::scene_light::STATE`]); its matrix carries nothing.
 pub const BEFORE_INTERFACE_STATE: u32 = u32::from_le_bytes(*b"NVUI");
 
-/// Whether a step of the slot before the interface is wanted now: SMAA on or a picture step away
-/// from its original value. Asked by the platform before it records [`BEFORE_INTERFACE_STATE`], so
+/// Whether a pass of the slot before the interface is wanted now ([`crate::effect_chain`]: SMAA
+/// on or a picture step away from its original value). Asked by the platform before it records [`BEFORE_INTERFACE_STATE`], so
 /// a run without them records nothing.
 pub fn wanted() -> bool {
-    crate::smaa::get() != crate::smaa::Quality::Off || !crate::present_fx::get().is_original()
+    crate::effect_chain::wanted(Slot::BeforeInterface)
 }
 
 /// Whether the steps can run on the bound targets at the slot before the interface: one colour

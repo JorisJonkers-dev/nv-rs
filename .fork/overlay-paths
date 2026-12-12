@@ -112,7 +112,10 @@ crates/d3d9-wgpu/src/gputime.rs
 crates/host/src/fork_prestart.rs
 crates/d3d9-wgpu/src/gfx_overlay.rs
 crates/d3d9-wgpu/src/dither.rs
+crates/d3d9-wgpu/src/hdr_combine.rs
 crates/d3d9-wgpu/src/pass_slots.rs
+crates/d3d9-wgpu/src/effect_chain.rs
+crates/d3d9-wgpu/src/resz.rs
 crates/d3d9-wgpu/src/present_fx.rs
 crates/d3d9-wgpu/src/smaa.rs
 crates/d3d9-wgpu/src/vsync.rs
@@ -179,6 +182,7 @@ scripts/vorbis-record/
 crates/engine-core/src/lamp_distance.rs
 crates/engine-core/src/land_lights.rs
 crates/engine-core/src/loose_shaders.rs
+crates/engine-core/src/reversed_depth.rs
 crates/engine-typed/src/draw/land_extra.rs
 crates/engine-core/src/typed/form_array.rs
 crates/engine-core/src/typed/form_map.rs

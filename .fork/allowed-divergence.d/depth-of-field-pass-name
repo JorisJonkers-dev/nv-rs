@@ -1,0 +1,2 @@
+crates/engine-fallout-misc/src/units/fallout_misc/main_p2.rs  # 00875e40 named as what it draws: the depth pass for depth of field, not a water pass (nv-rs#520)
+crates/engine-bs/src/units/bsshader/bsshaderaccumulator.rs  # 00b65550: its caller named as the depth pass for depth of field (nv-rs#520)

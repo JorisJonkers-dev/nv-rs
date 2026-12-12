@@ -142,6 +142,19 @@ pub struct Levels {
     pub fog: f32,
     /// `post.smaa` (set while the game runs too).
     pub smaa: d3d9_wgpu::smaa::Quality,
+    /// `post.tonemap` and `post.bloom` (set while the game runs too): the HDR seam's values.
+    pub hdr: d3d9_wgpu::hdr_combine::Params,
+    /// `shaders.reversed_depth` with `shaders.loose` (set at the start only: the renderer takes its depth
+    /// clear value and bias as it is made). LOD Flicker Fix needs Shader Loader for its pack's shaders, so
+    /// without loose shaders the range stays the game's.
+    pub reversed_depth: bool,
+}
+
+/// Whether the settings ask for `shaders.reversed_depth` (taken only with `shaders.loose`).
+fn reversed_depth_asked(r: &Resolved) -> bool {
+    r.module("shaders")
+        .expect("built in")
+        .toggle("reversed_depth")
 }
 
 /// The light balance's shares as `f32` bits (the original's), read by the sky's sun light once a
@@ -296,7 +309,10 @@ pub fn apply(mut choice: Choice, r: &Resolved) -> (Choice, Levels) {
                 r.module("post").expect("built in").choice("smaa"),
             )
             .expect("the schema's options"),
+            reversed_depth: reversed_depth_asked(r)
+                && r.module("shaders").expect("built in").toggle("loose"),
             present_fx: present_fx(r.module("post").expect("built in")),
+            hdr: hdr(r.module("post").expect("built in")),
             vsync: d3d9_wgpu::vsync::Vsync::parse(display.choice("vsync")),
         },
     )
@@ -313,6 +329,14 @@ fn present_fx(m: &fork_gfx::ModuleSettings) -> d3d9_wgpu::present_fx::Params {
         vignette: m.slider("vignette") as f32,
         grain: m.slider("grain") as f32,
         chromatic: m.slider("chromatic") as f32,
+    }
+}
+
+/// The `post` module's values as the HDR seam takes them (`d3d9_wgpu::hdr_combine`).
+fn hdr(m: &fork_gfx::ModuleSettings) -> d3d9_wgpu::hdr_combine::Params {
+    d3d9_wgpu::hdr_combine::Params {
+        curve: d3d9_wgpu::hdr_combine::Curve::parse(m.choice("tonemap")),
+        bloom: m.slider("bloom") as f32,
     }
 }
 
@@ -383,10 +407,19 @@ pub fn start(
     engine::placed_reflections::set(levels.placed_reflections);
     engine::fog_distance::set(levels.fog);
     d3d9_wgpu::smaa::set(levels.smaa);
+    d3d9_wgpu::hdr_combine::set(levels.hdr);
     d3d9_wgpu::format::precise_targets::set(levels.precise_targets);
     d3d9_wgpu::format::precise_depth::set(levels.precise_depth);
     d3d9_wgpu::format::dither::set(levels.dither);
     engine::loose_shaders::set(levels.loose_shaders);
+    engine::reversed_depth::set(levels.reversed_depth);
+    d3d9_wgpu::scene_light::reversed_depth::set(levels.reversed_depth);
+    if reversed_depth_asked(&r) && !levels.reversed_depth {
+        lines.push(
+            "nv-rs: graphics: shaders.reversed_depth needs shaders.loose (LOD Flicker Fix's shaders); the depth range stays the game's"
+                .to_string(),
+        );
+    }
     d3d9_wgpu::present_fx::set(levels.present_fx);
     d3d9_wgpu::vsync::set(levels.vsync);
     if !r.is_original() {
@@ -452,6 +485,7 @@ pub fn session(
             engine::placed_reflections::set(l.placed_reflections);
             engine::fog_distance::set(l.fog);
             d3d9_wgpu::smaa::set(l.smaa);
+            d3d9_wgpu::hdr_combine::set(l.hdr);
             d3d9_wgpu::present_fx::set(l.present_fx);
             // The frame limit applies from the next frame; the present mode at the swap chain's
             // next configuration.
@@ -594,6 +628,8 @@ mod tests {
             loose_shaders: false,
             fog: 1.0,
             smaa: d3d9_wgpu::smaa::Quality::Off,
+            hdr: d3d9_wgpu::hdr_combine::Params::ORIGINAL,
+            reversed_depth: false,
             present_fx: d3d9_wgpu::present_fx::Params::ORIGINAL,
             vsync: None,
         }
@@ -858,6 +894,26 @@ mod tests {
         assert!(on(&[("NV_GFX", "shaders.loose=true")]));
     }
 
+    /// nv-rs#533: the depth range is reversed only when chosen, and only with loose shaders (LOD Flicker
+    /// Fix's pack needs Shader Loader).
+    #[test]
+    fn the_depth_is_reversed_only_when_chosen_with_loose_shaders() {
+        let on = |pairs: &[(&str, &str)]| {
+            let r = resolve_at(&read(env(pairs), None).unwrap(), &Place::default());
+            apply(Choice::vanilla(), &r).1.reversed_depth
+        };
+        assert!(!on(&[]), "the game's range by default");
+        assert!(!on(&[("NV_GFX_PRESET", "modern")]));
+        assert!(
+            !on(&[("NV_GFX", "shaders.reversed_depth=true")]),
+            "not without loose shaders"
+        );
+        assert!(on(&[(
+            "NV_GFX",
+            "shaders.loose=true,shaders.reversed_depth=true"
+        )]));
+    }
+
     #[test]
     fn smaa_is_drawn_only_when_chosen() {
         use d3d9_wgpu::smaa::Quality;
@@ -869,6 +925,41 @@ mod tests {
         assert_eq!(smaa(&[("NV_GFX_PRESET", "modern")]), Quality::Off);
         assert_eq!(smaa(&[("NV_GFX", "post.smaa=ultra")]), Quality::Ultra);
         assert_eq!(smaa(&[("NV_GFX", "post.smaa=low")]), Quality::Low);
+    }
+
+    #[test]
+    fn the_tone_curve_is_the_game_s_unless_chosen() {
+        use d3d9_wgpu::hdr_combine::Curve;
+        let curve = |pairs: &[(&str, &str)]| {
+            let r = resolve_at(&read(env(pairs), None).unwrap(), &Place::default());
+            apply(Choice::vanilla(), &r).1.hdr.curve
+        };
+        assert_eq!(curve(&[]), Curve::Original, "the game's pass by default");
+        assert_eq!(curve(&[("NV_GFX_PRESET", "modern")]), Curve::Original);
+        assert_eq!(curve(&[("NV_GFX_PRESET", "performance")]), Curve::Original);
+        assert_eq!(
+            curve(&[("NV_GFX", "post.tonemap=neutral")]),
+            Curve::PbrNeutral
+        );
+        assert_eq!(curve(&[("NV_GFX", "post.tonemap=aces")]), Curve::Aces);
+        assert_eq!(
+            curve(&[("NV_GFX", "post.tonemap=reinhard")]),
+            Curve::Reinhard
+        );
+    }
+
+    #[test]
+    fn the_bloom_is_the_game_s_unless_chosen() {
+        let bloom = |pairs: &[(&str, &str)]| {
+            let r = resolve_at(&read(env(pairs), None).unwrap(), &Place::default());
+            apply(Choice::vanilla(), &r).1.hdr
+        };
+        assert!(bloom(&[]).is_original(), "the game's pass by default");
+        assert!(bloom(&[("NV_GFX_PRESET", "modern")]).is_original());
+        assert_eq!(bloom(&[("NV_GFX", "post.bloom=0")]).bloom, 0.0);
+        let both = bloom(&[("NV_GFX", "post.bloom=2,post.tonemap=aces")]);
+        assert_eq!(both.bloom, 2.0);
+        assert_eq!(both.curve, d3d9_wgpu::hdr_combine::Curve::Aces);
     }
 
     #[test]
@@ -1069,5 +1160,53 @@ mod tests {
         assert!(fork_gfx::Layer::Cell("GSDocMitchellHouse".into()).applies(&p));
         assert!(fork_gfx::Layer::Cell("0x104c7c".into()).applies(&p));
         assert!(!fork_gfx::Layer::Worldspace("WastelandNV".into()).applies(&p));
+    }
+
+    #[test]
+    fn every_pass_of_the_effect_chain_is_declared_by_a_graphics_module() {
+        use d3d9_wgpu::pass_slots::Slot;
+        let passes: Vec<(&str, fork_gfx::Insertion, &[fork_gfx::Input])> =
+            fork_gfx::builtin::specs()
+                .iter()
+                .flat_map(|m| m.owns)
+                .filter_map(|o| match o {
+                    fork_gfx::Owns::Pass { name, at, reads } => Some((*name, *at, *reads)),
+                    _ => None,
+                })
+                .collect();
+        for s in d3d9_wgpu::effect_chain::BUILT_IN {
+            let (_, at, reads) = passes
+                .iter()
+                .find(|(n, ..)| *n == s.name)
+                .unwrap_or_else(|| panic!("{}: no module declares it", s.name));
+            let slot = match at {
+                fork_gfx::Insertion::AfterWorld => Slot::AfterWorld,
+                fork_gfx::Insertion::BeforeInterface => Slot::BeforeInterface,
+                fork_gfx::Insertion::AtPresent => Slot::AtPresent,
+                fork_gfx::Insertion::InHdrStep => panic!(
+                    "{}: the HDR seam replaces one of the game's draws and is no slot of the chain",
+                    s.name
+                ),
+            };
+            assert_eq!(slot, s.slot, "{}", s.name);
+            let declared: Vec<&str> = reads.iter().map(|i| i.name()).collect();
+            let read: Vec<&str> = s.reads.iter().map(|i| i.name()).collect();
+            assert_eq!(declared, read, "{}", s.name);
+        }
+        // The HDR seam replaces one of the game's draws: declared, and no pass of the chain.
+        let in_hdr: Vec<&str> = passes
+            .iter()
+            .filter(|(_, at, _)| *at == fork_gfx::Insertion::InHdrStep)
+            .map(|(n, ..)| *n)
+            .collect();
+        assert_eq!(in_hdr, d3d9_wgpu::effect_chain::REPLACED);
+        for n in d3d9_wgpu::effect_chain::REPLACED {
+            assert!(
+                d3d9_wgpu::effect_chain::BUILT_IN
+                    .iter()
+                    .all(|s| s.name != *n),
+                "{n}: a replaced draw is not a pass of a slot"
+            );
+        }
     }
 }

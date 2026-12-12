@@ -648,7 +648,8 @@ pub fn image_space_effect_hdr_render(
             set_texture(e, effect, 3, ADAPTED_LIGHT_012005A4, 0);
         }
         render_effect(e, effect, geometry, renderer, last_param);
-        let effect = if e.global::<u8>(FLAG_012005A2) != 0 {
+        let alpha_mask = e.global::<u8>(FLAG_012005A2) != 0;
+        let effect = if alpha_mask {
             e.mem.u32(e.mem.u32(base + 0xc) + 0x10)
         } else {
             e.mem.u32(e.mem.u32(base + 0xc) + 0xc)
@@ -661,7 +662,12 @@ pub fn image_space_effect_hdr_render(
         let second = e.mem.u32(e.mem.u32(base + 0x2c) + 4);
         set_texture(e, effect, 2, second, 0);
         set_texture(e, effect, 3, ADAPTED_LIGHT_012005A4, 0);
+        // Port-added: the HDR seam (`engine_core::world_drawn::hdr_combine`, docs/fork/GRAPHICS.md
+        // "Pass slots") around the last pass, where the tone curve and the bloom's strength are.
+        let at = engine_core::world_drawn::HdrCombine::Starts { alpha_mask };
+        engine_core::world_drawn::hdr_combine(e, at);
         render_effect(e, effect, geometry, renderer, final_param);
+        engine_core::world_drawn::hdr_combine(e, engine_core::world_drawn::HdrCombine::Ends);
         if e.global::<u8>(DEBUG_TEXTURES_012005A0) != 0 {
             debug_texture(e, t3);
             debug_texture(e, ADAPTED_LIGHT_012005A4);
@@ -1260,6 +1266,50 @@ mod hdr_tests {
         assert_eq!(e.global::<f32>(LEVEL_012003C4), 1.0);
         assert_eq!(calls(e, DEBUG_SET_TEXTURE_00BD22C0).len(), 4);
         assert!(calls(e, TEXTURE_RETURN_RENDERED_00BA39A0).contains(&vec![ADAPTED_LIGHT_012005A4]));
+    }
+
+    thread_local! {
+        /// Where in the call log the HDR seam ran, and with what (this thread's renders only).
+        static SEAM: std::cell::RefCell<Vec<(usize, engine_core::world_drawn::HdrCombine)>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// The HDR seam (docs/fork/GRAPHICS.md "Pass slots"): the port's point runs right before the
+    /// last pass's render (sub-effect 3, or 4 with the byte `012005a2`, saying which) and right
+    /// after it, once each, and nowhere else in the step.
+    #[test]
+    fn the_hdr_seam_brackets_the_last_pass_only() {
+        use engine_core::world_drawn::{install_hdr_combine, HdrCombine};
+        install_hdr_combine(|e, at| {
+            let len = e.call_log.as_ref().map_or(0, Vec::len);
+            SEAM.with(|s| s.borrow_mut().push((len, at)));
+        });
+        for (mask, last) in [(false, 3usize), (true, 4)] {
+            SEAM.with(|s| s.borrow_mut().clear());
+            let mut hdr = hdr_rig((8, 2), (4, 4), 3.7);
+            let e = &mut hdr.e;
+            e.set_global(FLAG_012005A2, u8::from(mask));
+            let this = hdr.this;
+            e.call(
+                0x00ba_db90,
+                &args![this, 0x6000u32, 0x7000u32, 0x8000u32, 0u32],
+            );
+            let log = e.call_log.as_ref().expect("the rig logs");
+            let render = log
+                .iter()
+                .rposition(|(a, _)| *a == EFFECT_RENDER)
+                .expect("the last pass");
+            assert_eq!(log[render].1[0], hdr.effects[last]);
+            let seam = SEAM.with(|s| s.borrow().clone());
+            assert_eq!(
+                seam,
+                vec![
+                    (render, HdrCombine::Starts { alpha_mask: mask }),
+                    (render + 1, HdrCombine::Ends),
+                ],
+                "right before and right after the last pass ({mask})"
+            );
+        }
     }
 
     #[test]

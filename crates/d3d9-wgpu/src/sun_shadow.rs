@@ -2695,7 +2695,9 @@ const STEP: &str = "
 
 fn depth_at(xy: vec2<i32>) -> f32 {
     let c = clamp(xy, vec2<i32>(0), vec2<i32>(SL.depth.zw) - 1);
-    return textureLoad(depth_tex, c, 0);
+    let d = textureLoad(depth_tex, c, 0);
+    // The game's range (0 near, 1 far) also when the depth is reversed (`scene_light::reversed_depth`).
+    return select(d, 1.0 - d, REVERSED);
 }
 
 // Direct3D 9's pixel centres are on whole coordinates (each vertex shader moves its position half
@@ -2775,8 +2777,9 @@ pub fn step_shader_with(multisampled_depth: bool, view: u32) -> String {
         "texture_depth_2d"
     };
     format!(
-        "{}const VIEW: u32 = {view}u;\n{}{LOOKUP_FNS}",
+        "{}const VIEW: u32 = {view}u;\nconst REVERSED: bool = {};\n{}{LOOKUP_FNS}",
         lookup_consts(false),
+        crate::scene_light::reversed_depth::on(),
         STEP.replace("DEPTH_TYPE", depth_type)
     )
 }
