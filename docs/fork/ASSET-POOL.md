@@ -40,7 +40,7 @@ One pull request each, each with a byte-comparison test in the crate that owns t
 
 | Consumer | Today | With the pool | State |
 | --- | --- | --- | --- |
-| Texture levels (`d3dx-tex`, the mip filter's and the resampler's bands) | a `std::thread::scope` per level, a thread started per band | `Pool::bands` | next |
+| Texture levels (`d3dx-tex`, the mip filter's and the resampler's bands) | a `std::thread::scope` per level, a thread started per band | `Pool::bands`, at most as many helpers as the pool has workers (`d3dx-tex` `fork_bands.rs`) | done |
 | Sound decode ahead (`engine-platform` `vorbisfile.rs`) | a host thread started per opened sound (`nv-vorbis-ahead`) | a pool job per batch, parked when far enough ahead | planned |
 | Archive reads (`engine-platform` `files.rs`) | the game's `ReadFile` on the archive, on the calling game thread | read-ahead of the next archive bytes as an `Ahead` job, taken when the game's read matches | planned |
 
@@ -63,3 +63,22 @@ direction and rough size, not the last digit.
 The fixed cost of a split falls from about 6 to 7 us a band to about 2.5 us. Splitting still only pays for bands of
 real work: `d3dx-tex` splits a level only from 512 DXT blocks (256 a thread), where a band is tens of microseconds or
 more. The gain in play (stutter frames on the streaming save, nv-rs#254's measure) is the consumers' to show.
+
+### Texture levels
+
+`cargo run --release -p d3dx-tex --example fork_pool_textures`, with `NV_ASSET_POOL` unset and `=off` alternated:
+the two synthetic 1920x1080 files (DXT5, A8R8G8B8; one level each, resampled to 2048x2048, the chain made by the box
+filter), one thread making them, best of seven. Same machine; the load average was 25 to 57 on 16 cores from other
+builds.
+
+| Run | Pool (12 workers) | Off (scoped threads) |
+| --- | ---: | ---: |
+| 1 | 206.6 ms | 245.7 ms |
+| 2 | 226.8 ms | 217.1 ms |
+
+The texture hashes are the same both ways (`b821522e3a84b112`). The times are inside the run-to-run spread: a
+2048x2048 texture starts about 60 band threads, about 0.4 ms of a 100 ms texture, so the pool's gain here is that the
+loading threads no longer start threads of their own and share a bounded set of workers, not speed on one texture.
+Before the helpers were capped at the pool's workers, a level of 16 bands on 13 runners took two rounds of bands and
+was slower than scoped threads; the cap removes that. A measurement in play (stutter frames on the streaming save,
+nv-rs#254) needs the Linux bench (docs/fork/BENCH.md: its guard, scope and nested window are Linux-only).
