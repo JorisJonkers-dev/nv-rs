@@ -18,3 +18,21 @@ id = "lod_terrain"
 title = "LOD drawing: terrain"
 status = "implemented"
 notes = "every function of the feature's units is native typed code since the sync to upstream 0b057a66 (upstream's distant terrain natives, slaterain/nv-rs#1456)"
+
+[[item]]
+id = "sky_other"
+title = "Sky (other)"
+status = "implemented"
+notes = "every function of the feature's units is native typed code since the import of slaterain/nv-rs#1498 and #1517 (pt3r's ai natives, Bipboop-beep's 24 native batches)"
+
+[[item]]
+id = "precipitation"
+title = "Rain and snow"
+status = "implemented"
+notes = "every function of the feature's units is native typed code since the import of slaterain/nv-rs#1498 and #1517 (pt3r's ai natives, Bipboop-beep's 24 native batches)"
+
+[[item]]
+id = "particle_meshes"
+title = "Particle meshes (Gamebryo)"
+status = "implemented"
+notes = "every function of the feature's units is native typed code since the import of slaterain/nv-rs#1498 and #1517 (pt3r's ai natives, Bipboop-beep's 24 native batches)"
