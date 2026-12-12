@@ -13,6 +13,29 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_typed::ai::{run_009b88e0, AI};
 
+/// Fork: callees the limb cut's cases stand in that are ai members now: the node scale `008d01e0`
+/// and the hinge step `008cdd90` in the same pull request (slaterain/nv-rs#1517, ai-060; its CI has
+/// not run upstream), `008b6df0` in slaterain/nv-rs#1498 (open upstream, stacked here). A stand-in
+/// over a member would run on one side only and stops the test, so those cases name
+/// [`AI_STOOD_IN`] and reach the stand-ins by address as the translation does; the members are
+/// compared in their own tests.
+const STOOD_IN: &[u32] = &[0x008b_6df0, 0x008c_dd90, 0x008d_01e0];
+
+/// Fork: [`AI`] without [`STOOD_IN`].
+static AI_STOOD_IN: engine_core::typed::Family = engine_core::typed::Family {
+    name: "ai",
+    id: engine_typed::ai::FAMILY,
+    past_gate: true,
+    threads: engine_core::typed::Threads::Both,
+    stage2: false,
+    funcs: || {
+        (AI.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 fn ret(eax: u32) -> Ret {
     Ret {
         eax,
@@ -595,8 +618,9 @@ const CUT_TYPED: &[u32] = &[
 #[test]
 fn cut_limb_paths() {
     Diff::new(entry!(0x009b_90b0, run_009b88e0::cut_limb(Ptr)))
-        .family(&AI)
+        .family(&AI_STOOD_IN)
         .goes_by_address(CUT_TYPED)
+        .goes_by_address(STOOD_IN)
         .ignore_calls(&[0x0043_0830])
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
@@ -624,8 +648,9 @@ fn cut_limb_paths() {
 #[test]
 fn cut_limb_cuts() {
     Diff::new(entry!(0x009b_90b0, run_009b88e0::cut_limb(Ptr)))
-        .family(&AI)
+        .family(&AI_STOOD_IN)
         .goes_by_address(CUT_TYPED)
+        .goes_by_address(STOOD_IN)
         .ignore_calls(&[0x0043_0830])
         .setup(|e, _| {
             cut_doubles(e);

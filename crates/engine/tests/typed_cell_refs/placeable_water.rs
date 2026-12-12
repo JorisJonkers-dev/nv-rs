@@ -525,6 +525,47 @@ fn water_world(e: &mut Engine, w: Water, height: u64) -> u32 {
     r
 }
 
+/// Fork: the rigid body's member constructor (`004ee810`), which these cases stand in, is a dispatch
+/// member since slaterain/nv-rs#1517 (`dispatch::decal_node`; its CI has not run upstream). A stand-in
+/// over a member would run on one side only and stops the test, so the cases name
+/// [`DISPATCH_STOOD_IN`] and reach the stand-in by address as the translation does; the member is
+/// compared in its own test.
+const DISPATCH_STOOD_IN_ADDRS: &[u32] = &[RIGID_BODY_MEMBER_NEW];
+
+/// Fork: the rigid body's node setter (`00c85c10`), which these cases stand in too, is a havok member
+/// since slaterain/nv-rs#1517 (havok-020), for the same reason named without it.
+const HAVOK_STOOD_IN_ADDRS: &[u32] = &[BODY_SET_NODE];
+
+/// Fork: [`havok::HAVOK`] without [`HAVOK_STOOD_IN_ADDRS`].
+static HAVOK_STOOD_IN: engine_core::typed::Family = engine_core::typed::Family {
+    name: "havok",
+    id: havok::FAMILY,
+    past_gate: true,
+    threads: engine_core::typed::Threads::Both,
+    stage2: false,
+    funcs: || {
+        (havok::HAVOK.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !HAVOK_STOOD_IN_ADDRS.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`dispatch::DISPATCH`] without [`DISPATCH_STOOD_IN_ADDRS`].
+static DISPATCH_STOOD_IN: engine_core::typed::Family = engine_core::typed::Family {
+    name: "dispatch",
+    id: dispatch::FAMILY,
+    past_gate: true,
+    threads: engine_core::typed::Threads::Both,
+    stage2: false,
+    funcs: || {
+        (dispatch::DISPATCH.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !DISPATCH_STOOD_IN_ADDRS.contains(addr))
+            .collect()
+    },
+};
+
 /// What every Diff of `0056c8f0` names and leaves to stand-ins.
 trait InitHavokCase {
     fn init_havok_case(self) -> Diff;
@@ -535,9 +576,11 @@ impl InitHavokCase for Diff {
         self.family(&CELL_REFS)
             .family(&leaf::LEAVES)
             .family(&ai_queries::AI_QUERIES)
-            .family(&dispatch::DISPATCH)
+            .family(&DISPATCH_STOOD_IN)
+            .goes_by_address(DISPATCH_STOOD_IN_ADDRS)
             .family(&distant_terrain::DISTANT_TERRAIN)
-            .family(&havok::HAVOK)
+            .family(&HAVOK_STOOD_IN)
+            .goes_by_address(HAVOK_STOOD_IN_ADDRS)
             .family(&facegen::FACEGEN)
             // The extra data lookup (the scene family's) and the quaternion (the collision family's,
             // tested with its node below) stand in.
