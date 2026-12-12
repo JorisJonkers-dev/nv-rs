@@ -74,6 +74,8 @@ pub(crate) const MAP_LOOKUP: u32 = 0x0049_c390;
 pub(crate) const GET_SEQUENCE_BY_INDEX: u32 = 0x10;
 /// `NiControllerSequence +0x8`: its name.
 pub(crate) const SEQUENCE_NAME: u32 = 0x8;
+/// `NiControllerSequence +0x40`: the manager that owns it.
+const SEQUENCE_OWNER: u32 = 0x40;
 
 /// The game's random number (`GetRandomUInt`: `00aa5230` on the generator at `011c4180`).
 const RANDOM_UINT: u32 = 0x00aa_5230;
@@ -592,7 +594,26 @@ fn sequence_for(e: &mut Engine, animation: u32, kf: u32) -> Option<u32> {
     if let Some(c) = kept {
         if c.manager == manager {
             // A sequence this manager refused is not made again (sequence 0).
-            return (c.sequence != 0).then_some(c.sequence);
+            if c.sequence == 0 {
+                return None;
+            }
+            // `Overrides::Load`: the engine takes an idle's sequence out of the manager when the
+            // idle ends (`Animation::AnimIdleFree`); one without an owner is added back, with no
+            // name, or not answered.
+            if e.mem.u32(c.sequence + SEQUENCE_OWNER) == 0 {
+                let added = e.with_stack(4, |e, name| {
+                    e.mem.set_u32(name.addr(), 0);
+                    e.call(
+                        MANAGER_ADD_SEQUENCE,
+                        &args![manager, c.sequence, name.addr(), 1u32],
+                    )
+                    .bool()
+                });
+                if !added {
+                    return None;
+                }
+            }
+            return Some(c.sequence);
         }
         forget(e, |&(a, k)| a == animation && k == kf);
     }
@@ -625,6 +646,31 @@ fn sequence_for(e: &mut Engine, animation: u32, kf: u32) -> Option<u32> {
     };
     crate::set_cached(e, count);
     (sequence != 0).then_some(sequence)
+}
+
+/// `Overrides::Load(path, animData)`: the animation's sequence of the KF at `path` (lower case),
+/// made and added to its manager the first time; none for a file that failed before for this
+/// animation, or that does not load (then remembered as failed).
+pub(crate) fn load(e: &mut Engine, animation: u32, path: &[u8]) -> Option<u32> {
+    let failed = e
+        .ext::<State>()
+        .anims
+        .get(&animation)
+        .is_some_and(|a| a.failed.contains(path));
+    if failed {
+        return None;
+    }
+    let kf = crate::model(e, path);
+    if kf == 0 {
+        e.ext::<State>()
+            .anims
+            .entry(animation)
+            .or_default()
+            .failed
+            .insert(path.to_vec());
+        return None;
+    }
+    sequence_for(e, animation, kf)
 }
 
 /// The handler of the manager-made and torn-down seams: words `[animation]`. Forgets what was
