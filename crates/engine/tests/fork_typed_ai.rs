@@ -1,4 +1,4 @@
-//! Fork-only (trial #1359): the typed test files of the job "typed AI processes and forms" (.fork/components.toml) as one test binary, each file a
+//! Fork-only: the typed test files of the job "typed AI processes and forms" (.fork/components.toml) as one test binary, each file a
 //! module. One binary compiles and links once and runs all its tests in one pool, where a binary per file linked the
 //! engine once per file and ran the files one after another. The files are upstream's, unchanged; a file that names
 //! `crate::` stays a binary of its own (its `crate` is its own file). Test names gain the file as prefix.
