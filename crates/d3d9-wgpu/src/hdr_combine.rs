@@ -1100,7 +1100,10 @@ mod tests {
             eprintln!("no GPU: skipped");
             return;
         };
-        let dir = std::env::var("NV_TONE_PICTURES").expect("NV_TONE_PICTURES");
+        let Ok(dir) = std::env::var("NV_TONE_PICTURES") else {
+            eprintln!("NV_TONE_PICTURES is not set: skipped");
+            return;
+        };
         let mut files: Vec<_> = std::fs::read_dir(dir)
             .expect("the folder")
             .filter_map(|e| Some(e.ok()?.path()))
