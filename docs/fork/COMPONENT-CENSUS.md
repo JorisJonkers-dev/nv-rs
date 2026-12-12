@@ -265,18 +265,18 @@ file. Runtime access counts from `NV_TOUCH` are a separate, private measurement.
 | renderer | scene | NiFrustum::m_fRight | 3 | 0 | `frustum_planes_set` at crates/engine-typed/src/culling/planes.rs:125 |
 | renderer | scene | NiFrustum::m_fTop | 3 | 0 | `frustum_planes_set` at crates/engine-typed/src/culling/planes.rs:127 |
 | renderer | scene | NiFrustumPlanes::m_uiActivePlanes | 15 | 8 | `cull` at crates/engine-typed/src/culling/compact.rs:382; `active_state` at crates/engine-typed/src/culling/compound.rs:68 |
-| renderer | scene | NiGeometry::m_PropertyState | 6 | 0 | `register_object` at crates/engine-typed/src/shader/accumulator.rs:364; `render_pass` at crates/engine-typed/src/shader/batch.rs:464 |
+| renderer | scene | NiGeometry::m_PropertyState | 6 | 0 | `register_object` at crates/engine-typed/src/shader/accumulator.rs:365; `render_pass` at crates/engine-typed/src/shader/batch.rs:464 |
 | renderer | scene | NiGeometry::m_kWorld | 1 | 0 | `render_skinned` at crates/engine-typed/src/shader/batch.rs:804 |
-| renderer | scene | NiGeometry::m_kWorldBound | 2 | 0 | `register_by_kind` at crates/engine-typed/src/shader/accumulator.rs:293; crates/engine-typed/src/shader/batch.rs:1000 |
+| renderer | scene | NiGeometry::m_kWorldBound | 2 | 0 | `register_by_kind` at crates/engine-typed/src/shader/accumulator.rs:294; crates/engine-typed/src/shader/batch.rs:1000 |
 | renderer | scene | NiGeometry::m_spModelData | 4 | 0 | `geometry_update_world_bound` at crates/engine-typed/src/culling/update.rs:241; `render_standard` at crates/engine-typed/src/shader/batch.rs:592 |
-| renderer | scene | NiGeometry::m_spShader | 5 | 0 | `register_object` at crates/engine-typed/src/shader/accumulator.rs:352; `render_pass` at crates/engine-typed/src/shader/batch.rs:451 |
-| renderer | scene | NiGeometry::m_spSkinInstance | 3 | 0 | `geometry_update_world_bound` at crates/engine-typed/src/culling/update.rs:229; `register_object` at crates/engine-typed/src/shader/accumulator.rs:345 |
+| renderer | scene | NiGeometry::m_spShader | 5 | 0 | `register_object` at crates/engine-typed/src/shader/accumulator.rs:353; `render_pass` at crates/engine-typed/src/shader/batch.rs:451 |
+| renderer | scene | NiGeometry::m_spSkinInstance | 3 | 0 | `geometry_update_world_bound` at crates/engine-typed/src/culling/update.rs:229; `register_object` at crates/engine-typed/src/shader/accumulator.rs:346 |
 | renderer | scene | NiGeometryBufferData::m_ppkVBInfo | 1 | 0 | `has_streams` at crates/engine-typed/src/shader/state.rs:925 |
 | renderer | scene | NiGeometryBufferData::m_uiStreamCount | 1 | 0 | `has_streams` at crates/engine-typed/src/shader/state.rs:921 |
 | renderer | scene | NiGeometryData::m_kBound | 1 | 0 | `geometry_update_world_bound` at crates/engine-typed/src/culling/update.rs:243 |
 | renderer | scene | NiGeometryData::m_pkBuffData | 2 | 0 | `render_standard` at crates/engine-typed/src/shader/batch.rs:598; `add_object_to_group` at crates/engine-typed/src/shader/state.rs:964 |
 | renderer | scene | NiGeometryData::m_usDirtyFlags | 1 | 1 | `render_skinned` at crates/engine-typed/src/shader/batch.rs:854 |
-| renderer | scene | NiMatrix3::m_pEntry | 1 | 0 | `make_matrix` at crates/engine-typed/src/shader/accumulator.rs:548 |
+| renderer | scene | NiMatrix3::m_pEntry | 1 | 0 | `make_matrix` at crates/engine-typed/src/shader/accumulator.rs:549 |
 | renderer | scene | NiMemStream::m_bFreeze | 1 | 2 | `destruct` at crates/engine-typed/src/crt/ni_mem_stream.rs:84; `take_buffer` at crates/engine-typed/src/crt/ni_mem_stream.rs:101 |
 | renderer | scene | NiMemStream::m_bUserMemory | 2 | 1 | `destruct` at crates/engine-typed/src/crt/ni_mem_stream.rs:82; `write_body` at crates/engine-typed/src/crt/ni_mem_stream.rs:139 |
 | renderer | scene | NiMemStream::m_pBuffer | 6 | 2 | `destruct` at crates/engine-typed/src/crt/ni_mem_stream.rs:85; `take_buffer` at crates/engine-typed/src/crt/ni_mem_stream.rs:100 |
@@ -433,6 +433,6 @@ file. Runtime access counts from `NV_TOUCH` are a separate, private measurement.
 
 14292 accesses skipped: not cross-component, or their type has no owner.
 
-Scanned 6373 Rust source files under `crates/` (2211 with no declared reader).
+Scanned 6375 Rust source files under `crates/` (2213 with no declared reader).
 
 Skipped accesses by reader: ai: 263, audio: 154, forms: 960, havok: 1916, interface: 465, renderer: 615, scene: 9919.
