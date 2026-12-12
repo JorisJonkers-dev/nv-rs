@@ -14,6 +14,9 @@ pub struct Levels {
     /// as it is made). LOD Flicker Fix needs Shader Loader for its pack's shaders, so it turns
     /// `shaders.loose` on too (owner's decision, 2026-12-12).
     pub reversed_depth: bool,
+    /// `shaders.depth_resolve` with `shaders.reversed_depth` (set at the start only, as the game's depth
+    /// range is): Depth Resolve's changes to the game's depth passes (nv-rs#520).
+    pub depth_resolve: bool,
 }
 
 impl Levels {
@@ -23,6 +26,7 @@ impl Levels {
         Levels {
             loose_shaders: m.toggle("loose") || m.toggle("reversed_depth"),
             reversed_depth: m.toggle("reversed_depth"),
+            depth_resolve: m.toggle("depth_resolve") && m.toggle("reversed_depth"),
         }
     }
 }
@@ -64,6 +68,27 @@ mod tests {
         assert!(on(&[(
             "NV_GFX",
             "shaders.loose=true,shaders.reversed_depth=true"
+        )]));
+    }
+
+    /// nv-rs#520: Depth Resolve's changes are made only when chosen, and only with the reversed depth;
+    /// under every preset they stay off.
+    #[test]
+    fn depth_resolve_is_taken_only_with_the_reversed_depth() {
+        let on = |pairs: &[(&str, &str)]| {
+            let r = resolve_at(&read(env(pairs), None).unwrap(), &Place::default());
+            apply(Choice::vanilla(), &r).1.shaders.depth_resolve
+        };
+        assert!(!on(&[]), "the game's depth passes by default");
+        assert!(!on(&[("NV_GFX_PRESET", "modern")]));
+        assert!(!on(&[("NV_GFX", "shaders.depth_resolve=true")]));
+        assert!(
+            !on(&[("NV_GFX", "shaders.loose=true,shaders.depth_resolve=true")]),
+            "not without the reversed depth"
+        );
+        assert!(on(&[(
+            "NV_GFX",
+            "shaders.reversed_depth=true,shaders.depth_resolve=true"
         )]));
     }
 }

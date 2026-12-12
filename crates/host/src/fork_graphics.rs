@@ -311,6 +311,14 @@ pub fn start(
     engine::loose_shaders::set(levels.shaders.loose_shaders);
     engine::reversed_depth::set(levels.shaders.reversed_depth);
     d3d9_wgpu::scene_light::reversed_depth::set(levels.shaders.reversed_depth);
+    engine_core::depth_resolve::set(levels.shaders.depth_resolve);
+    let shaders = r.module("shaders").expect("built in");
+    if shaders.toggle("depth_resolve") && !levels.shaders.depth_resolve {
+        lines.push(
+            "nv-rs: graphics: shaders.depth_resolve needs shaders.reversed_depth; Depth Resolve's changes stay off"
+                .to_string(),
+        );
+    }
     d3d9_wgpu::present_fx::set(levels.post.present_fx);
     d3d9_wgpu::vsync::set(levels.display.vsync);
     if !r.is_original() {
@@ -532,6 +540,7 @@ mod tests {
             shaders: shaders::Levels {
                 loose_shaders: false,
                 reversed_depth: false,
+                depth_resolve: false,
             },
         }
     }

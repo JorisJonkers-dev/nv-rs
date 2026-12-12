@@ -216,8 +216,8 @@ multisampled depth surface gives its sample 0. wgpu copies no 24-bit depth, so t
 `frag_depth`; the stencil is not copied. Nothing bound, no single-sampled depth texture at sampler 0, or a multisampled
 depth surface that cannot be read yet: the request does nothing and the log says why once (the last also makes the
 multisampled depth surfaces readable for the next frames, as the new lighting does). This is the layer half of Depth
-Resolve (nv-rs#520); its engine seams (the game's depth texture answered by the copy, the depth-of-field depth pass
-`00875e40` left out) are not built yet.
+Resolve (nv-rs#520); its engine seams are the setting `shaders.depth_resolve` ([graphics/shaders.md](graphics/shaders.md)),
+one of them built so far: the depth texture the copy would fill is not answered to the game yet.
 
 The copy is the effect chain's depth input: in a frame that made one, the device passes its view to the chain's slots
 as `Frame.depth` (the before-interface and at-present slots), so a pass that reads `depth` runs there; in a frame

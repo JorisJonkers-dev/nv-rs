@@ -13,6 +13,11 @@ title = "Replacement-shader path"
 status = "implemented"
 
 [[item]]
+id = "depth_read"
+title = "Readable depth"
+status = "implemented"
+
+[[item]]
 id = "hdr_tonemap"
 title = "Tone mapping"
 status = "implemented"
