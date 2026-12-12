@@ -15,8 +15,9 @@ Pinned so mods and saves keep working; a change fails `--check`.
 | xNVSE | co-save id | `MODS` | `crates/nvse/src/cosave.rs` |
 | JIP LN | opcode base | `0x2200` | `crates/jip/src/table.rs` |
 | JIP LN | co-save id | `VSPJ` | `crates/jip/src/cosave.rs` |
-| JohnnyGuitar | opcode base | `0x3100` | `crates/jg/src/identity.rs` |
-| JohnnyGuitar | co-save id | `NVXS` | `crates/jg/src/cosave.rs` |
+| JohnnyGuitar | opcode base | `0x3100` | `crates/johnnyguitar/src/lib.rs` |
+| JohnnyGuitar | co-save id | `JGMS` | `crates/johnnyguitar/src/cosave.rs` |
+| JohnnyGuitar | earlier co-save id | `NVXS` | `crates/johnnyguitar/src/cosave_nvxs.rs` |
 | ShowOff | opcode base | `0x3c93` | `crates/showoff/src/identity.rs` |
 | kNVSE | opcode base | `0x3920` | `crates/knvse/src/identity.rs` |
 | TTW | opcode base | `0x3800` | `crates/ttw-nvse/src/lib.rs` |
@@ -606,8 +607,6 @@ Pinned so mods and saves keep working; a change fails `--check`.
 
 | Command | Field | Offset | Access | Source |
 | --- | --- | --- | --- | --- |
-| `get_interior_lighting` | `cell flags` | `+0x24` | read | `crates/jg/src/form_traits.rs:167` |
-| `set_interior_lighting` | `cell flags` | `+0x24` | read | `crates/jg/src/form_traits.rs:167` |
 | `attach_light` | `loaded data` | `+0x64` | read | `crates/jip/src/commands/havok_refs.rs:339` |
 | `get_actor_velocity_alt` | `loaded data` | `+0x64` | read | `crates/jip/src/commands/havok_refs.rs:339` |
 | `get_angular_velocity` | `loaded data` | `+0x64` | read | `crates/jip/src/commands/havok_refs.rs:339` |

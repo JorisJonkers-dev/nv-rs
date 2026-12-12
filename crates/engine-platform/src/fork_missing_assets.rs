@@ -10,6 +10,13 @@
 //! listed archive held when the finder asked (unless its caller asked for a loose file only) and
 //! that is not loose either: one hook, under both translations.
 //!
+//! One caller of that `_access` is not a miss: with archive invalidation on (the byte `011acdf9`),
+//! an archive lookup that finds a file asks `00afb190` once per record whether a loose copy
+//! overrides it, and that look ends in `GetFileAttributesA` for a file the archive holds. On the
+//! unmodded game that is most not-found answers (seen in game, nv-rs#1329: 3,894 of 4,097 asset
+//! paths of a two-place start were in `Fallout - Textures2.bsa` or another listed archive), so a
+//! look made under `00afb190` ([`LOOSE_OVERRIDE_PROBE`]) is not named ([`missing_asset`]).
+//!
 //! Which plugin asked is not known at that point (the lookup runs long after the record was
 //! read), so a background thread looks for the path in the plugins the game opened
 //! ([`note_plugin`], from `fork_platform::note_opened`), as the records store it (relative to
@@ -147,6 +154,21 @@ pub fn line(shown: &str, host: &str, plugins: &[String]) -> String {
     )
 }
 
+/// The archive lookup's look for a loose copy of a record it holds (`00afb190`, thiscall on an
+/// `Archive`: `_access` of `"Data\" + name`, the record's offset cleared when found). A
+/// not-found answer under it means the archive's copy is used, not that the asset is missing.
+pub const LOOSE_OVERRIDE_PROBE: u32 = 0x00af_b190;
+
+/// [`asset`] for a not-found answer of `GetFileAttributesA` made with the engine's `call_stack`
+/// (the exe addresses of the calls in progress): `None` as well when the look is the archive
+/// lookup's loose-override probe ([`LOOSE_OVERRIDE_PROBE`]), whose archive holds the file.
+pub fn missing_asset(game_path: &[u8], call_stack: &[u32]) -> Option<(String, Vec<u8>)> {
+    if call_stack.contains(&LOOSE_OVERRIDE_PROBE) {
+        return None;
+    }
+    asset(game_path)
+}
+
 /// The plugins the game opened, in the order it opened them.
 static PLUGINS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
@@ -168,14 +190,19 @@ struct Missing {
 static SEEN: Mutex<Option<HashSet<Vec<u8>>>> = Mutex::new(None);
 static NAMED: AtomicU64 = AtomicU64::new(0);
 static NOT_NAMED: AtomicU64 = AtomicU64::new(0);
+/// Paths handed to the thread and not printed yet: the run's end waits for them ([`drain`]).
+static PENDING: AtomicU64 = AtomicU64::new(0);
+/// The longest the run's end waits for the thread's last lines (a look through large plugins).
+const DRAIN_LIMIT: Duration = Duration::from_secs(20);
 
-/// Said by `files.rs` `GetFileAttributesA` when `game_path` (the game's full path) is not found;
-/// with the setting on, an asset path under `Data` is named once.
-pub fn note_missing(game_path: &[u8]) {
+/// Said by `files.rs` `GetFileAttributesA` when `game_path` (the game's full path) is not found,
+/// with the engine's call stack; with the setting on, an asset path under `Data` that is not the
+/// archive lookup's loose-override probe ([`missing_asset`]) is named once.
+pub fn note_missing(game_path: &[u8], call_stack: &[u32]) {
     if !on() {
         return;
     }
-    let Some((shown, stored)) = asset(game_path) else {
+    let Some((shown, stored)) = missing_asset(game_path, call_stack) else {
         return;
     };
     let new = SEEN
@@ -190,6 +217,7 @@ pub fn note_missing(game_path: &[u8]) {
         NOT_NAMED.fetch_add(1, Ordering::Relaxed);
         return;
     }
+    PENDING.fetch_add(1, Ordering::SeqCst);
     let _ = sender()
         .lock()
         .unwrap_or_else(|p| p.into_inner())
@@ -214,7 +242,27 @@ fn sender() -> &'static Mutex<Sender<Missing>> {
     })
 }
 
+/// Waits until every path handed to the thread is printed, at most `limit`: true when none is
+/// left. A path seen late in a run (the last place's cell) would otherwise be lost when the
+/// process ends during the thread's look through the plugins (seen in game, nv-rs#1329).
+pub fn drain(limit: Duration) -> bool {
+    let end = std::time::Instant::now() + limit;
+    while PENDING.load(Ordering::SeqCst) != 0 {
+        if std::time::Instant::now() >= end {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    true
+}
+
 fn exit_line() {
+    if !drain(DRAIN_LIMIT) {
+        eprintln!(
+            "missing asset: {} paths not named: the run ended before the look through the plugins",
+            PENDING.load(Ordering::SeqCst)
+        );
+    }
     let more = NOT_NAMED.load(Ordering::Relaxed);
     if more > 0 {
         eprintln!(
@@ -246,6 +294,7 @@ fn worker(rx: Receiver<Missing>) {
                 })
                 .collect();
             eprintln!("{}", line(&m.shown, &m.host, &names));
+            PENDING.fetch_sub(1, Ordering::SeqCst);
         }
     }
 }
@@ -276,6 +325,49 @@ mod tests {
         assert_eq!(asset(br"C:\Games\FalloutNV\Data\MyMod.esp"), None);
         assert_eq!(asset(br"C:\Games\FalloutNV\Meshes\Hat.nif"), None);
         assert_eq!(asset(br"C:\Games\FalloutNV\Data\Meshes\Armor"), None);
+    }
+
+    /// nv-rs#1329: an archive lookup that finds a record asks `00afb190` for a loose copy; its
+    /// not-found answer is no miss. The file finder's own last look (`00afe0d0` under `00afe220`)
+    /// still is.
+    #[test]
+    fn the_archive_lookups_loose_override_probe_is_not_a_missing_asset() {
+        let path = br"C:\Games\FalloutNV\Data\textures\weapons\2handrifle\sniperrifle_m.dds";
+        let probe = [
+            0x0086_a850,
+            0x0086_cf20,
+            0x0046_3070,
+            0x0059_28a0,
+            0x00af_6540,
+            0x00af_b190,
+            0x00ec_bf05,
+        ];
+        assert_eq!(missing_asset(path, &probe), None);
+        let finder = [
+            0x0086_a850,
+            0x00a6_5c60,
+            0x00b5_5840,
+            0x00af_e0d0,
+            0x00ec_bf05,
+        ];
+        let (shown, stored) = missing_asset(path, &finder).unwrap();
+        assert_eq!(shown, r"Data\textures\weapons\2handrifle\sniperrifle_m.dds");
+        assert_eq!(stored, br"weapons\2handrifle\sniperrifle_m.dds".to_vec());
+        assert!(missing_asset(path, &[]).is_some());
+    }
+
+    /// nv-rs#1329: the run's end waits for the paths the thread has not printed yet.
+    #[test]
+    fn the_end_waits_for_the_lines_not_printed_yet() {
+        assert!(drain(Duration::ZERO));
+        PENDING.fetch_add(1, Ordering::SeqCst);
+        assert!(!drain(Duration::from_millis(20)));
+        let printer = std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_millis(50));
+            PENDING.fetch_sub(1, Ordering::SeqCst);
+        });
+        assert!(drain(Duration::from_secs(10)));
+        printer.join().unwrap();
     }
 
     #[test]
