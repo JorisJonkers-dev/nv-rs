@@ -262,6 +262,12 @@ pub static TEXTURES: ModuleSpec = ModuleSpec {
         applies: Applies::NextStart,
         kind: Kind::Toggle { default: false },
     }, Setting {
+        key: "precise_depth",
+        label: "Precise depth",
+        help: "Keeps the game's 24-bit depth in 32-bit float on every card, as DXVK's d3d9.useD32forD24 does: far land, roads and LOD seams that flicker against each other (z-fighting) on cards with true 24-bit depth flicker less, and the same on every card. Changes nothing on cards whose 24-bit depth is already 32-bit float (most AMD cards, Apple). Costs some video memory and bandwidth for the depth surfaces.",
+        applies: Applies::NextStart,
+        kind: Kind::Toggle { default: false },
+    }, Setting {
         key: "dither",
         label: "Smooth last step (dither)",
         help: "Keeps the frame in 16 bits per channel until it is shown, then spreads each colour between two 8-bit steps into a fine fixed grain instead of a hard band: removes the visible bands in the night sky, fog and dark rooms. Colours already on an 8-bit step (menus, the HUD) stay exactly as they were. Costs one small pass per frame and twice the video memory of the back buffer.",
@@ -271,6 +277,7 @@ pub static TEXTURES: ModuleSpec = ModuleSpec {
     owns: &[
         Owns::GameValue("the texture samplers' filtering (minification and anisotropy)"),
         Owns::GameValue("the format of the game's 8-bit colour render targets (A8R8G8B8, X8R8G8B8)"),
+        Owns::GameValue("the format of the game's 24-bit depth surfaces (D24X8, D24S8, INTZ)"),
         Owns::GameValue("the format of the back buffers and how they become the 8-bit frame shown"),
     ],
     cost: "docs/fork/GRAPHICS.md, textures",
@@ -555,6 +562,38 @@ mod tests {
         )
         .unwrap();
         assert_eq!(at("modern", Some(&set)), [0.5, -0.2, 1.2, 0.9]);
+    }
+
+    /// nv-rs#831: `textures.precise_depth` keeps the game's depth formats under every preset (it
+    /// costs memory and changes nothing on many cards); only a choice turns it on.
+    #[test]
+    fn depth_stays_as_the_game_makes_it_unless_precise_depth_is_chosen() {
+        fork_catalogue::covers(&[fork_catalogue::ids::gfx::features::FAR_BEHAVE]);
+        let specs = specs();
+        let presets = presets();
+        let precise_depth = |preset: &str, overrides: Option<&str>| {
+            let overrides = overrides.map(|o| SettingsFile::parse_overrides(o).unwrap());
+            resolve(
+                &Inputs {
+                    specs: &specs,
+                    presets: &presets,
+                    file: None,
+                    override_preset: Some(preset),
+                    overrides: overrides.as_ref(),
+                },
+                &Place::default(),
+            )
+            .module("textures")
+            .unwrap()
+            .toggle("precise_depth")
+        };
+        for preset in ["original", "modern", "performance"] {
+            assert!(!precise_depth(preset, None), "{preset}");
+        }
+        assert!(precise_depth(
+            "original",
+            Some("textures.precise_depth=true")
+        ));
     }
 
     #[test]

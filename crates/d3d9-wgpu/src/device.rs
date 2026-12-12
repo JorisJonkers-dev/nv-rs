@@ -13897,6 +13897,12 @@ fn open(
         format::precise_targets::set(false);
         fork_log::warn!(target: "d3d9", "textures.precise_targets: the adapter has no 16-bit normalised formats; the game's 8-bit targets are kept");
     }
+    // Precise depth (nv-rs#831) makes D24S8 and INTZ 32-bit float with stencil: without that
+    // format the game's own.
+    if format::precise_depth::on() && !features.contains(wgpu::Features::DEPTH32FLOAT_STENCIL8) {
+        format::precise_depth::set(false);
+        fork_log::warn!(target: "d3d9", "textures.precise_depth: the adapter has no 32-bit float depth with stencil; the game's 24-bit depth formats are kept");
+    }
     // The dithered last step (nv-rs#830) keeps the back buffers in the same format.
     if format::dither::on() && !features.contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM) {
         format::dither::set(false);

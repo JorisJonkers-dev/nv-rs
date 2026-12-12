@@ -230,6 +230,16 @@ scene targets are already float and the setting changes little (under 0.2 % of t
 matters with HDR off. Needs 16-bit normalised formats on the card (the setting is ignored, with a log line, without them).
 Costs twice the video memory of those targets. Read when the game makes its targets, so it applies from the next start.
 
+`precise_depth` (nv-rs#831, `d3d9_wgpu::format::deep`): the game makes its depth surfaces `D24S8` (and `D24X8`, and
+`INTZ` where it reads depth). wgpu's `Depth24Plus` formats behind them are 32-bit float on some cards (most AMD cards,
+Apple) and true 24-bit on others, so far land, roads and LOD seams can z-fight differently by card. With the setting on,
+those formats are made `Depth32Float` and `Depth32FloatStencil8` on every card, as DXVK's `d3d9.useD32forD24` does; the
+game still sees its own format. The depth bias keeps the scale the layer uses for 32-bit float depth (2^23 steps per
+unit, as DXVK does). This is the depth precision part of the plan's far-view behaviour (atlas `far-behave`); the reversed
+depth of LOD Flicker Fix (nv-rs#533) is not built. Needs 32-bit float depth with stencil on the card (ignored, with a log
+line, without it). Costs the depth surfaces' extra bytes (up to twice) where the card had true 24-bit depth; nothing
+where it was float already. Applies from the next start.
+
 `dither` (nv-rs#830, `d3d9_wgpu::dither`): the bands that stay with `precise_targets` come from the last step, where the
 game's final pass (its HDR tone map, or the image-space passes) writes the frame into the 8-bit back buffer. With the
 setting on, the back buffers are kept in 16 bits per channel too (the game still sees its own format), and at `Present` one
@@ -246,6 +256,7 @@ them). Costs one full-screen pass per frame and twice the back buffer's video me
 | --- | --- | --- | --- |
 | `anisotropy` | `game` (the game's sampler states), `x2`, `x4`, `x8`, `x16` | `game` (`modern`: `x16`) | live |
 | `precise_targets` | `false`, `true` | `false` (`modern`: `false`) | next start |
+| `precise_depth` | `false`, `true` | `false` (`modern`: `false`) | next start |
 | `dither` | `false`, `true` | `false` (`modern`: `true`) | next start |
 ### Water (`water`)
 

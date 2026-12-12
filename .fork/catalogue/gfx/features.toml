@@ -46,3 +46,8 @@ status = "implemented"
 id = "color_grade"
 title = "Colour grading"
 status = "implemented"
+
+[[item]]
+id = "far_behave"
+title = "Far-view behaviour"
+status = "implemented"
