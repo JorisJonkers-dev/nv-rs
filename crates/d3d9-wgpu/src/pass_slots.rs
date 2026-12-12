@@ -55,7 +55,7 @@ mod tests {
     #[test]
     fn the_word_is_no_direct3d_transform_and_no_other_port_word() {
         // Direct3D 9's transforms are below 512 (world matrices 256..511).
-        assert!(BEFORE_INTERFACE_STATE > 511);
+        const { assert!(BEFORE_INTERFACE_STATE > 511) };
         assert_ne!(BEFORE_INTERFACE_STATE, crate::scene_light::STATE);
         assert_ne!(BEFORE_INTERFACE_STATE, crate::scene_light::SWITCH_STATE);
         assert_ne!(BEFORE_INTERFACE_STATE, crate::sun_shadow::STATE);
