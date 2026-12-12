@@ -1202,7 +1202,9 @@ mod tests {
         assert_eq!(in_hdr, d3d9_wgpu::effect_chain::REPLACED);
         for n in d3d9_wgpu::effect_chain::REPLACED {
             assert!(
-                d3d9_wgpu::effect_chain::BUILT_IN.iter().all(|s| s.name != *n),
+                d3d9_wgpu::effect_chain::BUILT_IN
+                    .iter()
+                    .all(|s| s.name != *n),
                 "{n}: a replaced draw is not a pass of a slot"
             );
         }

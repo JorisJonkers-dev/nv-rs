@@ -1027,7 +1027,15 @@ mod tests {
         // No bloom, adapted light under `HDRParam.x`: the scene as it is.
         let bloom = vec![[0.0f32; 4]; (w / 4 * h / 4) as usize];
         let p = Params { curve, bloom: 1.0 };
-        let got = run_on(device, queue, (w, h), (&scene, &bloom), &plain(1.0), false, &p);
+        let got = run_on(
+            device,
+            queue,
+            (w, h),
+            (&scene, &bloom),
+            &plain(1.0),
+            false,
+            &p,
+        );
         let code = |x: usize| (got[x][0] * 255.0).round();
         let mut above: Vec<u32> = (256..1024).map(|x| code(x) as u32).collect();
         above.dedup();
@@ -1054,7 +1062,10 @@ mod tests {
         };
         let game = ramp(&device, &queue, Curve::Original);
         assert_eq!((game.mid, game.low), (128.0, 46.0));
-        assert_eq!(game.levels, 1, "the game's pass clips all light above white");
+        assert_eq!(
+            game.levels, 1,
+            "the game's pass clips all light above white"
+        );
         assert_eq!(game.at, [255.0; 3]);
         eprintln!("curve     0.18->code  0.5->code  dL*(0.5)  codes for 1..4  code at 1, 2, 4");
         for (name, curve) in CURVES {
@@ -1115,7 +1126,15 @@ mod tests {
                     .collect();
                 let draw = |curve| {
                     let p = Params { curve, bloom: 1.0 };
-                    run_on(&device, &queue, (w, h), (&scene, &bloom), &plain(1.0), false, &p)
+                    run_on(
+                        &device,
+                        &queue,
+                        (w, h),
+                        (&scene, &bloom),
+                        &plain(1.0),
+                        false,
+                        &p,
+                    )
                 };
                 let game = draw(Curve::Original);
                 let clipped = |p: &[f32; 4]| p[..3].iter().any(|&c| c >= 1.0);
