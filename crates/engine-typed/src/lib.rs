@@ -29,6 +29,7 @@ pub mod draw;
 pub mod draw_f;
 pub mod extra_data;
 pub mod f004a4020;
+pub mod f00701450;
 pub mod f0086a830;
 pub mod f009373f0;
 pub mod facegen;
@@ -36,13 +37,16 @@ pub mod forms;
 pub mod geometry;
 pub mod hud;
 pub mod interface;
+pub mod io_pause;
 pub mod lights;
 pub mod lockfree;
+pub mod menu_console;
 pub mod multibound;
 pub(crate) mod native;
 pub mod navmesh_edges;
 pub mod particles;
 pub mod pathing;
+pub mod pipboy_menu;
 pub mod process;
 pub mod render;
 pub mod s36e3734a7b8ae1e9;
@@ -114,7 +118,7 @@ macro_rules! image {
 /// its tests read (a family left out here is never registered; the repository hygiene test
 /// `every_declared_family_is_provided` finds a `pub static .. : Family` of any crate that no list
 /// or `provide` call names).
-pub static FAMILIES: [&engine_core::typed::Family; 40] = [
+pub static FAMILIES: [&engine_core::typed::Family; 44] = [
     &crate::lockfree::LOCKFREE,
     &crate::culling::CULLING,
     &crate::pathing::PATHING,
@@ -155,6 +159,10 @@ pub static FAMILIES: [&engine_core::typed::Family; 40] = [
     &crate::f004a4020::F004A4020,
     &crate::s680707dea67c970e::S680707DEA67C970E,
     &crate::f009373f0::F009373F0,
+    &crate::f00701450::F00701450,
+    &crate::menu_console::MENU_CONSOLE,
+    &crate::io_pause::IO_PAUSE,
+    &crate::pipboy_menu::PIPBOY_MENU,
 ];
 
 /// This crate's part in `Engine::new`, as the `engine` facade takes each engine crate's: it
@@ -178,7 +186,7 @@ mod tests {
     use engine_core::typed::{parse_switch, Family, Mode};
 
     /// This crate's families, in the order `units::funcs` provides them.
-    fn families() -> [&'static Family; 40] {
+    fn families() -> [&'static Family; 44] {
         crate::FAMILIES
     }
 
