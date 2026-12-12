@@ -108,7 +108,10 @@ dependencies (the check says exactly which are missing). A crate in two componen
   `windows` attribute: its typed Diff jobs run on Linux on every pull request and push, because a Diff test compares two Rust
   implementations and needs no Windows. There are no Windows twins; the one `os = "windows"` job (the aggregator: host
   and Play, the doctests, the two engine tests that drive `engine-platform`, the eight tagged engine files) is the
-  component's only Windows job and runs in the nightly, a manual run and with the label `ci:all-os`. Move a family back
+  component's only Windows job and runs in the nightly, a manual run and with the label `ci:all-os`. The tests of the program crates
+  (`host`, `play-patch`, `nv-viewer`, `fork-scene-run`) also run on Linux in a job of their own on every pull request that
+  reaches them: before, only the aggregator ran them, so a host test that fails on every system reached `fork` unseen
+  (#1264, found by the nightly). Move a family back
   to Windows only by naming `os = "windows"` on its job and listing why here: none is known.
 - **Small components share a Windows job:** a component with `group = "..."` in `.fork/components.toml` runs in the group's one
   Windows job (`Component: small crates (Windows)`, `Component: medium crates (Windows)`), only the members the change reaches,
