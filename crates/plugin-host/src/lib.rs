@@ -34,6 +34,7 @@ mod crt_math;
 mod cxx_eh;
 mod interfaces;
 mod printf;
+mod seh;
 pub mod thread;
 mod winapi;
 
@@ -362,21 +363,22 @@ impl Bridge for Host {
                 state(e).rt.fpu = std::mem::take(&mut cpu.fpu);
                 let r = f(e, &args).map(Some);
                 cpu.fpu = std::mem::take(&mut state(e).rt.fpu);
-                // A C++ exception out of a plugin function the host called goes on from this
-                // call's site, as it would through the host function's frame.
-                match r {
-                    Err(Stop::Thrown {
-                        object,
-                        info,
-                        from: 0,
-                        ..
-                    }) => cxx_eh::dispatch(e, cpu, object, info, 0).map(|()| None),
-                    r => r,
-                }
+                r
             }
             (None, None) => unreachable!("checked above"),
         };
         state(e).sp = outer_sp;
+        // A handler took an exception and goes on in a frame (the host function's own nested
+        // call may have given up its error): this call takes it up if its stack holds the frame,
+        // else it goes on out ([`seh`]).
+        let result = match state(e).eh.resume.take() {
+            Some(t) => Err(Stop::Resume(Box::new(t))),
+            None => result,
+        };
+        let result = match result {
+            Err(Stop::Resume(t)) => seh::settle(e, cpu, *t).map(|()| None),
+            r => r,
+        };
         match result {
             Ok(None) => Some(Ok(())),
             Ok(Some(v)) => {
@@ -397,6 +399,10 @@ impl Bridge for Host {
             })),
             Err(stop) => Some(Err(stop)),
         }
+    }
+
+    fn fault(&mut self, e: &mut Engine, cpu: &mut Cpu, at: u32, stop: Stop) -> Result<(), Stop> {
+        seh::fault(e, cpu, at, stop)
     }
 }
 
@@ -420,6 +426,11 @@ pub(crate) fn call_guest_regs(
     args: &[u32],
     regs: (u32, u32),
 ) -> Result<u32, Stop> {
+    // A continuation on its way out of the nested calls (a host function gave up its error and
+    // called plugin code again): it goes on out first.
+    if let Some(t) = state(e).eh.resume.clone() {
+        return Err(Stop::Resume(Box::new(t)));
+    }
     let teb = thread::thread_block(e);
     // The SEH chain as the call found it: a frame the plugin pushed and never popped (it stopped
     // between the two) is not left in the chain.
@@ -432,6 +443,7 @@ pub(crate) fn call_guest_regs(
     let mut cpu = Cpu {
         r: [0; 8],
         fs_base: teb,
+        frame_top: saved,
         ..Cpu::default()
     };
     cpu.r[ECX] = regs.0;
@@ -447,7 +459,7 @@ pub(crate) fn call_guest_regs(
     let prior = std::mem::replace(&mut st.shadow.borrow_mut().who, plugin);
     st.sp = cpu.r[ESP].wrapping_sub(256);
     st.running.push(plugin);
-    // A C++ exception thrown in this call looks for its handler no further than this.
+    // An exception raised in the outermost call looks for its handler no further than this.
     st.eh.floors.push(chain);
     let budget = match state(e).budget {
         0 => CALL_BUDGET,
@@ -460,6 +472,11 @@ pub(crate) fn call_guest_regs(
     st.eh.floors.pop();
     st.sp = saved;
     e.mem.set_u32(teb + thread::EXCEPTION_LIST, chain);
+    if let Err(Stop::Resume(t)) = &r {
+        // A frame of an outer call: the call that holds it takes it up. Out of the outermost
+        // call, nothing does, and the call stops.
+        state(e).eh.resume = if outermost { None } else { Some((**t).clone()) };
+    }
     if outermost {
         interfaces::di_hook_out(e);
     }
@@ -528,11 +545,11 @@ fn k32_zero(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
 fn k32_one(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
     Ok(1)
 }
-/// `IsProcessorFeaturePresent(feature)`, as `cpuid` answers ([`x86`]): `cmpxchg8b` (2), SSE (6),
-/// `rdtsc` (8), SSE2 (10) and SSE3 (13) are there; MMX (3), 3DNow (7), the later SSE levels,
+/// `IsProcessorFeaturePresent(feature)`, as `cpuid` answers ([`x86`]): `cmpxchg8b` (2), MMX (3),
+/// SSE (6), `rdtsc` (8), SSE2 (10) and SSE3 (13) are there; 3DNow (7), the later SSE levels,
 /// `int 0x29` fast fail (23) and the rest are not, so a C runtime keeps to what the x86 core runs.
 fn k32_feature(_: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
-    Ok(u32::from(matches!(a[0], 2 | 6 | 8 | 10 | 13)))
+    Ok(u32::from(matches!(a[0], 2 | 3 | 6 | 8 | 10 | 13)))
 }
 fn k32_pid(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
     Ok(1)
@@ -638,6 +655,12 @@ fn bind_import(e: &mut Engine, dll: &str, name: &str) -> (u32, bool) {
     }
     if let Some((fc, argc, stdcall)) = cxx_eh::lookup(dll, name) {
         return (thunk_cpu(e, &key, fc, argc, stdcall), true);
+    }
+    if let Some((fc, argc, stdcall)) = seh::lookup_cpu(dll, name) {
+        return (thunk_cpu(e, &key, fc, argc, stdcall), true);
+    }
+    if let Some((f, argc)) = seh::lookup_host(dll, name) {
+        return (thunk(e, &key, Some(f), argc, false), true);
     }
     match SHIMS.iter().find(|s| s.0 == dll && s.1 == name) {
         Some(&(_, _, f, argc, stdcall)) => (thunk(e, &key, Some(f), argc, stdcall), true),

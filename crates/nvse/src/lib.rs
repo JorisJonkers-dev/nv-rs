@@ -87,6 +87,7 @@ pub mod mt19937;
 pub mod names;
 pub mod newlang;
 pub mod override_args;
+pub mod plugin_ini;
 pub mod plugins;
 pub mod saveload;
 pub mod table;
