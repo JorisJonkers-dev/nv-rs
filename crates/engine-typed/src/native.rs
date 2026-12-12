@@ -81,11 +81,11 @@ fn x87_nan(a: f64, b: f64) -> Option<f64> {
 /// `result`, an operation's result on operands that were not NaNs, with the NaN of an invalid
 /// operation (`inf - inf`, `0 * inf`, `0 / 0`, `inf / inf`, the root of a negative number) made the
 /// x86's real indefinite: negative, quiet, no payload (`0xffc00000` as a float). An x86 processor
-/// already gives it; an ARM processor gives a positive NaN, whose sign the exe's code would then
-/// store and compare differently (`engine_core::x87` does the same for the x87 helpers).
+/// already gives it, so there this changes nothing; an ARM processor gives a positive NaN, whose
+/// sign the exe's code would then store and compare differently (`engine_core::x87` does the same
+/// for the x87 helpers). No `cfg` on the processor: typed code makes no x86 assumption.
 #[inline(always)]
 fn indefinite_f32(result: f32) -> f32 {
-    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
     if result.is_nan() {
         return f32::from_bits(0xffc0_0000);
     }
@@ -95,7 +95,6 @@ fn indefinite_f32(result: f32) -> f32 {
 /// [`indefinite_f32`] for a double: the indefinite is `0xfff8000000000000`.
 #[inline(always)]
 fn indefinite_f64(result: f64) -> f64 {
-    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
     if result.is_nan() {
         return f64::from_bits(engine_core::x87::X87_INDEFINITE64);
     }
