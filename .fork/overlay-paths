@@ -68,6 +68,8 @@ crates/d3d9-wgpu/src/perf.rs
 crates/d3d9-wgpu/src/precompile.rs
 crates/d3d9-wgpu/src/shader_cache.rs
 crates/d3dx-tex/src/fork_modern_dds.rs
+crates/d3dx-tex/src/fork_bands.rs
+crates/d3dx-tex/examples/fork_pool_textures.rs
 crates/d3dx-tex/tests/fork_abgr.rs
 crates/engine-core/tests/scene_jobs_real.rs
 crates/engine-core/tests/scene_jobs_stepped.rs

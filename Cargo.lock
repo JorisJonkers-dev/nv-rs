@@ -507,6 +507,9 @@ dependencies = [
 [[package]]
 name = "d3dx-tex"
 version = "0.1.0"
+dependencies = [
+ "fork-assets",
+]
 
 [[package]]
 name = "dasp_sample"
