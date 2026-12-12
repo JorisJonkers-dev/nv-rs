@@ -1358,6 +1358,11 @@ fn update_segments(
 }
 
 /// `NiNode` child count and child at an index.
+/// thiscall (node): the used length of the node's child array (`0043b480`, its +0xA), empty slots
+/// included, the bound `0045bc00` checks.
+const NODE_CHILD_SLOTS: u32 = 0x0043_b480;
+/// thiscall (node): the non-empty children of the node's child array (`00453470`, its +0xC).
+#[cfg(test)]
 const NODE_CHILD_COUNT: u32 = 0x0045_3470;
 const NODE_CHILD_AT: u32 = 0x0045_bc00;
 
@@ -1380,8 +1385,10 @@ fn later_block_shapes(e: &mut Engine, block: Ptr, first: u32) -> Vec<Ptr> {
     if node == 0 || node == first {
         return out;
     }
-    let count = e.call(NODE_CHILD_COUNT, &args![node]).u32();
-    for index in 0..count {
+    // The child array's used length, the bound `0045bc00` checks: the shapes after an empty slot are
+    // reached (`00453470`'s count of the non-empty ones would stop short).
+    let slots = u32::from(e.call(NODE_CHILD_SLOTS, &args![node]).u16());
+    for index in 0..slots {
         let child = e.call(NODE_CHILD_AT, &args![node, index]).u32();
         if child == 0 || child == first || e.vcall(child, 0xc, &args![]).u32() != 0 {
             continue;
@@ -2928,10 +2935,16 @@ mod tests {
         let children = [first, nested, 0, second, plain, third];
         let node = w.object(0x40).addr();
         w.e.mem.set_u32(node + 8, children.len() as u32);
+        w.e.mem.set_u32(
+            node + 4,
+            children.iter().filter(|c| **c != 0).count() as u32,
+        );
         for (i, child) in (0u32..).zip(children) {
             w.e.mem.set_u32(node + 0xc + 4 * i, child);
         }
-        w.e.register(NODE_CHILD_COUNT, |e, a| ret(e.mem.u32(a[0] + 8)));
+        // The used length (empty slot included) at +8, the non-empty children at +4.
+        w.e.register(NODE_CHILD_SLOTS, |e, a| ret(e.mem.u32(a[0] + 8)));
+        w.e.register(NODE_CHILD_COUNT, |e, a| ret(e.mem.u32(a[0] + 4)));
         w.e.register(NODE_CHILD_AT, |e, a| ret(e.mem.u32(a[0] + 0xc + 4 * a[1])));
         let block = w.object(0x2c);
         w.e.mem.set_u32(block.addr() + 4, first);
