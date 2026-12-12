@@ -18,7 +18,7 @@ use super::layout::{
 use super::{copy_point, double_global, float, float_global, low_word, real, FAMILY};
 use crate::culling::layout::{NiPoint3, NiPoint3Image};
 use crate::image;
-use crate::native::{float_precision, to_float, Real};
+use crate::native::{float_precision, to_float, Double, Real, Single};
 use engine_core::ptr::{Inline, Ptr};
 use engine_core::typed::leaf;
 use engine_core::{args, typed_call, Engine};
@@ -839,9 +839,9 @@ pub fn stepped_cast(e: &mut Engine, this: Ptr<PathingSearchRayCast>, start: Ptr,
         // The path code can run at 24 or at 53 bits, so the quotient goes by the running
         // thread's control word.
         let quotient = if float_precision() {
-            (real::<f32>(length) / real::<f32>(radius)).wide()
+            (real::<Single>(length) / real::<Single>(radius)).wide()
         } else {
-            (real::<f64>(length) / real::<f64>(radius)).wide()
+            (real::<Double>(length) / real::<Double>(radius)).wide()
         };
         let chopped = typed_call!(
             crate::crt::FAMILY,
@@ -901,9 +901,9 @@ pub fn stepped_cast(e: &mut Engine, this: Ptr<PathingSearchRayCast>, start: Ptr,
         let b = e.mem.f32(end.addr() + 8);
         // One subtraction stored to a float, at the running thread's precision.
         let difference = if float_precision() {
-            float(real::<f32>(a) - real::<f32>(b))
+            float(real::<Single>(a) - real::<Single>(b))
         } else {
-            float(real::<f64>(a) - real::<f64>(b))
+            float(real::<Double>(a) - real::<Double>(b))
         };
         let height = f64::from(typed_call!(
             FAMILY,

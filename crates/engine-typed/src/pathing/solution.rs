@@ -24,7 +24,7 @@ use super::FAMILY;
 use super::{double_global, float, float_global, get, real};
 use crate::culling::layout::{NiPoint3, NiPoint3Image};
 use crate::image;
-use crate::native::{float_precision, to_float, Real};
+use crate::native::{add64, float_precision, to_float, Double, Real, Single};
 use engine_core::ptr::{Inline, Ptr};
 use engine_core::typed::leaf;
 use engine_core::x87::{x87_quiet, x87_quiet_bits};
@@ -487,9 +487,9 @@ pub fn set_weights(e: &mut Engine, this: Ptr<CurveSegment>, t: f32) {
     // is quieted on the way.
     let t = x87_quiet(t);
     if float_precision() {
-        set_weights_r::<f32>(e, this, t);
+        set_weights_r::<Single>(e, this, t);
     } else {
-        set_weights_r::<f64>(e, this, t);
+        set_weights_r::<Double>(e, this, t);
     }
 }
 
@@ -1388,9 +1388,9 @@ pub fn curve_sum(
     end_tangent: Ptr,
 ) -> f32 {
     if float_precision() {
-        curve_sum_r::<f32>(e, this, start, end, start_tangent, end_tangent)
+        curve_sum_r::<Single>(e, this, start, end, start_tangent, end_tangent)
     } else {
-        curve_sum_r::<f64>(e, this, start, end, start_tangent, end_tangent)
+        curve_sum_r::<Double>(e, this, start, end, start_tangent, end_tangent)
     }
 }
 
@@ -1963,7 +1963,7 @@ pub fn curve_length(
                 )
             );
             let piece = typed_call!(FAMILY, 0x0045_7990, super::point::length(e, delta)) as f64;
-            length = to_float(piece + f64::from(length));
+            length = to_float(add64(piece, f64::from(length)));
             copy_words(e, current, previous, 3);
             index += 1;
         }
