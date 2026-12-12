@@ -24,11 +24,34 @@ fn stub(e: &mut Engine, addrs: &[u32]) {
     }
 }
 
+/// Fork: the listener's deleting destructor (`008d1130`), which the thunk's case stands in, is an ai
+/// member in the same pull request (slaterain/nv-rs#1517, ai-060; its CI has not run upstream). A
+/// stand-in over a member would run on one side only and stops the test, so the case names
+/// [`AI_STOOD_IN`] and reaches the stand-in by address as the translation does; the member is
+/// compared in its own test.
+const STOOD_IN: &[u32] = &[0x008d_1130];
+
+/// Fork: [`AI`] without [`STOOD_IN`].
+static AI_STOOD_IN: engine_core::typed::Family = engine_core::typed::Family {
+    name: "ai",
+    id: engine_typed::ai::FAMILY,
+    past_gate: true,
+    threads: engine_core::typed::Threads::Both,
+    stage2: false,
+    funcs: || {
+        (AI.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 #[test]
 fn thunk() {
-    const TARGET: u32 = 0x008d_1130;
+    const TARGET: u32 = STOOD_IN[0];
     Diff::new(entry!(0x009c_6a20, run_009c6490::forward_deleting_destructor(Ptr, u32) -> u32))
-        .family(&AI)
+        .family(&AI_STOOD_IN)
+        .goes_by_address(STOOD_IN)
         .setup(|e, _| {
             e.register(TARGET, |_, a| ret(a[0]));
             vec![0x2000, 1]

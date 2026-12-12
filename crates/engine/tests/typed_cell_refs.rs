@@ -4358,6 +4358,29 @@ fn the_extra_list_seeds_reach_every_branch() {
 
 use engine_typed::extra_data::{self, EXTRA_DATA};
 
+/// Fork: the audio marker's load (`00589600`), copy (`00589770`), compare (`005897c0`) and buoy load
+/// (`00589890`), which the extra data cases stand in ([`XD_NOTED`], the loader's list and the save
+/// cases' compares), are extra data members since slaterain/nv-rs#1517 (cell-007,
+/// `extra_data::audio_marker`; its CI has not run upstream). A stand-in over a member would run on one
+/// side only and stops the test, so those cases name [`EXTRA_DATA_STOOD_IN`] and reach the stand-ins
+/// by address as the translation does; the members are compared in their own tests.
+const XD_STOOD_IN: &[u32] = &[0x0058_9600, 0x0058_9770, 0x0058_97c0, 0x0058_9890];
+
+/// Fork: [`EXTRA_DATA`] without [`XD_STOOD_IN`].
+static EXTRA_DATA_STOOD_IN: engine_core::typed::Family = engine_core::typed::Family {
+    name: "extra_data",
+    id: extra_data::FAMILY,
+    past_gate: true,
+    threads: engine_core::typed::Threads::Both,
+    stage2: false,
+    funcs: || {
+        (EXTRA_DATA.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !XD_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 /// The scene family's functions these tests reach through `typed_call!`: their own tests run them,
 /// so here they go by address.
 const NATIVES_BY_ADDRESS: &[u32] = &[0x0046_ffb0, 0x0047_02f0, 0x0047_0470];
@@ -4472,18 +4495,20 @@ trait ExtraDataCase {
 impl ExtraDataCase for Diff {
     fn extra_data_case(self) -> Diff {
         self.extra_list_case()
-            .family(&EXTRA_DATA)
+            .family(&EXTRA_DATA_STOOD_IN)
             .ignore_calls(XD_IN_PLACE)
             .goes_by_address(XT_BY_ADDRESS)
+            .goes_by_address(XD_STOOD_IN)
     }
 
     /// For a function the family does in place where others call it: its own address is not ignored.
     fn extra_data_case_but(self, own: u32) -> Diff {
         let others: Vec<u32> = XD_IN_PLACE.iter().copied().filter(|&a| a != own).collect();
         self.extra_list_case()
-            .family(&EXTRA_DATA)
+            .family(&EXTRA_DATA_STOOD_IN)
             .ignore_calls(&others)
             .goes_by_address(XT_BY_ADDRESS)
+            .goes_by_address(XD_STOOD_IN)
     }
 }
 

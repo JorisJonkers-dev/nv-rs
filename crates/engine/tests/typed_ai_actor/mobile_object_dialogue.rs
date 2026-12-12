@@ -13,7 +13,7 @@
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::leaf::LEAVES;
-use engine_typed::ai::{mobile_object_dialogue as dialogue, AI};
+use engine_typed::ai::mobile_object_dialogue as dialogue;
 use engine_typed::ai_queries::AI_QUERIES;
 use engine_typed::game_update::GAME_UPDATE;
 
@@ -328,7 +328,8 @@ trait Common {
 
 impl Common for Diff {
     fn common(self) -> Diff {
-        self.family(&AI)
+        self.family(&super::AI_STOOD_IN)
+            .goes_by_address(super::AI_STOOD_IN_ADDRS)
             .family(&LEAVES)
             .family(&AI_QUERIES)
             .family(&GAME_UPDATE)
