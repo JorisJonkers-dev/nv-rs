@@ -5,6 +5,7 @@ No cargo, no network, no files outside a temporary directory.
 """
 import io
 import json
+import os
 import re
 import shutil
 import sys
@@ -38,6 +39,12 @@ def without_shim(text):
         out = [a for a in out if a.replace("_", "").lower() not in ("00bb4740", "00c058f0")]
     return out
 
+
+
+def lexical(path):
+    """`path` with `..` taken off by its text, as cargo reads a manifest's `path`: `resolve()` would follow a link in
+    the temporary folder first (`/var` is `/private/var` on macOS) and land elsewhere."""
+    return Path(os.path.normpath(path))
 
 class FamilyLab(unittest.TestCase):
     def test_a_family_assembles_only_its_translation_crates(self):
@@ -106,7 +113,7 @@ class FamilyLab(unittest.TestCase):
             self.assertEqual(lines[:2], ["", "[patch.crates-io]"])
             self.assertEqual(len(lines), 3)  # only the path entry of the patch table
             path = (re.search(r'path = "([^"]+)"', lines[2]) or self.fail(lines[2])).group(1)
-            self.assertEqual((out / path).resolve(), (REPO / "vendor" / "wgpu-hal").resolve())
+            self.assertEqual(lexical(out / path), lexical(REPO / "vendor" / "wgpu-hal"))
             self.assertEqual(family_lab.patch_lines("[workspace]\n", out), [])
 
     def test_a_patch_entry_in_any_toml_form_keeps_its_keys_and_is_re_pointed(self):
@@ -122,7 +129,7 @@ class FamilyLab(unittest.TestCase):
             self.assertTrue(naga.endswith('", features = ["wgsl-in"] }'), naga)
             self.assertEqual(gpu, 'gpu = { git = "https://example.invalid/gpu", rev = "abc" }')
             path = (re.search(r'path = "([^"]+)"', naga) or self.fail(naga)).group(1)
-            self.assertEqual((out / path).resolve(), (REPO / "vendor" / "naga").resolve())
+            self.assertEqual(lexical(out / path), lexical(REPO / "vendor" / "naga"))
 
     def test_the_draw_lab_is_patched_and_locked_like_the_workspace(self):
         with tempfile.TemporaryDirectory() as tmp:
