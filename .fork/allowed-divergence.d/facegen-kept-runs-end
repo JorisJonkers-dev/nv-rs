@@ -1,0 +1,2 @@
+crates/engine-core/src/units/platform.rs  # on_run_end: functions told a run's number when its kernel is freed (nv-rs#1265)
+crates/engine-typed/src/facegen/apply.rs  # the skip's kept reshapes go when their run ends, not after eight other runs (nv-rs#1265)
