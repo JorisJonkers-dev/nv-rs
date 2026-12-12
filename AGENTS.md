@@ -100,6 +100,9 @@ cargo fmt --all -- --check
 cargo build --profile play -p nv-viewer
 ```
 
+Before every push run `task preflight` (`python3 -I scripts/fork/preflight.py`): the fork CI's cheap checks against
+the fork branch, one line each with the fix for a failure (docs/fork/CI.md, "Before a push").
+
 Run the play build with `NV_D3D9=real NV_SOUND=out` and the Data path
 (docs/PLAYTESTING.md); read its start-up line and the last line when it ends.
 Tests build their inputs from scratch.

@@ -10,6 +10,40 @@ The crate layout and every `Cargo.toml` are upstream's and stay untouched. The m
 component is fork-owned: [`.fork/components.toml`](../../.fork/components.toml). [`scripts/fork/components.py`](../../scripts/fork/components.py)
 checks it against `cargo metadata` and turns it into the job matrix of [`fork-build.yml`](../../.github/workflows/fork-build.yml).
 
+## Before a push
+
+`task preflight` (or `python3 -I scripts/fork/preflight.py`) runs every check of the Pipeline and PR text workflows
+that compiles nothing or only a small tool, against the branch's change from `origin/fork`, and prints one line per
+check: PASS, SKIP (the change does not reach it, or a tool is missing) or FAIL with the command that fixes it and the
+end of its output. It exits 1 when one fails. A failure here is a failure in CI, found in seconds instead of a
+20-minute round trip.
+
+| Check | Stands for (CI) | Runs when |
+| --- | --- | --- |
+| `commits` | PR text: Conventional Commit title and commits (the commit-msg hook's rule) | always |
+| `attribution` | Hygiene: Agent Attribution Guard; PR text's title check (the shared workflows' scripts at the pinned commit) | always (needs the network once) |
+| `verify-sync` | Verify sync (`scripts/fork/verify-sync.sh`; fetches `origin/main` when missing) | always |
+| `components` | Build / Plan components (`components.py check` and `fixture`) | always |
+| `fmt` | Build / Format (`rustfmt --check` on the changed files of the workspace's members; `cargo fmt --all -- --check` with `--all` or a formatter setting change) | a Rust file changed |
+| `repo-scripts` | Repository checks: data gates, private integrity, public text, extender inventory | always |
+| `self-tests` | Repository checks: Script self-tests (the scripts' own self-tests, then the test files the change reaches: a changed test, the test of a changed script, a test naming a changed file; one process each, in parallel) | a change under `scripts/`, `.fork/`, `.github/` or a Cargo file |
+| `coverage-reports` | Progress counts: `docs/fork/coverage/` is not in the change | always |
+| `workflows` | Repository checks: Workflows (`task lint:actions`) | a workflow or shell script changed |
+| `secrets` | Repository checks: Secrets (gitleaks on the branch's commits) | always |
+| `deny` | Repository checks: Dependencies | a Cargo file or `deny.toml` changed |
+| `hygiene-test` | the `repo-checks` component (`nvinspect` `repo_hygiene`) | always (cargo) |
+| `census` | Repository checks: Component census | the census tool or its report changed (cargo) |
+| `capabilities` | `.fork/capabilities.json` is current (`task capabilities` rewrites it) | always (cargo) |
+| `layout` | Layout window test | a layout constant of `mem.rs` changed (cargo) |
+| `progress` | Progress counts: the counts and `catalogue --check` (tally too when installed) | the catalogue, ledger, engine map or progress tool changed (cargo; minutes) |
+
+The checks without cargo run in parallel; the cargo ones run one after another beside them. `--quick` leaves the cargo
+ones out, `--all` runs every check whatever the change reaches (the progress check takes minutes), `--only NAME` runs one,
+`--title "..."` checks the pull request's title (default: the first commit's subject), `--list` lists them. The ledger's
+rewrite of `docs/LEDGER.md` is undone; the pinned sources and the shared scripts are kept in
+`$XDG_CACHE_HOME/nv-rs/preflight`. Not covered: the builds and tests of the components, clippy, the description's
+`Upstream:` and `Progress-Drop:` lines (pr-text.yml).
+
 ## The component map
 
 | Layer | Component | Crates | What it verifies | Runs on |
