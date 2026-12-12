@@ -6,18 +6,18 @@
 //!
 //! | id | interface | what answers |
 //! |---:|---|---|
-//! | 0 | serialization | co-save records through the built-in co-save ([`nvse::saveload`]) |
+//! | 0 | serialization | co-save records and the co-save path through the built-in co-save ([`nvse::saveload`]) |
 //! | 1 | console | `RunScriptLine`, `RunScriptLine2` ([`nvse::compile_script`]) |
 //! | 3 | command table | xNVSE's table in guest memory ([`nvse::table`], [`nvse::plugins`]) |
 //! | 4 | string variables | [`nvse::vars`], `Assign` as xNVSE's string commands assign |
 //! | 5 | array variables | [`nvse::vars`] |
-//! | 6 | script | user functions ([`nvse::functions`]), the argument reader ([`nvse::args`]), the run-time compile |
+//! | 6 | script | user functions ([`nvse::functions`]), the argument reader ([`nvse::args`]), format strings, the run-time compile, the decompiler |
 //! | 7 | data | the lambda functions and the script data cache; xNVSE's C++ singletons are not given |
 //! | 8 | event manager | `DispatchEvent` ([`nvse::events`]) |
 //! | 9 | logging | the plugin log folder: the game folder |
 //!
 //! A slot with nothing behind it yet is a thunk that stops the call and names itself
-//! (`NVSEScriptInterface.DecompileToBuffer`), so the report says what the plugin wanted, never a
+//! (`NVSEEventManagerInterface.RegisterEvent`), so the report says what the plugin wanted, never a
 //! read through a null word.
 
 use crate::crt::{rd, wr};
@@ -45,6 +45,10 @@ const MAX_ELEMENTS: u32 = 0x10_0000;
 /// One function word of a table: its name in the report, the host function (none: the call
 /// stops and names it), its fixed argument words and how many more a variadic call may pass.
 struct Slot(&'static str, Option<HostFn>, u32, u32);
+
+/// The slots declared `__stdcall` in `PluginAPI.h` (the callee pops its arguments); the others
+/// are `cdecl`.
+const STDCALL: &[&str] = &["NVSEScriptInterface.DecompileToBuffer"];
 
 /// The serialization state of one plugin: its callbacks' guest addresses.
 #[derive(Clone, Copy, Debug, Default)]
@@ -81,6 +85,8 @@ pub struct Ifaces {
     preload_word: u32,
     /// The empty text the log path is.
     log_path: u32,
+    /// The guest copy of the co-save path `GetSavePath` last answered, and its text.
+    save_path: Option<(u32, Vec<u8>)>,
 }
 
 fn ifaces(e: &mut Engine) -> &mut Ifaces {
@@ -164,7 +170,9 @@ fn table(e: &mut Engine, iface: &str, version: Option<u32>, slots: &[Slot]) -> u
         e.mem.set_u32(at, v);
     }
     for (i, Slot(name, f, argc, extra)) in slots.iter().enumerate() {
-        let word = thunk(e, &format!("{iface}.{name}"), *f, *argc, false);
+        let key = format!("{iface}.{name}");
+        let stdcall = STDCALL.contains(&key.as_str());
+        let word = thunk(e, &key, *f, *argc, stdcall);
         if *extra > 0 {
             crate::set_variadic(e, word, *extra);
         }
@@ -194,7 +202,7 @@ pub(crate) fn build(e: &mut Engine) {
                 Slot("ReadRecordData", Some(ser_read_data), 2, 0),
                 Slot("ResolveRefID", Some(ser_resolve), 2, 0),
                 Slot("SetPreLoadCallback", Some(ser_set_pre_load), 2, 0),
-                Slot("GetSavePath", None, 0, 0),
+                Slot("GetSavePath", Some(ser_save_path), 0, 0),
                 Slot("PeekRecordData", Some(ser_peek_data), 2, 0),
                 Slot("WriteRecord8", Some(ser_write8), 1, 0),
                 Slot("WriteRecord16", Some(ser_write16), 1, 0),
@@ -227,7 +235,7 @@ pub(crate) fn build(e: &mut Engine) {
                 Slot("GetByOpcode", Some(cmd_by_opcode), 1, 0),
                 Slot("GetByName", Some(cmd_by_name), 1, 0),
                 Slot("GetReturnType", Some(cmd_return_type), 1, 0),
-                Slot("GetRequiredNVSEVersion", None, 1, 0),
+                Slot("GetRequiredNVSEVersion", Some(cmd_required_version), 1, 0),
                 Slot("GetParentPlugin", Some(cmd_parent_plugin), 1, 0),
                 Slot("GetPluginInfoByName", Some(cmd_info_by_name), 1, 0),
                 Slot("GetPluginInfoByDLLName", Some(cmd_info_by_dll), 1, 0),
@@ -275,11 +283,11 @@ pub(crate) fn build(e: &mut Engine) {
                 Slot("CallFunction", Some(script_call), 5, VARIADIC),
                 Slot("GetFunctionParams", Some(script_params), 2, 0),
                 Slot("ExtractArgsEx", Some(script_extract_args), 5, 0x20),
-                Slot("ExtractFormatStringArgs", None, 8, 0),
+                Slot("ExtractFormatStringArgs", Some(script_format_args), 8, 0x20),
                 Slot("CallFunctionAlt", Some(script_call_alt), 3, VARIADIC),
                 Slot("CompileScript", Some(script_compile), 1, 0),
                 Slot("CompileExpression", Some(script_compile_expression), 1, 0),
-                Slot("DecompileToBuffer", None, 3, 0),
+                Slot("DecompileToBuffer", Some(script_decompile), 3, 0),
             ],
         ),
         table(
@@ -629,6 +637,29 @@ fn opcode_of(e: &mut Engine, record: u32) -> Result<u32, Stop> {
     }
     get32(e, record.wrapping_add(8))
 }
+/// The first opcode of each xNVSE release (`CommandTable::RecordReleaseVersion`, called before
+/// the commands of 1 beta 1, 2 beta 1, 3, 4, 5 and 6): `GetNVSEVersion`, `GetLocalRefIndex`,
+/// `HasOwnership`, `SetEyes`, `ar_Packed`, `GetUIFloatAlt`.
+const OPCODES_BY_RELEASE: [u32; 6] = [0x1400, 0x14d8, 0x14f7, 0x1521, 0x1604, 0x161f];
+
+// Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), CommandTable.cpp:
+// CommandTable::GetRequiredNVSEVersion.
+/// `GetRequiredNVSEVersion(cmd)`: 0 for no command or a game command, -1 for a plugin's
+/// (`kNVSEOpcodeTest` on), else the index of the last release whose first opcode it reaches.
+fn cmd_required_version(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    if a[0] == 0 {
+        return Ok(0);
+    }
+    let op = opcode_of(e, a[0])?;
+    Ok(if op < OPCODES_BY_RELEASE[0] {
+        0
+    } else if op >= NVSE_OPCODE_TEST {
+        u32::MAX
+    } else {
+        OPCODES_BY_RELEASE.iter().take_while(|&&r| op >= r).count() as u32 - 1
+    })
+}
+
 fn cmd_return_type(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     use nvse::table::Returns;
     let op = opcode_of(e, a[0])?;
@@ -1041,6 +1072,62 @@ fn store_arg(e: &mut Engine, out: u32, arg: &nvse::args::Arg) -> Result<(), Stop
     }
 }
 
+// Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), GameAPI.cpp: ExtractFormatStringArgs.
+/// `ExtractFormatStringArgs(fmtStringPos, buffer, paramInfo, scriptData, scriptDataOffset,
+/// script, eventList, maxParams, ...)`: the parameters before the format string into the
+/// output pointers, the formatted text into `buffer`, then the optional parameters after the
+/// format string's 20. xNVSE passes the same `va_list` to both reads, so those last ones are
+/// written from the first output pointer again.
+fn script_format_args(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let (fmt_pos, buffer, max_params) = (a[0], a[1], a[7]);
+    let words = [a[2], a[3], 0, 0, a[5], a[6], 0, a[4]];
+    let ca = nvse::CommandArgs::new(&words);
+    let read = nvse::commands::string::format_string_args_at(e, &ca, fmt_pos, max_params);
+    let outs = &a[8..];
+    for (arg, &out) in read.leading.iter().zip(outs) {
+        store_arg(e, out, arg)?;
+    }
+    if (read.ok || !read.text.is_empty()) && buffer != 0 {
+        let mut b = read.text.clone();
+        b.push(0);
+        wr(e, buffer, &b)?;
+    }
+    for (arg, &out) in read.trailing().iter().zip(outs) {
+        store_arg(e, out, arg)?;
+    }
+    Ok(u32::from(read.ok))
+}
+
+// Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), ScriptAnalyzer.cpp:
+// ScriptParsing::DecompileToBuffer.
+/// `DecompileToBuffer(script, stream, buffer)` (`__stdcall`): the script's text and a newline,
+/// written to the open file and copied with its NUL into the buffer (either may be null); its
+/// length. A script that does not decompile gives 0 and an empty buffer.
+fn script_decompile(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let (script, stream, buffer) = (a[0], a[1], a[2]);
+    let mut text = if script == 0 || !nvse::decompile::parses(e, script) {
+        Vec::new()
+    } else {
+        nvse::decompile::decompile(e, script)
+    };
+    if text.is_empty() {
+        if buffer != 0 {
+            wr(e, buffer, &[0])?;
+        }
+        return Ok(0);
+    }
+    text.push(b'\n');
+    if stream != 0 {
+        crate::crt::write_to(e, stream, &text);
+    }
+    if buffer != 0 {
+        let mut b = text.clone();
+        b.push(0);
+        wr(e, buffer, &b)?;
+    }
+    Ok(text.len() as u32)
+}
+
 fn script_compile(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     let source = text(e, a[0])?;
     Ok(nvse::compile_script::compile_script(e, &source))
@@ -1134,6 +1221,21 @@ fn data_clear_cache(e: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
 fn event_dispatch(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     let name = text(e, a[0])?;
     Ok(u32::from(nvse::events::dispatch(e, &name, a[1], &a[2..])))
+}
+
+// Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), Serialization.cpp: GetSavePath.
+/// `GetSavePath()`: the co-save of the last save or load, a text the plugin may keep until the
+/// next one (`g_savePath.c_str()`); empty before the first.
+fn ser_save_path(e: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
+    let path = nvse::saveload::save_path(e);
+    if let Some((at, kept)) = &ifaces(e).save_path {
+        if *kept == path {
+            return Ok(*at);
+        }
+    }
+    let at = guest_text(e, &path);
+    ifaces(e).save_path = Some((at, path));
+    Ok(at)
 }
 
 /// `GetPluginLogPath()`: empty, the game folder (xNVSE's default with no `sPluginLogPath`).

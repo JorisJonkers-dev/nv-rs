@@ -101,12 +101,97 @@ fn the_tables_carry_xnvses_versions() {
 #[test]
 fn a_slot_not_built_names_itself_when_called() {
     let (mut e, i) = loaded();
-    let f = word(&mut e, 6, 7);
-    let r = call_guest(&mut e, i, f, &[0, 0, 0]);
+    let f = word(&mut e, 8, 0);
+    let r = call_guest(&mut e, i, f, &[0, 0, 0, 0]);
     assert!(
-        matches!(&r, Err(Stop::Missing(n)) if n == "NVSEScriptInterface.DecompileToBuffer"),
+        matches!(&r, Err(Stop::Missing(n)) if n == "NVSEEventManagerInterface.RegisterEvent"),
         "{r:?}"
     );
+}
+
+/// `GetRequiredNVSEVersion`: 0 for no command and the game's, the release a command of xNVSE
+/// came with, -1 for a plugin's.
+#[test]
+fn the_required_version_is_the_release_of_xnvses_command() {
+    let (mut e, i) = loaded();
+    assert_eq!(call(&mut e, i, 3, 5, &[0]), 0);
+    let record = BUF + 0x100;
+    for (op, want) in [
+        (0x1100, 0),
+        (0x1400, 0),
+        (0x14d7, 0),
+        (0x14d8, 1),
+        (0x14f7, 2),
+        (0x1520, 2),
+        (0x1521, 3),
+        (0x1604, 4),
+        (0x161f, 5),
+        (0x1700, 5),
+        (0x2000, u32::MAX),
+        (dll::OPCODE_BASE, u32::MAX),
+    ] {
+        e.mem.set_u32(record + 8, op);
+        assert_eq!(call(&mut e, i, 3, 5, &[record]), want, "{op:#x}");
+    }
+}
+
+/// `GetSavePath`: empty before a save or load, then the co-save's path; the same text while it
+/// does not change.
+#[test]
+fn the_save_path_is_the_last_co_save() {
+    let (mut e, i) = loaded();
+    let at = call(&mut e, i, 0, 10, &[]);
+    assert_eq!(e.mem.cstr(at), b"");
+    e.ext::<nvse::Nvse>().saveload.save_path = b"C:\\Saves\\Save 1.nvse".to_vec();
+    let at = call(&mut e, i, 0, 10, &[]);
+    assert_eq!(e.mem.cstr(at), b"C:\\Saves\\Save 1.nvse");
+    assert_eq!(call(&mut e, i, 0, 10, &[]), at);
+}
+
+/// `ExtractFormatStringArgs` with one parameter before the format string: that one into the
+/// first pointer, the formatted text into the buffer.
+#[test]
+fn extract_format_string_args_formats_into_the_buffer() {
+    let (mut e, i) = loaded();
+    // Parameters: an integer, then the format string and its 20 (`kParams_FormatString`).
+    let params = BUF + 0x800;
+    e.mem.set_u32(params + 4, 1);
+    for k in 1..22 {
+        e.mem
+            .set_u32(params + 12 * k + 4, if k == 1 { 0 } else { 2 });
+        e.mem.set_u32(params + 12 * k + 8, u32::from(k > 1));
+    }
+    // The line: count 2, n 7, then the format string "hello".
+    let mut line = vec![0u8, 0, 0, 0, 2, 0, b'n'];
+    line.extend(7i32.to_le_bytes());
+    line.extend(5u16.to_le_bytes());
+    line.extend(b"hello");
+    e.mem.write(DATA, &line);
+    e.mem.set_u32(OFFSET, 4);
+    let (buffer, n) = (BUF + 0x900, BUF + 0x980);
+    let ok = call(
+        &mut e,
+        i,
+        6,
+        3,
+        &[1, buffer, params, DATA, OFFSET, SCRIPT, LIST, 23, n],
+    );
+    assert_eq!(ok, 1);
+    assert_eq!(e.mem.u32(n), 7);
+    assert_eq!(e.mem.cstr(buffer), b"hello");
+}
+
+/// `DecompileToBuffer` of no script: 0 and an empty buffer; the call is `__stdcall`.
+#[test]
+fn decompile_to_buffer_of_no_script_is_empty() {
+    let (mut e, i) = loaded();
+    e.mem.write(BUF + 0x900, b"junk\0");
+    assert_eq!(call(&mut e, i, 6, 7, &[0, 0, BUF + 0x900]), 0);
+    assert_eq!(e.mem.cstr(BUF + 0x900), b"");
+    assert!(state(&mut e)
+        .thunks
+        .iter()
+        .any(|t| t.name == "NVSEScriptInterface.DecompileToBuffer" && t.stdcall));
 }
 
 /// The command table: by opcode, by name, the return type and the parent plugin (the game's

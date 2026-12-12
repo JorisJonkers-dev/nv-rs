@@ -581,7 +581,7 @@ fn fread(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     wr(e, buf, &chunk)?;
     Ok(items as u32)
 }
-fn write_to(e: &mut Engine, p: u32, d: &[u8]) -> bool {
+pub(crate) fn write_to(e: &mut Engine, p: u32, d: &[u8]) -> bool {
     if rt(e).iob.contains(&p) {
         return true;
     }
