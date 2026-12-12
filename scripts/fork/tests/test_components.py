@@ -68,6 +68,16 @@ def real_graph(cache=[]):  # noqa: B006 (a cache on purpose)
     return json.loads(cache[0])
 
 
+def graph_file(cache=[]):  # noqa: B006 (a cache on purpose)
+    """real_graph() in a file, for the command-line tests: a pull request that adds a crate passes its own graph."""
+    if not cache:
+        fd, path = tempfile.mkstemp(suffix=".json")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(real_graph(), fh)
+        cache.append(path)
+    return cache[0]
+
+
 def real_model(**kw):
     with open(REPO / ".fork" / "components.toml", "rb") as fh:
         cfg = components.tomllib.load(fh)
@@ -697,7 +707,7 @@ class RealMap(unittest.TestCase):
         self.assertTrue(all(n.startswith("Component: ") for n in names))
 
     def test_the_cli_prints_the_matrix_from_a_saved_graph(self):
-        out = subprocess.run([sys.executable, "-I", str(FORK / "components.py"), "matrix", "--event", "schedule", "--metadata", str(FIXTURE)],
+        out = subprocess.run([sys.executable, "-I", str(FORK / "components.py"), "matrix", "--event", "schedule", "--metadata", graph_file()],
                              capture_output=True, text=True, cwd=REPO, check=True).stdout
         data = json.loads(out)
         # the count follows .fork/linux-ok.txt (one Linux twin per fully covered component), so compare with the model instead of a constant
@@ -705,7 +715,7 @@ class RealMap(unittest.TestCase):
         self.assertEqual({"name", "component", "cache", "os", "informational", "shard", "workspaces", "timeout", "script", "archive"}, set(data["include"][0]))
 
     def cli_matrix(self, event, *extra):
-        out = subprocess.run([sys.executable, "-I", str(FORK / "components.py"), "matrix", "--event", event, "--metadata", str(FIXTURE), *extra],
+        out = subprocess.run([sys.executable, "-I", str(FORK / "components.py"), "matrix", "--event", event, "--metadata", graph_file(), *extra],
                              capture_output=True, text=True, cwd=REPO, check=True).stdout
         return json.loads(out)["include"]
 
@@ -734,7 +744,7 @@ class RealMap(unittest.TestCase):
         files = Path(tempfile.mkdtemp()) / "files.txt"
         self.addCleanup(shutil.rmtree, files.parent, True)
         files.write_text("crates/d3dx-tex/src/lib.rs\n")
-        run = lambda *x: subprocess.run([sys.executable, "-I", str(FORK / "components.py"), "affected", "--files-from", str(files), "--metadata", str(FIXTURE), *x],
+        run = lambda *x: subprocess.run([sys.executable, "-I", str(FORK / "components.py"), "affected", "--files-from", str(files), "--metadata", graph_file(), *x],
                                         capture_output=True, text=True, cwd=REPO, check=True).stdout
         self.assertIn("changed crates: d3dx-tex", run())
         self.assertEqual(run("--crates").split(), ["d3dx-tex"])

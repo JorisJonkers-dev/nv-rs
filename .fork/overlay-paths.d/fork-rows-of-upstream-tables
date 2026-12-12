@@ -1,0 +1,5 @@
+# The fork's rows of upstream-owned tables, in fork-owned folders next to each table (docs/fork/divergence.d/fork-rows-of-upstream-tables.md).
+crates/fork-tables/
+crates/host/data/game_ini.d/
+crates/nv-launcher/data/plain.d/
+crates/host/src/fork_fixes.rs

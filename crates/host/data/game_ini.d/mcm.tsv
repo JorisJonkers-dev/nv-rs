@@ -1,0 +1,4 @@
+# Rows of mcm for crates/host/data/game_ini.tsv (docs/fork/DIVERGENCE.md, "Fork rows of upstream tables").
+nv-rs Fixes	bJIPInstalled	NV_JIP_INSTALLED	1	JIP LN NVSE built in (on in the fixes preset, with MCM, UIO and the co-save keep row): mods that check for JIP (MCM, oHUD and others) find it, with all 1,118 of its commands, its hooks and 174 of its 183 game patches (three more are folded into others, six do nothing on this port). Real threads unless bSteppedThreads=1 (a mod's event script run from another thread waits for the main thread a moment). 0 turns JIP off: mods that need it then say so.
+#after	bJGEditorIDs
+nv-rs Fixes	bMCM	NV_MCM	1	The Mod Configuration Menu's plugin built in (on in the fixes preset): MCM.dll's script commands, which MCM's menu and the mods that use it need.

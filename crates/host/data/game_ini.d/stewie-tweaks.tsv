@@ -1,0 +1,4 @@
+# Rows of stewie-tweaks for crates/host/data/game_ini.tsv (docs/fork/DIVERGENCE.md, "Fork rows of upstream tables").
+nv-rs Fixes	bNVSENullGuard	NV_NVSE_NULL_GUARD	1	Script missing array guard: ar_Count and ar_GetNth on a missing array answer 0, and a bad text in a format string ends the text, instead of stopping the game; with lStewieAl's Tweaks' switch node bounds row, a switch node whose shown child is not there takes no child's bound.
+#after	bJGEditorIDs
+nv-rs Fixes	bStewieTweaks	NV_STEWIE	1	lStewieAl's Tweaks built in: its engine fixes, crash fixes first (each can be turned off in [nv-rs Stewie] by its own key, docs/FIXES.md lists them), with VNV's Tweaks settings unless Data\NVSE\Plugins\nvse_stewie_tweaks.ini says otherwise (nv-rs reads that file, never writes it).

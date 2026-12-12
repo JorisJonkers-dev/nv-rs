@@ -29,7 +29,11 @@ pub struct Fix {
 }
 
 /// The fixes, in the order they are installed.
-pub static FIXES: &[Fix] = &[
+pub static FIXES: &[Fix] =
+    &fork_fixes::merged::<{ UPSTREAM_FIXES.len() + fork_fixes::PLACED.len() }>(UPSTREAM_FIXES);
+#[path = "fork_fixes.rs"]
+mod fork_fixes; // fork-owned: the fork's fixes, each after the fix it names
+const UPSTREAM_FIXES: &[Fix] = &[
     crate::uncap::FIX,
     crate::uncap::PHYSICS_FIX,
     crate::uncap::SLOW_MOTION_FIX,
@@ -46,8 +50,6 @@ pub static FIXES: &[Fix] = &[
     JIP_VANILLA_COMMANDS,
     JIP_GAME_PATCHES,
     JG_EDITOR_IDS,
-    MCM,
-    STEWIE,
     JG_INSTALLED,
     UIO,
     SCRIPT_ERROR_GUARD,
@@ -65,17 +67,11 @@ pub static FIXES: &[Fix] = &[
     DEAD_LIGHTS,
     THREAD_HEAP,
     crate::half_loaded_move::FIX,
-    crate::thread_races::FIX,
     crate::player_high_process::FIX,
     crate::grid_shift_wait::FIX,
     TEXTURE_READ_FIRST,
-    PART_LOCK_BEFORE_FACE_GEN,
     crate::cell_entry_wait::FIX,
-    SCRIPTS_AFTER_AI_TASKS,
     crate::cell_offsets::FIX,
-    VATS_LAG,
-    ACTOR_CAUSE_WITNESSES,
-    RADIO_LENGTHS,
     FACIAL_HAIR_BY_RACE_FOLDER,
     crate::patch_data::STRIP_LOD_WATER,
     crate::direct_files::FIX,

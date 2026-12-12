@@ -13,7 +13,7 @@ use crate::settings::{ini_value, Settings};
 pub const SECTIONS: &str = include_str!("../../../distribution/nv-rs-sections.ini");
 
 /// The host's table of our keys: section, key, the variable it replaces, default, note.
-const TABLE: &str = include_str!("../../../crates/host/data/game_ini.tsv");
+const TABLE: &str = fork_tables::GAME_INI; // the host's game_ini.tsv and the fork's game_ini.d/
 
 /// Our sections' names: a file with any of them already has keys of ours.
 const SECTION_NAMES: [&str; 4] = [
