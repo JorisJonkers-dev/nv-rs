@@ -13,7 +13,7 @@ use super::layout::{Arc, Point2, Point2Image, Sphere};
 use super::{float, real, FAMILY};
 use crate::culling::layout::{NiPoint3, NiPoint3Image};
 use crate::image;
-use crate::native::{float_precision, to_float, Real};
+use crate::native::{float_precision, to_float, Double, Real, Single};
 use engine_core::ptr::{Inline, Ptr};
 use engine_core::typed::leaf;
 use engine_core::x87::x87_quiet_bits;
@@ -175,9 +175,9 @@ pub fn random_in_triangle(
         // `TEST AH,0x41; JNZ`: drawn again while the sum is above 1, at the thread's precision.
         loop {
             let above = if float_precision() {
-                sum_above_one::<f32>(s, t)
+                sum_above_one::<Single>(s, t)
             } else {
-                sum_above_one::<f64>(s, t)
+                sum_above_one::<Double>(s, t)
             };
             if !above {
                 break;
@@ -223,9 +223,9 @@ pub fn segment_circle(
     out: Ptr,
 ) -> bool {
     if float_precision() {
-        crossings::<f32>(e, circle, segment, out)
+        crossings::<Single>(e, circle, segment, out)
     } else {
-        crossings::<f64>(e, circle, segment, out)
+        crossings::<Double>(e, circle, segment, out)
     }
 }
 
@@ -548,9 +548,9 @@ fn crossings<R: Real>(
 /// false as soon as one answers true, else true.
 pub fn circle_test(e: &mut Engine, first: Ptr<Sphere>, other: Ptr, second: Ptr<Sphere>) -> bool {
     if float_precision() {
-        circles::<f32>(e, first, other, second)
+        circles::<Single>(e, first, other, second)
     } else {
-        circles::<f64>(e, first, other, second)
+        circles::<Double>(e, first, other, second)
     }
 }
 

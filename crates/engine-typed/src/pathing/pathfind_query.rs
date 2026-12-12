@@ -13,7 +13,7 @@ use super::layout::{MeshEdge, NavMesh, PathingCoverLocation, PathingLocation, Po
 use super::{float, real, FAMILY};
 use crate::culling::layout::NiPoint3;
 use crate::extra_data;
-use crate::native::{float_precision, Real};
+use crate::native::{float_precision, Double, Real, Single};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::{args, typed_call, Engine};
@@ -307,9 +307,9 @@ pub fn pathing_find_point_on_nav_mesh(
     out: Ptr,
 ) -> bool {
     if float_precision() {
-        find_point_on_nav_mesh::<f32>(e, worldspace, cell, point, radius, out)
+        find_point_on_nav_mesh::<Single>(e, worldspace, cell, point, radius, out)
     } else {
-        find_point_on_nav_mesh::<f64>(e, worldspace, cell, point, radius, out)
+        find_point_on_nav_mesh::<Double>(e, worldspace, cell, point, radius, out)
     }
 }
 
