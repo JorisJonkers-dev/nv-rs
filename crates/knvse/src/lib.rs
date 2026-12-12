@@ -19,13 +19,17 @@
 //! [`set_answers_installed`] gives). Off, [`install`] registers nothing, so the game runs as it
 //! did without this crate.
 
+pub mod actions;
 pub mod commands;
 pub mod files;
 pub mod identity;
 pub mod names;
 pub mod playing;
+pub mod priorities;
 pub mod registry;
 pub mod seam;
+pub mod sequences;
+pub mod settings;
 
 use engine_core::prelude::*;
 use registry::SetId;
@@ -107,6 +111,10 @@ pub struct State {
     pub group_names: Option<files::GroupNames>,
     /// The condition scripts whose variables were saved, once per registration that gave one.
     pub saved: Vec<u32>,
+    /// kNVSE's settings (`kNVSE.ini`; `settings.rs`).
+    pub settings: settings::Values,
+    /// `kNVSE.ini` was read (at the first use of a setting).
+    pub settings_loaded: bool,
 }
 
 /// The counts the seams read without the shared slot's lock ([`Engine::ext_free`]): the first

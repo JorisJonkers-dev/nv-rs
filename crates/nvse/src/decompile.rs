@@ -2253,6 +2253,20 @@ pub fn decompile(e: &mut Engine, script: u32) -> B {
     decompile_with(e, &mut root, script, false)
 }
 
+// Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), ScriptAnalyzer.cpp:
+// PluginDecompileScript (one line: `analyzer.lines.at(lineNumber)->ToString()`).
+/// The text of the script's line `n` as the analyzer reads it (no indent, no newline); `None`
+/// when the script does not parse or has no such line.
+pub fn analyzer_line(e: &mut Engine, script: u32, n: usize) -> Option<B> {
+    let mut root = Root::analyzer();
+    let (lines, error) = parse(e, &mut root, script);
+    if error {
+        return None;
+    }
+    let line = lines.get(n)?;
+    Some(line.text(e, &mut root))
+}
+
 /// Whether the script parses (`!analyzer.error`).
 pub fn parses(e: &mut Engine, script: u32) -> bool {
     let mut root = Root::analyzer();

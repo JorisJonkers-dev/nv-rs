@@ -233,11 +233,62 @@ fn save_and_restore() {
     assert_eq!((e.mem.u32(d + 4) >> 11) & 7, 6, "the saved top");
 }
 
-/// `fwait` runs as nothing; `fbld` is not built and stops the call.
+/// `fwait` runs as nothing; `ffreep` is not built and stops the call.
 #[test]
 fn fwait_and_an_instruction_not_built() {
     let (_, _, r, _) = run(&[0x9b, 0x9b], &[]);
     assert!(r.is_ok(), "{r:?}");
-    let (_, _, r, _) = run(&[0xdf, 0x26], &[0; 10]);
+    let (_, _, r, _) = run(&[0xdf, 0xc1], &[]);
     assert!(matches!(r, Err(Stop::BadOpcode { .. })), "{r:?}");
+}
+
+/// `fxtract` splits a value into its exponent (ST(1)) and its significand (ST(0)); zero gives
+/// minus infinity, a denormal is normalized.
+#[test]
+fn fxtract_splits_exponent_and_significand() {
+    // fld qword [esi]; fxtract; fstp qword [esi+8]; fstp qword [esi+16]
+    let code = [0xdd, 0x06, 0xd9, 0xf4, 0xdd, 0x5e, 0x08, 0xdd, 0x5e, 0x10];
+    for (x, sig, exp) in [
+        (12.0, 1.5, 3.0),
+        (-0.375, -1.5, -2.0),
+        (0.0, 0.0, f64::NEG_INFINITY),
+        (f64::INFINITY, f64::INFINITY, f64::INFINITY),
+        (f64::from_bits(1), 1.0, -1074.0),
+    ] {
+        let (e, c, r, d) = run(&code, &f64::to_le_bytes(x));
+        assert!(r.is_ok(), "{r:?}");
+        assert_eq!((f64_at(&e, d + 8), f64_at(&e, d + 16)), (sig, exp), "{x}");
+        assert_eq!(c.fpu.empty, 0xff);
+    }
+}
+
+/// `fbld` reads eighteen packed decimal digits and the sign; `fbstp` rounds with the control
+/// word, writes them and pops; too large a value stores the packed decimal indefinite.
+#[test]
+fn packed_decimal_load_and_store() {
+    // fbld [esi]; fstp qword [esi+16]
+    let mut bcd = [0x34u8, 0x12, 0, 0, 0, 0, 0, 0, 0, 0x80];
+    let (e, _, r, d) = run(&[0xdf, 0x26, 0xdd, 0x5e, 0x10], &bcd);
+    assert!(r.is_ok(), "{r:?}");
+    assert_eq!(f64_at(&e, d + 16), -1234.0);
+    bcd = [0x99; 10];
+    bcd[9] = 0;
+    let (e, _, _, d) = run(&[0xdf, 0x26, 0xdd, 0x5e, 0x10], &bcd);
+    assert_eq!(f64_at(&e, d + 16), 999_999_999_999_999_999.0);
+
+    // fld qword [esi]; fbstp [esi+16]
+    let code = [0xdd, 0x06, 0xdf, 0x76, 0x10];
+    for (x, want) in [
+        (98765.4, [0x65, 0x87, 0x09, 0, 0, 0, 0, 0, 0, 0]),
+        (-2.5, [0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0x80]),
+        (1e19, [0, 0, 0, 0, 0, 0, 0, 0xc0, 0xff, 0xff]),
+        (f64::NAN, [0, 0, 0, 0, 0, 0, 0, 0xc0, 0xff, 0xff]),
+    ] {
+        let (e, c, r, d) = run(&code, &f64::to_le_bytes(x));
+        assert!(r.is_ok(), "{r:?}");
+        let mut got = [0u8; 10];
+        e.mem.read(d + 16, &mut got);
+        assert_eq!(got, want, "{x}");
+        assert_eq!(c.fpu.empty, 0xff, "popped");
+    }
 }

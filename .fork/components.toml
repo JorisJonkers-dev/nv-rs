@@ -313,7 +313,7 @@ args = ["-p engine --test typed_shader --test typed_pathing"]
 config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
 [[component.job]]
 name = "typed draw, render, scene queries, game update and setup"
-args = ["-p engine --test fork_typed_draw --test draw_pass_state --test typed_lights --test typed_particles --test typed_multibound --test typed_culling --test compact_culling --test typed_setup"]
+args = ["-p engine --test fork_typed_draw --test draw_pass_state --test draw_light_rows --test typed_lights --test typed_particles --test typed_multibound --test typed_culling --test compact_culling --test typed_setup"]
 config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
 [[component.job]]
 name = "typed geometry, animation and the CRT"

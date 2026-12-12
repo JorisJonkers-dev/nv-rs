@@ -8,7 +8,7 @@
 //! Kept here: the eight registers, the top of the stack, which registers are empty, and the
 //! condition codes C0 to C3. Stack faults are masked as the control word the game runs with
 //! masks them: a load into a full register and a read of an empty one give the real indefinite.
-//! Not built (they stop the call): `fxtract`, `fbld` and `fbstp`.
+//! `fxtract`, and the packed decimal load and store `fbld` and `fbstp`, are built here too.
 
 use super::*;
 use engine_core::units::crt::{set_x87_control_word, x87_control_word};
@@ -355,9 +355,23 @@ impl Cpu {
                     self.fpu.pop();
                 }
             }
+            (0xdf, 4) => {
+                let mut b = [0u8; 10];
+                for (i, byte) in b.iter_mut().enumerate() {
+                    *byte = self.rd(e, a.wrapping_add(i as u32), 1)? as u8;
+                }
+                self.fpu.push(from_bcd(&b));
+            }
             (0xdf, 5) => {
                 let v = from_int(self.rd64(e, a)? as i64);
                 self.fpu.push(v);
+            }
+            (0xdf, 6) => {
+                let b = to_bcd(self.fpu.st(0));
+                for (i, byte) in b.iter().enumerate() {
+                    self.wr(e, a.wrapping_add(i as u32), 1, u32::from(*byte))?;
+                }
+                self.fpu.pop();
             }
             (0xdf, 7) => {
                 self.store_int(e, a, 8, false)?;
@@ -518,7 +532,7 @@ impl Cpu {
         Ok(())
     }
 
-    /// `0xd9 0xf0` to `0xf7`: f2xm1, fyl2x, fptan, fpatan, (fxtract), fprem1, fdecstp, fincstp.
+    /// `0xd9 0xf0` to `0xf7`: f2xm1, fyl2x, fptan, fpatan, fxtract, fprem1, fdecstp, fincstp.
     fn fpu_d9_f0(&mut self, i: u32, st0: X87Ext, start: u32, e: &Engine) -> R<()> {
         let st1 = self.fpu.st(1);
         match i {
@@ -539,6 +553,11 @@ impl Cpu {
             3 => {
                 self.fpu.set_st(1, x87_fpatan(st1, st0));
                 self.fpu.pop();
+            }
+            4 => {
+                let (exponent, significand) = fxtract(st0);
+                self.fpu.set_st(0, exponent);
+                self.fpu.push(significand);
             }
             5 => {
                 let (r, sw) = x87_fprem1(st0, st1);
@@ -591,6 +610,78 @@ impl Cpu {
         }
         Ok(())
     }
+}
+
+/// `fxtract`: (the unbiased exponent as a value, the significand with the exponent of 1.0 and
+/// the operand's sign). Zero gives an exponent of minus infinity (the masked divide-by-zero),
+/// infinity plus infinity and itself, a NaN itself quieted twice; a denormal is normalized
+/// first; an unnormal is an invalid operand (the indefinite twice).
+fn fxtract(x: X87Ext) -> (X87Ext, X87Ext) {
+    let sign = x.sign_exponent() & 0x8000;
+    let exp = x.sign_exponent() & 0x7fff;
+    let m = x.significand();
+    let inf = |s: u16| X87Ext::from_parts(s | 0x7fff, 1 << 63);
+    match exp {
+        0x7fff if m << 1 != 0 => {
+            let q = X87Ext::from_parts(x.sign_exponent(), m | (1 << 62));
+            (q, q)
+        }
+        0x7fff => (inf(0), x),
+        0 if m == 0 => (inf(0x8000), x),
+        0 => {
+            let lz = m.leading_zeros();
+            (
+                from_int(1 - 16383 - i64::from(lz)),
+                X87Ext::from_parts(sign | 16383, m << lz),
+            )
+        }
+        _ if m >> 63 == 0 => (INDEFINITE, INDEFINITE),
+        _ => (
+            from_int(i64::from(exp) - 16383),
+            X87Ext::from_parts(sign | 16383, m),
+        ),
+    }
+}
+
+/// `fbld`: eighteen packed decimal digits (two a byte, the lowest first) and the sign in the
+/// tenth byte's top bit; exact, as every such value fits the significand. A digit above 9 is
+/// undefined in the manual: it is read as its value.
+fn from_bcd(b: &[u8; 10]) -> X87Ext {
+    let v = b[..9].iter().rev().fold(0i64, |v, &byte| {
+        v * 100 + i64::from(byte >> 4) * 10 + i64::from(byte & 15)
+    });
+    let neg = b[9] & 0x80 != 0;
+    if v == 0 {
+        return X87Ext::from_parts(if neg { 0x8000 } else { 0 }, 0);
+    }
+    from_int(if neg { -v } else { v })
+}
+
+/// `fbstp`: ST(0) rounded with the control word into eighteen packed decimal digits and the
+/// sign; a NaN, infinity or a value of more than eighteen digits stores the packed decimal
+/// indefinite (`0xFFFF C000 0000 0000 0000`, high to low).
+fn to_bcd(x: X87Ext) -> [u8; 10] {
+    let v = x87_fistp64(x);
+    if v == i64::MIN || v.unsigned_abs() > 999_999_999_999_999_999 {
+        let mut b = [0u8; 10];
+        b[7] = 0xc0;
+        b[8] = 0xff;
+        b[9] = 0xff;
+        return b;
+    }
+    let mut b = [0u8; 10];
+    let mut m = v.unsigned_abs();
+    for byte in b.iter_mut().take(9) {
+        let lo = (m % 10) as u8;
+        m /= 10;
+        let hi = (m % 10) as u8;
+        m /= 10;
+        *byte = lo | (hi << 4);
+    }
+    if x.sign_exponent() & 0x8000 != 0 {
+        b[9] = 0x80;
+    }
+    b
 }
 
 /// The trigonometric instructions leave a finite operand of 2^63 or more as it is (C2 set).

@@ -46,7 +46,7 @@
     }
   ],
   "counts": {
-    "d3d9.methods_answered": 80,
+    "d3d9.methods_answered": 81,
     "d3d9.methods_carried": 50,
     "d3d9.reference_methods": 119,
     "d3d9.reference_states": 103,
@@ -63,7 +63,7 @@
     "extenders.johnnyguitar.built": 67,
     "extenders.johnnyguitar.reference": 412,
     "extenders.johnnyguitar.tested": 67,
-    "extenders.knvse.built": 20,
+    "extenders.knvse.built": 29,
     "extenders.knvse.reference": 59,
     "extenders.knvse.tested": 3,
     "extenders.mcm.built": 9,
@@ -81,12 +81,12 @@
     "extenders.xnvse.built": 654,
     "extenders.xnvse.reference": 654,
     "extenders.xnvse.tested": 501,
-    "features.declared": 13,
-    "features.done": 13,
+    "features.declared": 16,
+    "features.done": 16,
     "features.reference": 92,
     "native.families": 48,
     "native.stage2_families": 3,
-    "native.typed": 11161
+    "native.typed": 11188
   },
   "engine_port": {
     "game_functions": 69459,
@@ -99,7 +99,7 @@
     "library": 16
   },
   "native_64bit": {
-    "typed": 11161,
+    "typed": 11188,
     "translated_by_hand": 47733,
     "families": [
       "ai",
@@ -216,6 +216,7 @@
       "AddRef",
       "Release",
       "TestCooperativeLevel",
+      "GetAvailableTextureMem",
       "GetDirect3D",
       "GetDeviceCaps",
       "GetDisplayMode",
@@ -244,7 +245,6 @@
       "GetPixelShaderConstantB"
     ],
     "not_answered": [
-      "GetAvailableTextureMem",
       "EvictManagedResources",
       "SetCursorProperties",
       "SetCursorPosition",
@@ -1182,6 +1182,7 @@
       "tested": 3,
       "untested": [
         "GetPlayingAnimSequencePaths",
+        "EraseCurrentAnimAction",
         "SetAnimCurrentTime",
         "CopyAnimationsToForm",
         "IsAnimSequencePlaying",
@@ -1189,6 +1190,9 @@
         "SetGlobalAnimTime",
         "GetGlobalAnimTime",
         "GetAnimCurrentTime",
+        "GetAnimInterpPriority",
+        "SetAnimInterpPriority",
+        "CopyAnimPriorities",
         "IsAnimPlayingAlt",
         "GetAnimPathBySequenceType",
         "GetAnimHandType",
@@ -1197,7 +1201,12 @@
         "GetDirectoryFiles",
         "GetActiveAnims",
         "GetAnimMovementSpeedMult",
-        "CloneAnimation"
+        "CloneAnimation",
+        "PlayAnimSequenceEx",
+        "SetAnimSequenceFrequencyAlt",
+        "GetkNVSESetting",
+        "SetkNVSESetting",
+        "kNVSEToggleSetting"
       ],
       "missing": [
         "ForcePlayIdle",
@@ -1211,7 +1220,6 @@
         "GetAnimationsByAnimGroup",
         "ForceFireWeapon",
         "SetAnimTextKeys",
-        "EraseCurrentAnimAction",
         "ActivateAnim",
         "DeactivateAnim",
         "CrossFadeAnims",
@@ -1220,11 +1228,8 @@
         "RegisterCustomAnimGroup",
         "QueueNextAnim",
         "IsAnimQueued",
-        "GetAnimInterpPriority",
-        "SetAnimInterpPriority",
         "AddAnimTextKey",
         "RemoveAnimTextKey",
-        "CopyAnimPriorities",
         "SetAnimDestFrame",
         "SetAnimAdditive",
         "ThisAnim",
@@ -1232,13 +1237,8 @@
         "IsAnimAdditive",
         "SetAnimCycleType",
         "SetAnimAdditiveInterpsWeightMult",
-        "PlayAnimSequenceEx",
-        "SetAnimSequenceFrequencyAlt",
         "LoadAnimation",
-        "CanFireWeapon",
-        "GetkNVSESetting",
-        "SetkNVSESetting",
-        "kNVSEToggleSetting"
+        "CanFireWeapon"
       ]
     },
     {
@@ -1323,9 +1323,21 @@
         ]
       },
       {
+        "id": "aa",
+        "settings": [
+          "post.smaa"
+        ]
+      },
+      {
         "id": "sharpen",
         "settings": [
           "post.sharpen"
+        ]
+      },
+      {
+        "id": "lens",
+        "settings": [
+          "post.chromatic"
         ]
       },
       {
@@ -1356,6 +1368,12 @@
         "id": "reflections",
         "settings": [
           "water.placed_reflections"
+        ]
+      },
+      {
+        "id": "fog",
+        "settings": [
+          "world.fog"
         ]
       },
       {
@@ -1396,9 +1414,7 @@
       "bloom",
       "ssil",
       "dof",
-      "aa",
       "godrays",
-      "lens",
       "motion-blur",
       "screen-fx",
       "upscale",
@@ -1420,7 +1436,6 @@
       "clouds",
       "sky",
       "precipitation",
-      "fog",
       "imagespace",
       "object-swap",
       "hires-ui",
