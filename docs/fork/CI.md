@@ -31,7 +31,7 @@ end of its output. It exits 1 when one fails. A failure here is a failure in CI,
 | `coverage-reports` | Progress counts: `docs/fork/coverage/` is not in the change | always |
 | `workflows` | Repository checks: Workflows (`task lint:actions`) | a workflow or shell script changed |
 | `secrets` | Repository checks: Secrets (gitleaks on the branch's commits) | always |
-| `deny` | Repository checks: Dependencies | a Cargo file or `deny.toml` changed |
+| `deny` | Repository checks: Dependencies (licences, bans and sources block everywhere; advisories block the nightly, pushes and a pull request that changes a Cargo file or `deny.toml`, and are a warning annotation on other pull requests) | a Cargo file or `deny.toml` changed |
 | `hygiene-test` | the `repo-checks` component (`nvinspect` `repo_hygiene`) | always (cargo; kept when its inputs passed) |
 | `census` | Repository checks: Component census | the census tool or its report changed (cargo) |
 | `capabilities` | the capabilities generator runs and its output is a file of the schema (the file itself is the bot's) | always (cargo) |

@@ -67,6 +67,7 @@ jobs:
       native: ${{ steps.diff.outputs.native }}
       census: ${{ steps.diff.outputs.census }}
       carried: ${{ steps.diff.outputs.carried }}
+      deps: ${{ steps.diff.outputs.deps }}
       macos: ${{ steps.os.outputs.macos }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -83,7 +84,7 @@ jobs:
           set -euo pipefail
           # The nightly run and a manual run always run the builds in full. A push to fork, like a pull request, runs what its commits change.
           if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ] || [ -z "${BASE:-}" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ] || ! git cat-file -e "$BASE" 2>/dev/null; then
-            { echo "code=true"; echo "native=true"; echo "census=false"; echo "carried="; } >>"$GITHUB_OUTPUT"; echo "building (push, or no base to compare with)"; exit 0
+            { echo "code=true"; echo "native=true"; echo "census=false"; echo "carried="; echo "deps=true"; } >>"$GITHUB_OUTPUT"; echo "building (push, or no base to compare with)"; exit 0
           fi
           # Documentation and the fork's own files outside crates/ cannot change what the builds verify, so a change of only
           # those skips them; every file under crates/ (the fork's own crates and tests included) and the files that steer
@@ -173,9 +174,25 @@ jobs:
 
       - name: Workflows
         run: mise exec -- task lint:actions
+      # Licences, bans and sources block everywhere. Advisories (RustSec, a live database) block the nightly, pushes and
+      # pull requests that change Cargo.lock, a Cargo.toml or deny.toml; on any other pull request a new advisory is a
+      # warning: it names the dependency tree, not the change, and turned every open pull request red on the day it was
+      # published (10 jobs on 7 and 8 December).
       - name: Dependencies
         if: ${{ !cancelled() }}
-        run: mise exec -- task deny
+        env:
+          EVENT: ${{ github.event_name }}
+          DEPS: ${{ needs.changes.outputs.deps }}
+        run: |
+          set -uo pipefail
+          rc=0
+          mise exec -- cargo deny check licenses bans sources || rc=1
+          if [ "$DEPS" != false ] || { [ "$EVENT" != pull_request ] && [ "$EVENT" != merge_group ]; }; then
+            mise exec -- cargo deny check advisories || rc=1
+          elif ! mise exec -- cargo deny check advisories; then
+            echo "::warning title=cargo-deny advisories::an advisory names a dependency; this change does not touch Cargo.lock, a Cargo.toml or deny.toml, so it does not fail here (it does on the nightly and on the change that updates the dependency)"
+          fi
+          exit "$rc"
       - name: Script self-tests
         if: ${{ !cancelled() }}
         run: mise exec -- task scripts

@@ -11,6 +11,8 @@ Prints `key=value` lines:
 - native: run the macOS job's checks (it is still gated by the label ci:all-os): anything but documentation.
 - census: the change touches the census tool (research/component-census/).
 - carried: the generated reports the change itself carries (a pull request must not; the bot writes them on fork).
+- deps: the change touches Cargo.lock, a Cargo.toml or deny.toml, so cargo-deny's advisories block it; on other pull
+  requests a new advisory is a warning (it names the dependency tree, not the change).
 Stdlib only.
 """
 import argparse
@@ -22,6 +24,7 @@ import sys
 
 STEERING = re.compile(r"^(\.fork/(linux-ok\.txt|components\.toml)|\.github/workflows/fork-build\.yml|scripts/fork/(linux_probe|components|libtest_summary|clippy_annotations|test_archive)\.py|scripts/fork/run-component\.sh)$")
 DOCS = re.compile(r"^(docs/|LICENSE$|.*\.md$)")
+DEPS = re.compile(r"^(Cargo\.lock|deny\.toml|(.*/)?Cargo\.toml)$")
 GENERATED = ("docs/fork/COMPONENT-CENSUS.md", "docs/fork/EXTENDER-MOVE-INVENTORY.md",
              ".fork/capabilities.json", "scripts/fork/tests/fixtures/workspace-graph.json")
 
@@ -55,6 +58,7 @@ def outputs(changed, modified, own, overlay):
         "native": "true" if any(not DOCS.match(f) for f in changed) else "false",
         "census": "true" if any(f.startswith("research/component-census/") for f in own) else "false",
         "carried": " ".join(f for f in own if f in GENERATED),
+        "deps": "true" if any(DEPS.match(f) for f in changed) else "false",
     }
 
 

@@ -67,6 +67,19 @@ class CodeTests(unittest.TestCase):
             self.assertEqual(changed_files.read_overlay(d), ["docs/fork/", "fork-tools/"])
 
 
+class DepsTests(unittest.TestCase):
+    def deps(self, changed):
+        return changed_files.outputs(changed, [], changed, OVERLAY)["deps"]
+
+    def test_the_lock_file_the_manifests_and_the_deny_config_count(self):
+        for f in ("Cargo.lock", "Cargo.toml", "crates/host/Cargo.toml", "deny.toml", "scripts/fork/release-files/Cargo.toml"):
+            with self.subTest(file=f):
+                self.assertEqual(self.deps([f, "docs/x.md"]), "true")
+
+    def test_other_changes_do_not(self):
+        self.assertEqual(self.deps(["crates/host/src/lib.rs", "docs/Cargo.toml.md", "crates/host/Cargo.toml.orig"]), "false")
+
+
 class GitTests(unittest.TestCase):
     """The command line on a real repository: a pull request's merge commit and a push to fork."""
 
@@ -110,7 +123,7 @@ class GitTests(unittest.TestCase):
     def test_a_push_of_documentation_only_skips(self):
         head = self.commit({"docs/fork/TESTING.md": "y"}, "docs")
         self.assertEqual(self.run_cli("--base", self.base, "--head", head),
-                         {"code": "false", "native": "false", "census": "false", "carried": ""})
+                         {"code": "false", "native": "false", "census": "false", "carried": "", "deps": "false"})
 
     def test_a_pull_request_merge_commit_of_fork_owned_tests_builds(self):
         self.git("switch", "-q", "-c", "topic")
