@@ -1021,11 +1021,24 @@ pub fn script_mod_index(e: &Engine, script: u32) -> u8 {
 /// its eight calls, Ghidra), so the exe's own body, called here after the clean-up, frees alike.
 /// Before the clean-up, lambdas lose the list as their parent (`DeleteEventList` calls
 /// `LambdaManager::MarkParentAsDeleted`), which keeps a copy for saved lambdas.
+///
+/// Plugins hear of it first: `kMessage_EventListDestroyed` with the list as its data, once with
+/// the list's size from the hook and once with a pointer's from `DeleteEventList` (xNVSE sends
+/// both); a list xNVSE deletes itself ([`crate::functions::delete_event_list`]) gets only the
+/// second.
 fn event_list_destroy(e: &mut Engine, a: &[u32]) -> Ret {
+    if !std::mem::take(&mut e.ext::<DirectDelete>().0) {
+        crate::plugins::dispatch(e, crate::plugins::msg::EVENT_LIST_DESTROYED, a[0], 0x14);
+    }
+    crate::plugins::dispatch(e, crate::plugins::msg::EVENT_LIST_DESTROYED, a[0], 4);
     crate::lambda::mark_parent_deleted(e, a[0]);
     clean_up_event_list(e, a[0]);
     e.call_next(EVENT_LIST_DESTROY.addr(), a)
 }
+
+/// Set while xNVSE's own `DeleteEventList` destroys a list, so the hook's message is not sent.
+#[derive(Default)]
+pub struct DirectDelete(pub bool);
 
 /// Installs the event list wrap (the tick that cleans the temporaries is [`crate::tick`]) and
 /// makes the strings' lock-free slot ([`Strings`]) before the threads start.
@@ -1046,6 +1059,46 @@ mod tests {
             ..Ret::default()
         });
         e
+    }
+
+    thread_local! {
+        static HEARD: std::cell::RefCell<Vec<(u32, u32, u32)>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    fn heard_one(_: &mut Engine, m: &crate::plugins::Message) {
+        HEARD.with(|h| h.borrow_mut().push((m.kind, m.data, m.len)));
+    }
+
+    /// Plugins hear of a destroyed event list as xNVSE tells them: from the game's destructor
+    /// twice (the list's size, then a pointer's), from xNVSE's own `DeleteEventList` once.
+    #[test]
+    fn a_destroyed_event_list_is_told_to_the_plugins() {
+        use crate::plugins::msg::EVENT_LIST_DESTROYED as GONE;
+        let mut e = engine();
+        e.register(crate::functions::EVENT_LIST_DESTROY, |_, _| Ret::default());
+        install(&mut e);
+        crate::plugins::register(
+            &mut e,
+            crate::plugins::BuiltIn {
+                file: "stand_in.dll",
+                name: "Stand-in",
+                version: 1,
+                opcode_base: 0x3000,
+                listed: false,
+                listener: Some(heard_one),
+                save: None,
+                load: None,
+                pre_load: None,
+                new_game: None,
+            },
+        );
+        const LIST: u32 = 0x0200_8000;
+        e.call(crate::functions::EVENT_LIST_DESTROY, &args![LIST, 1u32]);
+        let heard = HEARD.with(|h| std::mem::take(&mut *h.borrow_mut()));
+        assert_eq!(heard, vec![(GONE, LIST, 0x14), (GONE, LIST, 4)]);
+        crate::functions::delete_event_list(&mut e, LIST);
+        let heard = HEARD.with(|h| std::mem::take(&mut *h.borrow_mut()));
+        assert_eq!(heard, vec![(GONE, LIST, 4)]);
     }
 
     /// The free-id set in runs: neighbours join, a removal splits, the smallest comes first.

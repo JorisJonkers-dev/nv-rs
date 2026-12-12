@@ -38,6 +38,8 @@ pub mod msg {
     pub const CLEAR_SCRIPT_DATA_CACHE: u32 = 19;
     pub const MAIN_GAME_LOOP: u32 = 20;
     pub const SCRIPT_COMPILE: u32 = 21;
+    pub const EVENT_LIST_DESTROYED: u32 = 22;
+    pub const POST_QUERY_PLUGINS: u32 = 23;
 }
 
 /// A message as a listener gets it (`NVSEMessagingInterface::Message`): its type, its data (a

@@ -2232,7 +2232,7 @@
     },
     {
       "commands": {
-        "implemented": 20,
+        "implemented": 29,
         "implemented_names": [
           "SetWeaponAnimationPath",
           "SetActorAnimationPath",
@@ -2253,7 +2253,16 @@
           "GetDirectoryFiles",
           "GetActiveAnims",
           "GetAnimMovementSpeedMult",
-          "CloneAnimation"
+          "CloneAnimation",
+          "PlayAnimSequenceEx",
+          "SetAnimSequenceFrequencyAlt",
+          "GetkNVSESetting",
+          "SetkNVSESetting",
+          "kNVSEToggleSetting",
+          "GetAnimInterpPriority",
+          "SetAnimInterpPriority",
+          "CopyAnimPriorities",
+          "EraseCurrentAnimAction"
         ],
         "total": 59
       },

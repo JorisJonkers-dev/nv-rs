@@ -451,38 +451,79 @@ fn a_save_callback_set_in_load_is_called_by_the_save() {
     assert_eq!(state(&mut e).plugins[i].callbacks.new_game, 0);
 }
 
-/// The data interface: the lambda functions as words a plugin calls, the preload count's word,
-/// and what is not given (the C++ singletons, the other functions) reported, not a stop.
+/// The data interface: its functions as words a plugin calls, the preload count's word, the
+/// variable maps as handles, and what is not given (the input hook object, the inventory
+/// reference map, the hot reload's lambda clean-up, the form extra data functions) reported,
+/// not a stop.
 #[test]
 fn the_data_interface_gives_what_it_has_and_reports_the_rest() {
     let (mut e, i) = loaded();
     let is_lambda = call(&mut e, i, 7, 1, &[10]);
     assert_ne!(is_lambda, 0);
     assert_eq!(call_guest(&mut e, i, is_lambda, &[SCRIPT]).unwrap(), 0);
-    assert_ne!(call(&mut e, i, 7, 1, &[8]), 0);
-    assert_ne!(call(&mut e, i, 7, 1, &[9]), 0);
-    assert_eq!(
-        call(&mut e, i, 7, 1, &[1]),
-        0,
-        "inventory references: not given"
-    );
+    for id in [1, 2, 3, 4, 5, 7, 8, 9, 11, 12] {
+        assert_ne!(call(&mut e, i, 7, 1, &[id]), 0, "GetFunc({id})");
+    }
+    for id in [6, 13, 22] {
+        assert_eq!(call(&mut e, i, 7, 1, &[id]), 0, "GetFunc({id}): not given");
+    }
     let w = call(&mut e, i, 7, 2, &[1]);
     assert_eq!(e.mem.u32(w), 0);
     assert_eq!(call(&mut e, i, 7, 2, &[2]), 0);
     assert_eq!(call(&mut e, i, 7, 0, &[1]), 0);
+    assert_eq!(call(&mut e, i, 7, 0, &[4]), 0);
     let lines = reports(&mut e);
-    assert!(
-        lines
-            .iter()
-            .any(|l| l.contains("GetSingleton(1) is not provided")),
-        "{lines:?}"
+    for want in [
+        "GetSingleton(1) is not provided",
+        "GetSingleton(4) is not provided",
+    ] {
+        assert!(lines.iter().any(|l| l.contains(want)), "{lines:?}");
+    }
+    for id in [6, 13, 22] {
+        let want = format!("GetFunc({id}) is not provided");
+        assert!(lines.iter().any(|l| l.contains(&want)), "{lines:?}");
+    }
+}
+
+/// The array map's handle and `ArrayVarMap::DeleteBySelf` delete an array (with no handle,
+/// nothing); an inventory reference that does not exist answers 0 by id and by itself; the
+/// decompiler answers false for no script.
+#[test]
+fn the_data_interface_functions_work_on_the_built_in_state() {
+    let (mut e, i) = loaded();
+    let map = call(&mut e, i, 7, 0, &[2]);
+    assert_ne!(map, 0);
+    assert_eq!(
+        call(&mut e, i, 7, 0, &[2]),
+        map,
+        "the same handle each time"
     );
-    assert!(
-        lines
-            .iter()
-            .any(|l| l.contains("GetFunc(1) is not provided")),
-        "{lines:?}"
+    assert_ne!(call(&mut e, i, 7, 0, &[3]), map, "the string map's own");
+    let delete = call(&mut e, i, 7, 1, &[4]);
+    let a = nvse::vars::create_array(&mut e, 1, true, 0);
+    assert!(nvse::vars::array_exists(&e, a));
+    call_guest(&mut e, i, delete, &[0, a]).unwrap();
+    assert!(nvse::vars::array_exists(&e, a), "no handle: nothing");
+    call_guest(&mut e, i, delete, &[map, a]).unwrap();
+    assert!(!nvse::vars::array_exists(&e, a));
+    let strings = call(&mut e, i, 7, 0, &[3]);
+    let delete = call(&mut e, i, 7, 1, &[5]);
+    let s = nvse::vars::add_string(&mut e, 0, b"text", false);
+    call_guest(&mut e, i, delete, &[strings, s]).unwrap();
+    assert_eq!(nvse::vars::string(&e, s), None);
+
+    let for_id = call(&mut e, i, 7, 1, &[2]);
+    assert_eq!(call_guest(&mut e, i, for_id, &[0xff00_0001]).unwrap(), 0);
+    let by_self = call(&mut e, i, 7, 1, &[3]);
+    assert_eq!(call_guest(&mut e, i, by_self, &[BUF]).unwrap(), 0);
+
+    let decompile = call(&mut e, i, 7, 1, &[12]);
+    e.mem.set_u32(BUF, 0x5a5a_5a5a);
+    assert_eq!(
+        call_guest(&mut e, i, decompile, &[0, u32::MAX, BUF, 64]).unwrap(),
+        0
     );
+    assert_eq!(e.mem.u32(BUF), 0x5a5a_5a5a, "the buffer untouched");
 }
 
 /// The log path is the game folder (empty), and `DispatchEvent` of an unknown event answers no:
