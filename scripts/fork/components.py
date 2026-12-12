@@ -388,32 +388,39 @@ class Model:
         return comp if job is None else f"{comp} / {job['name']}"
 
     def impact_split(self, files, impact, exists=None):
-        """(mapped, rest): the changed files the test-impact map can select by, and the files that are selected by crate.
-        A file is mapped only when the nightly saw it (a new file is not in the map), it still exists (a deleted or renamed
-        file is not), it is Rust source of a workspace crate, it is not a build script or a file that defines a macro, and no
-        component names it as its own path."""
+        """(mapped, rest, linux_only): the changed files the test-impact map can select by, the files that are selected by
+        crate, and the files the map selects by on Linux only. A file is mapped only when the nightly saw it (a new file is not
+        in the map), it still exists (a deleted or renamed file is not), it is Rust source of a workspace crate, it is not a
+        build script or a file that defines a macro, and no component names it as its own path. A file with a cfg on the
+        platform (windows, unix, macos, target_*) is mapped for the Linux jobs only: the map was measured on Linux, so it holds
+        what a Linux build compiles and runs of the file, and what the cfg leaves out of that build cannot change a Linux test;
+        the same file selects a Windows or macOS job by crate."""
         exists = exists or (lambda f: os.path.isfile(os.path.join(self.root, f)))
         known = set(impact["known"])
         # A file that no measured job executed (types and constants only, a cfg that the Linux build leaves out, a file of
         # an unmeasured component) cannot select a job by the map: it selects by crate.
         executed = {f for j in impact["jobs"].values() for f in j["files"]}
-        mapped, rest = set(), []
+        mapped, rest, linux_only = set(), [], set()
         for f in files:
             ok = f in known and f in executed and f.endswith(".rs") and not f.startswith("vendor/") and os.path.basename(f) != "build.rs" \
                 and exists(f) and not any(f.startswith(p) for c in self.comps.values() for p in c.get("paths", [])) \
                 and any(f.startswith(d + "/") for d in self.dirs if d != ".")
+            platform = False
             if ok:
                 try:
                     with open(os.path.join(self.root, f), encoding="utf-8", errors="replace") as fh:
                         text = fh.read()
-                        ok = not IMPACT_MACRO.search(text) and not PLATFORM_CFG.search(text) and "cfg(target_" not in text
+                        ok = not IMPACT_MACRO.search(text)
+                        platform = bool(PLATFORM_CFG.search(text)) or "cfg(target_" in text
                 except OSError:
                     ok = False
-            if ok:
+            if ok and platform:
+                linux_only.add(f)
+            elif ok:
                 mapped.add(f)
             else:
                 rest.append(f)
-        return mapped, rest
+        return mapped, rest, linux_only
 
     def required_os(self, c):
         """The OS the nightly measures a component on: Linux, where the general suite runs (the tests are platform-agnostic).
@@ -454,6 +461,39 @@ class Model:
                         entry["shard"] = f"{i}/{shards}"
                     out.append(entry)
         return out
+
+    def impact_commands(self, c, job):
+        """The `cargo test` commands of a job as the nightly measures them (impact_jobs)."""
+        if "commands" in c:
+            cmds = list(c["commands"])
+        elif job is None:
+            cmds = [self.test_command(" ".join(f"-p {x}" for x in c["crates"]))] + list(c.get("extra", []))
+        else:
+            cmds = [self.test_command(r + self.optional_tests(job, r)) for r in job["args"]]
+        return [x for x in cmds if x.startswith("cargo test ")]
+
+    def impact_files(self, comp, job, impact_jobs):
+        """The files a job's tests execute by the map, from the test binaries the job runs now: the union of what the map
+        recorded for each of them, under whichever job measured it. So a binary moved from one job to another keeps
+        selecting by the map, and a job whose binaries changed is never judged by the files of what it ran before. None
+        (select by crate) when the map has no record of one of the job's binaries (a new binary, a job the nightly left
+        out or does not measure). A map entry without binaries (an older map) holds the job's own files."""
+        data = impact_jobs.get(self.job_key(comp, job))
+        if data is not None and "binaries" not in data:
+            return set(data["files"])
+        c = self.comps[comp]
+        from test_impact import binaries  # noqa: PLC0415 (a sibling script; imported only when a map is used)
+        index = getattr(self, "_impact_index", None)
+        if index is None or index[0] is not impact_jobs:
+            per = {}
+            for data in impact_jobs.values():
+                for label, files in (data.get("binaries") or {}).items():
+                    per.setdefault(label, set()).update(files)
+            index = self._impact_index = (impact_jobs, per)
+        labels = [label for cmd in self.impact_commands(c, job) for label, _ in binaries(cmd)]
+        if not labels or any(label not in index[1] for label in labels):
+            return None
+        return set().union(*(index[1][label] for label in labels))
 
     # ---- jobs -------------------------------------------------------------------------------------------------
 
@@ -511,8 +551,8 @@ class Model:
                 closure = self.closure_of(self.job_crates(c, job))
                 hit = bool(closure & seeds) or bool(self.job_tests(c, job) & set(tests))
                 if not hit and mapped:
-                    data = (impact_jobs or {}).get(self.job_key(comp, job))
-                    hit = bool(mapped & set(data["files"])) if data else bool(closure & mapped_crates)
+                    files = self.impact_files(comp, job, impact_jobs or {})
+                    hit = bool(mapped & files) if files is not None else bool(closure & mapped_crates)
                 if not hit:
                     continue
             job_targets = targets
@@ -609,26 +649,35 @@ class Model:
             windows_full = run_all
         by_path, reason, seeds, tests = set(), "every component runs on this event", None, set()
         mapped, mapped_crates, info = set(), set(), {"used": False, "mapped_files": 0, "crate_level_files": 0}
+        # Files the map selects by on Linux only (impact_split): for the other systems' jobs they are crate-level files.
+        linux_only, other_seeds = set(), None
         if not run_all:
             files, tests = self.split_tests(files)
             if impact:
-                mapped, files = self.impact_split(files, impact, exists)
+                mapped, files, linux_only = self.impact_split(files, impact, exists)
                 mapped_crates = self.affected(sorted(mapped))[2]
-                info = {"used": True, "mapped_files": len(mapped), "crate_level_files": len(files)}
+                info = {"used": True, "mapped_files": len(mapped), "linux_only_files": len(linux_only), "crate_level_files": len(files)}
             everything, why, changed, by_path = self.affected(files)
             if everything:
                 reason = why
-                mapped = set()
+                mapped, linux_only = set(), set()
             else:
                 seeds = changed
-                reason = f"{len(changed)} changed crate(s), {len(tests)} changed test file(s), {len(mapped)} changed source file(s) selected by the test-impact map and {len(by_path)} component path(s) in {len(files)} other changed file(s)"
+                other_seeds = changed | self.affected(sorted(linux_only))[2]
+                reason = f"{len(changed)} changed crate(s), {len(tests)} changed test file(s), {len(mapped) + len(linux_only)} changed source file(s) selected by the test-impact map ({len(linux_only)} on Linux only) and {len(by_path)} component path(s) in {len(files)} other changed file(s)"
         job_data = (impact or {}).get("jobs") or {}
         include, status = [], []
         for name, c in self.comps.items():
             force = seeds is None or c.get("pr") == "always" or name in by_path
             args = (None if force else seeds, tests)
             kw = {"mapped": mapped, "mapped_crates": mapped_crates, "impact_jobs": job_data}
-            got = self.entries(name, *args, all_os, windows_full, **kw)
+            if linux_only:
+                linux_kw = dict(kw, mapped=mapped | linux_only, mapped_crates=self.affected(sorted(mapped | linux_only))[2])
+                got = [e for e in self.entries(name, *args, all_os, windows_full, **linux_kw) if e["os"] == "ubuntu-latest"]
+                got += [e for e in self.entries(name, None if force else other_seeds, tests, all_os, windows_full, **kw)
+                        if e["os"] != "ubuntu-latest"]
+            else:
+                got = self.entries(name, *args, all_os, windows_full, **kw)
             include += got
             status.append({"component": name, "tested": bool(got), "jobs": len(got),
                            "why": "" if got else "no crate of its test closure changed" if all_os or not self.entries(name, *args, **kw) else "Windows only, and no platform code changed"})
@@ -637,23 +686,28 @@ class Model:
 
     def grouped(self, include):
         """Components that name a `group` share one Windows job per group (checkout, toolchain and cache restore cost about
-        50 s a job, more than the tests of a small crate): their commands run one after the other in it. Linux jobs stay one per
-        component (they start in 20 s) and a split job (`job`) stays as it is."""
+        50 s a job, more than the tests of a small crate): their commands run one after the other in it. Components that name
+        a `linux_group` share one required Linux job in the same way: they test crates of one closure, so the commands after
+        the first reuse its compile (one compile of the closure instead of one per component). Only the members a change
+        reaches are in the job. A split job (`job`), a shard and an informational twin stay as they are."""
         out, groups = [], {}
         for e in include:
-            g = self.comps[e["component"]].get("group")
-            if not g or e["os"] != "windows-latest" or e["informational"] or e["shard"] or "Windows" not in e["name"] or " / " in e["name"]:
-                out.append(e)
-            elif g not in groups:
-                groups[g] = dict(e, name=f"Component: {g} (Windows)", component=g, cache=f"group-{g}")
-                out.append(groups[g])
+            c = self.comps[e["component"]]
+            if e["os"] == "windows-latest":
+                g, label = c.get("group"), "Windows"
             else:
-                m = groups[g]
+                g, label = c.get("linux_group"), "Linux"
+            if not g or e["informational"] or e["shard"] or label not in e["name"] or " / " in e["name"]:
+                out.append(e)
+            elif (g, e["os"]) not in groups:
+                groups[(g, e["os"])] = dict(e, name=f"Component: {g} ({label})", component=g, cache=f"group-{g}")
+                out.append(groups[(g, e["os"])])
+            else:
+                m = groups[(g, e["os"])]
                 m["script"] += "\n" + e["script"]
                 m["timeout"] = max(m["timeout"], e["timeout"])
                 m["workspaces"] = "\n".join(dict.fromkeys(m["workspaces"].split("\n") + e["workspaces"].split("\n")))
         return out
-
 
 def other_platforms(event, label):
     """Whether a run tests on Windows (and macOS, fork-ci.yml's own check of the same rule) as well as on Linux: the
