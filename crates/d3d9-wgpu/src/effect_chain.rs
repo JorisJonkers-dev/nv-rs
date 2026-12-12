@@ -17,7 +17,8 @@
 //!
 //! The built picture steps (SMAA, [`crate::smaa`]; sharpening, grading, film and lens,
 //! [`crate::present_fx`]) are the first passes registered ([`built_in`]); a later effect registers
-//! here, not as a call of its own in the device.
+//! here, not as a call of its own in the device. The HDR seam ([`crate::hdr_combine`]) is not one of
+//! them: it replaces a draw of the game inside the HDR step ([`REPLACED`]).
 
 use crate::pass_slots::Slot;
 
@@ -288,6 +289,12 @@ fn order(specs: &[&'static Spec]) -> Result<Vec<(Slot, Vec<usize>)>, Refused> {
 
 /// The built-in passes' specs, in registration order.
 pub static BUILT_IN: &[&Spec] = &[&crate::smaa::SPEC, &crate::present_fx::SPEC];
+
+/// What the port draws in place of one of the game's own draws: declared by a graphics module as a
+/// pass, but no pass of a slot (it has no place in an order, and the frame is not copied for it).
+/// The HDR seam ([`crate::hdr_combine`]) is the one there is: the tone curve and the bloom's
+/// strength go into the HDR step's last pass, which the device draws itself while one is chosen.
+pub static REPLACED: &[&str] = &crate::hdr_combine::PASSES;
 
 /// The built-in passes.
 pub fn built_in() -> Chain {

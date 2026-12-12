@@ -46,6 +46,7 @@ mod fxhash;
 pub mod gfx_overlay;
 pub mod gpu_times;
 mod gputime;
+pub mod hdr_combine;
 pub mod identity;
 mod lighting_ahead;
 pub mod loading;

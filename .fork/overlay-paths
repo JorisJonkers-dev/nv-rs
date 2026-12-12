@@ -108,6 +108,7 @@ crates/d3d9-wgpu/src/gputime.rs
 crates/host/src/fork_prestart.rs
 crates/d3d9-wgpu/src/gfx_overlay.rs
 crates/d3d9-wgpu/src/dither.rs
+crates/d3d9-wgpu/src/hdr_combine.rs
 crates/d3d9-wgpu/src/pass_slots.rs
 crates/d3d9-wgpu/src/effect_chain.rs
 crates/d3d9-wgpu/src/resz.rs

@@ -4,3 +4,4 @@ crates/engine-platform/src/d3d9real.rs  # want_interface_slot: records the slot'
 crates/host/src/lib.rs  # installs the slot before the interface on wgpu runs (nv-rs#609)
 crates/d3d9-wgpu/src/lib.rs  # the fork module pass_slots (nv-rs#609)
 crates/d3d9-wgpu/src/device.rs  # SMAA and the picture steps run at the slot before the interface on the back buffer, else at Present (nv-rs#609)
+crates/engine-bs/src/units/bsshader/imagespaceeffecthdr.rs  # the HDR seam: the port-added point around the HDR step's last pass (00badb90), where the tone curve and the bloom's strength are

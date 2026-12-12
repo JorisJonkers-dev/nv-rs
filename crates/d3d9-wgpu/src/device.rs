@@ -1638,6 +1638,13 @@ pub struct Device {
     before_interface_ran: Option<u64>,
     /// Whether a frame's slot before the interface found another target bound (said once).
     before_interface_said: bool,
+    /// The HDR seam ([`crate::hdr_combine`]): armed by its word before the HDR step's last pass
+    /// (with whether that pass is the `CINAM` one) until its draw or the word after it.
+    hdr_armed: Option<bool>,
+    /// The port's draw of that pass: made at its first use.
+    hdr_step: Option<crate::hdr_combine::Step>,
+    /// Whether an armed draw the port could not take was said (once).
+    hdr_said: bool,
     #[allow(clippy::type_complexity)]
     gamma_resolves:
         Map<(wgpu::TextureFormat, u32, bool), (wgpu::RenderPipeline, wgpu::BindGroupLayout)>,
@@ -2583,6 +2590,9 @@ impl Device {
             resz_said: Vec::new(),
             before_interface_ran: None,
             before_interface_said: false,
+            hdr_armed: None,
+            hdr_step: None,
+            hdr_said: false,
             gamma_resolves: Map::default(),
             depth_parts: Map::default(),
             clears: Map::default(),
@@ -6389,6 +6399,11 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         up: Option<(&[u8], u32)>,
     ) {
         debug_assert!(!self.on_native);
+        if let Some(masked) = self.hdr_armed.take() {
+            if self.hdr_combine(masked) {
+                return;
+            }
+        }
         self.draw_from_block(kind, indexed, base_vertex, start, count, up);
     }
 
@@ -8937,6 +8952,11 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             scene_light::SWITCH_STATE => self.switch_lighting(words),
             // The game's frame is finished and its interface not drawn yet ([`crate::pass_slots`]).
             crate::pass_slots::BEFORE_INTERFACE_STATE => self.before_interface(),
+            // The HDR step's last pass is next (word 0 is 1, word 1 the `CINAM` byte) or drawn
+            // ([`crate::hdr_combine`]).
+            crate::hdr_combine::STATE => {
+                self.hdr_armed = (words.first() == Some(&1)).then(|| words.get(1) == Some(&1));
+            }
             _ => {}
         }
     }
@@ -12774,6 +12794,71 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             done.size(),
         );
         self.before_interface_ran = Some(self.presents);
+    }
+
+    /// The HDR seam ([`crate::hdr_combine`]): the HDR step's last pass drawn by the port, with the
+    /// player's tone curve and bloom strength, on the textures and constants the game bound for it
+    /// (`s0` the bloom, `s1` the scene); true when it was, and the game's draw is left out. Anything
+    /// it cannot take (see [`crate::hdr_combine::fits`]) is the game's draw, said once.
+    fn hdr_combine(&mut self, masked: bool) -> bool {
+        let p = crate::hdr_combine::get();
+        if p.is_original() {
+            return false;
+        }
+        let target = self.out.rt[0].clone();
+        let (scene, bloom) = (self.b().textures[1].clone(), self.b().textures[0].clone());
+        let plain = |t: &Option<Arc<Tex>>| t.as_ref().is_some_and(|t| !t.cube && t.samples == 1);
+        let view = target.as_ref().and_then(|t| t.view.clone());
+        let fits = crate::hdr_combine::fits(
+            true,
+            view.is_some() && target.as_ref().is_some_and(|t| t.tex.is_some()),
+            target.as_ref().map_or(0, |t| t.samples),
+            plain(&scene) && plain(&bloom),
+            self.b().rs[rs::ALPHABLENDENABLE] != 0,
+        ) && self.out.rt[1..].iter().all(Option::is_none);
+        let (Some(target), Some(view), Some(scene), Some(bloom), true) =
+            (target, view, scene, bloom, fits)
+        else {
+            if !self.hdr_said {
+                self.hdr_said = true;
+                self.warn("tone curve and bloom: the HDR step's last pass is not one the port can draw (the game's pass instead)");
+            }
+            return false;
+        };
+        let Some(tex) = target.tex.clone() else {
+            return false;
+        };
+        // A pass that reads what it draws into is the game's (wgpu refuses it).
+        if scene.id == tex.id || bloom.id == tex.id {
+            return false;
+        }
+        let format = tex.texture.format();
+        let k = crate::hdr_combine::Consts::from_registers(&self.regs.psf[..]);
+        let mut step = self
+            .hdr_step
+            .take()
+            .unwrap_or_else(|| crate::hdr_combine::Step::new(&self.device, format));
+        self.end_pass();
+        let now = self.presents + 1;
+        tex.written.store(now, Ordering::Relaxed);
+        for t in [&tex, &scene, &bloom] {
+            t.batch.store(self.batch, Ordering::Relaxed);
+        }
+        let span = self.span_begin(Kind::Copies);
+        let device = self.device.clone();
+        let encoder = self.encoder();
+        step.draw(
+            &device,
+            encoder,
+            &scene.view,
+            &bloom.view,
+            &view,
+            format,
+            (&k, masked, &p),
+        );
+        self.span_end(span);
+        self.hdr_step = Some(step);
+        true
     }
 
     /// `Present` of the stream's `frame` (numbered as the forwarding layer's captures are).

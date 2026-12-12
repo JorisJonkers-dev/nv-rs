@@ -329,6 +329,8 @@ pictures take the stepped one. Every wgpu backend (Vulkan, Direct3D 12, Metal).
 | `grain` | 0 to 1 | 0 (every preset) | live |
 | `chromatic` | 0 to 1 | 0 (every preset) | live |
 | `smaa` | `off`, `low`, `medium`, `high`, `ultra` | `off` (every preset) | live |
+| `tonemap` | `game`, `neutral`, `aces`, `reinhard` | `game` (every preset) | live |
+| `bloom` | 0 to 3 | 1 (every preset) | live |
 
 `sharpen` (nv-rs#643): contrast-adaptive sharpening adapted from AMD FidelityFX CAS 1.0 (`ffx_cas.h`, the path without
 scaling; MIT, AMD's notice in the source file). Per colour channel, the pixel is pushed away from its four direct
@@ -375,6 +377,29 @@ Tests: the lookup textures against iryoku's, the area of a split pixel, the edge
 against that rule texel for texel at `low` and `ultra`, a shallow staircase blended only along its edge and within its two
 sides at every level, and a picture without edges left byte for byte. Cost: three full-screen passes (edges, weights with up
 to 2 x 32 search reads where edges are, blend) while on; not measured with `nv-rs-scene bench` (the pull request says why).
+
+`tonemap` (nv-rs#715, nv-rs#610, atlas `hdr-tonemap`; `crates/d3d9-wgpu/src/hdr_combine.rs`) is no step on the finished
+frame: it goes into the game's HDR step, at the HDR seam (see "Pass slots" below), on the colour the step works out
+from the scene, the adapted light and the bloom, before the step's own grade (the image-space modifier's saturation,
+tint, brightness, contrast and fade) and before the target clips it. The game has no curve there (`game`, the default):
+everything above 1 is cut off. `neutral` is Khronos' PBR Neutral tone mapper (its published specification: compression
+from 0.76, desaturation 0.15; colours below the knee only lose the black offset of up to 0.04); `aces` is Krzysztof
+Narkowicz' fit of the ACES film curve, `x (2.51 x + 0.03) / (x (2.43 x + 0.59) + 0.14)` clamped to 0..1, applied to the
+step's colour as it is (no exposure factor of the port's); `reinhard` is `x / (1 + x)` per channel. The curves were made
+for linear light; the step's colour is the game's own, display-encoded values scaled by its exposure, and is used as it
+is (no evidence what the game's step works in). They therefore change the whole picture, not the highlights only:
+`reinhard` maps 1 to 0.5, so it is darker. With the game's HDR off (the byte at `011f941e`, `bDoHighDynamicRange`) the
+setting has no effect. Tests: the curves' maths (black stays black, each rises toward white, PBR Neutral keeps the darks
+and compresses peaks under 1), the pass with each curve on the GPU against the Rust maths within 1.5 8-bit steps, the
+presets (`game` in every one) and the host's reading. Owed: the picture in the game; cost: one full-screen pass in place
+of the game's while a curve is chosen, not measured with `nv-rs-scene bench` (the pull request says why).
+
+`bloom` (nv-rs#635, atlas `bloom`) goes into the same pass at the HDR seam: the game adds its bloom as
+`max(bloom * 0.5 / m, 0)` (see "Pass slots"); the port multiplies that term by the setting, before the tone curve and the
+grade. 0 leaves the scene's light alone, 1 is the game's (and with `tonemap` at `game` the game's own pass is drawn).
+The bloom's size, threshold and blur (the image-space modifier's values) stay the game's. Tests: the term scaled alone
+(0 removes it, 2 doubles it, a negative bloom stays out), the pass on the GPU at 0, 1 and 2.5 against the Rust maths,
+the presets (1 in every one) and the host's reading. Owed: the picture in the game; cost as `tonemap`'s.
 
 Tests (`present_fx.rs`): the maths in Rust (a flat patch stays flat, a soft step gets steeper and stays in 0..1, a
 neighbourhood spanning black to white is unchanged, 0 is the game's pixel), and the shader on the machine's GPU against
@@ -468,10 +493,20 @@ wind-down, the debug shader's set-up (`00b55a10`) and the HUD's update run, none
 translation, so `00870417` is the one point where the whole 3D picture, after the game's image space, is finished and
 the interface is not yet in it.
 
-Not settled from the code alone (owed to a recording): which target is bound at `00870417` (the chain's last target is the
-one the frame passes down, 0 on the main path, so by reading the back buffer); the scene target's own format; whether the
-byte at `011f941e` is the INI's `bDoHighDynamicRange` alone (other code reads it too). The slot below therefore checks the
-bound target where it runs.
+The target bound at `00870417`, read from the code: on the main path, the back buffer. The frame passes no target down to
+the image space (0), so the chain's last active effect draws into an `ImageSpaceTexture` that holds no texture;
+`ImageSpaceShader::Render` then begins its pass with `00b6b890(flags, 0)`, and `00b6b7d0` takes the null group as the
+renderer's slot +0xc8, its default render-target group (the back buffer). After the chain the wind-down (`00876850`) calls
+only `SetIndices` and `SetStreamSource` on the Direct3D device (slots +0x1a0 and +0x190 of the device `004dc020` answers
+for the renderer `004a0e90` answers; the HDR step's slot +0x114 is `SetSamplerState` in the same numbering), the debug
+shader's set-up and the HUD's update draw nothing, and neither `Interface::Click` nor `InterfaceManager::Render`
+(`00713fb0`) begins a target group of its own: the interface draws into what the chain left bound. Other targets are
+possible where the frame does not take that path: the image space off (the gate `008709f0`) or with no active effect, a
+frame drawn into a target its caller gives (the variant `00870a00`, the 3D menus); the slot below therefore still checks
+the bound target where it runs and leaves its steps to the present otherwise.
+
+Not settled from the code alone (owed to a recording): the scene target's own format; whether the byte at `011f941e` is
+the INI's `bDoHighDynamicRange` alone (other code reads it too).
 
 The slot (nv-rs#609, `crates/d3d9-wgpu/src/pass_slots.rs`): the frame calls a port-added point right before `00870417`
 (`engine_core::world_drawn::interface_starts`); on wgpu runs, while SMAA or a picture step is wanted, the platform records the
@@ -482,8 +517,38 @@ says so once in the log and the present runs them. The schema names the slot `be
 Tests: `the_interface_starts_point_comes_right_before_the_interface` (the frame calls the point after the HUD's update, right
 before `Interface::Click`, before the present), `the_steps_run_before_the_interface_only_on_the_back_buffer`,
 `a_frame_runs_the_steps_once`, `the_word_is_no_direct3d_transform_and_no_other_port_word`. Owed: a frame recording that
-shows the back buffer bound at `00870417` (the install here is damaged, see the pull request). Tone mapping and bloom
-strength need the second seam, inside the HDR step before its combine pass; not built yet.
+confirms the back buffer bound at `00870417` (read from the code above; the install here is damaged).
+
+The HDR seam (`crates/d3d9-wgpu/src/hdr_combine.rs`): the HDR step's last pass is the pixel shader
+`ISHDRBLENDINSHADERCIN.pso` (sub-effect 3), or `ISHDRBLENDINSHADERCINAM.pso` (sub-effect 4, chosen by the byte at
+`012005a2`), read from the game's shader packages (`sdp-convert`). Its textures are the chain's target (the effect's
+texture 0), `Src0` (`s0`: `T3`, the bloom, the bright part stepped down and blurred, its alpha the light it was adapted
+to), `DestBlend` (`s1`: the scene, `pTextures[1]`) and the adapted light (`s2`, not read by either shader); its
+constants are set by the effect's parameter update (`00bae560`): `HDRParam` `c1` (`.x` from the effect's data +0x10),
+the image-space modifier's cinematic values `c19`..`c22` (copied from the manager's constants block) and `c23`
+(`UseAlphaMask`). Per pixel it works out `m = max(bloom.a, c1.x)` and `x = scene * c1.x / m + max(bloom * 0.5 / m, 0)`:
+the scene scaled down where the adapted light is above `c1.x`, and half the bloom added. Then it grades `x`: saturation
+about the luminance (`c19.x`, weights 0.299, 0.587, 0.114), tint (`c20`), brightness and contrast (`c19.w`, `c19.z`
+about `c19.y`) and fade (`c22`); `CINAM` keeps the scene where its alpha is 0 and blends by `c23.w` elsewhere; alpha is
+`c2.z`. There is no tone curve: `x` goes to the target as it is and an 8-bit target clips it at 1. The bloom's
+strength is the constant 0.5 of the shader.
+
+The port's point (`engine_core::world_drawn::hdr_combine`) runs right before that pass's render in `00badb90` (saying
+which shader) and right after it. On wgpu runs, while a tone curve or bloom strength other than the game's is chosen,
+the platform records the seam's word there (`engine_platform::d3d9real::want_hdr_seam`; otherwise nothing, so a run
+without them is the run it was); the device then draws the pass itself, the game's maths above with the port's two
+values (the bloom term times `post.bloom`, `x` through the `post.tonemap` curve before the grade), on the textures and
+constants the game bound, and leaves the game's draw out. A pass it cannot take (several targets, a multisampled
+target, blending on, an input missing or a cube) is the game's, said once in the log. Differences from the game's pass
+when the port draws it: the scene is read at the pixel and the bloom between its four nearest texels at the same place
+in the frame, where the game samples at its vertex shader's texture coordinates (`v1` plus the half-texel offsets it
+sets), so the bloom may sit up to half a bloom texel apart. The schema names the seam `in_hdr_step`
+(`Insertion::InHdrStep`). Tests: `the_hdr_seam_brackets_the_last_pass_only` (engine-bs: right before and right after
+the last pass, once each, with the shader's byte), `the_original_pass_is_the_game_s_shader` and the other maths tests,
+`the_shader_draws_the_pass_as_this_module_works_it_out` (the WGSL against the Rust maths on the GPU, every curve, three
+bloom strengths, with and without the grade and the mask), `the_seam_draws_only_where_it_can`. Owed in the game: the
+picture with each curve (the install here is damaged). The HDR step runs only with the byte at `011f941e` set; with it
+off neither value has an effect.
 
 ## Pass slots: where the game's image space and interface meet (nv-rs#610)
 
