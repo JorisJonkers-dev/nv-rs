@@ -1,0 +1,4 @@
+crates/nvse/src/commands/string.rs  # `Formatted::trailing`: the parameters after a format string, for the plugin interface's `ExtractFormatStringArgs` (crates/plugin-host)
+crates/nvse/src/events.rs  # plugin (native) event handlers, plugin events, and dispatches with a plugin's result and post-dispatch callbacks, for the plugin interface's event manager (crates/plugin-host)
+crates/nvse/src/event_commands.rs  # the priority queries' ignore lists by plugin and handler name, and plugin handlers in handler arrays and dumps (crates/plugin-host)
+crates/nvse/src/events_tests.rs  # a test of plugin handlers among the scripts'

@@ -26,3 +26,8 @@ crates/plugin-host/src/interfaces_tests.rs::the_required_version_is_the_release_
 crates/plugin-host/src/interfaces_tests.rs::the_save_path_is_the_last_co_save	features.plugins.nvse_interfaces
 crates/plugin-host/src/interfaces_tests.rs::extract_format_string_args_formats_into_the_buffer	features.plugins.nvse_interfaces
 crates/plugin-host/src/interfaces_tests.rs::decompile_to_buffer_of_no_script_is_empty	features.plugins.nvse_interfaces
+crates/plugin-host/src/interfaces_tests.rs::plugins_register_events_by_name_and_alias	features.plugins.nvse_interfaces
+crates/plugin-host/src/interfaces_tests.rs::native_handlers_run_and_give_results_to_the_dispatcher	features.plugins.nvse_interfaces
+crates/plugin-host/src/interfaces_tests.rs::native_handlers_need_a_defined_event_and_a_plugin	features.plugins.nvse_interfaces
+crates/plugin-host/src/interfaces_tests.rs::the_priority_queries_see_plugin_handlers	features.plugins.nvse_interfaces
+crates/nvse/src/events_tests.rs::native_handlers_sit_among_the_scripts	features.plugins.nvse_interfaces

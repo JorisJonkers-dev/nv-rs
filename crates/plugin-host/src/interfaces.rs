@@ -13,12 +13,12 @@
 //! | 5 | array variables | [`nvse::vars`] |
 //! | 6 | script | user functions ([`nvse::functions`]), the argument reader ([`nvse::args`]), format strings, the run-time compile, the decompiler |
 //! | 7 | data | the lambda functions and the script data cache; xNVSE's C++ singletons are not given |
-//! | 8 | event manager | `DispatchEvent` ([`nvse::events`]) |
+//! | 8 | event manager | plugin events, native handlers and dispatches with result and post callbacks ([`nvse::events`]) |
 //! | 9 | logging | the plugin log folder: the game folder |
 //!
-//! A slot with nothing behind it yet is a thunk that stops the call and names itself
-//! (`NVSEEventManagerInterface.RegisterEvent`), so the report says what the plugin wanted, never a
-//! read through a null word.
+//! A slot with nothing behind it would be a thunk that stops the call and names itself, so the
+//! report says what the plugin wanted, never a read through a null word; every slot has its
+//! function now.
 
 use crate::crt::{rd, wr};
 use crate::x86::Stop;
@@ -87,6 +87,8 @@ pub struct Ifaces {
     log_path: u32,
     /// The guest copy of the co-save path `GetSavePath` last answered, and its text.
     save_path: Option<(u32, Vec<u8>)>,
+    /// `g_NativeHandlerResult`: the element a plugin handler set while it ran.
+    native_result: Option<u32>,
 }
 
 fn ifaces(e: &mut Engine) -> &mut Ifaces {
@@ -307,21 +309,41 @@ pub(crate) fn build(e: &mut Engine) {
             "NVSEEventManagerInterface",
             None,
             &[
-                Slot("RegisterEvent", None, 4, 0),
+                Slot("RegisterEvent", Some(event_register), 4, 0),
                 Slot("DispatchEvent", Some(event_dispatch), 2, VARIADIC),
-                Slot("DispatchEventAlt", None, 4, 0),
-                Slot("SetNativeEventHandler", None, 2, 0),
-                Slot("RemoveNativeEventHandler", None, 2, 0),
-                Slot("RegisterEventWithAlias", None, 5, 0),
-                Slot("DispatchEventThreadSafe", None, 3, 0),
-                Slot("DispatchEventAltThreadSafe", None, 5, 0),
-                Slot("SetNativeHandlerFunctionValue", None, 1, 0),
-                Slot("SetNativeEventHandlerWithPriority", None, 5, 0),
-                Slot("RemoveNativeEventHandlerWithPriority", None, 3, 0),
-                Slot("IsEventHandlerFirst", None, 5, 0),
-                Slot("IsEventHandlerLast", None, 5, 0),
-                Slot("GetHigherPriorityEventHandlers", None, 5, 0),
-                Slot("GetLowerPriorityEventHandlers", None, 5, 0),
+                Slot("DispatchEventAlt", Some(event_dispatch_alt), 4, VARIADIC),
+                Slot("SetNativeEventHandler", Some(event_set_native), 2, 0),
+                Slot("RemoveNativeEventHandler", Some(event_remove_native), 2, 0),
+                Slot("RegisterEventWithAlias", Some(event_register_alias), 5, 0),
+                Slot(
+                    "DispatchEventThreadSafe",
+                    Some(event_dispatch_safe),
+                    3,
+                    VARIADIC,
+                ),
+                Slot(
+                    "DispatchEventAltThreadSafe",
+                    Some(event_dispatch_alt_safe),
+                    5,
+                    VARIADIC,
+                ),
+                Slot("SetNativeHandlerFunctionValue", Some(event_set_value), 1, 0),
+                Slot(
+                    "SetNativeEventHandlerWithPriority",
+                    Some(event_set_native_priority),
+                    5,
+                    0,
+                ),
+                Slot(
+                    "RemoveNativeEventHandlerWithPriority",
+                    Some(event_remove_native_priority),
+                    3,
+                    0,
+                ),
+                Slot("IsEventHandlerFirst", Some(event_is_first), 9, 0),
+                Slot("IsEventHandlerLast", Some(event_is_last), 9, 0),
+                Slot("GetHigherPriorityEventHandlers", Some(event_higher), 9, 0),
+                Slot("GetLowerPriorityEventHandlers", Some(event_lower), 9, 0),
             ],
         ),
         table(
@@ -333,6 +355,7 @@ pub(crate) fn build(e: &mut Engine) {
     ];
     let i = ifaces(e);
     i.tables[..10].copy_from_slice(&t);
+    nvse::events::set_plugin_calls(e, plugin_calls());
 }
 
 /// The table `QueryInterface(id)` answers (0 for none; messaging is the caller's).
@@ -1221,6 +1244,358 @@ fn data_clear_cache(e: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
 fn event_dispatch(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     let name = text(e, a[0])?;
     Ok(u32::from(nvse::events::dispatch(e, &name, a[1], &a[2..])))
+}
+
+/// The event manager's calls into plugin code, given to `nvse::events` once the tables exist.
+pub(crate) fn plugin_calls() -> nvse::events::PluginCalls {
+    nvse::events::PluginCalls {
+        native: native_handler,
+        result: result_callback,
+        post: post_callback,
+    }
+}
+
+/// The plugin whose image holds `addr` (the loaded plugin with the highest base at or below
+/// it); the running one when none does.
+fn owner_of(e: &mut Engine, addr: u32) -> usize {
+    let st = state(e);
+    st.plugins
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| !p.runtime && p.base != 0 && p.base <= addr)
+        .max_by_key(|(_, p)| p.base)
+        .map(|(i, _)| i)
+        .or_else(|| st.running.last().copied())
+        .unwrap_or(0)
+}
+
+// Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), EventManager.h: DispatchEventRaw (a
+// native handler: `g_NativeHandlerResult` cleared, `m_func(thisObj, args)`).
+/// Runs a plugin's handler; the element it set with `SetNativeHandlerFunctionValue`, if any.
+fn native_handler(e: &mut Engine, func: u32, this_obj: u32, params: u32) -> Option<u32> {
+    if state(e).plugins.is_empty() {
+        return None;
+    }
+    ifaces(e).native_result = None;
+    let p = owner_of(e, func);
+    guarded(e, p, "an event handler", func, &[this_obj, params]);
+    ifaces(e).native_result.take()
+}
+
+/// A handler's result to a plugin's `DispatchCallback(element, anyData)`: a script's through
+/// `BasicTokenToPluginElem` (a missing or unusable one reported against the script when the
+/// event asks for a result, and then not passed on).
+fn result_callback(
+    e: &mut Engine,
+    callback: u32,
+    any: u32,
+    handled: nvse::events::Handled,
+) -> Option<bool> {
+    use nvse::events::Handled;
+    let elem = match handled {
+        Handled::Element(Some(at)) => at,
+        Handled::Element(None) => scratch_element(e, &Data::Invalid)?,
+        Handled::Token { tok, report } => {
+            let at = scratch_element(e, &Data::Invalid)?;
+            let code = tok.as_ref().map(token_type);
+            let ok = result_element(e, at, tok).ok()?;
+            if !ok && report != 0 {
+                let text = match code {
+                    None => "Function script called from plugin failed to return a value when one was expected.".to_string(),
+                    Some(c) => format!("Function script called from plugin returned unexpected type {c:02X}"),
+                };
+                nvse::errors::show(e, report, &text);
+                return None;
+            }
+            at
+        }
+    };
+    let p = owner_of(e, callback);
+    guarded(e, p, "a dispatch's result callback", callback, &[elem, any]).map(|r| r & 0xff != 0)
+}
+
+/// `Token_Type` of a token (`ScriptTokens.h`), for the report of one a plugin cannot take.
+fn token_type(t: &nvse::expr::Tok) -> u8 {
+    use nvse::expr::Tok;
+    match t {
+        Tok::Number { .. } => 0,
+        Tok::Bool(_) => 1,
+        Tok::Str(_) => 2,
+        Tok::Form(_) => 3,
+        Tok::Global(_) => 5,
+        Tok::Array(_) => 6,
+        Tok::Element { .. } => 7,
+        Tok::Command { .. } => 9,
+        Tok::Var { .. } => 0x0a,
+        Tok::Op(_) => 0x10,
+        _ => 0x0f,
+    }
+}
+
+/// An element in guest memory for one result callback.
+fn scratch_element(e: &mut Engine, data: &Data) -> Option<u32> {
+    let at = e.mem.alloc(ELEMENT);
+    write_element(e, at, data).ok()?;
+    Some(at)
+}
+
+/// `PostDispatchCallback(anyData, retn)`.
+fn post_callback(e: &mut Engine, callback: u32, any: u32, retn: nvse::events::Dispatch) {
+    let p = owner_of(e, callback);
+    guarded(
+        e,
+        p,
+        "a dispatch's post callback",
+        callback,
+        &[any, retn as i32 as u32],
+    );
+}
+
+/// The parameter types a plugin registers (`ParamType*`, one byte each).
+fn param_types(e: &mut Engine, at: u32, n: u32) -> Result<Vec<u8>, Stop> {
+    if n == 0 || at == 0 {
+        return Ok(Vec::new());
+    }
+    rd(e, at, n.min(0x100))
+}
+
+/// `RegisterEvent(name, numParams, paramTypes, flags)`.
+fn event_register(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    if a[0] == 0 {
+        return Ok(0);
+    }
+    let name = text(e, a[0])?;
+    let n = a[1] & 0xff;
+    if n > nvse::events::MAX_FILTERS {
+        return Ok(0);
+    }
+    let types = param_types(e, a[2], n)?;
+    Ok(u32::from(nvse::events::register_plugin_event(
+        e, &name, None, &types, a[3],
+    )))
+}
+
+/// `RegisterEventWithAlias(name, alias, numParams, paramTypes, flags)`.
+fn event_register_alias(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    if a[0] == 0 {
+        return Ok(0);
+    }
+    let name = text(e, a[0])?;
+    let alias = if a[1] == 0 {
+        None
+    } else {
+        Some(text(e, a[1])?)
+    };
+    let n = a[2] & 0xff;
+    if n > nvse::events::MAX_FILTERS {
+        return Ok(0);
+    }
+    let types = param_types(e, a[3], n)?;
+    Ok(u32::from(nvse::events::register_plugin_event(
+        e,
+        &name,
+        alias.as_deref(),
+        &types,
+        a[4],
+    )))
+}
+
+/// A `DispatchReturn` as the `int8_t` in `al` (sign-extended).
+fn retn(d: nvse::events::Dispatch) -> u32 {
+    d as i32 as u32
+}
+
+/// `DispatchEventAlt(name, resultCallback, anyData, thisObj, ...)`.
+fn event_dispatch_alt(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let name = text(e, a[0])?;
+    let plugin = nvse::events::PluginDispatch {
+        result: a[1],
+        any: a[2],
+        post: 0,
+    };
+    Ok(retn(nvse::events::dispatch_named_plugin(
+        e,
+        &name,
+        a[3],
+        &a[4..],
+        false,
+        plugin,
+    )))
+}
+
+/// `DispatchEventThreadSafe(name, postCallback, thisObj, ...)`: true unless an error.
+fn event_dispatch_safe(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let name = text(e, a[0])?;
+    let plugin = nvse::events::PluginDispatch {
+        result: 0,
+        any: 0,
+        post: a[1],
+    };
+    let r = nvse::events::dispatch_named_plugin(e, &name, a[2], &a[3..], true, plugin);
+    Ok(u32::from(r > nvse::events::Dispatch::GenericError))
+}
+
+/// `DispatchEventAltThreadSafe(name, resultCallback, anyData, postCallback, thisObj, ...)`.
+fn event_dispatch_alt_safe(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let name = text(e, a[0])?;
+    let plugin = nvse::events::PluginDispatch {
+        result: a[1],
+        any: a[2],
+        post: a[3],
+    };
+    Ok(retn(nvse::events::dispatch_named_plugin(
+        e,
+        &name,
+        a[4],
+        &a[5..],
+        true,
+        plugin,
+    )))
+}
+
+// Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), EventManager.cpp:
+// SetNativeHandlerFunctionValue.
+/// `SetNativeHandlerFunctionValue(Element& value)`: the running handler's result (the element is
+/// read when the handler returns).
+fn event_set_value(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    ifaces(e).native_result = Some(a[0]);
+    Ok(0)
+}
+
+/// `SetNativeEventHandler(name, func)`: at the default priority, without names.
+fn event_set_native(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let name = text(e, a[0])?;
+    let cb = nvse::events::Callback::native(a[1], b"", b"");
+    Ok(u32::from(nvse::events::set_internal_handler(
+        e,
+        &name,
+        cb,
+        nvse::events::PRIORITY_DEFAULT,
+    )))
+}
+
+// Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), EventManager.cpp:
+// SetNativeEventHandlerWithPriority, NativeEventHandlerInfo::InitWithPluginInfo.
+/// `SetNativeEventHandlerWithPriority(name, func, pluginHandle, handlerName, priority)`: false
+/// for no function or a handle of no plugin.
+fn event_set_native_priority(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    if a[1] == 0 {
+        return Ok(0);
+    }
+    let Some(plugin) = state(e).plugins.get(a[2] as usize).map(|p| p.name.clone()) else {
+        return Ok(0);
+    };
+    let handler = text(e, a[3])?;
+    let name = text(e, a[0])?;
+    let cb = nvse::events::Callback::native(a[1], plugin.as_bytes(), &handler);
+    Ok(u32::from(nvse::events::set_internal_handler(
+        e,
+        &name,
+        cb,
+        a[4] as i32,
+    )))
+}
+
+/// `RemoveNativeEventHandler(name, func)`: at any priority.
+fn event_remove_native(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let name = text(e, a[0])?;
+    let cb = nvse::events::Callback::native(a[1], b"", b"");
+    Ok(u32::from(nvse::events::remove_handler(
+        e,
+        &name,
+        &cb,
+        nvse::events::PRIORITY_INVALID,
+        None,
+    )))
+}
+
+/// `RemoveNativeEventHandlerWithPriority(name, func, priority)`.
+fn event_remove_native_priority(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let name = text(e, a[0])?;
+    let cb = nvse::events::Callback::native(a[1], b"", b"");
+    Ok(u32::from(nvse::events::remove_handler(
+        e,
+        &name,
+        &cb,
+        a[2] as i32,
+        None,
+    )))
+}
+
+/// `PluginHandlerFilters`: the scripts (`TESForm**`), plugin names and handler names (`const
+/// char**`) a priority query passes over.
+fn plugin_filters(e: &mut Engine, a: &[u32]) -> Result<nvse::event_commands::Ignore, Stop> {
+    let words = |e: &mut Engine, at: u32, n: u32| -> Result<Vec<u32>, Stop> {
+        if at == 0 {
+            return Ok(Vec::new());
+        }
+        let n = n.min(MAX_ELEMENTS);
+        let b = rd(e, at, 4 * n)?;
+        Ok(b.chunks(4)
+            .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .collect())
+    };
+    let scripts = words(e, a[3], a[4])?;
+    let mut plugins = Vec::new();
+    for p in words(e, a[5], a[6])? {
+        plugins.push(text(e, p)?);
+    }
+    let mut handlers = Vec::new();
+    for h in words(e, a[7], a[8])? {
+        handlers.push(text(e, h)?);
+    }
+    Ok(nvse::event_commands::Ignore {
+        script_form: 0,
+        scripts,
+        plugins,
+        handlers,
+    })
+}
+
+/// `IsEventHandlerFirst` and `IsEventHandlerLast` (`eventName, func, startPriority`, then the
+/// three ignore lists with their counts).
+fn first_or_last(e: &mut Engine, a: &[u32], first: bool) -> Result<u32, Stop> {
+    let name = text(e, a[0])?;
+    let ignore = plugin_filters(e, a)?;
+    let func = nvse::events::Callback::native(a[1], b"", b"");
+    Ok(u32::from(nvse::event_commands::first_or_last(
+        e,
+        &name,
+        &func,
+        a[2] as i32,
+        &ignore,
+        first,
+    )))
+}
+fn event_is_first(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    first_or_last(e, a, true)
+}
+fn event_is_last(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    first_or_last(e, a, false)
+}
+
+/// `GetHigherPriorityEventHandlers` and `GetLowerPriorityEventHandlers`: the array (its id) of
+/// the other handlers by priority, owned by no mod (no script asks: `0xFF`); 0 when the function
+/// is not at the start priority.
+fn higher_or_lower(e: &mut Engine, a: &[u32], higher: bool) -> Result<u32, Stop> {
+    let name = text(e, a[0])?;
+    let ignore = plugin_filters(e, a)?;
+    let func = nvse::events::Callback::native(a[1], b"", b"");
+    Ok(nvse::event_commands::higher_or_lower(
+        e,
+        &name,
+        &func,
+        a[2] as i32,
+        &ignore,
+        0xff,
+        higher,
+    ))
+}
+fn event_higher(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    higher_or_lower(e, a, true)
+}
+fn event_lower(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    higher_or_lower(e, a, false)
 }
 
 // Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), Serialization.cpp: GetSavePath.
