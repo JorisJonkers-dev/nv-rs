@@ -15,6 +15,27 @@ use engine_typed::{
     game_update, havok, lockfree, magic, multibound, pathing, save, scene, scripts, speedtree,
 };
 
+/// Fork: four Havok functions, which these cases stand in, became `havok` members with slaterain/nv-rs#1517
+/// (its CI has not run upstream). A stand-in over a member would run on one side only and stops
+/// the test, so the cases name [`STOOD_IN_FAMILY`] and reach the stand-ins by address as the
+/// translation does; the members are compared in their own tests.
+const STOOD_IN_ADDRS: &[u32] = &[0x0062_2290, 0x0062_3150, 0x00c8_bed0, 0x00c8_c5b0];
+
+/// Fork: `havok` without [`STOOD_IN_ADDRS`].
+static STOOD_IN_FAMILY: engine_core::typed::Family = engine_core::typed::Family {
+    name: "havok",
+    id: engine_typed::havok::FAMILY,
+    past_gate: true,
+    threads: engine_core::typed::Threads::Both,
+    stage2: false,
+    funcs: || {
+        (havok::HAVOK.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !STOOD_IN_ADDRS.contains(addr))
+            .collect()
+    },
+};
+
 #[path = "typed_trees/area_bound.rs"]
 mod area_bound;
 #[path = "typed_trees/art.rs"]
@@ -209,7 +230,8 @@ impl Trees for Diff {
 fn tree_families(d: Diff) -> Diff {
     d.family(&scene::SCENE)
         .family(&speedtree::SPEEDTREE)
-        .family(&havok::HAVOK)
+        .family(&STOOD_IN_FAMILY)
+        .goes_by_address(STOOD_IN_ADDRS)
         .family(&dispatch::DISPATCH)
         .family(&animation::ANIMATION)
         .family(&game_update::GAME_UPDATE)

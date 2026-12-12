@@ -23076,7 +23076,7 @@ fn havok_env_camera_caster_pick() {
         });
         e.register(0x009c_71c0, |_, _| 0u32.into_ret());
         e.register(0x0093_06d0, |_, _| CONTROLLER.into_ret());
-        e.register(0x0045_6610, |_, a| ret((a[0] & 1) as u32));
+        e.register(0x0045_6610, |_, a| ret(a[0] & 1));
         e.register(0x0045_8620, |_, _| Ret::default());
         e.register(0x0062_1b60, |_, _| Ret::default());
         e.register(0x00ca_bad0, |_, _| Ret::default());
