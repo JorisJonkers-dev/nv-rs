@@ -153,6 +153,10 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00e8_8a20, state::set_texture(Ptr<_>, u32, u32)),
         entry!(0x00e9_0e00, state::set_vertex_shader(Ptr<_>, u32, u8)),
         entry!(0x00e8_8870, state::set_pixel_shader(Ptr<_>, u32, u8)),
+        entry!(
+            0x00e8_87d0,
+            state::set_blend_states(Ptr<_>, u32, u32, u32, u32)
+        ),
         entry!(0x00e9_0fc0, state::set_declaration(Ptr<_>, u32, u8)),
         entry!(0x00e8_79e0, state::set_alpha_test_of(Ptr<_>, u32)),
         entry!(0x00e8_8730, state::set_range(Ptr<_>, f32, f32)),
