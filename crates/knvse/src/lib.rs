@@ -10,7 +10,8 @@
 //!   start (`file_animations.cpp`);
 //! - [`seam`]: the handler at the seam in `Animation::StartGroup` (`004948c0`) that plays the set
 //!   the actor's candidates resolve to (`actor_overrides.cpp`), and the polling of conditions;
-//! - [`commands`]: the script commands;
+//! - [`commands`]: the script commands; [`playing`]: those that read and set the animations an
+//!   actor plays;
 //! - [`names`]: what a file's name says;
 //! - [`identity`]: the plugin as xNVSE's plugin list holds it.
 //!
@@ -22,6 +23,7 @@ pub mod commands;
 pub mod files;
 pub mod identity;
 pub mod names;
+pub mod playing;
 pub mod registry;
 pub mod seam;
 

@@ -9,7 +9,7 @@ defines and versions them, and the Toolbox snapshots each version a Known-good s
 
 | File | Schema | What it says |
 | --- | --- | --- |
-| `capabilities.json` | `.fork/schemas/nv-rs-capabilities.v1.json` | per built-in script extender (xNVSE, JIP LN): implemented and total command counts, and the implemented command names |
+| `capabilities.json` | `.fork/schemas/nv-rs-capabilities.v1.json` | per built-in script extender (xNVSE, JIP LN and the plugins built in): implemented and total command counts, and the implemented command names |
 | `release-manifest.json` | `.fork/schemas/nv-rs-release-manifest.v1.json` | the version, the upstream base commit, the commit and tree the binaries were built from, the expected hashes of the supported `FalloutNV.exe` sections, the play-patch entry, the installation check, and whether a plugins.txt ordering switch exists (`false`) |
 | (printed by the engine program, not written by the release build) | `.fork/schemas/raul-engine-describe.v1.json` | what `nv-rs-engine describe --json` prints; see [ENGINE-CONTRACT.md](ENGINE-CONTRACT.md) |
 
@@ -19,12 +19,17 @@ defines and versions them, and the Toolbox snapshots each version a Known-good s
 `engine-core` by path, so no upstream file changed.
 
 - **xNVSE**: the commands `nvse::commands::all()` registers plus the `con_*` console re-exports of the name table
-  (the sum the README states: 650), against the 654 names of `nvse::names::NAMES`.
+  (the README states it: all 654), against the 654 names of `nvse::names::NAMES`.
 - **JIP LN**: the real table. The tool builds an engine, installs xNVSE and then JIP as the game would (JIP answering
-  "installed"), and counts the slots that hold a command and have an execute or an eval word, against the slots
-  that hold a command (1,118 of JIP's 1,150). This includes the commands JIP's identity and hooks register on
-  their own, which are not in `commands::ALL`, so the count is two above the README's figure (`GetLNVersion` and
-  `GetNVSEVersionFull`, the identity commands). A command JIP registers at two opcodes is counted, and named, twice.
+  "installed"), and counts the commands whose slot has an execute or an eval word, against the commands its slots
+  hold (1,117: 1,118 of JIP's 1,150 slots hold a command, and `SetLinkedReference` holds two). This includes the
+  commands JIP's identity and hooks register on their own, which are not in `commands::ALL`, so the count is two
+  above the README's figure (`GetLNVersion` and `GetNVSEVersionFull`, the identity commands). A command JIP
+  registers at two opcodes is one command, counted and named once.
+- **The other plugins**: each plugin crate's own command list (JohnnyGuitar, ShowOff, kNVSE, lStewieAl's Tweaks,
+  the TTW plugin, AnhNVSE, and MCM's plugin, `mcm::commands::COMMANDS`, nine), against the commands the real plugin
+  registers. UI Organizer registers no command, so its entry says 0 of 0; it is listed for its version and its
+  condition.
 - **Executable**: `engine_core::exe::SECTIONS`, the section table and FNV-1a 64 hashes the engine already checks
   before it maps the player's executable (`.rdata`, `.data`, `.tls`, `CONST` of FalloutNV.exe 1.4.0.525). They
   are hashes of the sections, not of the whole file, so they say the same for the Steam executable and for the same

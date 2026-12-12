@@ -8,7 +8,7 @@
 use super::layout::Point2;
 use super::{float, get, FAMILY};
 use crate::culling::layout::NiPoint3;
-use crate::native::{float_precision, Double, Real, Single};
+use crate::native::{add32, float_precision, mul32, sub32, Double, Real, Single};
 use engine_core::ptr::{Field, Ptr};
 use engine_core::typed::leaf;
 use engine_core::{args, typed_call, Engine};
@@ -37,7 +37,7 @@ pub fn subtract(
     out: Ptr<NiPoint3>,
     other: Ptr<NiPoint3>,
 ) -> Ptr<NiPoint3> {
-    let [x, y, z] = each(e, this, other, |a, b| a - b);
+    let [x, y, z] = each(e, this, other, sub32);
     new_point(e, out, x, y, z);
     out
 }
@@ -50,7 +50,7 @@ pub fn add(
     out: Ptr<NiPoint3>,
     other: Ptr<NiPoint3>,
 ) -> Ptr<NiPoint3> {
-    let [x, y, z] = each(e, this, other, |a, b| a + b);
+    let [x, y, z] = each(e, this, other, add32);
     new_point(e, out, x, y, z);
     out
 }
@@ -63,7 +63,7 @@ pub fn scaled(
     scalar: f32,
     point: Ptr<NiPoint3>,
 ) -> Ptr<NiPoint3> {
-    let [x, y, z] = [NiPoint3::x, NiPoint3::y, NiPoint3::z].map(|f| scalar * e.get(point, f));
+    let [x, y, z] = [NiPoint3::x, NiPoint3::y, NiPoint3::z].map(|f| mul32(scalar, e.get(point, f)));
     new_point(e, out, x, y, z);
     out
 }
@@ -72,7 +72,7 @@ pub fn scaled(
 /// `NiPoint3::operator*=` (`thiscall(this, scalar)`): each axis in place, x first.
 pub fn scale_by(e: &mut Engine, this: Ptr<NiPoint3>, scalar: f32) -> Ptr<NiPoint3> {
     for f in [NiPoint3::x, NiPoint3::y, NiPoint3::z] {
-        let v = e.get(this, f) * scalar;
+        let v = mul32(e.get(this, f), scalar);
         e.set(this, f, v);
     }
     this
@@ -82,7 +82,7 @@ pub fn scale_by(e: &mut Engine, this: Ptr<NiPoint3>, scalar: f32) -> Ptr<NiPoint
 /// `NiPoint3::operator+=` (`thiscall(this, other)`): each axis in place, x first.
 pub fn add_to(e: &mut Engine, this: Ptr<NiPoint3>, other: Ptr<NiPoint3>) -> Ptr<NiPoint3> {
     for f in [NiPoint3::x, NiPoint3::y, NiPoint3::z] {
-        let v = e.get(this, f) + e.get(other, f);
+        let v = add32(e.get(this, f), e.get(other, f));
         e.set(this, f, v);
     }
     this
@@ -173,9 +173,10 @@ pub fn root(e: &mut Engine, value: f32) -> f32 {
 /// A float's square root (`cdecl(value)`): the C runtime's `sqrt` (`00ec6054`) of the value as a
 /// `double`, stored to a float. Its `FSQRT` at the thread's precision then the store round the root
 /// once to a float on every thread: [`f32::sqrt`]. A negative value gives the indefinite NaN there
-/// as here; the C runtime's domain error handling (`errno`) is left out.
+/// as here, on every processor ([`Single`]); the C runtime's domain error handling (`errno`) is left
+/// out.
 pub fn root_rounded(_e: &mut Engine, value: f32) -> f32 {
-    value.sqrt()
+    Single(value).sqrt().0
 }
 
 // Typed from 004a0bd0
@@ -195,8 +196,8 @@ pub fn on_circle(
     out: Ptr<NiPoint3>,
     radius: f32,
 ) -> Ptr<NiPoint3> {
-    let y = radius * e.get(this, Point2::y);
-    let x = radius * e.get(this, Point2::x);
+    let y = mul32(radius, e.get(this, Point2::y));
+    let x = mul32(radius, e.get(this, Point2::x));
     new_point(e, out, x, y, 0.0);
     out
 }

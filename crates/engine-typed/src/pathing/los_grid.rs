@@ -9,7 +9,7 @@
 use super::layout::{PathingLocation, PathingLocationImage, SimpleArray, SimpleArrayImage};
 use super::{float, los_map, FAMILY};
 use crate::image;
-use crate::native::{float_precision, Real};
+use crate::native::{float_precision, Double, Real, Single};
 use engine_core::ptr::{Inline, Ptr};
 use engine_core::typed::leaf;
 use engine_core::x87::{x87_quiet, x87_quiet_bits};
@@ -946,9 +946,9 @@ pub fn percent_seen(e: &mut Engine, this: Ptr) -> f32 {
     }
     // FILD qword (zero-extended) twice, FDIVP ST(1),ST(0), FSTP float.
     if float_precision() {
-        percent::<f32>(seen, total)
+        percent::<Single>(seen, total)
     } else {
-        percent::<f64>(seen, total)
+        percent::<Double>(seen, total)
     }
 }
 

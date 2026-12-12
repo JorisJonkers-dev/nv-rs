@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# MCM plugin commands proven by tests in crates/mcm (upstream-owned files, so tagged here; docs/fork/CATALOGUE.md).
+# A row names only the commands the test runs and whose answer or effect it asserts.
+test	covers
+crates/mcm/src/commands_tests.rs::get_and_set_mcm_float	extenders.mcm.getmcmfloat extenders.mcm.setmcmfloat
+crates/mcm/src/commands_tests.rs::get_mcm_list_width	extenders.mcm.getmcmlistwidth
+crates/mcm/src/commands_tests.rs::get_mod_ini	extenders.mcm.getmodinisetting
+crates/mcm/src/commands_tests.rs::set_mcm_float_mass	extenders.mcm.setmcmfloatmass
+crates/mcm/src/commands_tests.rs::set_mcm_mod_list	extenders.mcm.setmcmmodlist
+crates/mcm/src/commands_tests.rs::set_mcm_string_and_mass	extenders.mcm.setmcmstring extenders.mcm.setmcmstringmass
+crates/mcm/src/commands_tests.rs::set_mod_ini	extenders.mcm.getmodinisetting extenders.mcm.setmodinisetting
+crates/mcm/src/commands_tests.rs::set_mod_ini_names_stay_in_data_config	extenders.mcm.getmodinisetting extenders.mcm.setmodinisetting
