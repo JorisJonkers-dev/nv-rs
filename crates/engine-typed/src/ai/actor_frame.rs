@@ -1146,11 +1146,8 @@ fn animation_body(e: &mut Engine, actor: u32, time: f32) {
         (true, false) => 0x011f_2c10,
     };
     let speed = x87_quiet_bits(e.mem.u32(setting(speed_setting)));
-    typed_call!(
-        FAMILY,
-        0x0089_5110,
-        actor_p3::actor_pick_animations(e, Ptr::new(actor), 1.0f32, word_as(speed))
-    );
+    // Fork: kept on its translation (`crate::kept`), so by address.
+    e.call(0x0089_5110, &args![actor, 1.0f32, speed]);
 }
 
 /// The process's flash (its slot 0x6b8): in place (0) when it holds `MiddleHighProcess`' `00acbb70`,

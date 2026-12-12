@@ -689,11 +689,8 @@ pub fn finish_load_game(e: &mut Engine, this: Ptr, buffer: u32) {
         }
     }
     if word(e, this, CRITICAL_STAGE) != 0 {
-        typed_call!(
-            FAMILY,
-            0x008a_1a70,
-            actor_p3::actor_apply_critical_stage(e, this.cast())
-        );
+        // Fork: kept on its translation (`crate::kept`), so by address.
+        e.call(0x008a_1a70, &args![this.addr()]);
     }
     typed_call!(FAMILY, 0x008c_1470, actor_p7::update_combat_links(e, this));
     typed_call!(
