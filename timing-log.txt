@@ -1,0 +1,20 @@
+lld_probe=ok
+lld_probe_noshim=ok(bad: flag inert)
+baseline_warm_1=23ms rc=101
+baseline_warm_2=21ms rc=101
+baseline_rebuild_1=21ms rc=101
+baseline_rebuild_2=20ms rc=101
+baseline_rebuild_3=22ms rc=101
+lld_warm=21ms rc=101
+lld_rebuild_1=20ms rc=101
+lld_rebuild_2=21ms rc=101
+lld_rebuild_3=20ms rc=101
+strip_warm=22ms rc=101
+strip_rebuild_1=21ms rc=101
+strip_rebuild_2=21ms rc=101
+strip_rebuild_3=20ms rc=101
+incr1_warm=21ms rc=101
+incr1_rebuild_1=21ms rc=101
+incr1_rebuild_2=21ms rc=101
+incr1_rebuild_3=20ms rc=101
+done
