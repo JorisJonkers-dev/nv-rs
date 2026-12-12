@@ -221,12 +221,28 @@ class Model:
                     out.add(f)
         return out
 
+    AGGREGATE = re.compile(r'#\[path = "([A-Za-z0-9_]+)\.rs"\]\s*mod ([A-Za-z0-9_]+);')
+
+    def aggregated(self, crate, test):
+        """The test files a fork-owned aggregate test target (`tests/fork_*.rs`) compiles as its modules, each one
+        `#[path = "<file>.rs"] mod <file>;`: one test binary that links the crate once for all of them. Empty for any other
+        target."""
+        if not test.startswith("fork_"):
+            return set()
+        d = next((k for k, v in self.dirs.items() if v == crate), None)
+        try:
+            with open(os.path.join(self.root, d or "", "tests", test + ".rs"), encoding="utf-8") as fh:
+                text = fh.read()
+        except OSError:
+            return set()
+        return {a for a, b in self.AGGREGATE.findall(text) if a == b}
+
     def check_jobs(self, name, c):
         """A component split into jobs must name every crate and every integration-test file of the crates it splits."""
         jobs = c.get("job", [])
         if not jobs:
             return
-        named, crates, optional = {}, set(), {}
+        named, crates, optional, via = {}, set(), {}, {}
         for job in jobs:
             for o in job.get("optional_tests", []):
                 crate, _, t = o.partition("/")
@@ -244,6 +260,13 @@ class Model:
                 crates.update(self.flags(run, "-p"))
                 for crate in self.flags(run, "-p"):
                     named.setdefault(crate, set()).update(self.flags(run, "--test"))
+                    for t in self.flags(run, "--test"):
+                        for m in self.aggregated(crate, t):
+                            if m in via.setdefault(crate, {}):
+                                self.errors.append(f"{name}: {crate}/tests/{m}.rs is in two aggregates ({via[crate][m]}, {t})")
+                            via[crate][m] = t
+        for crate, members in via.items():
+            named.setdefault(crate, set()).update(members)
         for crate in sorted(set(c["crates"]) - crates):
             self.errors.append(f"{name}: crate {crate} is in no job (add it to a job of {name})")
         for crate in sorted(crates - set(c["crates"])):
@@ -362,6 +385,7 @@ class Model:
         for run in (job or {}).get("args", []):
             for crate in self.flags(run, "-p"):
                 out.update((crate, t) for t in self.flags(run, "--test"))
+                out.update((crate, m) for t in self.flags(run, "--test") for m in self.aggregated(crate, t))
             for o in (job or {}).get("optional_tests", []):
                 crate, _, t = o.partition("/")
                 if crate in self.flags(run, "-p"):

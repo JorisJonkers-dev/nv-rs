@@ -30,10 +30,14 @@ on:
     - cron: '17 3 * * *'
 
 # A new commit on a branch cancels the run still going for the older one: runners are limited and the older
-# result is of no use. Not cancelled: the fork branch (every commit there runs to the end, so it always has a
-# finished run and its caches are saved).
+# result is of no use. On the fork branch a run is never cancelled once it started (so fork always gets finished runs
+# and its caches are saved), but pushes share one group: while one runs, only the newest waiting push runs after it,
+# and a push that is still waiting when a newer one lands is dropped (it tests a subset of the newer commit). Measured
+# over 58 pushes to fork (30 Nov to 12 Dec): 22 would have been dropped, at about 58 runner-minutes each. The nightly
+# and manual runs keep a group per commit, so a push never drops them. The release build does not depend on this run
+# (release.yml dispatches it).
 concurrency:
-  group: pipeline-${{ github.ref == 'refs/heads/fork' && github.sha || format('{0}-commits', github.event.pull_request.number || github.ref) }}
+  group: pipeline-${{ github.ref != 'refs/heads/fork' && format('{0}-commits', github.event.pull_request.number || github.ref) || github.event_name == 'push' && 'fork-push' || github.sha }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/fork' }}
 
 permissions:
@@ -44,13 +48,13 @@ env:
   # that release's SHA256SUMS.
   TALLY_VERSION: v0.8.0
   TALLY_SHA256: 5dc487d3f84248e5a80a06f989acb31b3040ee77342656971437f76493e925e6
-  # The generated reports: the only files the `reports` job may commit on fork. The census reads crates/ and
-  # becomes stale on any engine change, so it is regenerated here rather than checked on every pull request.
+  # The generated reports: the only files the `reports` job may commit on fork. The component census and the extender
+  # move inventory read all of crates/, so they are generated on fork by the progress bot (fork-progress.yml) after every
+  # push, not carried by pull requests.
   REPORT_FILES: >-
     docs/fork/coverage/FEATURES.md
     docs/fork/coverage/tally-report.json
     docs/fork/coverage/tally.svg
-    docs/fork/COMPONENT-CENSUS.md
 
 jobs:
   # Pull requests that only change documentation or the fork's own files skip the builds (see the diff step). The gate below still runs and still requires everything else.
@@ -62,6 +66,7 @@ jobs:
       code: ${{ steps.diff.outputs.code }}
       native: ${{ steps.diff.outputs.native }}
       census: ${{ steps.diff.outputs.census }}
+      carried: ${{ steps.diff.outputs.carried }}
       macos: ${{ steps.os.outputs.macos }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,19 +77,24 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           HEAD: ${{ github.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
           EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
           # The nightly run and a manual run always run the builds in full. A push to fork, like a pull request, runs what its commits change.
           if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ] || [ -z "${BASE:-}" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ] || ! git cat-file -e "$BASE" 2>/dev/null; then
-            { echo "code=true"; echo "native=true"; echo "census=false"; } >>"$GITHUB_OUTPUT"; echo "building (push, or no base to compare with)"; exit 0
+            { echo "code=true"; echo "native=true"; echo "census=false"; echo "carried="; } >>"$GITHUB_OUTPUT"; echo "building (push, or no base to compare with)"; exit 0
           fi
           # On a pull request the Rust builds verify UPSTREAM's code. A change that only touches documentation or the fork's own
           # files (.fork/overlay-paths) cannot change that, so the builds are skipped. Files that steer the builds still count.
-          BASE="$BASE" HEAD="$HEAD" python3 -I -c '
+          BASE="$BASE" HEAD="$HEAD" PR_HEAD="${PR_HEAD:-}" python3 -I -c '
           import os, re, subprocess
           def diff(flt):
               out = subprocess.run(["git", "diff", "--name-only", "--diff-filter=" + flt, os.environ["BASE"] + "..." + os.environ["HEAD"]],
+                                   capture_output=True, text=True, check=True).stdout
+              return [f for f in out.splitlines() if f]
+          def changed_on_merge():
+              out = subprocess.run(["git", "diff", "--name-only", "--diff-filter=ACDMRT", os.environ["HEAD"] + "^1", os.environ["HEAD"]],
                                    capture_output=True, text=True, check=True).stdout
               return [f for f in out.splitlines() if f]
           overlay = [l.split("#")[0].strip() for l in open(".fork/overlay-paths", encoding="utf-8")]
@@ -101,11 +111,16 @@ jobs:
           # The macOS job also checks fork-owned crates (fork-window, the facade): it runs unless only documentation changed.
           native = [f for f in diff("ACDMRT") if not docs.match(f)]
           print("native=" + ("true" if native else "false"))
-          # A pull request that changes the census tool or its declarations must carry a matching report.
-          # Other changes are regenerated on fork, so they do not fail on a stale generated file.
-          census_files = ("research/component-census/", "docs/fork/COMPONENT-CENSUS.md")
-          census = [f for f in diff("ACDMRT") if f.startswith(census_files[0]) or f == census_files[1]]
+          # What the pull request itself changes against the current fork: HEAD is the merge commit and its first parent the
+          # fork commit it merged into, so a file other pull requests or the bots changed on fork since BASE is not counted,
+          # also when the branch has merged fork in since.
+          own = changed_on_merge() if os.environ["PR_HEAD"] else diff("ACDMRT")
+          # A pull request that changes the census tool or its declarations runs the tool. The reports that read all of
+          # crates/ are generated on fork after the merge (fork-progress.yml): a pull request that carries one fails.
+          census = [f for f in own if f.startswith("research/component-census/")]
           print("census=" + ("true" if census else "false"))
+          generated = ("docs/fork/COMPONENT-CENSUS.md", "docs/fork/EXTENDER-MOVE-INVENTORY.md")
+          print("carried=" + " ".join(f for f in own if f in generated))
           ' >>"$GITHUB_OUTPUT"
       # The macOS job runs only when asked for (nv-rs#1242, the rule of components.py other_platforms): the nightly run, a
       # manual run, or a pull request with the label ci:all-os when its run starts (a label added later counts from the next
@@ -204,12 +219,15 @@ jobs:
         run: |
           rustup toolchain install
           CARGO_TARGET_DIR="$RUNNER_TEMP/target-hygiene" cargo test --locked -p nvinspect --test repo_hygiene
+      # The pinned opcode bases and co-save ids, and no direct access to a moved field. The inventory file itself is
+      # generated on fork after the merge (fork-progress.yml), so it is not compared here (docs/fork/CI.md).
       - name: Extender move inventory
         if: ${{ !cancelled() }}
-        run: python3 -I scripts/fork/extender_move_inventory.py --check
-      # The census tool's own tests run on every pull request and push. The report it writes is generated on
-      # fork by "Catalogue results" and committed by "Catalogue reports"; checking it on every pull request
-      # failed unrelated engine changes (#965), so the check is limited to the tool and its declarations.
+        run: python3 -I scripts/fork/extender_move_inventory.py --rules
+      # The census tool's own tests run on every pull request and push. The report it writes is generated on fork
+      # after the merge by the progress bot (fork-progress.yml): a committed list of every source file cannot match the
+      # merge of a pull request with a fork that other merges moved on (#965, #1309). A pull request that changes the
+      # tool or its declarations runs it, into a scratch file.
       - name: Census tool tests
         if: ${{ !cancelled() }}
         run: |
@@ -217,7 +235,14 @@ jobs:
           cargo test --locked --manifest-path research/component-census/Cargo.toml
       - name: Component census
         if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.census == 'true' }}
-        run: cargo run --locked --quiet --manifest-path research/component-census/Cargo.toml -- --check
+        run: cargo run --locked --quiet --manifest-path research/component-census/Cargo.toml -- --out "$RUNNER_TEMP/COMPONENT-CENSUS.md"
+      - name: Generated reports are not carried
+        if: ${{ !cancelled() && needs.changes.outputs.carried != '' }}
+        env:
+          CARRIED: ${{ needs.changes.outputs.carried }}
+        run: |
+          echo "::error title=Generated reports::$CARRIED: generated on fork after the merge; leave it out (git checkout origin/fork -- <file>)"
+          exit 1
       - name: Secrets
         if: ${{ !cancelled() }}
         run: mise exec -- task secrets
@@ -315,6 +340,15 @@ jobs:
       - name: Tagged engine tests
         if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
         run: scripts/fork/tagged-engine-tests.sh "$RUNNER_TEMP/testlog/test-macos-engine.log"
+      # The typed families whose results differed on arm64 and nowhere else (float NaN payloads and operand order,
+      # nv-rs#1284, #1312, lane arm64-tests): every run of this job, so a pull request with the label ci:all-os sees an
+      # arm64-only failure before `fork` does. Its log stays out of testlog/: the catalogue reads only the tagged files.
+      - name: Engine tests that differ on arm64
+        if: ${{ !cancelled() }}
+        env:
+          # typed_havok joins once havok_apply_accumulators passes on arm64 (it still fails there after #1312, 2026-12-12).
+          TESTS: typed_trees typed_gamebryo_animation typed_dispatch typed_draw typed_interface typed_particles typed_pathing typed_shader
+        run: scripts/fork/tagged-engine-tests.sh "$RUNNER_TEMP/engine-arm64.log"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:
@@ -447,8 +481,7 @@ jobs:
   # holds: the covered (and tagged) count does not drop below the report of the commit before
   # (docs/fork/coverage/tally-report.json). On a push the step also renders the reports for the `reports` job.
   # Pull requests run only the components a change reaches, so their results would be partial: they keep the
-  # check without results in "Progress counts". On a push the step also regenerates the component census from the
-  # tested commit, so an engine change cannot leave the generated report stale on fork.
+  # check without results in "Progress counts".
   catalogue:
     name: Catalogue results
     needs: [changes, build, macos]
@@ -547,13 +580,6 @@ jobs:
           # Depth 2 (areas and groups): the items would add one row per engine function, about 15 MB per commit.
           "${tally[@]}" report "${args[@]}" --depth 2 --format json --out docs/fork/coverage/tally-report.json
           "${tally[@]}" report "${args[@]}" --depth 1 --format svg --out docs/fork/coverage/tally.svg
-          # Regenerate the census from this worktree's crates/ and declarations. The paths are explicit because
-          # CARGO_MANIFEST_DIR is baked into a cached binary; CARGO_TARGET_DIR is outside the worktree, so the
-          # only tracked change is the report the `reports` job commits with the others.
-          cargo run --locked --quiet --manifest-path research/component-census/Cargo.toml -- \
-            --root "$RUNNER_TEMP/render" \
-            --components "$RUNNER_TEMP/render/research/component-census/components.tsv" \
-            --out "$RUNNER_TEMP/render/docs/fork/COMPONENT-CENSUS.md"
           # Only the report files may change; anything else stops the run (target/ is ignored).
           # shellcheck disable=SC2086
           printf '%s\n' $REPORT_FILES >"$RUNNER_TEMP/allowed"
@@ -572,12 +598,9 @@ jobs:
         if: ${{ !cancelled() && steps.catalogue.outputs.reports == 'changed' }}
         with:
           name: report-files
-          # Both paths are relative to their common root (docs/fork/) in the artifact: the coverage
-          # files keep their `coverage/` prefix and the census sits beside that folder. The reports
-          # job strips `docs/fork/` when copying the files back (see `${f#docs/fork/}` below).
-          path: |
-            ${{ runner.temp }}/render/docs/fork/coverage/
-            ${{ runner.temp }}/render/docs/fork/COMPONENT-CENSUS.md
+          # One folder: its files sit at the artifact's root, so the reports job strips `docs/fork/coverage/`
+          # when copying them back (see `${f#docs/fork/coverage/}` below).
+          path: ${{ runner.temp }}/render/docs/fork/coverage/
           retention-days: 3
 
   pipeline-complete:
@@ -614,7 +637,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 -I scripts/fork/pipeline_summary.py --run "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --exclude "Pipeline Complete" >>"$GITHUB_STEP_SUMMARY"
 
-  # On a push to fork, the coverage-catalogue reports and the component census rendered by "Catalogue results" go onto
+  # On a push to fork, the coverage-catalogue reports rendered by "Catalogue results" go onto
   # fork as one commit of generated files only, marked with the skip-ci marker, when one changed and every job passed.
   # This job runs no repository code: a fresh checkout, the rendered files copied in, a commit and a push with the
   # token of raul-progress-bot
@@ -639,6 +662,9 @@ jobs:
         docs/media/fork-progress-d3d9.svg
         docs/media/fork-progress-extenders.svg
         docs/media/fork-progress-features.svg
+        docs/LEDGER.md
+        docs/fork/COMPONENT-CENSUS.md
+        docs/fork/EXTENDER-MOVE-INVENTORY.md
     steps:
       - name: No App to push with
         if: ${{ env.HAS_APP != 'true' }}
@@ -682,11 +708,11 @@ jobs:
             "${git[@]}" checkout --quiet --detach "$head"
           fi
           mkdir -p docs/fork/coverage
-          # upload-artifact stored both paths relative to docs/fork/, so ${f#docs/fork/} names every
-          # file in the artifact, including COMPONENT-CENSUS.md. Refuse an empty file rather than
+          # upload-artifact stored the files relative to docs/fork/coverage/, so ${f#docs/fork/coverage/} names
+          # every file in the artifact. Refuse an empty file rather than
           # committing a report that would blank the one already on fork.
           for f in $REPORT_FILES; do
-            cp "$RUNNER_TEMP/report-files/${f#docs/fork/}" "$f"
+            cp "$RUNNER_TEMP/report-files/${f#docs/fork/coverage/}" "$f"
             test -s "$f" || { echo "::error title=Catalogue::empty report $f"; exit 1; }
           done
           # shellcheck disable=SC2086

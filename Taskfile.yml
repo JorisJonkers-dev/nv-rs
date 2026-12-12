@@ -52,8 +52,10 @@ tasks:
     cmd: cargo run --locked --quiet --manifest-path scripts/fork/release-files/Cargo.toml -- capabilities --out .fork/capabilities.json
 
   component-census:
-    desc: Check that docs/fork/COMPONENT-CENSUS.md matches the census command's output (issue #943)
-    cmd: cargo run --locked --quiet --manifest-path research/component-census/Cargo.toml -- --check
+    desc: Run the census tool's tests and the tool (issue #943); fork's progress bot commits docs/fork/COMPONENT-CENSUS.md, so pull requests leave it out
+    cmds:
+      - cargo test --locked --quiet --manifest-path research/component-census/Cargo.toml
+      - cargo run --locked --quiet --manifest-path research/component-census/Cargo.toml -- --out "$(mktemp)"
 
   catalogue:
     desc: Rewrite the coverage catalogue's reference lists and pins (.fork/catalogue/ref, sources.toml) from the pinned sources, write the evidence files tally reads, and run `tally check` (needs tally on PATH; docs/fork/CATALOGUE.md)

@@ -166,12 +166,36 @@ dependencies (the check says exactly which are missing). A crate in two componen
   the engine and `host` for 159 to 167 s). An informational twin, a split job and a shard keep their own job.
 - **Slots and wall time:** the component matrix runs at most 16 jobs of a run at a time (`max-parallel`), the coverage matrix 3, and the
   long typed jobs start first. A new commit on a pull request cancels the run still going (`concurrency` of `fork-ci.yml`), which
-  frees its runners. `typed interface` is two shards of its one test binary, so it is no longer the tail of the run.
+  frees its runners. `typed_interface` (once two shards) runs whole in the AI job: its tests take under 3 minutes.
 - The Linux probe runs in the schedule and manual runs only. "Repository checks" also runs the `nvinspect`
   hygiene test, so it runs when the builds are skipped.
 - Measured on the last 300 upstream commits (simulation of the rule): 253 of 283 code commits reach the five slow typed
   jobs, because `engine` depends on nearly everything. So "affected only" helps the other 11 % and the small components; the slow
   path is shortened by the split, not by selection.
+
+## One test binary per typed job
+
+Each typed job runs one fork-owned aggregate test target, `crates/engine/tests/fork_typed_<job>.rs`, that compiles the job's
+upstream `typed_*.rs` files as modules (`#[path = "typed_x.rs"] mod typed_x;`), instead of one test binary per file. The
+upstream files are not changed. A binary per file linked the engine once per file and ran the files one after another,
+each in a process of its own; the aggregate links once and runs all its tests in one libtest pool.
+
+- **Measured locally** (the 23 files of the first native-code job, mbx, Apple M-series): 23 binaries build in 58 s wall
+  (482 s of unit time) and their tests run in 236 s wall (37.5 s of libtest time, the rest is the start of 23 processes);
+  the aggregate builds in 21 s and its 799 tests run in 13 s.
+- **What stays a binary of its own:** a file that names `crate::` (12 files, among them typed_geometry, typed_pathing,
+  typed_trees, typed_magic): inside an aggregate, `crate` is the aggregate, not the file; and typed_lockfree, which runs
+  one of its tests again in a child process by its exact name (`forms::race_child`); and the files the coverage catalogue
+  tags (`.fork/catalogue/covers.d`), whose results `tally ingest --libtest` reads by file and test name. The non-typed engine tests stay
+  binaries too (several test process-wide publication and pools), and so do typed_shader, typed_interface (sharded) and
+  typed_havok, each alone in its job.
+- **Test names** gain the file as prefix (`typed_crt::stat::...`); `.fork/linux-skip.txt` matches by substring, so its
+  entries still apply. `components.py` reads an aggregate's modules: the coverage check counts them as in the job, a change
+  to one of the files reaches the job that runs its aggregate, and the timings of `.fork/test-timings.json` still add up per
+  job. A file in two aggregates fails the check. The test-impact map learns the aggregate binaries at the next nightly; until
+  then their jobs select by crate.
+- **A new upstream typed file** lands in a job as a binary of its own (the check names the missing file); add it to the
+  job's aggregate when it does not name `crate::`.
 
 ## Compile once, run sharded
 
@@ -240,30 +264,33 @@ They are where a unit test would let the map skip a Diff job.
 
 ## Generated reports
 
-The coverage catalogue reports under `docs/fork/coverage/` and the component census
-(`docs/fork/COMPONENT-CENSUS.md`, written by `research/component-census`) are generated, not edited by
-hand. The census reads field accesses in all of `crates/`, so an engine change makes its committed report
-stale before the change lands. The pipeline handles the two reports alike:
+Three kinds of committed files are generated, not edited by hand, and pull requests do not carry them:
 
-- **On a pull request,** "Repository checks" runs the census tool's own tests. It runs `--check` only when
-  the pull request changes `research/component-census/` or the report itself: such a pull request fails
-  when its committed report does not match a fresh run. A pull request that changes only engine code does
-  not fail on a stale census.
-- **In the nightly run,** "Catalogue results" renders the census and the coverage reports in a clean
-  worktree of the tested commit and uploads them. After `Pipeline Complete` passes, "Catalogue reports"
-  commits the changed files as raul-progress-bot with
-  `chore(catalogue): update the generated reports [skip ci]`, so the commit does not start another run.
-  It commits only when the branch head is the tested commit (or the progress bot's own commit on top of it).
-  The copy into that commit covers every file in `REPORT_FILES`, including the census; an empty report
-  stops the push instead of blanking the copy on `fork`. The progress bot knows the same list, so a
-  progress commit replayed on top of a reports commit is not confused by the census file.
-- Between a merge and that bot commit, `fork` can still hold the previous report. The nightly run
-  regenerates the census rather than checking the committed copy, so a stale report fixes itself on
-  that push instead of blocking merges. A pull request that changes `research/component-census/` is
-  still checked and fails unless its committed report matches the tool.
-- Pull requests do not carry generated files: "Progress counts" refuses changes under
-  `docs/fork/coverage/`. A pull request that changes `research/component-census/` must carry a
-  regenerated `docs/fork/COMPONENT-CENSUS.md`; `--check` fails when it does not match the tool's output.
+- the coverage catalogue reports under `docs/fork/coverage/`, rendered from the test results of the nightly run;
+- the component census (`docs/fork/COMPONENT-CENSUS.md`, written by `research/component-census`), which counts field
+  accesses in every file of `crates/`;
+- the extender move inventory (`docs/fork/EXTENDER-MOVE-INVENTORY.md`, written by
+  `scripts/fork/extender_move_inventory.py`), which names a source line in every built-in extender crate.
+
+The census and the inventory read all of `crates/`, so a committed copy goes stale as soon as another pull request
+merges: a pull request's CI checks the merge with the current `fork`, and a report that matched the branch no longer
+matches that merge (#965, #1309). So:
+
+- **After every push to `fork`,** the progress bot (`fork-progress.yml`, job `count`) regenerates the census and the
+  inventory with the progress pictures and the ledger, and job `commit` commits whichever changed as
+  raul-progress-bot with `chore(progress): update the progress pictures, the function ledger and the generated
+  reports [skip ci]`.
+- **In the nightly run,** "Catalogue results" renders the coverage reports in a clean worktree of the tested commit;
+  after `Pipeline Complete` passes, "Catalogue reports" commits them with
+  `chore(catalogue): update the generated reports [skip ci]`. Each bot accepts the other's files between its tested
+  commit and the branch head.
+- **On a pull request,** "Repository checks" runs the census tool's tests; when the pull request changes
+  `research/component-census/` it also runs the tool, into a scratch file. The inventory step runs
+  `extender_move_inventory.py --rules`: the pinned opcode bases and co-save ids, and no direct access to a moved
+  field. Neither compares a committed report. The step "Generated reports are not carried" fails a pull request whose
+  own changes (from where it left `fork` to its head) touch the census or the inventory, and "Progress counts" fails
+  one that touches `docs/fork/coverage/`. The fix: `git checkout origin/fork -- <file>`. Preflight runs the same
+  checks.
 
 ## What is measured and what is estimated
 

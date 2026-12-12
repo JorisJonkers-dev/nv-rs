@@ -134,6 +134,13 @@ crates/engine/tests/stewie_fixes.rs
 crates/engine/tests/stewie_fixes/
 crates/engine/tests/draw_pass_state.rs
 crates/engine/tests/draw_light_rows.rs
+# The fork's aggregate test binaries: each compiles one CI job's typed test files (upstream's, unchanged) as modules.
+crates/engine/tests/fork_typed_ai.rs
+crates/engine/tests/fork_typed_draw.rs
+crates/engine/tests/fork_typed_geometry.rs
+crates/engine/tests/fork_typed_native_1.rs
+crates/engine/tests/fork_typed_native_2.rs
+crates/engine/tests/fork_typed_runtime.rs
 # The reference-peer controls of the differential harness (JorisJonkers-dev/nv-rs#924).
 crates/engine/tests/diff_reference_peer.rs
 crates/engine/tests/backend_gap_diff.rs
