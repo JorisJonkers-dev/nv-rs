@@ -104,6 +104,28 @@ fn the_plugin_is_in_xnvses_list_and_answers_a_message() {
     assert_eq!(plugins::listed(&e, b"TestPlugin"), Some(("TestPlugin", 7)));
 }
 
+/// `kMessage_PostQueryPlugins` goes, between the query and the load passes, to the listeners
+/// registered so far: none for a plugin that registers in its `Load` (loading one sends nothing);
+/// a loaded plugin's listener gets it when plugins are queried again.
+#[test]
+fn post_query_plugins_reaches_the_listeners_set_before_the_load_pass() {
+    let mut e = engine();
+    set_enabled(&mut e, true);
+    let i = load(&mut e, "test.dll", &build(None, false)).expect("loads");
+    let base = plugins_loaded(&mut e)[i].base + 0x1000;
+    assert_eq!(e.mem.u32(base + dll::G_COUNT), 0);
+    crate::post_query_plugins(&mut e);
+    assert_eq!(e.mem.u32(base + dll::G_COUNT), 1);
+    assert_eq!(
+        e.mem.u32(base + dll::G_LAST),
+        plugins::msg::POST_QUERY_PLUGINS
+    );
+    // A plugin whose load failed hears nothing.
+    state(&mut e).plugins[i].failed = Some("stopped".into());
+    crate::post_query_plugins(&mut e);
+    assert_eq!(e.mem.u32(base + dll::G_COUNT), 1);
+}
+
 #[test]
 fn an_import_the_host_lacks_is_reported_and_stops_the_plugin_not_the_engine() {
     let mut e = engine();

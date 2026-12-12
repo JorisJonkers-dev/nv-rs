@@ -1027,6 +1027,7 @@ pub fn load_many(e: &mut Engine, files: &[(String, Vec<u8>)]) -> Vec<Result<usiz
             }
         }
     }
+    post_query_plugins(e);
     let mut queried: Vec<Option<usize>> = mapped.iter().map(|r| r.as_ref().ok().copied()).collect();
     for (r, q) in mapped.iter_mut().zip(queried.iter_mut()) {
         if let Some(idx) = *q {
@@ -1041,6 +1042,26 @@ pub fn load_many(e: &mut Engine, files: &[(String, Vec<u8>)]) -> Vec<Result<usiz
         report_patches(e, p);
     }
     mapped
+}
+
+// Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), PluginManager.cpp: InstallPlugins
+// (`Dispatch_Message(0, kMessage_PostQueryPlugins, NULL, 0, NULL)` between the two passes).
+/// `kMessage_PostQueryPlugins` (no data) to every listener registered for xNVSE's messages so far:
+/// those a plugin set in its query (a plugin whose query failed has none: xNVSE unregisters
+/// them) and those of plugins loaded before.
+fn post_query_plugins(e: &mut Engine) {
+    for i in 0..state(e).plugins.len() {
+        let p = &state(e).plugins[i];
+        if p.failed.is_some() || !(p.queried || p.loaded) {
+            continue;
+        }
+        let m = Message {
+            kind: plugins::msg::POST_QUERY_PLUGINS,
+            data: 0,
+            len: 0,
+        };
+        forward(e, i, &m);
+    }
 }
 
 fn report_patches(e: &mut Engine, idx: usize) {
