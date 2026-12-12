@@ -86,6 +86,31 @@ impl Kind {
     }
 }
 
+/// The largest side of each texture size class (nv-rs#699: video memory by size class before any
+/// streaming, docs/fork/MIP-STREAMING.md); a texture past the last is in a class of its own.
+pub(crate) const SIZE_CLASSES: [u32; 5] = [512, 1024, 2048, 4096, u32::MAX];
+
+/// The size class of a texture `width` by `height` (an index into [`SIZE_CLASSES`]).
+fn size_class(width: u32, height: u32) -> usize {
+    let side = width.max(height);
+    SIZE_CLASSES
+        .iter()
+        .position(|&most| side <= most)
+        .unwrap_or(SIZE_CLASSES.len() - 1)
+}
+
+impl Kind {
+    /// For a texture: whether the game draws into it (a target, a multisampled target, a depth
+    /// surface: the default pool) rather than samples it only. `None` for a buffer.
+    fn drawn_into(self) -> Option<bool> {
+        match self {
+            Kind::Compressed | Kind::Plain => Some(false),
+            Kind::Target | Kind::Multisampled | Kind::Depth => Some(true),
+            Kind::Vertex | Kind::Index | Kind::Own => None,
+        }
+    }
+}
+
 /// The live bytes and the limit; shared by the device and every [`Charge`].
 pub(crate) struct Budget {
     limit: u64,
@@ -96,6 +121,9 @@ pub(crate) struct Budget {
     /// Live bytes and objects of each [`Kind`].
     kind_bytes: [AtomicU64; 8],
     kind_objects: [AtomicU64; 8],
+    /// Live texture bytes and objects by [`Kind::drawn_into`] then size class (nv-rs#699).
+    class_bytes: [[AtomicU64; 5]; 2],
+    class_objects: [[AtomicU64; 5]; 2],
 }
 
 /// The bytes of one object, given back to the budget when it is dropped.
@@ -103,6 +131,8 @@ pub(crate) struct Charge {
     budget: Arc<Budget>,
     bytes: u64,
     kind: Kind,
+    /// The texture's (drawn into, size class); `None` for a buffer.
+    class: Option<(usize, usize)>,
 }
 
 impl Charge {
@@ -119,6 +149,10 @@ impl Drop for Charge {
         let k = self.kind.index();
         self.budget.kind_bytes[k].fetch_sub(self.bytes, Ordering::Relaxed);
         self.budget.kind_objects[k].fetch_sub(1, Ordering::Relaxed);
+        if let Some((d, c)) = self.class {
+            self.budget.class_bytes[d][c].fetch_sub(self.bytes, Ordering::Relaxed);
+            self.budget.class_objects[d][c].fetch_sub(1, Ordering::Relaxed);
+        }
     }
 }
 
@@ -183,6 +217,8 @@ impl Budget {
             objects: AtomicU64::new(0),
             kind_bytes: Default::default(),
             kind_objects: Default::default(),
+            class_bytes: Default::default(),
+            class_objects: Default::default(),
         })
     }
 
@@ -214,10 +250,18 @@ impl Budget {
         self.objects.fetch_add(1, Ordering::Relaxed);
         self.kind_bytes[kind.index()].fetch_add(bytes, Ordering::Relaxed);
         self.kind_objects[kind.index()].fetch_add(1, Ordering::Relaxed);
+        let class = kind
+            .drawn_into()
+            .map(|d| (usize::from(d), size_class(width, height)));
+        if let Some((d, c)) = class {
+            self.class_bytes[d][c].fetch_add(bytes, Ordering::Relaxed);
+            self.class_objects[d][c].fetch_add(1, Ordering::Relaxed);
+        }
         Ok(Charge {
             budget: self.clone(),
             bytes,
             kind,
+            class,
         })
     }
 
@@ -240,6 +284,41 @@ impl Budget {
             self.kind_bytes[kind.index()].load(Ordering::Relaxed),
             self.kind_objects[kind.index()].load(Ordering::Relaxed),
         )
+    }
+
+    /// The live bytes and objects of textures the game draws into (`drawn_into`) or samples only,
+    /// of size class `class` ([`SIZE_CLASSES`]).
+    pub(crate) fn of_class(&self, drawn_into: bool, class: usize) -> (u64, u64) {
+        let d = usize::from(drawn_into);
+        (
+            self.class_bytes[d][class].load(Ordering::Relaxed),
+            self.class_objects[d][class].load(Ordering::Relaxed),
+        )
+    }
+
+    /// One line of the live textures by size class (nv-rs#699): for each class, the sampled-only
+    /// textures and those drawn into, their count and megabytes.
+    pub(crate) fn classes_report(&self) -> String {
+        let mb = |b: u64| b as f64 / 1_048_576.0;
+        let parts: Vec<String> = SIZE_CLASSES
+            .iter()
+            .enumerate()
+            .map(|(c, &most)| {
+                let name = if most == u32::MAX {
+                    format!("over {}", SIZE_CLASSES[c - 1])
+                } else {
+                    format!("up to {most}")
+                };
+                let (sb, so) = self.of_class(false, c);
+                let (db, dob) = self.of_class(true, c);
+                format!(
+                    "{name}: {so} sampled {:.1} MB, {dob} drawn into {:.1} MB",
+                    mb(sb),
+                    mb(db)
+                )
+            })
+            .collect();
+        format!("gpu textures by size class: {}", parts.join("; "))
     }
 
     /// One report line: live and peak bytes, objects, the limit and the refusals.
@@ -328,6 +407,32 @@ mod tests {
         assert_eq!(b.live(), 32);
         drop(bc2);
         assert_eq!(b.live(), 0);
+    }
+
+    #[test]
+    fn sampled_textures_count_by_size_class_and_give_their_bytes_back() {
+        let b = Budget::new(0);
+        let small = b.take(Kind::Compressed, 512, 256, 100).unwrap();
+        let big = b.take(Kind::Plain, 2048, 1024, 4000).unwrap();
+        let huge = b.take(Kind::Compressed, 8192, 8192, 9000).unwrap();
+        let target = b.take(Kind::Target, 1920, 1080, 700).unwrap();
+        let _buffer = b.take(Kind::Vertex, 1, 1, 50).unwrap();
+        assert_eq!(b.of_class(false, 0), (100, 1));
+        assert_eq!(b.of_class(false, 2), (4000, 1));
+        assert_eq!(b.of_class(false, 4), (9000, 1));
+        assert_eq!(b.of_class(true, 2), (700, 1));
+        let sum: u64 = (0..SIZE_CLASSES.len())
+            .map(|c| b.of_class(false, c).0 + b.of_class(true, c).0)
+            .sum();
+        assert_eq!(sum, 100 + 4000 + 9000 + 700, "buffers are not textures");
+        let line = b.classes_report();
+        assert!(line.contains("up to 512: 1 sampled"), "{line}");
+        assert!(line.contains("over 4096: 1 sampled"), "{line}");
+        drop((small, big, huge, target));
+        for c in 0..SIZE_CLASSES.len() {
+            assert_eq!(b.of_class(false, c), (0, 0));
+            assert_eq!(b.of_class(true, c), (0, 0));
+        }
     }
 
     #[test]
