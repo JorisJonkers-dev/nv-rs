@@ -24,7 +24,7 @@ use nvse::table::{self, Param, PluginRecord, Returns};
 use nvse::{handled, CommandArgs};
 
 /// The command names the capabilities file lists, in opcode order.
-pub const COMMAND_NAMES: [&str; 20] = [
+pub const COMMAND_NAMES: [&str; 25] = [
     "SetWeaponAnimationPath",
     "SetActorAnimationPath",
     "kNVSEReset",
@@ -45,6 +45,11 @@ pub const COMMAND_NAMES: [&str; 20] = [
     "GetActiveAnims",
     "GetAnimMovementSpeedMult",
     "CloneAnimation",
+    "PlayAnimSequenceEx",
+    "SetAnimSequenceFrequencyAlt",
+    "GetkNVSESetting",
+    "SetkNVSESetting",
+    "kNVSEToggleSetting",
 ];
 
 /// The opcodes (the plugin's base `0x3920` plus its registration's place).
@@ -378,6 +383,8 @@ fn commands() -> Vec<Command> {
         },
     ];
     all.extend(crate::playing::commands());
+    all.extend(crate::sequences::commands());
+    all.extend(crate::settings::commands());
     all.sort_by_key(|c| c.opcode);
     all
 }

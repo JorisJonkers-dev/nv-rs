@@ -1925,7 +1925,7 @@
     },
     {
       "commands": {
-        "implemented": 20,
+        "implemented": 25,
         "implemented_names": [
           "SetWeaponAnimationPath",
           "SetActorAnimationPath",
@@ -1946,7 +1946,12 @@
           "GetDirectoryFiles",
           "GetActiveAnims",
           "GetAnimMovementSpeedMult",
-          "CloneAnimation"
+          "CloneAnimation",
+          "PlayAnimSequenceEx",
+          "SetAnimSequenceFrequencyAlt",
+          "GetkNVSESetting",
+          "SetkNVSESetting",
+          "kNVSEToggleSetting"
         ],
         "total": 59
       },

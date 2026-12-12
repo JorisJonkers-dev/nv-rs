@@ -127,3 +127,33 @@ id = "cloneanimation"
 title = "CloneAnimation"
 status = "implemented"
 ref = ["knvse:cloneanimation"]
+
+[[item]]
+id = "playanimsequenceex"
+title = "PlayAnimSequenceEx"
+status = "implemented"
+ref = ["knvse:playanimsequenceex"]
+
+[[item]]
+id = "setanimsequencefrequencyalt"
+title = "SetAnimSequenceFrequencyAlt"
+status = "implemented"
+ref = ["knvse:setanimsequencefrequencyalt"]
+
+[[item]]
+id = "getknvsesetting"
+title = "GetkNVSESetting"
+status = "implemented"
+ref = ["knvse:getknvsesetting"]
+
+[[item]]
+id = "setknvsesetting"
+title = "SetkNVSESetting"
+status = "implemented"
+ref = ["knvse:setknvsesetting"]
+
+[[item]]
+id = "knvsetogglesetting"
+title = "kNVSEToggleSetting"
+status = "implemented"
+ref = ["knvse:knvsetogglesetting"]
