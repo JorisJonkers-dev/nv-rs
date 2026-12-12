@@ -349,7 +349,8 @@ def check_frozen_lists(ctx: Context) -> Result:
     for name in touched:
         rc, out = sh(ctx, ["git", "diff", "--unified=0", f"{ctx.base}...{ctx.head}", "--", name])
         added = [line[1:] for line in out.splitlines() if line.startswith("+") and not line.startswith("+++")]
-        found += [f"{name}: {line}   (move it to {FROZEN_LISTS[name]})" for line in added if line.strip()]
+        # A comment is no entry.
+        found += [f"{name}: {line}   (move it to {FROZEN_LISTS[name]})" for line in added if line.split("#")[0].strip()]
     if found:
         return Result("FAIL", "a frozen list got a new line; add a file to its folder instead", "\n".join(found))
     return Result("PASS", "lines removed only")
