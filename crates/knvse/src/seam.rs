@@ -106,10 +106,16 @@ const HAS_CRIPPLED_LEGS: u32 = 0x008b_7b70;
 /// answers or its file gives no sequence. A group with a polled candidate is watched while it
 /// plays ([`poll`]).
 pub fn start_group(e: &mut Engine, words: &[u32]) -> Option<u32> {
+    let (animation, group, slot) = (words[0], words[1] as u16, words[2]);
+    // `HandleAnimationChange`: a sequence `QueueNextAnim` queued for the group plays first (not
+    // polled: a script chose it).
+    if let Some(queued) = crate::play::take_queued(e, animation, group) {
+        crate::extra::handle(e, animation, queued, crate::extra::Player::Group);
+        return Some(queued);
+    }
     if e.ext_free::<crate::Active>().count() == 0 {
         return None;
     }
-    let (animation, group, slot) = (words[0], words[1] as u16, words[2]);
     let actor = e.mem.u32(animation + ANIMATION_ACTOR);
     if actor == 0 {
         return None;
@@ -509,7 +515,10 @@ fn play(e: &mut Engine, animation: u32, _actor: u32, set: SetId, group: u16) -> 
             .insert(path);
         return None;
     }
-    sequence_for(e, animation, kf)
+    let sequence = sequence_for(e, animation, kf)?;
+    // `Overrides::Play`: the play is tracked for what it does while it lasts.
+    crate::extra::handle(e, animation, sequence, crate::extra::Player::Group);
+    Some(sequence)
 }
 
 /// Each watched group, once a frame: dropped when it no longer plays in any slot or has no
@@ -571,7 +580,11 @@ fn unwatch(e: &mut Engine, which: impl Fn(&(u32, u16)) -> bool) {
 pub fn listen(e: &mut Engine, m: &Message) {
     match m.kind {
         msg::DEFERRED_INIT => crate::files::load(e),
-        msg::MAIN_GAME_LOOP => poll(e),
+        msg::MAIN_GAME_LOOP => {
+            poll(e);
+            crate::extra::update(e);
+            crate::queue::run_queued(e);
+        }
         msg::PRE_LOAD_GAME | msg::EXIT_TO_MAIN_MENU
             if e.ext_free::<crate::Active>().watched() != 0 =>
         {
@@ -680,7 +693,16 @@ pub fn forget_animation(e: &mut Engine, words: &[u32]) -> Option<u32> {
     if e.ext_free::<crate::Active>().watched() != 0 {
         unwatch(e, |&(a, _)| a == animation);
     }
-    e.ext::<State>().anims.remove(&animation);
+    let had_queued = e
+        .ext::<State>()
+        .anims
+        .remove(&animation)
+        .is_some_and(|a| !a.queued.is_empty());
+    if had_queued {
+        crate::sync_queued(e);
+    }
+    crate::switch::forget_animation(e, animation);
+    crate::extra::forget_animation(e, animation);
     if e.ext_free::<crate::Active>().cached() == 0 {
         return None;
     }

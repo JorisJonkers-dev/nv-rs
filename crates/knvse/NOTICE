@@ -56,6 +56,14 @@ What was taken from kNVSE, file by file (paths in its repository at the commit a
   (`actor_overrides.cpp`), `NiTextKeyExtraData::AddKey`, `RemoveKey`, `SetOrAddKey` and
   `NiFixedArray` (`nvse/nvse/NiNodes.h`), `GameHeapAllocArray` and `GameHeapFreeArray`
   (`nvse/nvse/Utilities.h`).
+- SetAnimTextKeys, ForcePlayIdle, PlayAnimationPath, PlayGroupAlt, ActivateAnim, DeactivateAnim,
+  CrossFadeAnims, BlendToAnimFromPose, BlendToAnim, QueueNextAnim, IsAnimQueued,
+  SetAnimAdditive, IsAnimAdditive, SetAnimAdditiveInterpsWeightMult, RegisterCustomAnimGroup,
+  ThisAnim and ThisAnimDir with `QueueScriptAnimOperation`, `HandleExtraOperations`, `AnimTime`
+  and the blend-time helpers (`commands_animation.cpp` / `.h`); `AnimSwitch`, `Ease` and
+  `SequenceExtraData` (`anim_switch.cpp` / `.h`); the `AdditiveManager` metadata
+  (`additive_anims.cpp`, `blend_smoothing.h`); the custom group scripts (`main.cpp`);
+  `GetQueuedAnim` and `GetAnimByGroupID` (`hooks.cpp`); the ease times (`nihooks.cpp`).
 - `nvse/nvse/GameProcess.h`, `NiNodes.h`, `GameObjects.h` (kNVSE's copy of the NVSE headers):
   the layouts of AnimData, NiControllerSequence, NiControllerManager, NiTextKeyExtraData,
   TESAnimGroup, AnimGroupInfo and PlayerCharacter's animation fields.

@@ -1,5 +1,5 @@
 ### The fog distance
-- Files: `crates/engine-fallout-env/src/units/fallout_shared_sky/sky.rs` (`fog_distance`, the last step of `fn_0063bce0`), `crates/engine/src/lib.rs`, `crates/fork-gfx/src/builtin.rs`, `crates/host/src/fork_graphics.rs`
+- Files: `crates/engine-fallout-env/src/units/fallout_shared_sky/sky.rs` (`fog_distance`, the last step of `fn_0063bce0`), `crates/engine/src/lib.rs`, `crates/fork-gfx/src/builtin/`, `crates/host/src/fork_graphics.rs`
 - Upstream approach: the fog's near and far distances are the weather's (outdoors), the cell's (indoors) or the default, pulled to the camera's far plane
 - Fork approach: `world.fog` (nv-rs#544) multiplies both final distances; the water fog under water is not scaled. At its default of 1 nothing is written, so the distances are the exe's
 - Decision: keep

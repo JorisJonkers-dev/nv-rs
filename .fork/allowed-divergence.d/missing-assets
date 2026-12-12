@@ -1,0 +1,2 @@
+crates/engine-platform/src/lib.rs  # `pub mod fork_missing_assets;`: a missing asset named with the plugins that name it, with NV_MISSING_ASSETS (docs/MODS.md)
+crates/engine-platform/src/files.rs  # GetFileAttributesA's not-found answer says the path to fork_missing_assets::note_missing (nothing with NV_MISSING_ASSETS unset); the answer unchanged

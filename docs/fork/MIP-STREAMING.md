@@ -88,7 +88,11 @@ what is drawn until a player or the launcher sets the skip.
   512, 1024, 2048, 4096, over) and by whether the game draws into it (targets, multisampled targets, depth: the
   default pool) or samples it only (`d3d9-wgpu` `budget.rs`, `SIZE_CLASSES`, `of_class`); one info line, `gpu
   textures by size class: ...`, is logged with the textures by format every sixtieth memory post. Time since last
-  use (the third column #699 asks for) is not counted: it needs a stamp at bind time, in the draw path.
+  use (the third column #699 asks for) is counted since: a bind (`SetTexture`) and each present for the textures
+  still bound stamp a sampled-only texture's charge with the present's number, and a second line, `gpu sampled
+  textures by size class and presents since last bound (under 60/600/3600/more): ...`, gives each class's
+  megabytes by presents since the last bind and those never bound (`budget::ages_report`). Measurement only: nothing
+  reads the stamps to decide.
 - **What the lever is.** `iTexMipMapSkip:Display` (`011c779c`), copied into `[0126efc4]` at renderer start; it applies
   to DXT `.dds` files with more levels than `iTexMipMapMinimum:Display` (`[0126efc8]`), in `00e68a80`. A skip of 1
   quarters a texture's bytes; it is run-wide and chosen once, as in the original.

@@ -135,7 +135,23 @@ pub(crate) struct Budget {
     /// Live texture bytes and objects by [`Kind::drawn_into`] then size class (nv-rs#699).
     class_bytes: [[AtomicU64; 5]; 2],
     class_objects: [[AtomicU64; 5]; 2],
+    /// The use stamps of the live sampled-only textures (nv-rs#699, time since last use); dead
+    /// ones are dropped by [`Budget::ages_report`] and when the list doubles.
+    stamps: Mutex<Vec<Weak<Stamp>>>,
+    stamps_kept: AtomicU64,
 }
+
+/// When a sampled-only texture was last bound (nv-rs#699): the present it was bound in, counted
+/// from 1 (0 never), with its size class and bytes. Measurement only; nothing reads it to decide.
+pub(crate) struct Stamp {
+    class: usize,
+    bytes: u64,
+    last: AtomicU64,
+}
+
+/// The ages [`Budget::ages_report`] puts a texture in, in presents since its last bind (60 a second
+/// at 60 frames a second): bound in the last 60, 600, 3,600, longer ago, never.
+pub(crate) const AGES: [u64; 3] = [60, 600, 3600];
 
 /// The bytes of one object, given back to the budget when it is dropped.
 pub(crate) struct Charge {
@@ -144,12 +160,21 @@ pub(crate) struct Charge {
     kind: Kind,
     /// The texture's (drawn into, size class); `None` for a buffer.
     class: Option<(usize, usize)>,
+    /// A sampled-only texture's use stamp.
+    stamp: Option<Arc<Stamp>>,
 }
 
 impl Charge {
     /// The bytes charged.
     pub(crate) fn bytes(&self) -> u64 {
         self.bytes
+    }
+
+    /// Notes that the texture was bound in present `present` (the bind path, nv-rs#699).
+    pub(crate) fn mark_used(&self, present: u64) {
+        if let Some(s) = &self.stamp {
+            s.last.store(present, Ordering::Relaxed);
+        }
     }
 }
 
@@ -230,6 +255,8 @@ impl Budget {
             kind_objects: Default::default(),
             class_bytes: Default::default(),
             class_objects: Default::default(),
+            stamps: Mutex::new(Vec::new()),
+            stamps_kept: AtomicU64::new(1024),
         })
     }
 
@@ -272,11 +299,30 @@ impl Budget {
             self.class_bytes[d][c].fetch_add(bytes, Ordering::Relaxed);
             self.class_objects[d][c].fetch_add(1, Ordering::Relaxed);
         }
+        let stamp = match class {
+            Some((0, c)) => {
+                let stamp = Arc::new(Stamp {
+                    class: c,
+                    bytes,
+                    last: AtomicU64::new(0),
+                });
+                let mut list = self.stamps.lock().unwrap_or_else(|p| p.into_inner());
+                if list.len() as u64 >= self.stamps_kept.load(Ordering::Relaxed) {
+                    list.retain(|w| w.strong_count() > 0);
+                    self.stamps_kept
+                        .store((list.len() as u64 * 2).max(1024), Ordering::Relaxed);
+                }
+                list.push(Arc::downgrade(&stamp));
+                Some(stamp)
+            }
+            _ => None,
+        };
         Ok(Charge {
             budget: self.clone(),
             bytes,
             kind,
             class,
+            stamp,
         })
     }
 
@@ -334,6 +380,61 @@ impl Budget {
             })
             .collect();
         format!("gpu textures by size class: {}", parts.join("; "))
+    }
+
+    /// The live sampled-only textures' bytes by size class and by presents since their last bind
+    /// at present `now` ([`AGES`], then older, then never bound).
+    pub(crate) fn ages(&self, now: u64) -> [[u64; 5]; 5] {
+        let mut out = [[0u64; 5]; 5];
+        let mut list = self.stamps.lock().unwrap_or_else(|p| p.into_inner());
+        list.retain(|w| {
+            let Some(s) = w.upgrade() else {
+                return false;
+            };
+            let last = s.last.load(Ordering::Relaxed);
+            let age = if last == 0 {
+                4
+            } else {
+                let since = now.saturating_sub(last);
+                AGES.iter().position(|&a| since < a).unwrap_or(3)
+            };
+            out[s.class][age] += s.bytes;
+            true
+        });
+        out
+    }
+
+    /// One line of [`Budget::ages`] (nv-rs#699, the third column): for each size class, the
+    /// megabytes of sampled-only textures last bound within 60, 600 and 3,600 presents, longer
+    /// ago and never.
+    pub(crate) fn ages_report(&self, now: u64) -> String {
+        let mb = |b: u64| b as f64 / 1_048_576.0;
+        let ages = self.ages(now);
+        let parts: Vec<String> = SIZE_CLASSES
+            .iter()
+            .enumerate()
+            .map(|(c, &most)| {
+                let name = if most == u32::MAX {
+                    format!("over {}", SIZE_CLASSES[c - 1])
+                } else {
+                    format!("up to {most}")
+                };
+                let a = ages[c];
+                format!(
+                    "{name}: {:.1}/{:.1}/{:.1}/{:.1} MB, never {:.1} MB",
+                    mb(a[0]),
+                    mb(a[1]),
+                    mb(a[2]),
+                    mb(a[3]),
+                    mb(a[4])
+                )
+            })
+            .collect();
+        format!(
+            "gpu sampled textures by size class and presents since last bound (under 60/600/3600/\
+             more): {}",
+            parts.join("; ")
+        )
     }
 
     /// One report line: live and peak bytes, objects, the limit and the refusals.
@@ -448,6 +549,37 @@ mod tests {
             assert_eq!(b.of_class(false, c), (0, 0));
             assert_eq!(b.of_class(true, c), (0, 0));
         }
+    }
+
+    #[test]
+    fn sampled_textures_count_by_presents_since_their_last_bind() {
+        let b = Budget::new(0);
+        let fresh = b.take(Kind::Compressed, 512, 512, 100).unwrap();
+        let old = b.take(Kind::Compressed, 2048, 2048, 4000).unwrap();
+        let unbound = b.take(Kind::Plain, 4096, 4096, 9000).unwrap();
+        let target = b.take(Kind::Target, 1024, 1024, 700).unwrap();
+        fresh.mark_used(5000);
+        old.mark_used(100);
+        // A target's bind is not counted: only sampled-only textures are measured.
+        target.mark_used(5000);
+        let ages = b.ages(5010);
+        assert_eq!(ages[0], [100, 0, 0, 0, 0]);
+        assert_eq!(ages[2], [0, 0, 0, 4000, 0]);
+        assert_eq!(ages[3], [0, 0, 0, 0, 9000]);
+        assert_eq!(ages[1], [0; 5], "targets are not in the ages");
+        old.mark_used(4500);
+        assert_eq!(b.ages(5010)[2], [0, 4000, 0, 0, 0]);
+        let line = b.ages_report(5010);
+        assert!(
+            line.starts_with("gpu sampled textures by size class"),
+            "{line}"
+        );
+        drop((fresh, old, unbound, target));
+        assert_eq!(b.ages(5010), [[0; 5]; 5]);
+        assert!(
+            b.stamps.lock().unwrap().is_empty(),
+            "dead stamps are dropped"
+        );
     }
 
     #[test]

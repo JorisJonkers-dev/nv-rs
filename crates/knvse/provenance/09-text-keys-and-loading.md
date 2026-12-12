@@ -38,7 +38,7 @@ What differs:
 - `Overrides::Load` runs `AnimFixes::FixWrongAKeyInRespectEndKey` on a new sequence when the
   setting `bFixWrongAKeyInRespectEndKeyAnim` is on; that fix is not built (its setting's `built`
   is false), so the port does not run it.
-- `SetAnimTextKeys` needs the game to parse the new keys again (it rebuilds the group); it is
-  left for the next step with the other text-key handlers.
+- `SetAnimTextKeys` needs the game to parse the new keys again (it rebuilds the group); it came
+  in step 10.
 
 In-game check owed: the local game data is damaged, so these were checked by unit tests only.
