@@ -6,7 +6,7 @@
 //! same call stack, and a per-call
 //! diagnostic keeps the call on the poster. The inputs are made here: stand-ins for the three
 //! frame calls and scratch memory from the test engine, not game files or a recording. One helper
-//! per process, so this binary holds one run in one test.
+//! per process, so the test runs in a process of its own (`in_own_process!`).
 
 use engine_core::bhk;
 use engine_core::loader_jobs;
@@ -16,8 +16,6 @@ use engine_core::{args, Engine, Ret};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
-
-engine_core::assemble!();
 
 const UPDATE_QUEUE: u32 = 0x00c3_dbf0;
 const GC_UPDATE: u32 = 0x0086_8850;
@@ -113,6 +111,7 @@ fn stop_text(payload: Box<dyn std::any::Any + Send>) -> String {
 
 #[test]
 fn the_loader_and_gc_jobs_keep_the_frame_order_locks_and_stores() {
+    in_own_process!();
     let mut e = Engine::new();
     e.repeatable = true;
     STORE.store(e.mem.alloc(4), Ordering::Relaxed);

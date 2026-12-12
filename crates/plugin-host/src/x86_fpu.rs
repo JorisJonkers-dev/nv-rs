@@ -241,6 +241,86 @@ impl Cpu {
         Ok(())
     }
 
+    /// `fxsave` (512 bytes, 16-byte aligned; the 32-bit layout): the control, status and
+    /// abridged tag words (one bit a physical register, set when it holds a value), the
+    /// instruction and operand pointers (0 here), `mxcsr` and its mask, ST(0) to ST(7) (16 bytes
+    /// each, 10 used), then `xmm0` to `xmm7`. The reserved bytes past them are not written.
+    pub(super) fn fxsave(&self, e: &mut Engine, a: u32, start: u32) -> R<()> {
+        if a % 16 != 0 {
+            return Err(Stop::Misaligned {
+                addr: a,
+                eip: start,
+            });
+        }
+        let cw = u32::from(x87_control_word(e));
+        let sw = u32::from(self.fpu.status_word());
+        let ftw = u32::from(!self.fpu.empty);
+        self.wr(e, a, 4, cw | sw << 16)?;
+        self.wr(e, a + 4, 4, ftw)?;
+        for off in [8, 12, 16, 20] {
+            self.wr(e, a + off, 4, 0)?;
+        }
+        self.wr(e, a + 24, 4, self.sse.mxcsr)?;
+        self.wr(e, a + 28, 4, 0xffff)?;
+        for i in 0..8 {
+            let at = a + 32 + 16 * i;
+            let v = self.fpu.regs[((u32::from(self.fpu.top) + i) & 7) as usize];
+            for (k, b) in v.0.iter().enumerate() {
+                self.wr(e, at + k as u32, 1, u32::from(*b))?;
+            }
+            for k in 10..16 {
+                self.wr(e, at + k, 1, 0)?;
+            }
+        }
+        for (i, x) in self.sse.xmm.iter().enumerate() {
+            let at = a + 160 + 16 * i as u32;
+            for k in 0..4 {
+                self.wr(e, at + 4 * k, 4, (x >> (32 * k)) as u32)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// `fxrstor`: the state [`Cpu::fxsave`] wrote, back.
+    pub(super) fn fxrstor(&mut self, e: &mut Engine, a: u32, start: u32) -> R<()> {
+        if a % 16 != 0 {
+            return Err(Stop::Misaligned {
+                addr: a,
+                eip: start,
+            });
+        }
+        let cw = self.rd(e, a, 2)? as u16;
+        let sw = self.rd(e, a + 2, 2)? as u16;
+        let ftw = self.rd(e, a + 4, 1)? as u8;
+        let mxcsr = self.rd(e, a + 24, 4)? & 0xffff;
+        let mut regs = self.fpu.regs;
+        let top = ((sw >> 11) & 7) as u32;
+        for i in 0..8 {
+            let at = a + 32 + 16 * i;
+            let mut v = [0u8; 10];
+            for (k, b) in v.iter_mut().enumerate() {
+                *b = self.rd(e, at + k as u32, 1)? as u8;
+            }
+            regs[((top + i) & 7) as usize] = X87Ext(v);
+        }
+        let mut xmm = [0u128; 8];
+        for (i, x) in xmm.iter_mut().enumerate() {
+            let at = a + 160 + 16 * i as u32;
+            for k in 0..4 {
+                *x |= u128::from(self.rd(e, at + 4 * k, 4)?) << (32 * k);
+            }
+        }
+        set_x87_control_word(e, cw);
+        x87_set_precision_flag(sw & engine_core::x87::X87_STATUS_PE != 0);
+        self.fpu.cc = sw & CC;
+        self.fpu.top = top as u8;
+        self.fpu.empty = !ftw;
+        self.fpu.regs = regs;
+        self.sse.mxcsr = mxcsr;
+        self.sse.xmm = xmm;
+        Ok(())
+    }
+
     /// One instruction of `0xd8` to `0xdf` (`op`), its ModRM still to read.
     pub(super) fn step_fpu(&mut self, e: &mut Engine, op: u32, start: u32) -> R<()> {
         let m = self.modrm(e)?;

@@ -16,7 +16,7 @@ use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::leaf::LEAVES;
 use engine_typed::ai::AI;
 use engine_typed::dispatch::DISPATCH;
-use engine_typed::process_fields::{high_process, PROCESS_FIELDS};
+use engine_typed::process_fields::{ai_task_manager, constructor, high_process, PROCESS_FIELDS};
 
 /// The seeds the object's bytes are drawn from.
 const SEEDS: &[u32] = &[0, 1, 0x5a5a_5a5a];
@@ -80,11 +80,50 @@ trait Shapes {
     /// A message queue's try-lock call through vtable `slot`: the lock word from 0, 1 and 2, the
     /// virtual call's answer from 0, 1 and 0x100.
     fn queue(self, slot: u32) -> Diff;
+    /// A task data function of the object and a word, in [`task_world`]; `plain` are the callees
+    /// the translation reaches with a plain call.
+    fn task(self, plain: &'static [u32]) -> Diff;
+    /// A task data function of the object alone, in [`task_world`].
+    fn task_object(self, plain: &'static [u32]) -> Diff;
+    /// A mob message of each [`mob`] kind, with scripts off and on.
+    fn task_mob(self) -> Diff;
     /// A flag setter or test with an argument: the byte from [`FLAGS`], then the argument.
     fn flag_setter(self, value: &'static [u32]) -> Diff;
 }
 
 impl Shapes for Diff {
+    fn task(self, plain: &'static [u32]) -> Diff {
+        self.family(&PROCESS_FIELDS)
+            .goes_by_address(TASK_DOUBLES)
+            .translation_calls_plainly(plain)
+            .inputs(&[Input::Of(SEEDS), Input::Of(TASK_WORDS)])
+            .setup(|e, case: &Case| {
+                task_world(e, 0);
+                vec![object(e, case.word(0)), case.word(1)]
+            })
+    }
+
+    fn task_object(self, plain: &'static [u32]) -> Diff {
+        self.family(&PROCESS_FIELDS)
+            .goes_by_address(TASK_DOUBLES)
+            .translation_calls_plainly(plain)
+            .inputs(&[Input::Of(SEEDS)])
+            .setup(|e, case: &Case| {
+                task_world(e, 0);
+                vec![object(e, case.word(0))]
+            })
+    }
+
+    fn task_mob(self) -> Diff {
+        self.family(&PROCESS_FIELDS)
+            .goes_by_address(TASK_DOUBLES)
+            .inputs(&[Input::Of(&[0, 1, 2, 3, 4]), Input::Of(&[0, 1])])
+            .setup(|e, case: &Case| {
+                task_world(e, case.word(1));
+                vec![object(e, 1), mob(e, case.word(0))]
+            })
+    }
+
     fn queue(self, slot: u32) -> Diff {
         self.family(&PROCESS_FIELDS)
             .family(&DISPATCH)
@@ -1221,6 +1260,880 @@ fn actor_pathing_queue_try_pop() {
         high_process::actor_pathing_queue_try_pop(Ptr<_>, Ptr<_>) -> bool
     ))
     .queue(0x18)
+    .run()
+    .assert_same();
+}
+
+/// Doubles of the save and load buffers' calls and of the form lookups the detection functions
+/// make, so their cases need no save file and no form map:
+/// - the byte writer, the time stamp's save and load, the base parts' save and load and
+///   `save_form_id` only return;
+/// - the byte reader fills its destination with `0xa5` bytes, the form ID readers give
+///   `0x0001_2340`;
+/// - `form_by_id` answers a form ID with `0x1000_0000 + id`, and the cast keeps an even form and
+///   answers null for an odd one;
+/// - `first_float` reads the float at its argument, `set_targeted` only returns;
+/// - the buffer's virtual slot 0 (the save version) answers the word at the buffer's +4.
+fn save_doubles(e: &mut Engine) {
+    fn nothing(_: &mut Engine, _: &[u32]) -> Ret {
+        Ret::default()
+    }
+    for callee in [
+        0x0086_5e50,
+        0x009a_5f90,
+        0x009a_5ff0,
+        0x006d_c890,
+        0x006d_c910,
+        0x0086_5df0,
+        0x0056_4db0,
+    ] {
+        e.register(callee, nothing);
+    }
+    e.register(0x0086_4980, |e, words| {
+        for i in 0..words[2] {
+            e.mem.set_u8(words[1] + i, 0xa5);
+        }
+        Ret::default()
+    });
+    e.register(0x0086_48e0, |e, words| {
+        e.mem.set_u32(words[1], 0x0001_2340);
+        Ret::default()
+    });
+    e.register(0x0086_48a0, |_, _| Ret {
+        eax: 0x0001_2340,
+        ..Ret::default()
+    });
+    e.register(0x0048_39c0, |_, words| Ret {
+        eax: 0x1000_0000 + words[0],
+        ..Ret::default()
+    });
+    e.register(0x00ec_43fb, |_, words| Ret {
+        eax: if words[0] & 1 == 0 { words[0] } else { 0 },
+        ..Ret::default()
+    });
+    e.register(0x006a_7f50, |e, words| Ret {
+        st0: f64::from(e.mem.f32(words[0])),
+        ..Ret::default()
+    });
+    e.register(SAVE_VERSION, |e, words| Ret {
+        eax: e.mem.u32(words[0] + 4),
+        ..Ret::default()
+    });
+}
+
+/// Where the cases put the save buffer's version double.
+const SAVE_VERSION: u32 = 0x00ff_0020;
+
+/// The functions the detection cases reach through `typed_call!` that run as doubles.
+const DETECTION_DOUBLES: &[u32] = &[
+    0x0086_5df0,
+    0x0048_39c0,
+    0x00ec_43fb,
+    0x0056_4db0,
+    0x006a_7f50,
+];
+
+/// A save buffer whose version (its virtual slot 0) is `version`.
+fn buffer(e: &mut Engine, version: u32) -> u32 {
+    let vtable = e.mem.alloc(4);
+    e.mem.set_u32(vtable, SAVE_VERSION);
+    let buffer = e.mem.alloc(8);
+    e.mem.set_u32(buffer, vtable);
+    e.mem.set_u32(buffer + 4, version);
+    buffer
+}
+
+#[test]
+fn assign_detection_state() {
+    Diff::new(entry!(
+        0x008d_6fc0,
+        high_process::assign_detection_state(Ptr<_>, Ptr<_>)
+    ))
+    .goes_by_address(DETECTION_DOUBLES)
+    .inputs(&[Input::Of(SEEDS), Input::Of(TIMES)])
+    .setup(|e, case: &Case| {
+        save_doubles(e);
+        // `FLT_MAX`, the float at `01087820`.
+        e.mem.map(0x0108_7000, 0x1000);
+        e.mem.set_u32(0x0108_7820, 0x7f7f_ffff);
+        let source = object(e, case.word(0));
+        e.mem.set_u32(source + 0x18, case.word(1));
+        vec![object(e, 1), source]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn save_detection_state() {
+    Diff::new(entry!(
+        0x008d_7070,
+        high_process::save_detection_state(Ptr<_>, Ptr<_>)
+    ))
+    .goes_by_address(DETECTION_DOUBLES)
+    .inputs(&[Input::Of(SEEDS)])
+    .setup(|e, case: &Case| {
+        save_doubles(e);
+        vec![object(e, case.word(0)), buffer(e, 8)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn load_detection_state() {
+    Diff::new(entry!(
+        0x008d_7140,
+        high_process::load_detection_state(Ptr<_>, Ptr<_>)
+    ))
+    .inputs(&[Input::Of(SEEDS), Input::Of(&[0, 7, 8, 9, 0x108])])
+    .setup(|e, case: &Case| {
+        save_doubles(e);
+        vec![object(e, case.word(0)), buffer(e, case.word(1))]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn resolve_detection_actor() {
+    Diff::new(entry!(
+        0x008d_7220,
+        high_process::resolve_detection_actor(Ptr<_>)
+    ))
+    .goes_by_address(DETECTION_DOUBLES)
+    .inputs(&[Input::Of(&[0, 1, 2, 0x0001_2340])])
+    .setup(|e, case: &Case| {
+        save_doubles(e);
+        let this = object(e, 1);
+        e.mem.set_u32(this, case.word(0));
+        vec![this]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn save_detection_event() {
+    Diff::new(entry!(
+        0x008d_7270,
+        high_process::save_detection_event(Ptr<_>, Ptr<_>)
+    ))
+    .goes_by_address(DETECTION_DOUBLES)
+    .inputs(&[Input::Of(SEEDS)])
+    .setup(|e, case: &Case| {
+        save_doubles(e);
+        vec![object(e, case.word(0)), buffer(e, 8)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn load_detection_event() {
+    Diff::new(entry!(
+        0x008d_72e0,
+        high_process::load_detection_event(Ptr<_>, Ptr<_>)
+    ))
+    .inputs(&[Input::Of(SEEDS)])
+    .setup(|e, case: &Case| {
+        save_doubles(e);
+        vec![object(e, case.word(0)), buffer(e, 8)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn resolve_detection_event_reference() {
+    Diff::new(entry!(
+        0x008d_7340,
+        high_process::resolve_detection_event_reference(Ptr<_>)
+    ))
+    .goes_by_address(DETECTION_DOUBLES)
+    .inputs(&[Input::Of(&[0, 1, 2, 0x0001_2340])])
+    .setup(|e, case: &Case| {
+        save_doubles(e);
+        let this = object(e, 1);
+        e.mem.set_u32(this + 0x18, case.word(0));
+        vec![this]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn save_detection_object() {
+    Diff::new(entry!(
+        0x008d_73b0,
+        high_process::save_detection_object(Ptr<_>, Ptr<_>)
+    ))
+    .goes_by_address(DETECTION_DOUBLES)
+    .inputs(&[Input::Of(SEEDS)])
+    .setup(|e, case: &Case| {
+        save_doubles(e);
+        vec![object(e, case.word(0)), buffer(e, 8)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn load_detection_object() {
+    Diff::new(entry!(
+        0x008d_7420,
+        high_process::load_detection_object(Ptr<_>, Ptr<_>)
+    ))
+    .goes_by_address(DETECTION_DOUBLES)
+    .inputs(&[Input::Of(SEEDS)])
+    .setup(|e, case: &Case| {
+        save_doubles(e);
+        vec![object(e, case.word(0)), buffer(e, 8)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn resolve_detection_object_reference() {
+    Diff::new(entry!(
+        0x008d_74a0,
+        high_process::resolve_detection_object_reference(Ptr<_>)
+    ))
+    .goes_by_address(DETECTION_DOUBLES)
+    .inputs(&[Input::Of(&[0, 1, 2, 0x0001_2340])])
+    .setup(|e, case: &Case| {
+        save_doubles(e);
+        let this = object(e, 1);
+        e.mem.set_u32(this + 0x30, case.word(0));
+        vec![this]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The typed functions outside this family that the task data cases reach, which run as doubles
+/// here: the locks' enter and leave, `operator delete`, the tasklet base's constructor, the
+/// player's auto-aim update, the float at +0xc, the removal of excess dead, a reference's script
+/// and the clear of the byte `011e01dd`.
+const TASK_DOUBLES: &[u32] = &[
+    0x008c_8bd0,
+    0x0045_38a0,
+    0x0045_38c0,
+    0x0040_1030,
+    0x006c_7850,
+    0x0096_4260,
+    0x0084_d030,
+    0x0097_7130,
+    0x0056_5870,
+];
+
+/// The word the double of `Script::GetProcessScripts` answers.
+const SCRIPTS_ON: u32 = 0x011e_0ff0;
+/// The doubles of a mob's virtual `IsActor` (it answers the mob's byte at +4) and of its update
+/// steps.
+const MOB_IS_ACTOR: u32 = 0x00ff_0100;
+const MOB_STEP: u32 = 0x00ff_0104;
+
+/// The task data cases' world: doubles of every callee (the typed ones in [`TASK_DOUBLES`], the
+/// message queue, the tasklet base's destructor, `GetProcessScripts` and the mob check
+/// `00574900`, which answers bit 0 of the mob's byte at +8), the player character and the pages
+/// of the globals they write.
+fn task_world(e: &mut Engine, scripts_on: u32) {
+    fn nothing(_: &mut Engine, _: &[u32]) -> Ret {
+        Ret::default()
+    }
+    for callee in TASK_DOUBLES
+        .iter()
+        .chain(&[0x008c_a440, 0x008c_a480, 0x00b0_0ec0, MOB_STEP])
+    {
+        e.register(*callee, nothing);
+    }
+    e.register(0x006c_7850, |_, words| Ret {
+        eax: words[0],
+        ..Ret::default()
+    });
+    e.register(0x0084_d030, |_, _| Ret {
+        st0: 2.5,
+        ..Ret::default()
+    });
+    e.register(0x0056_5870, |_, _| Ret {
+        eax: 1,
+        ..Ret::default()
+    });
+    e.register(0x005a_c740, |e, _| Ret {
+        eax: e.mem.u32(SCRIPTS_ON),
+        ..Ret::default()
+    });
+    e.register(0x0057_4900, |e, words| Ret {
+        eax: u32::from(e.mem.u8(words[0] + 8) & 1),
+        ..Ret::default()
+    });
+    e.register(MOB_IS_ACTOR, |e, words| Ret {
+        eax: u32::from(e.mem.u8(words[0] + 4)),
+        ..Ret::default()
+    });
+    e.mem.map(0x011d_e000, 0x1000);
+    e.mem.map(0x011e_0000, 0x1000);
+    let player = object(e, 2);
+    e.mem.set_u32(0x011d_ea3c, player);
+    e.mem.set_u32(SCRIPTS_ON, scripts_on);
+}
+
+/// A mob of one `kind`: 0 null, 1 an actor flagged `bProcessMe`, 2 an actor that isn't, 3 a mob
+/// that is no actor and animates, 4 one that doesn't.
+fn mob(e: &mut Engine, kind: u32) -> u32 {
+    if kind == 0 {
+        return 0;
+    }
+    let vtable = e.mem.alloc(0x400);
+    e.mem.set_u32(vtable + 0x100, MOB_IS_ACTOR);
+    e.mem.set_u32(vtable + 0x268, MOB_STEP);
+    e.mem.set_u32(vtable + 0x2f8, MOB_STEP);
+    let mob = object(e, kind);
+    e.mem.set_u32(mob, vtable);
+    e.mem.set_u8(mob + 4, u8::from(kind <= 2));
+    e.mem.set_u8(mob + 8, u8::from(kind == 3));
+    e.mem.set_u8(mob + 0xbc, u8::from(kind == 1));
+    mob
+}
+
+/// The tasklet's word cases: a word argument (a shared object, flags, a count or an end type).
+const TASK_WORDS: &[u32] = &[0, 1, 2, 3, 0x1234];
+
+#[test]
+fn end_message() {
+    Diff::new(entry!(
+        0x008c_8190,
+        ai_task_manager::end_message(Ptr<_>) -> Ptr<_>
+    ))
+    .task_object(&[])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn mobile_object_tasklet_data_new() {
+    Diff::new(entry!(
+        0x008c_82e0,
+        ai_task_manager::mobile_object_tasklet_data_new(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn mobile_object_tasklet_data_delete() {
+    Diff::new(entry!(
+        0x008c_8370,
+        ai_task_manager::mobile_object_tasklet_data_delete(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[0x008c_83a0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn drop_tasklet() {
+    Diff::new(entry!(0x008c_83a0, ai_task_manager::drop_tasklet(Ptr<_>)))
+        .task_object(&[])
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn detection_task_data_new() {
+    Diff::new(entry!(
+        0x008c_82a0,
+        ai_task_manager::detection_task_data_new(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[0x008c_82e0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn detection_task_data_delete() {
+    Diff::new(entry!(
+        0x008c_8400,
+        ai_task_manager::detection_task_data_delete(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[0x008c_8430, 0x008c_83a0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn drop_detection_task_data() {
+    Diff::new(entry!(
+        0x008c_8430,
+        ai_task_manager::drop_detection_task_data(Ptr<_>)
+    ))
+    .task_object(&[0x008c_83a0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn detection_task_data_count() {
+    Diff::new(entry!(
+        0x008c_8450,
+        ai_task_manager::detection_task_data_count(Ptr<_>, u32)
+    ))
+    .task(&[])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn detection_task_data_end() {
+    Diff::new(entry!(
+        0x008c_8490,
+        ai_task_manager::detection_task_data_end(Ptr<_>, u32)
+    ))
+    .task(&[])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn animation_task_data_new() {
+    Diff::new(entry!(
+        0x008c_8830,
+        ai_task_manager::animation_task_data_new(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[0x008c_82e0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn animation_task_data_delete() {
+    Diff::new(entry!(
+        0x008c_8860,
+        ai_task_manager::animation_task_data_delete(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[0x008c_8890, 0x008c_83a0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn drop_animation_task_data() {
+    Diff::new(entry!(
+        0x008c_8890,
+        ai_task_manager::drop_animation_task_data(Ptr<_>)
+    ))
+    .task_object(&[0x008c_83a0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn animation_task_data_count() {
+    Diff::new(entry!(
+        0x008c_88b0,
+        ai_task_manager::animation_task_data_count(Ptr<_>, u32)
+    ))
+    .task(&[])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn animation_task_data_end() {
+    Diff::new(entry!(
+        0x008c_88e0,
+        ai_task_manager::animation_task_data_end(Ptr<_>, u32)
+    ))
+    .task(&[])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn animation_task_data_mob() {
+    Diff::new(entry!(
+        0x008c_8910,
+        ai_task_manager::animation_task_data_mob(Ptr<_>, Ptr<_>)
+    ))
+    .task_mob()
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn actor_update_task_data_new() {
+    Diff::new(entry!(
+        0x008c_89a0,
+        ai_task_manager::actor_update_task_data_new(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[0x008c_82e0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn actor_update_task_data_delete() {
+    Diff::new(entry!(
+        0x008c_89d0,
+        ai_task_manager::actor_update_task_data_delete(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[0x008c_8a00, 0x008c_83a0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn drop_actor_update_task_data() {
+    Diff::new(entry!(
+        0x008c_8a00,
+        ai_task_manager::drop_actor_update_task_data(Ptr<_>)
+    ))
+    .task_object(&[0x008c_83a0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn actor_update_task_data_count() {
+    Diff::new(entry!(
+        0x008c_8a20,
+        ai_task_manager::actor_update_task_data_count(Ptr<_>, u32)
+    ))
+    .task(&[])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn actor_update_task_data_end() {
+    Diff::new(entry!(
+        0x008c_8a50,
+        ai_task_manager::actor_update_task_data_end(Ptr<_>, u32)
+    ))
+    .task(&[])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn actor_update_task_data_mob() {
+    Diff::new(entry!(
+        0x008c_8a70,
+        ai_task_manager::actor_update_task_data_mob(Ptr<_>, Ptr<_>)
+    ))
+    .task_mob()
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn package_update_task_data_new() {
+    Diff::new(entry!(
+        0x008c_8ae0,
+        ai_task_manager::package_update_task_data_new(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[0x008c_82e0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn package_update_task_data_delete() {
+    Diff::new(entry!(
+        0x008c_8b20,
+        ai_task_manager::package_update_task_data_delete(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[0x008c_8b50, 0x008c_83a0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn drop_package_update_task_data() {
+    Diff::new(entry!(
+        0x008c_8b50,
+        ai_task_manager::drop_package_update_task_data(Ptr<_>)
+    ))
+    .task_object(&[0x008c_83a0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn package_update_task_data_count() {
+    Diff::new(entry!(
+        0x008c_8b70,
+        ai_task_manager::package_update_task_data_count(Ptr<_>, u32)
+    ))
+    .task(&[0x008c_8bb0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn set_byte_5f8() {
+    Diff::new(entry!(
+        0x008c_8bb0,
+        ai_task_manager::set_byte_5f8(Ptr<_>, u8)
+    ))
+    .setter(Input::Of(VALUES))
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn package_update_task_data_end() {
+    Diff::new(entry!(
+        0x008c_8ff0,
+        ai_task_manager::package_update_task_data_end(Ptr<_>, u32)
+    ))
+    .task(&[])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn actors_script_task_data_new() {
+    Diff::new(entry!(
+        0x008c_9020,
+        ai_task_manager::actors_script_task_data_new(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[0x008c_82e0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn actors_script_task_data_delete() {
+    Diff::new(entry!(
+        0x008c_9050,
+        ai_task_manager::actors_script_task_data_delete(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[0x008c_9080, 0x008c_83a0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn drop_actors_script_task_data() {
+    Diff::new(entry!(
+        0x008c_9080,
+        ai_task_manager::drop_actors_script_task_data(Ptr<_>)
+    ))
+    .task_object(&[0x008c_83a0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn actors_script_task_data_count() {
+    Diff::new(entry!(
+        0x008c_90a0,
+        ai_task_manager::actors_script_task_data_count(Ptr<_>, u32)
+    ))
+    .task(&[])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn actors_script_task_data_end() {
+    Diff::new(entry!(
+        0x008c_90e0,
+        ai_task_manager::actors_script_task_data_end(Ptr<_>, u32)
+    ))
+    .task(&[])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn actors_script_task_data_mob() {
+    Diff::new(entry!(
+        0x008c_9110,
+        ai_task_manager::actors_script_task_data_mob(Ptr<_>, Ptr<_>)
+    ))
+    .task_mob()
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn movement_task_data_new() {
+    Diff::new(entry!(
+        0x008c_9170,
+        ai_task_manager::movement_task_data_new(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[0x008c_82e0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn movement_task_data_delete() {
+    Diff::new(entry!(
+        0x008c_91a0,
+        ai_task_manager::movement_task_data_delete(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .task(&[0x008c_91d0, 0x008c_83a0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn drop_movement_task_data() {
+    Diff::new(entry!(
+        0x008c_91d0,
+        ai_task_manager::drop_movement_task_data(Ptr<_>)
+    ))
+    .task_object(&[0x008c_83a0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn movement_task_data_count() {
+    Diff::new(entry!(
+        0x008c_91f0,
+        ai_task_manager::movement_task_data_count(Ptr<_>, u32)
+    ))
+    .task(&[])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn movement_task_data_end() {
+    Diff::new(entry!(
+        0x008c_9300,
+        ai_task_manager::movement_task_data_end(Ptr<_>, u32)
+    ))
+    .task(&[])
+    .run()
+    .assert_same();
+}
+
+/// The typed functions outside this family `HighProcess`'s constructor reaches, which run as
+/// doubles here: `NiPointer`'s constructor and assignment, the path holder's constructor,
+/// `operator new` and the float setting's reader.
+const CONSTRUCTOR_DOUBLES: &[u32] = &[
+    0x0063_3c90,
+    0x0066_b0d0,
+    0x006e_bf60,
+    0x0040_1000,
+    0x0040_3e20,
+];
+
+/// The word that makes the double of `operator new` fail (nonzero) or allocate.
+const NEW_FAILS: u32 = 0x011e_0ff4;
+
+/// The constructor's world: the doubles (each callee that takes an object marks it, so a call
+/// on the wrong field or in the wrong order shows in memory), the game settings and globals it
+/// reads, the detection counter at `counter` and `operator new` failing for `fails`.
+fn constructor_world(e: &mut Engine, counter: u32, fails: u32) {
+    fn nothing(_: &mut Engine, _: &[u32]) -> Ret {
+        Ret::default()
+    }
+    /// Marks the object (its first word plus 0x100) and returns it.
+    fn mark(e: &mut Engine, words: &[u32]) -> Ret {
+        let value = e.mem.u32(words[0]).wrapping_add(0x100);
+        e.mem.set_u32(words[0], value);
+        Ret {
+            eax: words[0],
+            ..Ret::default()
+        }
+    }
+    for callee in [0x0091_3fe0, 0x00ec_782f] {
+        e.register(callee, nothing);
+    }
+    for callee in [
+        0x0096_a2d0,
+        0x0063_3c90,
+        0x0066_b0d0,
+        0x006e_bf60,
+        0x0044_b070,
+    ] {
+        e.register(callee, mark);
+    }
+    // The setter of the word at +0x28 stores its argument plus 7.
+    e.register(0x0061_cc40, |e, words| {
+        e.mem.set_u32(words[0] + 0x28, words[1].wrapping_add(7));
+        Ret::default()
+    });
+    e.register(0x0040_1000, |e, words| Ret {
+        eax: if e.mem.u32(NEW_FAILS) != 0 {
+            0
+        } else {
+            e.mem.alloc(words[0])
+        },
+        ..Ret::default()
+    });
+    e.register(0x0040_3e20, |_, words| Ret {
+        eax: words[0] + 4,
+        ..Ret::default()
+    });
+    // GetRandomBetween: the low bound plus twice the high one, so swapped bounds show.
+    e.register(0x0064_65f0, |_, words| Ret {
+        st0: f64::from(f32::from_bits(words[0])) + 2.0 * f64::from(f32::from_bits(words[1])),
+        ..Ret::default()
+    });
+    for page in [
+        0x0101_2000,
+        0x0101_7000,
+        0x011c_d000,
+        0x011e_0000,
+        0x011f_4000,
+    ] {
+        e.mem.map(page, 0x1000);
+    }
+    for (setting, value) in [
+        (0x011c_d008u32, 1.5f32),
+        (0x011c_d18c, 4.0),
+        (0x011c_d328, 0.25),
+        (0x011c_d038, 8.0),
+        (0x011c_dcd8, 3.0),
+    ] {
+        e.mem.set_f32(setting + 4, value);
+    }
+    e.mem.set_f32(0x0101_7868, 6.5);
+    e.mem.set_f32(0x0101_2054, 0.75);
+    for (i, word) in [0x1111_1111u32, 0x2222_2222, 0x3333_3333]
+        .iter()
+        .enumerate()
+    {
+        e.mem.set_u32(0x011f_426c + 4 * i as u32, *word);
+    }
+    e.mem.set_u32(0x011e_01e0, counter);
+    e.mem.set_u32(NEW_FAILS, fails);
+}
+
+#[test]
+fn high_process_new() {
+    Diff::new(entry!(
+        0x008d_7510,
+        constructor::high_process_new(Ptr<_>) -> Ptr<_>
+    ))
+    .family(&PROCESS_FIELDS)
+    .family(&LEAVES)
+    .goes_by_address(CONSTRUCTOR_DOUBLES)
+    .inputs(&[
+        Input::Of(SEEDS),
+        Input::Of(&[0, 11, 12, 0xffff_ffff]),
+        Input::Of(&[0, 1]),
+    ])
+    .setup(|e, case: &Case| {
+        constructor_world(e, case.word(1), case.word(2));
+        let this = e.mem.alloc(0x480);
+        let filler = object(e, case.word(0));
+        for i in 0..0x480 / 4 {
+            let value = e.mem.u32(filler + 4 * (i % (OBJECT / 4)));
+            e.mem.set_u32(this + 4 * i, value);
+        }
+        vec![this]
+    })
     .run()
     .assert_same();
 }

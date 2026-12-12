@@ -66,8 +66,14 @@ fn module(m: &ModuleSpec) -> String {
         .map(|o| match o {
             Owns::Switch(s) => format!("{{\"switch\":{}}}", string(s)),
             Owns::GameValue(v) => format!("{{\"game_value\":{}}}", string(v)),
-            Owns::Pass { name, at } => {
-                format!("{{\"pass\":{},\"at\":{}}}", string(name), string(at.name()))
+            Owns::Pass { name, at, reads } => {
+                let reads: Vec<String> = reads.iter().map(|i| string(i.name())).collect();
+                format!(
+                    "{{\"pass\":{},\"at\":{},\"reads\":[{}]}}",
+                    string(name),
+                    string(at.name()),
+                    reads.join(",")
+                )
             }
         })
         .collect();
@@ -175,7 +181,7 @@ mod tests {
                 "\"presets\":[{\"id\":\"original\",\"label\":\"Original\"},{\"id\":\"modern\",\"label\":\"Modern\"}],",
                 "\"modules\":[",
                 "{\"id\":\"ao\",\"label\":\"Ambient occlusion\",\"help\":\"Soft shade in corners.\",\"cost\":\"measured in docs/fork/GRAPHICS.md\",",
-                "\"owns\":[{\"switch\":\"NV_AO\"},{\"pass\":\"gtao\",\"at\":\"after_world\"}],",
+                "\"owns\":[{\"switch\":\"NV_AO\"},{\"pass\":\"gtao\",\"at\":\"after_world\",\"reads\":[\"colour\",\"depth\"]}],",
                 "\"settings\":[",
                 "{\"key\":\"quality\",\"label\":\"Quality\",\"help\":\"How many samples.\",\"applies\":\"live\",\"type\":\"choice\",\"default\":\"off\",",
                 "\"options\":[{\"id\":\"off\",\"label\":\"Off\"},{\"id\":\"low\",\"label\":\"Low\"},{\"id\":\"high\",\"label\":\"High\"}]},",

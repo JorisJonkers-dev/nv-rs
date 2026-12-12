@@ -181,9 +181,15 @@ Traced from the file finder (`00afe220`), `Archive::CheckInvalidateFile`
 | `bUseArchives`, `bInvalidateOlderFiles`, `SInvalidationFile` | `assets::ArchiveSettings::from_ini` | `assets/tests/mods.rs` |
 | Loose against archived | `Assets::locate` | `assets/tests/mods.rs` |
 | Invalidation file | `assets::Invalidation` | `assets/tests/mods.rs` |
+| A plugin list the game cannot open, a line matching no plugin | the game passes over both; the game run prints one line naming the file or the line and the likely cause (trailing blanks or a carriage return, a leading `*`, not `.esm`/`.esp`, not in Data) (`fork_plugin_list`, nv-rs#1318) | `main_p2.rs` `fork_list_file_*` |
+| Two plugins or archives in one folder whose names differ only in case (off Windows) | both listed, as before; the listing prints one line naming the pair (`fork_platform::note_case_twins`, nv-rs#1318) | `files.rs` `fork_plugin_twins_in_one_folder_are_named_and_both_still_listed` |
 | Content-type filter | not applied (see above) | — |
 | Unnamed archives' date check | not implemented | — |
-| Format version over 1.34 | not checked | — |
+| Format version over 1.34: the file skipped with the game's warning; such a master counts as missing | `esm::load_order::game_load_order` | `esm/tests/load_order.rs` |
+| More than 255 active plugins | refused with the count (`Error::TooManyPlugins`); in the game run the data handler stops the run with the count (`fork_load_order`, nv-rs#608) | `esm/tests/load_order.rs`, `tesdatahandler.rs` `fork_a_256th_selected_file_stops_the_load_with_the_count` |
+| A missing master in the game run | the shipped game's `Error` is empty and the start crashes at frame 0; the data handler stops the run naming the plugin and the master (`fork_load_order`, nv-rs#1253) | `tesdatahandler.rs` `fork_a_missing_master_stops_the_load_naming_the_plugin_and_the_master` |
+| Light-plugin flag (0x200, later games' ESL) | refused by name (`Error::LightPlugin`, nv-rs#751); the game run does not read it | `esm/tests/load_order.rs` |
+| New records per plugin, and whether they fit a light slot (4,095) | `Plugin::new_records`, `load_order::fits_light_slot` (nv-rs#752) | `esm/tests/load_order.rs` |
 
 Effect on the base game: none expected. With only FalloutNV.esm the load
 order is the same; the only archive paths shared in the vanilla archives
@@ -258,6 +264,11 @@ point the viewer or nvinspect at it with `--plugins`.
 
 - Comparing these rules with the original game running (a load order
   with test plugins and archives built to tell the cases apart).
-- `sTestFile2` to `sTestFile10`, the format version check, the
-  content-type filter and the unnamed-archive date check (above).
+- `sTestFile2` to `sTestFile10`, the content-type filter and the
+  unnamed-archive date check (above).
+- The game run's own checks (`NV_LOAD_ORDER_CHECKS`, on unless `off`)
+  stop on a missing master and on more than 255 plugins; the light flag
+  is checked only where `esm` builds the load order (the viewer,
+  nvinspect), as the game run reads plugin headers through the
+  translated `TESFile`.
 - Running script extender functions, and NVSE plugins' function names.

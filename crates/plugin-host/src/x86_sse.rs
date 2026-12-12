@@ -14,10 +14,12 @@
 //!
 //! Not modelled: arithmetic under a rounding mode other than to-nearest (it rounds to nearest),
 //! the exception flags of `mxcsr` (never set; every exception is masked, as the default word
-//! masks them), denormals-are-zero and flush-to-zero. Not built (they stop the call): the MMX
-//! register forms (no `0x66` prefix on an integer opcode), `rcpps`/`rsqrtps` (their
-//! approximations differ between processors), `maskmovdqu`, `fxsave`/`fxrstor`, `clflush` and
-//! SSE3 and later.
+//! masks them), denormals-are-zero and flush-to-zero. Also built: `rcpps`/`rsqrtps` (the
+//! correctly rounded value, inside the processor's error bound), `maskmovdqu`, `fxsave`/`fxrstor`
+//! ([`Cpu::fxsave`]) and SSE3 (`haddps`/`haddpd`, `hsubps`/`hsubpd`, `addsubps`/`addsubpd`,
+//! `movsldup`/`movshdup`/`movddup`, `lddqu`; `fisttp` is the x87's). Not built (they stop the
+//! call): the MMX register forms (no `0x66` prefix on an integer opcode; `cpuid` says there is no
+//! MMX), `clflush`, `monitor`/`mwait` and SSSE3 and later.
 
 use super::*;
 
@@ -120,6 +122,46 @@ fn arith64(op: u32, a: u64, b: u64) -> u64 {
         QNAN64
     } else {
         r.to_bits()
+    }
+}
+
+/// `rcpps`'s and `rsqrtps`'s answers. The processor's are approximations within a relative
+/// error of 1.5 * 2^-12, and differ between processors; the correctly rounded value is within
+/// that bound, so it is what is given. As the processor does: a denormal operand counts as a
+/// zero (an infinity of its sign), a denormal answer is a zero of its sign, a NaN passes through
+/// quieted, `rsqrt` of a negative number is the default NaN.
+fn recip32(a: u32) -> u32 {
+    if nan32(a) {
+        return a | 0x0040_0000;
+    }
+    let sign = a & 0x8000_0000;
+    if a & 0x7f80_0000 == 0 {
+        return sign | 0x7f80_0000;
+    }
+    let r = (1.0 / f64::from(f32::from_bits(a))) as f32;
+    flush32(r.to_bits())
+}
+
+fn rsqrt32(a: u32) -> u32 {
+    if nan32(a) {
+        return a | 0x0040_0000;
+    }
+    let sign = a & 0x8000_0000;
+    if a & 0x7f80_0000 == 0 {
+        return sign | 0x7f80_0000;
+    }
+    if sign != 0 {
+        return QNAN32;
+    }
+    let r = (1.0 / f64::from(f32::from_bits(a)).sqrt()) as f32;
+    flush32(r.to_bits())
+}
+
+fn flush32(v: u32) -> u32 {
+    if v & 0x7f80_0000 == 0 {
+        v & 0x8000_0000
+    } else {
+        v
     }
 }
 
@@ -243,9 +285,15 @@ fn has(op2: u32, p: P) -> bool {
     use P::*;
     match op2 {
         0x10 | 0x11 | 0x51 | 0x58 | 0x59 | 0x5a | 0x5c..=0x5f | 0xc2 => true,
-        0x12 | 0x13 | 0x16 | 0x17 | 0x14 | 0x15 | 0x28 | 0x29 | 0x2b | 0x2e | 0x2f | 0x50 => {
-            matches!(p, N | D)
-        }
+        0x13 | 0x17 | 0x14 | 0x15 | 0x28 | 0x29 | 0x2b | 0x2e | 0x2f | 0x50 => matches!(p, N | D),
+        // SSE3's movsldup and movshdup (`0xf3`), movddup (`0xf2`, `0x12`).
+        0x12 => true,
+        0x16 => p != SD,
+        0x52 | 0x53 => matches!(p, N | S),
+        // SSE3: haddps/haddpd, hsubps/hsubpd, addsubps/addsubpd, lddqu.
+        0x7c | 0x7d | 0xd0 => matches!(p, D | SD),
+        0xf0 => p == SD,
+        0xf7 => p == D,
         0x54..=0x57 | 0xc6 => matches!(p, N | D),
         0x18 | 0xae | 0xc3 => p == N,
         0x2a | 0x2c | 0x2d => matches!(p, S | SD),
@@ -362,6 +410,78 @@ impl Cpu {
                     };
                 }
             },
+            // movsldup, movshdup: the even or odd floats, each twice.
+            0x12 | 0x16 if p == S => {
+                let s = self.xsrc(e, m.loc, 16, true, start)?;
+                let odd = u32::from(op2 == 0x16);
+                self.sse.xmm[r] =
+                    (0..4).fold(0, |v, k| with_lane(v, 32, k, lane(s, 32, (k & !1) + odd)));
+            }
+            // movddup: the low double twice (a memory operand of 8 bytes).
+            0x12 if p == SD => {
+                let low = lane(self.xsrc(e, m.loc, 8, false, start)?, 64, 0);
+                self.sse.xmm[r] = u128::from(low) | (u128::from(low) << 64);
+            }
+            // lddqu: an unaligned 16-byte load.
+            0xf0 => {
+                let a = self.mem_only(e, m.loc, start)?;
+                self.sse.xmm[r] = self.xsrc(e, Loc::Mem(a), 16, false, start)?;
+            }
+            // haddps/haddpd (`0x7c`), hsubps/hsubpd (`0x7d`): the pairs of each operand.
+            0x7c | 0x7d => {
+                let s = self.xsrc(e, m.loc, 16, true, start)?;
+                let op = if op2 == 0x7c { 0x58 } else { 0x5c };
+                // `0x66`: the doubles; `0xf2`: the floats.
+                self.sse.xmm[r] = if p == D {
+                    u128::from(arith64(op, lane(d, 64, 0), lane(d, 64, 1)))
+                        | u128::from(arith64(op, lane(s, 64, 0), lane(s, 64, 1))) << 64
+                } else {
+                    let pair = |v: u128, k: u32| {
+                        u64::from(arith32(
+                            op,
+                            lane(v, 32, 2 * k) as u32,
+                            lane(v, 32, 2 * k + 1) as u32,
+                        ))
+                    };
+                    (0..4).fold(0, |v, k| {
+                        with_lane(v, 32, k, pair(if k < 2 { d } else { s }, k & 1))
+                    })
+                };
+            }
+            // addsubps/addsubpd: the even lanes subtract, the odd ones add.
+            0xd0 => {
+                let s = self.xsrc(e, m.loc, 16, true, start)?;
+                let double = p == D;
+                let (bits, n) = if double { (64, 2) } else { (32, 4) };
+                self.sse.xmm[r] = (0..n).fold(d, |v, k| {
+                    let op = if k % 2 == 0 { 0x5c } else { 0x58 };
+                    let (a, b) = (lane(d, bits, k), lane(s, bits, k));
+                    let x = if double {
+                        arith64(op, a, b)
+                    } else {
+                        u64::from(arith32(op, a as u32, b as u32))
+                    };
+                    with_lane(v, bits, k, x)
+                });
+            }
+            // rsqrtps/rsqrtss (`0x52`), rcpps/rcpss (`0x53`).
+            0x52 | 0x53 => {
+                let s = self.xsrc(e, m.loc, scalar, true, start)?;
+                let n = if p == S { 1 } else { 4 };
+                let f = if op2 == 0x53 { recip32 } else { rsqrt32 };
+                self.sse.xmm[r] = lanes(d, s, 32, n, |_, b| u64::from(f(b as u32)));
+            }
+            // maskmovdqu: the bytes of `xmm` whose mask byte has its top bit, to `[edi]`.
+            0xf7 => {
+                let n = self.reg_only(e, m.loc, start)?;
+                let mask = self.sse.xmm[n];
+                for k in 0..16 {
+                    if (mask >> (8 * k + 7)) & 1 != 0 {
+                        let a = self.r[EDI].wrapping_add(k);
+                        self.wr(e, a, 1, ((d >> (8 * k)) & 0xff) as u32)?;
+                    }
+                }
+            }
             // movlps/movlpd load, movhlps; movhps/movhpd load, movlhps.
             0x12 | 0x16 => {
                 let hi = op2 == 0x16;
@@ -576,6 +696,8 @@ impl Cpu {
                 };
             }
             0xae => match (m.loc, m.reg) {
+                (Loc::Mem(a), 0) => self.fxsave(e, a, start)?,
+                (Loc::Mem(a), 1) => self.fxrstor(e, a, start)?,
                 (Loc::Mem(a), 2) => self.sse.mxcsr = self.rd(e, a, 4)? & 0xffff,
                 (Loc::Mem(a), 3) => self.wr(e, a, 4, self.sse.mxcsr)?,
                 // lfence, mfence, sfence: one instruction runs whole before any other code.

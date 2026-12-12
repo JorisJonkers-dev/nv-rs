@@ -2871,6 +2871,16 @@ fn listing_of(
             );
         }
     }
+    // Fork (nv-rs#1318): plugins and archives in one folder whose names differ only in case are
+    // named (the listing is unchanged; `fork_platform::note_case_twins`).
+    let keyed: Vec<(Vec<u16>, &str)> = found
+        .iter()
+        .filter_map(|f| match f {
+            Found::Disk { name, .. } => Some((name_order(&ansi_bytes(name)), name.as_str())),
+            _ => None,
+        })
+        .collect();
+    super::fork_platform::note_case_twins(&first.display().to_string(), &keyed);
     found.sort_by_cached_key(order_key);
     Ok(found)
 }
@@ -4905,6 +4915,37 @@ mod tests_player_files {
     /// file system that ignores case (macOS's by default, where there is one such folder), every
     /// spelling of the folder is that one folder: listed once, its stored names answered.
     #[cfg(not(windows))]
+    #[test]
+    #[cfg(not(windows))]
+    fn fork_plugin_twins_in_one_folder_are_named_and_both_still_listed() {
+        let dir = std::env::temp_dir().join(format!("nv-rs-twin-files-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Mod.esp"), b"TES4").unwrap();
+        std::fs::write(dir.join("mod.esp"), b"TES4").unwrap();
+        let names = std::fs::read_dir(&dir).unwrap().count();
+        if names < 2 {
+            // This file system ignores case (macOS's default): it cannot hold twins.
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        let found = listing(&dir, b"*.esp", "twins").unwrap();
+        let listed: Vec<String> = found
+            .iter()
+            .filter_map(|f| match f {
+                Found::Disk { name, .. } if name.ends_with(".esp") => Some(name.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(listed.len(), 2, "the listing is unchanged: {listed:?}");
+        let shown = dir.display().to_string();
+        assert!(
+            super::super::fork_platform::twin_named(&shown, "Mod.esp", "mod.esp")
+                || super::super::fork_platform::twin_named(&shown, "mod.esp", "Mod.esp")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn twin_folders_are_one_folder_to_the_game() {
         let dir = std::env::temp_dir().join(format!("nv-rs-twins-{}", std::process::id()));

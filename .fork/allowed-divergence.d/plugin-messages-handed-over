@@ -1,0 +1,8 @@
+crates/nvse/src/plugins.rs  # the message ids 24 to 32
+crates/nvse/src/tick.rs  # the handed-over messages delivered at the main loop's tick
+crates/nvse/src/call_sites.rs  # the reference, cell and form load seams send their plugin messages
+crates/nvse/src/lib.rs  # the hand-over store made at install; the new seams in the install test
+crates/engine-core/src/extend.rs  # the seam rows 0x8495DC and 0x849769 (xNVSE's form load and unload hooks)
+crates/engine-fallout-misc/src/units/fallout_misc/bgssaveloadgame.rs  # LoadForm and UnloadForm ask the seams 0x8495DC and 0x849769
+crates/engine-fallout-misc/src/units/fallout_misc/main.rs  # Main::Swap asks the present seam 0x87055E before 00B6B730
+crates/engine-fallout-cell/src/units/fallout_shared/tesobjectrefr_p4.rs  # the OnRefSet3D seam is given the new node too

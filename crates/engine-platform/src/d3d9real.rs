@@ -1023,6 +1023,45 @@ fn interface_starts(e: &mut Engine) {
     }
 }
 
+/// The HDR seam (`d3d9_wgpu::hdr_combine`, docs/fork/GRAPHICS.md "Pass slots"): installs the
+/// points around the HDR step's last pass (`engine_core::world_drawn::hdr_combine`). While wgpu
+/// draws and a tone curve or a bloom strength other than the game's is chosen, they record the
+/// seam's word on the game's device; otherwise nothing, so the stream is what it was.
+pub fn want_hdr_seam() {
+    engine_core::world_drawn::install_hdr_combine(hdr_combine);
+}
+
+/// [`want_hdr_seam`]'s point: the seam's word, under the device lock, as the slot's. The device
+/// takes the word before the pass at the pass's draw, so a word after it that is not recorded (the
+/// choice set back in between) changes nothing.
+fn hdr_combine(e: &mut Engine, at: engine_core::world_drawn::HdrCombine) {
+    use engine_core::world_drawn::HdrCombine;
+    if !wgpu_draws() || !d3d9_wgpu::hdr_combine::wanted() {
+        return;
+    }
+    let _device = engine_core::real_threads::device_guard(e);
+    let this = {
+        let held = crate::device_held(e);
+        let r = &mut crate::device_raw(&mut e.device, held).real;
+        let Some(this) = r.devices.first().map(|(d, _)| *d) else {
+            return;
+        };
+        if stream_of(r, this).is_none() {
+            return;
+        }
+        this
+    };
+    let mut words = [0u32; 16];
+    if let HdrCombine::Starts { alpha_mask } = at {
+        words[0] = 1;
+        words[1] = u32::from(alpha_mask);
+    }
+    let words = [(d3d9_wgpu::hdr_combine::STATE, words)];
+    if !super::d3d9device::native::words(e, this, &words) {
+        record_words(e, this, &words);
+    }
+}
+
 /// Whether the sun shadows draw this frame: wgpu draws ([`wgpu_draws`]) and the frame has them on
 /// ([`d3d9_wgpu::sun_shadow::enabled`]: the run's choice, or the player's switch since). What
 /// the sun light from the sky asks each frame (`engine::sky_sun::want_light_from_sky`): the game's
