@@ -474,6 +474,7 @@ jobs:
           BASE: ${{ github.event.before }}
           LOGS: ${{ runner.temp }}/testlog
           ALLOW_DROP: ${{ inputs.allow_drop || '0' }}
+          MACOS_RESULT: ${{ needs.macos.result }}
         run: |
           set -euo pipefail
           # The files the `reports` job commits must not be ignored, or its `git add` fails there.
@@ -500,6 +501,11 @@ jobs:
           for os in linux windows macos; do
             found=("$LOGS"/test-"$os"*.log)
             if [ ! -f "${found[0]}" ]; then
+              # A macOS job cancelled before any step is a runner GitHub did not hand out ("not acquired by
+              # Runner of type hosted", the nights of 8 and 9 December): no test failed, rerun the failed jobs.
+              if [ "$os" = macos ] && [ "$MACOS_RESULT" = cancelled ]; then
+                echo "::error title=Catalogue::no test log from macos: the macOS job was cancelled (no macOS runner was acquired; see its annotations), so no test failed. Rerun the failed jobs; the covered count needs all three systems"; exit 1
+              fi
               echo "::error title=Catalogue::no test log from $os; the covered count needs all three systems"; exit 1
             fi
             for f in "${found[@]}"; do logs+=(--libtest "$f"); done
