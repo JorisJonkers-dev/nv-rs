@@ -249,6 +249,28 @@ neon treble clef, the Lucky 38 floor its arch with the slot machines (from the s
 Tenpenny's lobby a dining room with a cash register and two mugs on a counter. Soak of `interiors.toml`, 300 frames each:
 4 of 4 places, 0 stops, 0 errors; 7.5 ms average in Doc's house and 15 to 19 ms in the casinos (a shared machine).
 
+## Script lines
+
+A place may run script lines once it is ready, before a soak and before the picture, for checks of script commands in
+the game (nv-rs#1329):
+
+```toml
+[[place]]
+name = "docs-house-knvse"
+cell = "GSDocMitchellHouse"
+script = ['kNVSEReset', 'PrintC "playing %g" (IsAnimPlayingAlt 0)']   # or one line: script = "kNVSEReset"
+# script_ref = "DocMitchellRef"   # the reference the lines run on (editor id or form id in hex); default the player
+```
+
+Each line runs as the console runs a typed line (`Script::RunScriptLine`, `nvse::compile_script::run_script_line`: a
+temporary script the game compiles and runs with the reference as the calling reference), so `PrintC` and the
+compiler's messages are console prints. While the lines run, the console print (`0071d0a0`) is tapped: every line it
+prints is written to the run's log, and is still handed on to the console. The log has, per place:
+`scene: NAME: script `LINE`: ran` (or `did not run`), then `scene: NAME: console: TEXT` for each console line it
+printed. A line in single quotes may hold double quotes (it may not hold a single quote); a `script_ref` that is not a
+placed reference logs `script lines not run: ...`. The lines run once per place; a command that takes frames (an
+animation) is seen in the picture or in a later place at the same spot. The code is `crates/fork-scene-run/src/script.rs`.
+
 ## How the engine goes to a place
 
 The runner (`fork_scene_run::Runner`) runs inside the game's frame, on the game's main thread, at the entry of `Main::OnIdle` (`0086e650`): `fork_scene_run::install` registers a function there that runs the runner and then the translation. (Calling the game's functions from the host's thread between frames does not work: the load waits for loader threads while the host holds the kernel lock, and the call spins.) The runner waits for the main menu, then calls the game's own

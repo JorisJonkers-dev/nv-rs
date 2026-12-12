@@ -66,8 +66,16 @@
 //! A bench place may have a route: a walk planned with the game's own pathing, in a `[[route]]` table of the same name
 //! (see [`crate::routes`]).
 //!
-//! Supported: `#` comments, `key = value` with a quoted string, a number, true or false, or an array of
-//! numbers, strings or arrays of numbers on one line; `[[place]]` and `[[route]]` tables; the top-level `version`.
+//! Supported: `#` comments, `key = value` with a quoted string (in double quotes with no escapes, or in single
+//! quotes, which may hold double quotes), a number, true or false, or an array of numbers, strings or arrays of
+//! numbers on one line; `[[place]]` and `[[route]]` tables; the top-level `version`.
+//!
+//! A place may run script lines once it is ready (`script`, on `script_ref` or the player), each as the console runs
+//! a line, with what they print on the console in the run's log:
+//! ```toml
+//! script = ['kNVSEReset', 'PrintC "weight %g" (GetAnimWeight "a\\b.kf")']
+//! script_ref = "DocMitchellRef"   # optional: the reference the lines run on (editor id or form id in hex)
+//! ```
 
 /// The newest format version this build reads.
 pub const VERSION: u32 = 1;
@@ -142,6 +150,12 @@ pub struct Place {
     pub plugin: Option<String>,
     /// The place's route (a `[[route]]` table with its name): in a soak the player walks it instead of the look.
     pub route: Option<crate::routes::Route>,
+    /// Script lines run once the place is ready, each as the console runs a line (`script = 'kNVSEReset'` or a list
+    /// of lines; single quotes let a line hold double quotes), with what they print on the console in the run's log.
+    /// Empty: none.
+    pub script: Vec<String>,
+    /// The reference the lines run on (an editor id, or a form id in hex); `None`: the player.
+    pub script_ref: Option<String>,
 }
 
 /// Where the free camera is.
@@ -443,6 +457,8 @@ fn place_of(n: usize, t: &[(String, Value)]) -> Result<Place, String> {
             "hour",
             "weather",
             "plugin",
+            "script",
+            "script_ref",
         ]
         .contains(&k.as_str())
         {
@@ -654,6 +670,33 @@ fn place_of(n: usize, t: &[(String, Value)]) -> Result<Place, String> {
             ));
         }
     }
+    let script = match get("script") {
+        None => Vec::new(),
+        Some(Value::Str(line)) if !line.trim().is_empty() => vec![line.clone()],
+        Some(Value::List(lines))
+            if !lines.is_empty()
+                && lines
+                    .iter()
+                    .all(|l| matches!(l, Value::Str(t) if !t.trim().is_empty())) =>
+        {
+            lines
+                .iter()
+                .filter_map(|l| match l {
+                    Value::Str(t) => Some(t.clone()),
+                    _ => None,
+                })
+                .collect()
+        }
+        Some(_) => {
+            return Err(format!(
+                "line {n}: `script` is a script line in quotes, or a list of them"
+            ))
+        }
+    };
+    let script_ref = optional_string("script_ref")?;
+    if script_ref.is_some() && script.is_empty() {
+        return Err(format!("line {n}: `script_ref` needs `script`"));
+    }
     let heading = num("heading", Some(0.0))?;
     let pitch = num("pitch", Some(0.0))?;
     if !(-360.0..=360.0).contains(&heading) || !(-89.0..=89.0).contains(&pitch) {
@@ -688,6 +731,8 @@ fn place_of(n: usize, t: &[(String, Value)]) -> Result<Place, String> {
         weather,
         plugin,
         route: None,
+        script,
+        script_ref,
     })
 }
 
@@ -799,11 +844,13 @@ fn route_of(n: usize, t: &[(String, Value)]) -> Result<crate::routes::Route, Str
 }
 
 fn strip_comment(line: &str) -> &str {
-    let mut quoted = false;
+    let mut quote: Option<char> = None;
     for (i, c) in line.char_indices() {
-        match c {
-            '"' => quoted = !quoted,
-            '#' if !quoted => return &line[..i],
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '#') => return &line[..i],
             _ => {}
         }
     }
@@ -811,6 +858,13 @@ fn strip_comment(line: &str) -> &str {
 }
 
 fn parse_value(s: &str) -> Result<Value, String> {
+    // A literal string in single quotes: anything but a single quote, double quotes included.
+    if let Some(rest) = s.strip_prefix('\'') {
+        return match rest.strip_suffix('\'') {
+            Some(inner) if !inner.contains('\'') => Ok(Value::Str(inner.into())),
+            _ => Err("a string in single quotes holds no single quote".into()),
+        };
+    }
     if let Some(rest) = s.strip_prefix('"') {
         return match rest.strip_suffix('"') {
             Some(inner) if !inner.contains('"') && !inner.contains('\\') => {
@@ -825,7 +879,17 @@ fn parse_value(s: &str) -> Result<Value, String> {
             .ok_or("a list is closed with ] on the same line")?;
         let mut items = Vec::new();
         let (mut depth, mut start) = (0usize, 0usize);
+        let mut quote: Option<char> = None;
         for (i, c) in inner.char_indices() {
+            match (quote, c) {
+                (Some(q), c) if c == q => quote = None,
+                (Some(_), _) => continue,
+                (None, '"' | '\'') => quote = Some(c),
+                _ => {}
+            }
+            if quote.is_some() || c == '"' || c == '\'' {
+                continue;
+            }
             match c {
                 '[' => depth += 1,
                 ']' => depth = depth.checked_sub(1).ok_or("unbalanced ]")?,
@@ -1171,6 +1235,43 @@ path = [[0, 0, 0], [10.5, 0, 0]]
         assert!(PlaceFile::parse(&format!("{base}move = \"teleport\"\n"))
             .unwrap_err()
             .contains("setpos"));
+    }
+
+    /// Script lines: one in quotes or a list, single quotes holding double quotes, commas and `#` inside a
+    /// quoted line kept; a reference to run them on only with lines; nothing else is a script.
+    #[test]
+    fn a_place_runs_script_lines_once_ready_on_the_player_or_a_reference() {
+        let base = "version = 1\n[[place]]\nname = \"a\"\nworld = \"W\"\nx = 1\ny = 1\nz = 1\n";
+        let p = &PlaceFile::parse(base).unwrap().places[0];
+        assert!(p.script.is_empty());
+        assert_eq!(p.script_ref, None);
+        let one = PlaceFile::parse(&format!("{base}script = \"kNVSEReset\"\n")).unwrap();
+        assert_eq!(one.places[0].script, ["kNVSEReset"]);
+        let many = PlaceFile::parse(&format!(
+            "{base}script = ['kNVSEReset', 'PrintC \"a, b # %g\" 1', \"player.ForceStopIdle\"] # two\nscript_ref = \"DocRef\"\n"
+        ))
+        .unwrap();
+        assert_eq!(
+            many.places[0].script,
+            [
+                "kNVSEReset",
+                "PrintC \"a, b # %g\" 1",
+                "player.ForceStopIdle"
+            ]
+        );
+        assert_eq!(many.places[0].script_ref.as_deref(), Some("DocRef"));
+        for bad in ["script = 1", "script = []", "script = ['']", "script = [1]"] {
+            assert!(
+                PlaceFile::parse(&format!("{base}{bad}\n"))
+                    .unwrap_err()
+                    .contains("`script` is a script line"),
+                "{bad}"
+            );
+        }
+        assert!(PlaceFile::parse(&format!("{base}script_ref = \"R\"\n"))
+            .unwrap_err()
+            .contains("needs `script`"));
+        assert!(PlaceFile::parse(&format!("{base}script = 'it's'\n")).is_err());
     }
 
     #[test]

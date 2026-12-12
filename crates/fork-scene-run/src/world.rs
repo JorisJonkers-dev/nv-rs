@@ -708,6 +708,17 @@ pub struct EngineWorld<'a> {
 static TARGET_CELL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 impl World for EngineWorld<'_> {
+    fn run_script(&mut self, lines: &[String], on: Option<&str>) -> Vec<String> {
+        let object = match on {
+            None => self.engine.mem.u32(PLAYER),
+            Some(name) => match find_ref(self.engine, name) {
+                Ok(found) => found.form,
+                Err(why) => return vec![format!("script lines not run: {why}")],
+            },
+        };
+        crate::script::run_lines(self.engine, lines, object)
+    }
+
     fn plugin_loaded(&mut self, name: &str) -> Option<bool> {
         plugin_loaded(self.engine, name)
     }
