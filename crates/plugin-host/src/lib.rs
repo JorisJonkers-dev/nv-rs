@@ -649,6 +649,21 @@ const SHIMS: &[(&str, &str, HostFn, u32, bool)] = &[
     ("kernel32.dll", "TerminateProcess", k32_terminate, 2, true),
 ];
 
+/// [`bind_import`]'s thunk for a function the host answers, `None` (and no thunk made) for one
+/// it does not: what `GetProcAddress` on a system module's handle answers.
+fn bind_known(e: &mut Engine, dll: &str, name: &str) -> Option<u32> {
+    let known = state(e)
+        .runtime_exports
+        .contains_key(&(dll.to_ascii_lowercase(), name.to_string()))
+        || cxx_eh::lookup(dll, name).is_some()
+        || seh::lookup_cpu(dll, name).is_some()
+        || seh::lookup_host(dll, name).is_some()
+        || SHIMS.iter().any(|s| s.0 == dll && s.1 == name)
+        || winapi::lookup(dll, name).is_some()
+        || crt::lookup(dll, name).is_some();
+    known.then(|| bind_import(e, dll, name).0)
+}
+
 fn bind_import(e: &mut Engine, dll: &str, name: &str) -> (u32, bool) {
     let key = format!("{dll}!{name}");
     if let Some(&addr) = state(e)

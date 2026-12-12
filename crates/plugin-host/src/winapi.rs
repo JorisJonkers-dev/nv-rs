@@ -656,19 +656,63 @@ fn module_handle_ex(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     Ok(1)
 }
 
+/// The system modules every Windows process has loaded, which a C runtime asks for by name at
+/// start-up (`GetModuleHandleW(L"kernel32.dll")` before `GetProcAddress`, #1362): a handle of the
+/// host's own for each, and the import table [`crate::bind_import`] answers its functions from.
+/// The handles lie in the extender code range above the thunks (`THUNK_END`), where no plugin
+/// image or heap block is ever placed; nothing is mapped there, a handle is only compared.
+/// `ucrtbase.dll` answers from every `api-ms-win-crt-*` set it carries.
+pub(crate) const SYSTEM_MODULES: &[(&str, u32, &[&str])] = &[
+    ("kernel32.dll", 0x7EF0_0000, &["kernel32.dll"]),
+    ("kernelbase.dll", 0x7EF1_0000, &["kernel32.dll"]),
+    ("ntdll.dll", 0x7EF2_0000, &["ntdll.dll", "kernel32.dll"]),
+    ("vcruntime140.dll", 0x7EF3_0000, &["vcruntime140.dll"]),
+    (
+        "ucrtbase.dll",
+        0x7EF4_0000,
+        &[
+            "api-ms-win-crt-runtime-l1-1-0.dll",
+            "api-ms-win-crt-heap-l1-1-0.dll",
+            "api-ms-win-crt-string-l1-1-0.dll",
+            "api-ms-win-crt-stdio-l1-1-0.dll",
+            "api-ms-win-crt-convert-l1-1-0.dll",
+            "api-ms-win-crt-math-l1-1-0.dll",
+            "api-ms-win-crt-locale-l1-1-0.dll",
+            "api-ms-win-crt-environment-l1-1-0.dll",
+            "api-ms-win-crt-filesystem-l1-1-0.dll",
+            "api-ms-win-crt-multibyte-l1-1-0.dll",
+            "api-ms-win-crt-time-l1-1-0.dll",
+            "api-ms-win-crt-utility-l1-1-0.dll",
+        ],
+    ),
+];
+
 /// The base of the plugin or runtime DLL a file name (or path) names, compared without case;
-/// the game's own module for its executable's name or none.
+/// the game's own module for its executable's name or none; a system module's handle
+/// ([`SYSTEM_MODULES`]; `.dll` may be left out, as `GetModuleHandle` allows).
 pub(crate) fn module_by_name(e: &mut Engine, name: &[u8]) -> u32 {
     let name = String::from_utf8_lossy(name).to_ascii_lowercase();
     let leaf = name.rsplit(['\\', '/']).next().unwrap_or("");
     if leaf.is_empty() || leaf == "falloutnv.exe" {
         return 0x0040_0000;
     }
-    state(e)
+    let found = state(e)
         .plugins
         .iter()
         .find(|p| p.base != 0 && p.file.eq_ignore_ascii_case(leaf))
-        .map_or(0, |p| p.base)
+        .map_or(0, |p| p.base);
+    if found != 0 {
+        return found;
+    }
+    let with_ext = if leaf.contains('.') {
+        leaf.to_string()
+    } else {
+        format!("{leaf}.dll")
+    };
+    SYSTEM_MODULES
+        .iter()
+        .find(|m| m.0 == with_ext)
+        .map_or(0, |m| m.1)
 }
 fn get_module_handle(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     if a[0] == 0 {
@@ -812,14 +856,25 @@ fn heap_realloc(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     e.mem.free_asked(a[2]);
     Ok(p)
 }
+/// `GetProcAddress(module, name)`: for a system module's handle ([`SYSTEM_MODULES`]) the
+/// function by name as an import of that module binds it ([`crate::bind_import`]: the same
+/// thunk); anything the host does not answer, by ordinal, or in any other module, is reported
+/// and answered null, which a plugin takes as "not there".
 fn get_proc_address(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
-    // The host has no export table of its own to look in: a function asked for by name is
-    // reported once and answered null, which a plugin takes as "not there".
     let name = if a[1] > 0xffff {
-        String::from_utf8_lossy(&e.mem.cstr(a[1])).into_owned()
+        String::from_utf8_lossy(&crate::crt::cstr(e, a[1])?).into_owned()
     } else {
         format!("#{}", a[1])
     };
+    if a[1] > 0xffff {
+        if let Some(m) = SYSTEM_MODULES.iter().find(|m| m.1 == a[0]) {
+            for dll in m.2 {
+                if let Some(addr) = crate::bind_known(e, dll, &name) {
+                    return Ok(addr);
+                }
+            }
+        }
+    }
     let who = state(e).running.last().copied();
     let file = who.map_or(String::new(), |i| state(e).plugins[i].file.clone());
     report(e, format!("{file}: GetProcAddress({name}) answered null"));
