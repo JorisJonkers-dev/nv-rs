@@ -1,7 +1,7 @@
 [package]
 name = "anh-nvse"
 version = "0.1.0"
-description = "AnhNVSE built in: the two of its script commands the owner's mods call (GetQuestCompletedAlt and Sv_PadStart), at the opcodes their compiled scripts carry, written from public documentation"
+description = "AnhNVSE built in: its 46 script commands translated from the plugin's GPL-3.0 source, and its place in xNVSE's plugin list (version 130)"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true

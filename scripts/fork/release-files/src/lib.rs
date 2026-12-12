@@ -153,22 +153,22 @@ const JG_TOTAL: usize = 412;
 /// ShowOff xNVSE 1.84 registers the opcodes `0x3C93` to `0x3D69` (its public registration list).
 const SHOWOFF_TOTAL: usize = 0x3d69 - 0x3c93 + 1;
 
-/// AnhNVSE: the two commands the owner's mods call. Its full command list and its version are
-/// in no public source, so the total is the block's slots up to the highest opcode those mods'
-/// scripts carry (at least that many), and the entry has no version and no installed condition
-/// (the plugin is not listed).
+/// AnhNVSE: all 46 commands of its source (`anhatthezoo/AnhNVSE`, `main.cpp`), always listed with
+/// xNVSE as version 130, so the entry has the version and no installed condition.
 fn anh_nvse_entry() -> Value {
     let names = anh_nvse::COMMAND_NAMES
         .iter()
         .map(|n| n.to_string())
         .collect();
-    extender(
+    let mut entry = extender(
         "anh-nvse",
         "AnhNVSE",
         "crates/anh-nvse",
         names,
         anh_nvse::KNOWN_SLOTS,
-    )
+    );
+    entry["version"] = json!(anh_nvse::VERSION);
+    entry
 }
 
 /// kNVSE's registration list at the pinned release holds 59 commands from `0x3920`

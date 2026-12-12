@@ -1,7 +1,7 @@
 ### AnhNVSE's commands built in
 - Files: `Cargo.toml` (member), `crates/host/Cargo.toml`, `crates/host/src/lib.rs` (`anh_nvse::install`), `crates/anh-nvse` (new)
 - Upstream approach: upstream has no AnhNVSE; a script compiled with its opcodes fails at that line unless the plugin's DLL is loaded
-- Fork approach: the two AnhNVSE commands the owner's mods call, `GetQuestCompletedAlt` (`0x3604`) and `Sv_PadStart` (`0x361b`), are registered at the opcodes those mods' compiled scripts carry, written from the public wiki pages. The plugin is not listed (`IsPluginInstalled "AnhNVSE"` stays 0), because its other commands are not known
+- Fork approach: all 46 AnhNVSE 1.3.0 commands (`0x3600` to `0x362D`) are registered at their opcodes, translated from the plugin's GPL-3.0 source (`anhatthezoo/AnhNVSE` at b9d79b2), and the plugin is listed with xNVSE as "AnhNVSE" version 130, so `IsPluginInstalled` and `GetPluginVersion` answer as with the DLL
 - Decision: keep
-- Reason: Main And Pause Menus Overhaul calls `GetQuestCompletedAlt` 66 times and `Sv_PadStart` for its clock and date. AnhNVSE's DLL stops in the plugin host before it registers a command (nv-rs#511)
+- Reason: Main And Pause Menus Overhaul calls `GetQuestCompletedAlt` 66 times and `Sv_PadStart` for its clock and date; other mods check for the plugin before they call its math, string and zone commands. AnhNVSE's DLL stops in the plugin host before it registers a command (nv-rs#511)
 - Evidence: the record and command tests in `crates/anh-nvse`
