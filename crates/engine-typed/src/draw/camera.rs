@@ -401,7 +401,9 @@ mod tests {
     }
 
     fn floats(e: &mut Engine, values: &[f32]) -> u32 {
-        let p = e.mem.alloc(4 * u32::try_from(values.len()).expect("few") + 4);
+        let p = e
+            .mem
+            .alloc(4 * u32::try_from(values.len()).expect("few") + 4);
         for (i, v) in (0u32..).zip(values) {
             e.mem.set_u32(p + 4 * i, v.to_bits());
         }
