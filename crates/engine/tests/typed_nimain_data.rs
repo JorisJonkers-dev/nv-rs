@@ -18,3 +18,22 @@ mod tri_shape;
 mod tri_strips;
 #[path = "typed_nimain_data/viewer_strings.rs"]
 mod viewer_strings;
+
+/// A test's shape applied in its `Diff::new(..)` chain, so each test reads
+/// `Diff::new(entry!(..)).then(shape).run().assert_same()`.
+pub(crate) trait Then {
+    /// `shape(self)`.
+    fn then(
+        self,
+        shape: impl FnOnce(engine_core::typed::diff::Diff) -> engine_core::typed::diff::Diff,
+    ) -> engine_core::typed::diff::Diff;
+}
+
+impl Then for engine_core::typed::diff::Diff {
+    fn then(
+        self,
+        shape: impl FnOnce(engine_core::typed::diff::Diff) -> engine_core::typed::diff::Diff,
+    ) -> engine_core::typed::diff::Diff {
+        shape(self)
+    }
+}

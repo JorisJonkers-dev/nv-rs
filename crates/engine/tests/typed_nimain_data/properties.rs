@@ -8,6 +8,7 @@
 //! class names and the field names mapped at their exe addresses; a stream whose read function
 //! hands out the case's words. The family's own viewer strings run as themselves on every side.
 
+use crate::Then;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_typed::nimain_data::{properties, NIMAIN_DATA};
@@ -225,40 +226,44 @@ fn viewer_strings(diff: Diff) -> Diff {
 
 #[test]
 fn vertex_color_is_equal() {
-    is_equal(Diff::new(entry!(
+    Diff::new(entry!(
         0x00a5_f090,
         properties::vertex_color_is_equal(Ptr<_>, Ptr<_>) -> bool
-    )))
+    ))
+    .then(is_equal)
     .run()
     .assert_same();
 }
 
 #[test]
 fn vertex_color_source_string() {
-    mode_string(Diff::new(entry!(
+    Diff::new(entry!(
         0x00a5_f0d0,
         properties::vertex_color_source_string(Ptr<_>, u32) -> Ptr<_>
-    )))
+    ))
+    .then(mode_string)
     .run()
     .assert_same();
 }
 
 #[test]
 fn vertex_color_lighting_string() {
-    mode_string(Diff::new(entry!(
+    Diff::new(entry!(
         0x00a5_f160,
         properties::vertex_color_lighting_string(Ptr<_>, u32) -> Ptr<_>
-    )))
+    ))
+    .then(mode_string)
     .run()
     .assert_same();
 }
 
 #[test]
 fn vertex_color_create_clone() {
-    create_clone(Diff::new(entry!(
+    Diff::new(entry!(
         0x00a5_f210,
         properties::vertex_color_create_clone(Ptr<_>, Ptr<_>) -> Ptr<_>
-    )))
+    ))
+    .then(create_clone)
     .run()
     .assert_same();
 }
@@ -284,20 +289,22 @@ fn vertex_color_create() {
 
 #[test]
 fn vertex_color_load_binary() {
-    load_binary(Diff::new(entry!(
+    Diff::new(entry!(
         0x00a5_f2b0,
         properties::vertex_color_load_binary(Ptr<_>, Ptr<_>)
-    )))
+    ))
+    .then(load_binary)
     .run()
     .assert_same();
 }
 
 #[test]
 fn vertex_color_viewer_strings() {
-    viewer_strings(Diff::new(entry!(
+    Diff::new(entry!(
         0x00a5_f3a0,
         properties::vertex_color_viewer_strings(Ptr<_>, Ptr<_>)
-    )))
+    ))
+    .then(viewer_strings)
     .translation_calls_plainly(&[SOURCE_STRING, LIGHTING_STRING])
     .run()
     .assert_same();
@@ -305,40 +312,44 @@ fn vertex_color_viewer_strings() {
 
 #[test]
 fn z_buffer_is_equal() {
-    is_equal(Diff::new(entry!(
+    Diff::new(entry!(
         0x00a5_f480,
         properties::z_buffer_is_equal(Ptr<_>, Ptr<_>) -> bool
-    )))
+    ))
+    .then(is_equal)
     .run()
     .assert_same();
 }
 
 #[test]
 fn z_buffer_create_clone() {
-    create_clone(Diff::new(entry!(
+    Diff::new(entry!(
         0x00a5_f510,
         properties::z_buffer_create_clone(Ptr<_>, Ptr<_>) -> Ptr<_>
-    )))
+    ))
+    .then(create_clone)
     .run()
     .assert_same();
 }
 
 #[test]
 fn z_buffer_load_binary() {
-    load_binary(Diff::new(entry!(
+    Diff::new(entry!(
         0x00a5_f580,
         properties::z_buffer_load_binary(Ptr<_>, Ptr<_>)
-    )))
+    ))
+    .then(load_binary)
     .run()
     .assert_same();
 }
 
 #[test]
 fn z_buffer_viewer_strings() {
-    viewer_strings(Diff::new(entry!(
+    Diff::new(entry!(
         0x00a5_f640,
         properties::z_buffer_viewer_strings(Ptr<_>, Ptr<_>)
-    )))
+    ))
+    .then(viewer_strings)
     .run()
     .assert_same();
 }

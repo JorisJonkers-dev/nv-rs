@@ -10,7 +10,7 @@
 //! compare. The accessors call nothing, so nothing stands in and only this family is named.
 
 use engine as _;
-use engine_core::abi::{AbiFn, Ret};
+use engine_core::abi::Ret;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::leaf::LEAVES;
@@ -1618,21 +1618,29 @@ const TASK_WORDS: &[u32] = &[0, 1, 2, 3, 0x1234];
 
 /// A Diff of a task data, queue or thread function: every function of this family a translation
 /// reaches with a plain call ([`QUEUE_PLAIN`]) listed, but for the function under test.
-fn new_diff((addr, typed): (u32, AbiFn)) -> Diff {
-    let plain: Vec<u32> = QUEUE_PLAIN
-        .iter()
-        .copied()
-        .filter(|callee| *callee != addr)
-        .collect();
-    Diff::new((addr, typed)).translation_calls_plainly(&plain)
+trait QueuePlain {
+    /// The family's plainly called functions ([`QUEUE_PLAIN`]) but `addr`, the function under test.
+    fn queue_plain(self, addr: u32) -> Diff;
+}
+
+impl QueuePlain for Diff {
+    fn queue_plain(self, addr: u32) -> Diff {
+        let plain: Vec<u32> = QUEUE_PLAIN
+            .iter()
+            .copied()
+            .filter(|callee| *callee != addr)
+            .collect();
+        self.translation_calls_plainly(&plain)
+    }
 }
 
 #[test]
 fn end_message() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_8190,
         ai_task_manager::end_message(Ptr<_>) -> Ptr<_>
     ))
+    .queue_plain(0x008c_8190)
     .task_object(&[])
     .run()
     .assert_same();
@@ -1640,10 +1648,11 @@ fn end_message() {
 
 #[test]
 fn mobile_object_tasklet_data_new() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_82e0,
         ai_task_manager::mobile_object_tasklet_data_new(Ptr<_>, u32) -> Ptr<_>
     ))
+    .queue_plain(0x008c_82e0)
     .task(&[])
     .run()
     .assert_same();
@@ -1651,10 +1660,11 @@ fn mobile_object_tasklet_data_new() {
 
 #[test]
 fn mobile_object_tasklet_data_delete() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_8370,
         ai_task_manager::mobile_object_tasklet_data_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .queue_plain(0x008c_8370)
     .task(&[0x008c_83a0])
     .run()
     .assert_same();
@@ -1662,7 +1672,8 @@ fn mobile_object_tasklet_data_delete() {
 
 #[test]
 fn drop_tasklet() {
-    new_diff(entry!(0x008c_83a0, ai_task_manager::drop_tasklet(Ptr<_>)))
+    Diff::new(entry!(0x008c_83a0, ai_task_manager::drop_tasklet(Ptr<_>)))
+        .queue_plain(0x008c_83a0)
         .task_object(&[])
         .run()
         .assert_same();
@@ -1670,10 +1681,11 @@ fn drop_tasklet() {
 
 #[test]
 fn detection_task_data_new() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_82a0,
         ai_task_manager::detection_task_data_new(Ptr<_>, u32) -> Ptr<_>
     ))
+    .queue_plain(0x008c_82a0)
     .task(&[0x008c_82e0])
     .run()
     .assert_same();
@@ -1681,10 +1693,11 @@ fn detection_task_data_new() {
 
 #[test]
 fn detection_task_data_delete() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_8400,
         ai_task_manager::detection_task_data_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .queue_plain(0x008c_8400)
     .task(&[0x008c_8430, 0x008c_83a0])
     .run()
     .assert_same();
@@ -1692,10 +1705,11 @@ fn detection_task_data_delete() {
 
 #[test]
 fn drop_detection_task_data() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_8430,
         ai_task_manager::drop_detection_task_data(Ptr<_>)
     ))
+    .queue_plain(0x008c_8430)
     .task_object(&[0x008c_83a0])
     .run()
     .assert_same();
@@ -1703,10 +1717,11 @@ fn drop_detection_task_data() {
 
 #[test]
 fn detection_task_data_count() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_8450,
         ai_task_manager::detection_task_data_count(Ptr<_>, u32)
     ))
+    .queue_plain(0x008c_8450)
     .task(&[])
     .run()
     .assert_same();
@@ -1714,10 +1729,11 @@ fn detection_task_data_count() {
 
 #[test]
 fn detection_task_data_end() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_8490,
         ai_task_manager::detection_task_data_end(Ptr<_>, u32)
     ))
+    .queue_plain(0x008c_8490)
     .task(&[])
     .run()
     .assert_same();
@@ -1725,10 +1741,11 @@ fn detection_task_data_end() {
 
 #[test]
 fn animation_task_data_new() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_8830,
         ai_task_manager::animation_task_data_new(Ptr<_>, u32) -> Ptr<_>
     ))
+    .queue_plain(0x008c_8830)
     .task(&[0x008c_82e0])
     .run()
     .assert_same();
@@ -1736,10 +1753,11 @@ fn animation_task_data_new() {
 
 #[test]
 fn animation_task_data_delete() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_8860,
         ai_task_manager::animation_task_data_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .queue_plain(0x008c_8860)
     .task(&[0x008c_8890, 0x008c_83a0])
     .run()
     .assert_same();
@@ -1747,10 +1765,11 @@ fn animation_task_data_delete() {
 
 #[test]
 fn drop_animation_task_data() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_8890,
         ai_task_manager::drop_animation_task_data(Ptr<_>)
     ))
+    .queue_plain(0x008c_8890)
     .task_object(&[0x008c_83a0])
     .run()
     .assert_same();
@@ -1758,10 +1777,11 @@ fn drop_animation_task_data() {
 
 #[test]
 fn animation_task_data_count() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_88b0,
         ai_task_manager::animation_task_data_count(Ptr<_>, u32)
     ))
+    .queue_plain(0x008c_88b0)
     .task(&[])
     .run()
     .assert_same();
@@ -1769,10 +1789,11 @@ fn animation_task_data_count() {
 
 #[test]
 fn animation_task_data_end() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_88e0,
         ai_task_manager::animation_task_data_end(Ptr<_>, u32)
     ))
+    .queue_plain(0x008c_88e0)
     .task(&[])
     .run()
     .assert_same();
@@ -1780,10 +1801,11 @@ fn animation_task_data_end() {
 
 #[test]
 fn animation_task_data_mob() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_8910,
         ai_task_manager::animation_task_data_mob(Ptr<_>, Ptr<_>)
     ))
+    .queue_plain(0x008c_8910)
     .task_mob()
     .run()
     .assert_same();
@@ -1791,10 +1813,11 @@ fn animation_task_data_mob() {
 
 #[test]
 fn actor_update_task_data_new() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_89a0,
         ai_task_manager::actor_update_task_data_new(Ptr<_>, u32) -> Ptr<_>
     ))
+    .queue_plain(0x008c_89a0)
     .task(&[0x008c_82e0])
     .run()
     .assert_same();
@@ -1802,10 +1825,11 @@ fn actor_update_task_data_new() {
 
 #[test]
 fn actor_update_task_data_delete() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_89d0,
         ai_task_manager::actor_update_task_data_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .queue_plain(0x008c_89d0)
     .task(&[0x008c_8a00, 0x008c_83a0])
     .run()
     .assert_same();
@@ -1813,10 +1837,11 @@ fn actor_update_task_data_delete() {
 
 #[test]
 fn drop_actor_update_task_data() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_8a00,
         ai_task_manager::drop_actor_update_task_data(Ptr<_>)
     ))
+    .queue_plain(0x008c_8a00)
     .task_object(&[0x008c_83a0])
     .run()
     .assert_same();
@@ -1824,10 +1849,11 @@ fn drop_actor_update_task_data() {
 
 #[test]
 fn actor_update_task_data_count() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_8a20,
         ai_task_manager::actor_update_task_data_count(Ptr<_>, u32)
     ))
+    .queue_plain(0x008c_8a20)
     .task(&[])
     .run()
     .assert_same();
@@ -1835,10 +1861,11 @@ fn actor_update_task_data_count() {
 
 #[test]
 fn actor_update_task_data_end() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_8a50,
         ai_task_manager::actor_update_task_data_end(Ptr<_>, u32)
     ))
+    .queue_plain(0x008c_8a50)
     .task(&[])
     .run()
     .assert_same();
@@ -1846,10 +1873,11 @@ fn actor_update_task_data_end() {
 
 #[test]
 fn actor_update_task_data_mob() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_8a70,
         ai_task_manager::actor_update_task_data_mob(Ptr<_>, Ptr<_>)
     ))
+    .queue_plain(0x008c_8a70)
     .task_mob()
     .run()
     .assert_same();
@@ -1857,10 +1885,11 @@ fn actor_update_task_data_mob() {
 
 #[test]
 fn package_update_task_data_new() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_8ae0,
         ai_task_manager::package_update_task_data_new(Ptr<_>, u32) -> Ptr<_>
     ))
+    .queue_plain(0x008c_8ae0)
     .task(&[0x008c_82e0])
     .run()
     .assert_same();
@@ -1868,10 +1897,11 @@ fn package_update_task_data_new() {
 
 #[test]
 fn package_update_task_data_delete() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_8b20,
         ai_task_manager::package_update_task_data_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .queue_plain(0x008c_8b20)
     .task(&[0x008c_8b50, 0x008c_83a0])
     .run()
     .assert_same();
@@ -1879,10 +1909,11 @@ fn package_update_task_data_delete() {
 
 #[test]
 fn drop_package_update_task_data() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_8b50,
         ai_task_manager::drop_package_update_task_data(Ptr<_>)
     ))
+    .queue_plain(0x008c_8b50)
     .task_object(&[0x008c_83a0])
     .run()
     .assert_same();
@@ -1890,10 +1921,11 @@ fn drop_package_update_task_data() {
 
 #[test]
 fn package_update_task_data_count() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_8b70,
         ai_task_manager::package_update_task_data_count(Ptr<_>, u32)
     ))
+    .queue_plain(0x008c_8b70)
     .task(&[0x008c_8bb0])
     .run()
     .assert_same();
@@ -1901,10 +1933,11 @@ fn package_update_task_data_count() {
 
 #[test]
 fn set_byte_5f8() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_8bb0,
         ai_task_manager::set_byte_5f8(Ptr<_>, u8)
     ))
+    .queue_plain(0x008c_8bb0)
     .setter(Input::Of(VALUES))
     .run()
     .assert_same();
@@ -1912,10 +1945,11 @@ fn set_byte_5f8() {
 
 #[test]
 fn package_update_task_data_end() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_8ff0,
         ai_task_manager::package_update_task_data_end(Ptr<_>, u32)
     ))
+    .queue_plain(0x008c_8ff0)
     .task(&[])
     .run()
     .assert_same();
@@ -1923,10 +1957,11 @@ fn package_update_task_data_end() {
 
 #[test]
 fn actors_script_task_data_new() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_9020,
         ai_task_manager::actors_script_task_data_new(Ptr<_>, u32) -> Ptr<_>
     ))
+    .queue_plain(0x008c_9020)
     .task(&[0x008c_82e0])
     .run()
     .assert_same();
@@ -1934,10 +1969,11 @@ fn actors_script_task_data_new() {
 
 #[test]
 fn actors_script_task_data_delete() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_9050,
         ai_task_manager::actors_script_task_data_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .queue_plain(0x008c_9050)
     .task(&[0x008c_9080, 0x008c_83a0])
     .run()
     .assert_same();
@@ -1945,10 +1981,11 @@ fn actors_script_task_data_delete() {
 
 #[test]
 fn drop_actors_script_task_data() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_9080,
         ai_task_manager::drop_actors_script_task_data(Ptr<_>)
     ))
+    .queue_plain(0x008c_9080)
     .task_object(&[0x008c_83a0])
     .run()
     .assert_same();
@@ -1956,10 +1993,11 @@ fn drop_actors_script_task_data() {
 
 #[test]
 fn actors_script_task_data_count() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_90a0,
         ai_task_manager::actors_script_task_data_count(Ptr<_>, u32)
     ))
+    .queue_plain(0x008c_90a0)
     .task(&[])
     .run()
     .assert_same();
@@ -1967,10 +2005,11 @@ fn actors_script_task_data_count() {
 
 #[test]
 fn actors_script_task_data_end() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_90e0,
         ai_task_manager::actors_script_task_data_end(Ptr<_>, u32)
     ))
+    .queue_plain(0x008c_90e0)
     .task(&[])
     .run()
     .assert_same();
@@ -1978,10 +2017,11 @@ fn actors_script_task_data_end() {
 
 #[test]
 fn actors_script_task_data_mob() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_9110,
         ai_task_manager::actors_script_task_data_mob(Ptr<_>, Ptr<_>)
     ))
+    .queue_plain(0x008c_9110)
     .task_mob()
     .run()
     .assert_same();
@@ -1989,10 +2029,11 @@ fn actors_script_task_data_mob() {
 
 #[test]
 fn movement_task_data_new() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_9170,
         ai_task_manager::movement_task_data_new(Ptr<_>, u32) -> Ptr<_>
     ))
+    .queue_plain(0x008c_9170)
     .task(&[0x008c_82e0])
     .run()
     .assert_same();
@@ -2000,10 +2041,11 @@ fn movement_task_data_new() {
 
 #[test]
 fn movement_task_data_delete() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_91a0,
         ai_task_manager::movement_task_data_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .queue_plain(0x008c_91a0)
     .task(&[0x008c_91d0, 0x008c_83a0])
     .run()
     .assert_same();
@@ -2011,10 +2053,11 @@ fn movement_task_data_delete() {
 
 #[test]
 fn drop_movement_task_data() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_91d0,
         ai_task_manager::drop_movement_task_data(Ptr<_>)
     ))
+    .queue_plain(0x008c_91d0)
     .task_object(&[0x008c_83a0])
     .run()
     .assert_same();
@@ -2022,10 +2065,11 @@ fn drop_movement_task_data() {
 
 #[test]
 fn movement_task_data_count() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_91f0,
         ai_task_manager::movement_task_data_count(Ptr<_>, u32)
     ))
+    .queue_plain(0x008c_91f0)
     .task(&[])
     .run()
     .assert_same();
@@ -2033,10 +2077,11 @@ fn movement_task_data_count() {
 
 #[test]
 fn movement_task_data_end() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_9300,
         ai_task_manager::movement_task_data_end(Ptr<_>, u32)
     ))
+    .queue_plain(0x008c_9300)
     .task(&[])
     .run()
     .assert_same();
@@ -2138,10 +2183,11 @@ fn constructor_world(e: &mut Engine, counter: u32, fails: u32) {
 
 #[test]
 fn high_process_new() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008d_7510,
         constructor::high_process_new(Ptr<_>) -> Ptr<_>
     ))
+    .queue_plain(0x008d_7510)
     .family(&PROCESS_FIELDS)
     .family(&LEAVES)
     .goes_by_address(CONSTRUCTOR_DOUBLES)
@@ -2543,18 +2589,6 @@ const SEED: &[Input] = &[Input::Of(SEEDS)];
 /// The script kinds, then an end type.
 const SCRIPTED: &[Input] = &[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 2, 0x1234])];
 
-macro_rules! queue_test {
-    ($name:ident, $entry:expr, $inputs:expr, $plain:expr, $args:expr) => {
-        #[test]
-        fn $name() {
-            new_diff($entry)
-                .queue_case($inputs, $plain, $args)
-                .run()
-                .assert_same();
-        }
-    };
-}
-
 /// A message of each type (0 count, 1 mob, 2 end, 3 none of them) with a count and a mob.
 fn message(e: &mut Engine, kind: u32) -> u32 {
     let at = e.mem.alloc(12);
@@ -2564,479 +2598,650 @@ fn message(e: &mut Engine, kind: u32) -> u32 {
     at
 }
 
-queue_test!(
-    dispatch_message,
-    entry!(
+#[test]
+fn dispatch_message() {
+    Diff::new(entry!(
         0x008c_81c0,
         task_queue::dispatch_message(Ptr<_>, Ptr<_>, u32) -> bool
-    ),
-    &[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 2, 0x1234])],
-    &[],
-    |e, case| vec![tasklet(e, 1), message(e, case.word(0)), case.word(1)]
-);
-queue_test!(
-    process,
-    entry!(0x008c_8130, task_queue::process(Ptr<_>)),
-    SCRIPTED,
-    &[0x008c_8190, 0x008c_81c0],
-    |e, case| {
-        script(e, case.word(0));
-        let this = tasklet(e, 1);
-        e.mem.set_u32(this + 0x34, case.word(1));
-        vec![this]
-    }
-);
-queue_test!(
-    run_to_completion,
-    entry!(0x008c_8240, task_queue::run_to_completion(Ptr<_>, u32)),
-    SCRIPTED,
-    &[0x008c_8190, 0x008c_81c0],
-    |e, case| {
+    ))
+    .queue_plain(0x008c_81c0)
+    .queue_case(
+        &[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 2, 0x1234])],
+        &[],
+        |e, case| vec![tasklet(e, 1), message(e, case.word(0)), case.word(1)],
+    )
+    .run()
+    .assert_same();
+}
+#[test]
+fn process() {
+    Diff::new(entry!(0x008c_8130, task_queue::process(Ptr<_>)))
+        .queue_plain(0x008c_8130)
+        .queue_case(SCRIPTED, &[0x008c_8190, 0x008c_81c0], |e, case| {
+            script(e, case.word(0));
+            let this = tasklet(e, 1);
+            e.mem.set_u32(this + 0x34, case.word(1));
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+#[test]
+fn run_to_completion() {
+    Diff::new(entry!(
+        0x008c_8240,
+        task_queue::run_to_completion(Ptr<_>, u32)
+    ))
+    .queue_plain(0x008c_8240)
+    .queue_case(SCRIPTED, &[0x008c_8190, 0x008c_81c0], |e, case| {
         script(e, case.word(0));
         vec![tasklet(e, 1), case.word(1)]
-    }
-);
-queue_test!(
-    count_message,
-    entry!(
+    })
+    .run()
+    .assert_same();
+}
+#[test]
+fn count_message() {
+    Diff::new(entry!(
         0x008c_9a20,
         task_queue::count_message(Ptr<_>, u32) -> Ptr<_>
-    ),
-    SEED_WORD,
-    &[],
-    |e, case| vec![object(e, case.word(0)), case.word(1)]
-);
-queue_test!(
-    mob_message,
-    entry!(0x008c_9a50, task_queue::mob_message(Ptr<_>, u32) -> Ptr<_>),
-    SEED_WORD,
-    &[],
-    |e, case| vec![object(e, case.word(0)), case.word(1)]
-);
-queue_test!(
-    enqueue,
-    entry!(0x008c_9a80, task_queue::enqueue(Ptr<_>, u32)),
-    &[Input::Of(&[0, 1, 5, 7, 9, 10, 11]), Input::Of(&[0, 3, 9]),],
-    &[],
-    |e, case| {
-        let this = object(e, 1);
-        e.mem.set_u32(this + 0x40, case.word(0));
-        e.mem.set_u32(this + 0x44, case.word(1));
-        vec![this, 0x0abc_0000]
-    }
-);
-queue_test!(
-    dequeue,
-    entry!(0x008c_9cf0, task_queue::dequeue(Ptr<_>) -> u32),
-    &[Input::Of(&[0xffff_ffff, 0, 1, 10]), Input::Of(&[0, 3, 9])],
-    &[],
-    |e, case| {
-        let this = object(e, 1);
-        e.mem.set_u32(this + 0x40, case.word(0));
-        e.mem.set_u32(this + 0x44, case.word(1));
-        vec![this]
-    }
-);
-queue_test!(
-    thread_new,
-    entry!(0x008c_9bd0, task_queue::thread_new(Ptr<_>, u32) -> Ptr<_>),
-    SEED_WORD,
-    &[],
-    |e, case| vec![object(e, case.word(0)), case.word(1)]
-);
-queue_test!(
-    add_thread,
-    entry!(0x008c_9ae0, task_queue::add_thread(Ptr<_>, u32)),
-    &[Input::Of(&[0, 2, 3]), Input::Of(&[0, 1])],
-    &[0x008c_9bd0],
-    |e, case| {
-        e.mem.set_u32(NEW_FAILS, case.word(1));
-        let this = manager(e, case.word(0));
-        vec![this, 5]
-    }
-);
-queue_test!(
-    thread_proc,
-    entry!(0x008c_9c70, task_queue::thread_proc(Ptr<_>) -> u32),
-    &[Input::Of(&[0, 1, 2]), Input::Of(&[0, 1, 2])],
-    &[
-        0x008c_9d70,
-        0x008c_9cf0,
-        0x008c_8240,
-        0x008c_9e40,
-        0x008c_8190,
-        0x008c_81c0,
-    ],
-    |e, case| {
-        // The wait double sets the kill byte at its `rounds`-th call; the ring holds `queued`
-        // tasklets, each with the script of kind 1.
-        e.register(0x0044_24e0, |e, words| {
-            let left = e.mem.u32(SCRIPT + 4 - 0x10);
-            if left == 0 {
-                e.mem.set_u8(words[0] - 0x30 + 0x48, 1);
-            } else {
-                e.mem.set_u32(SCRIPT + 4 - 0x10, left - 1);
-            }
-            Ret::default()
-        });
-        e.mem.set_u32(SCRIPT + 4 - 0x10, case.word(0));
-        script(e, 1);
-        let ring = 0x011d_fb98;
-        for i in 0..0x48 {
-            e.mem.set_u8(ring + i, 0);
-        }
-        for i in 0..case.word(1) {
-            let tasklet = tasklet(e, i);
-            e.mem.set_u32(ring + 0x18 + 4 * i, tasklet);
-        }
-        e.mem.set_u32(ring + 0x40, case.word(1));
-        vec![thread(e, 1)]
-    }
-);
-queue_test!(
-    on_startup,
-    entry!(0x008c_9d70, task_queue::on_startup(Ptr<_>)),
-    SEED,
-    &[],
-    |e, case| vec![thread(e, case.word(0))]
-);
-queue_test!(
-    on_shutdown,
-    entry!(0x008c_9e40, task_queue::on_shutdown(Ptr<_>)),
-    SEED,
-    &[],
-    |e, case| vec![thread(e, case.word(0))]
-);
-queue_test!(
-    thread_delete,
-    entry!(
+    ))
+    .queue_plain(0x008c_9a20)
+    .queue_case(SEED_WORD, &[], |e, case| {
+        vec![object(e, case.word(0)), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+#[test]
+fn mob_message() {
+    Diff::new(entry!(
+        0x008c_9a50,
+        task_queue::mob_message(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .queue_plain(0x008c_9a50)
+    .queue_case(SEED_WORD, &[], |e, case| {
+        vec![object(e, case.word(0)), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+#[test]
+fn enqueue() {
+    Diff::new(entry!(0x008c_9a80, task_queue::enqueue(Ptr<_>, u32)))
+        .queue_plain(0x008c_9a80)
+        .queue_case(
+            &[Input::Of(&[0, 1, 5, 7, 9, 10, 11]), Input::Of(&[0, 3, 9])],
+            &[],
+            |e, case| {
+                let this = object(e, 1);
+                e.mem.set_u32(this + 0x40, case.word(0));
+                e.mem.set_u32(this + 0x44, case.word(1));
+                vec![this, 0x0abc_0000]
+            },
+        )
+        .run()
+        .assert_same();
+}
+#[test]
+fn dequeue() {
+    Diff::new(entry!(0x008c_9cf0, task_queue::dequeue(Ptr<_>) -> u32))
+        .queue_plain(0x008c_9cf0)
+        .queue_case(
+            &[Input::Of(&[0xffff_ffff, 0, 1, 10]), Input::Of(&[0, 3, 9])],
+            &[],
+            |e, case| {
+                let this = object(e, 1);
+                e.mem.set_u32(this + 0x40, case.word(0));
+                e.mem.set_u32(this + 0x44, case.word(1));
+                vec![this]
+            },
+        )
+        .run()
+        .assert_same();
+}
+#[test]
+fn thread_new() {
+    Diff::new(entry!(
+        0x008c_9bd0,
+        task_queue::thread_new(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .queue_plain(0x008c_9bd0)
+    .queue_case(SEED_WORD, &[], |e, case| {
+        vec![object(e, case.word(0)), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+#[test]
+fn add_thread() {
+    Diff::new(entry!(0x008c_9ae0, task_queue::add_thread(Ptr<_>, u32)))
+        .queue_plain(0x008c_9ae0)
+        .queue_case(
+            &[Input::Of(&[0, 2, 3]), Input::Of(&[0, 1])],
+            &[0x008c_9bd0],
+            |e, case| {
+                e.mem.set_u32(NEW_FAILS, case.word(1));
+                let this = manager(e, case.word(0));
+                vec![this, 5]
+            },
+        )
+        .run()
+        .assert_same();
+}
+#[test]
+fn thread_proc() {
+    Diff::new(entry!(0x008c_9c70, task_queue::thread_proc(Ptr<_>) -> u32))
+        .queue_plain(0x008c_9c70)
+        .queue_case(
+            &[Input::Of(&[0, 1, 2]), Input::Of(&[0, 1, 2])],
+            &[
+                0x008c_9d70,
+                0x008c_9cf0,
+                0x008c_8240,
+                0x008c_9e40,
+                0x008c_8190,
+                0x008c_81c0,
+            ],
+            |e, case| {
+                // The wait double sets the kill byte at its `rounds`-th call; the ring holds `queued`
+                // tasklets, each with the script of kind 1.
+                e.register(0x0044_24e0, |e, words| {
+                    let left = e.mem.u32(SCRIPT + 4 - 0x10);
+                    if left == 0 {
+                        e.mem.set_u8(words[0] - 0x30 + 0x48, 1);
+                    } else {
+                        e.mem.set_u32(SCRIPT + 4 - 0x10, left - 1);
+                    }
+                    Ret::default()
+                });
+                e.mem.set_u32(SCRIPT + 4 - 0x10, case.word(0));
+                script(e, 1);
+                let ring = 0x011d_fb98;
+                for i in 0..0x48 {
+                    e.mem.set_u8(ring + i, 0);
+                }
+                for i in 0..case.word(1) {
+                    let tasklet = tasklet(e, i);
+                    e.mem.set_u32(ring + 0x18 + 4 * i, tasklet);
+                }
+                e.mem.set_u32(ring + 0x40, case.word(1));
+                vec![thread(e, 1)]
+            },
+        )
+        .run()
+        .assert_same();
+}
+#[test]
+fn on_startup() {
+    Diff::new(entry!(0x008c_9d70, task_queue::on_startup(Ptr<_>)))
+        .queue_plain(0x008c_9d70)
+        .queue_case(SEED, &[], |e, case| vec![thread(e, case.word(0))])
+        .run()
+        .assert_same();
+}
+#[test]
+fn on_shutdown() {
+    Diff::new(entry!(0x008c_9e40, task_queue::on_shutdown(Ptr<_>)))
+        .queue_plain(0x008c_9e40)
+        .queue_case(SEED, &[], |e, case| vec![thread(e, case.word(0))])
+        .run()
+        .assert_same();
+}
+#[test]
+fn thread_delete() {
+    Diff::new(entry!(
         0x008c_9ec0,
         task_queue::thread_delete(Ptr<_>, u32) -> Ptr<_>
-    ),
-    SEED_WORD,
-    &[0x008c_9ef0],
-    |e, case| vec![object(e, case.word(0)), case.word(1)]
-);
-queue_test!(
-    thread_drop,
-    entry!(0x008c_9ef0, task_queue::thread_drop(Ptr<_>)),
-    SEED,
-    &[],
-    |e, case| vec![object(e, case.word(0))]
-);
-queue_test!(
-    release_all,
-    entry!(0x008c_9f70, task_queue::release_all(Ptr<_>)),
-    &[Input::Of(&[0, 1, 3, 0xffff_ffff])],
-    &[0x008c_9fb0],
-    |e, case| vec![manager(e, case.word(0))]
-);
-queue_test!(
-    release_start,
-    entry!(0x008c_9fb0, task_queue::release_start(Ptr<_>)),
-    SEED,
-    &[],
-    |e, case| vec![object(e, case.word(0))]
-);
-queue_test!(
-    signal_all,
-    entry!(0x008c_9fd0, task_queue::signal_all(Ptr<_>)),
-    &[Input::Of(&[0, 1, 3, 0xffff_ffff])],
-    &[],
-    |e, case| vec![manager(e, case.word(0))]
-);
-queue_test!(
-    push_message,
-    entry!(0x008c_a010, task_queue::push_message(Ptr<_>, Ptr<_>)),
-    &[Input::Of(&[0, 1, 2])],
-    &[],
-    |e, case| vec![tasklet(e, 1), message(e, case.word(0))]
-);
-queue_test!(
-    push_end_message,
-    entry!(0x008c_a040, task_queue::push_end_message(Ptr<_>)),
-    SEED,
-    &[0x008c_8190],
-    |e, case| vec![tasklet(e, case.word(0))]
-);
-queue_test!(
-    release_thread,
-    entry!(0x008c_a2e0, task_queue::release_thread(Ptr<_>, u32)),
-    &[Input::Of(&[0, 1, 2])],
-    &[0x008c_9fb0],
-    |e, case| vec![manager(e, 3), case.word(0)]
-);
-queue_test!(
-    finish_parallel,
-    entry!(0x008c_a300, task_queue::finish_parallel(Ptr<_>)),
-    &[Input::Of(&[0, 1, 0x80])],
-    &[0x008c_a330],
-    |e, case| {
-        let threads = manager(e, 3);
-        for i in 0..4 {
-            let value = e.mem.u32(threads + 4 * i);
-            e.mem.set_u32(0x011d_fc24 + 4 * i, value);
-        }
-        let this = e.mem.alloc(0x1_0200);
-        e.mem.set_u8(this + 0x1_0180, case.word(0) as u8);
-        e.mem.set_u8(this + 0x1_0181, 0x5a);
-        vec![this]
-    }
-);
-queue_test!(
-    signal_thread,
-    entry!(0x008c_a330, task_queue::signal_thread(Ptr<_>, u32)),
-    &[Input::Of(&[0, 1, 2])],
-    &[],
-    |e, case| vec![manager(e, 3), case.word(0)]
-);
-queue_test!(
-    pool_drop,
-    entry!(0x008c_a350, task_queue::pool_drop(Ptr<_>)),
-    SEED,
-    &[0x008c_a3c0],
-    |e, case| vec![object(e, case.word(0))]
-);
-queue_test!(
-    pool_base_drop,
-    entry!(0x008c_a3c0, task_queue::pool_base_drop(Ptr<_>)),
-    SEED,
-    &[],
-    |e, case| vec![object(e, case.word(0))]
-);
-queue_test!(
-    pool_base_delete,
-    entry!(
+    ))
+    .queue_plain(0x008c_9ec0)
+    .queue_case(SEED_WORD, &[0x008c_9ef0], |e, case| {
+        vec![object(e, case.word(0)), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+#[test]
+fn thread_drop() {
+    Diff::new(entry!(0x008c_9ef0, task_queue::thread_drop(Ptr<_>)))
+        .queue_plain(0x008c_9ef0)
+        .queue_case(SEED, &[], |e, case| vec![object(e, case.word(0))])
+        .run()
+        .assert_same();
+}
+#[test]
+fn release_all() {
+    Diff::new(entry!(0x008c_9f70, task_queue::release_all(Ptr<_>)))
+        .queue_plain(0x008c_9f70)
+        .queue_case(
+            &[Input::Of(&[0, 1, 3, 0xffff_ffff])],
+            &[0x008c_9fb0],
+            |e, case| vec![manager(e, case.word(0))],
+        )
+        .run()
+        .assert_same();
+}
+#[test]
+fn release_start() {
+    Diff::new(entry!(0x008c_9fb0, task_queue::release_start(Ptr<_>)))
+        .queue_plain(0x008c_9fb0)
+        .queue_case(SEED, &[], |e, case| vec![object(e, case.word(0))])
+        .run()
+        .assert_same();
+}
+#[test]
+fn signal_all() {
+    Diff::new(entry!(0x008c_9fd0, task_queue::signal_all(Ptr<_>)))
+        .queue_plain(0x008c_9fd0)
+        .queue_case(&[Input::Of(&[0, 1, 3, 0xffff_ffff])], &[], |e, case| {
+            vec![manager(e, case.word(0))]
+        })
+        .run()
+        .assert_same();
+}
+#[test]
+fn push_message() {
+    Diff::new(entry!(
+        0x008c_a010,
+        task_queue::push_message(Ptr<_>, Ptr<_>)
+    ))
+    .queue_plain(0x008c_a010)
+    .queue_case(&[Input::Of(&[0, 1, 2])], &[], |e, case| {
+        vec![tasklet(e, 1), message(e, case.word(0))]
+    })
+    .run()
+    .assert_same();
+}
+#[test]
+fn push_end_message() {
+    Diff::new(entry!(0x008c_a040, task_queue::push_end_message(Ptr<_>)))
+        .queue_plain(0x008c_a040)
+        .queue_case(SEED, &[0x008c_8190], |e, case| {
+            vec![tasklet(e, case.word(0))]
+        })
+        .run()
+        .assert_same();
+}
+#[test]
+fn release_thread() {
+    Diff::new(entry!(0x008c_a2e0, task_queue::release_thread(Ptr<_>, u32)))
+        .queue_plain(0x008c_a2e0)
+        .queue_case(&[Input::Of(&[0, 1, 2])], &[0x008c_9fb0], |e, case| {
+            vec![manager(e, 3), case.word(0)]
+        })
+        .run()
+        .assert_same();
+}
+#[test]
+fn finish_parallel() {
+    Diff::new(entry!(0x008c_a300, task_queue::finish_parallel(Ptr<_>)))
+        .queue_plain(0x008c_a300)
+        .queue_case(&[Input::Of(&[0, 1, 0x80])], &[0x008c_a330], |e, case| {
+            let threads = manager(e, 3);
+            for i in 0..4 {
+                let value = e.mem.u32(threads + 4 * i);
+                e.mem.set_u32(0x011d_fc24 + 4 * i, value);
+            }
+            let this = e.mem.alloc(0x1_0200);
+            e.mem.set_u8(this + 0x1_0180, case.word(0) as u8);
+            e.mem.set_u8(this + 0x1_0181, 0x5a);
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+#[test]
+fn signal_thread() {
+    Diff::new(entry!(0x008c_a330, task_queue::signal_thread(Ptr<_>, u32)))
+        .queue_plain(0x008c_a330)
+        .queue_case(&[Input::Of(&[0, 1, 2])], &[], |e, case| {
+            vec![manager(e, 3), case.word(0)]
+        })
+        .run()
+        .assert_same();
+}
+#[test]
+fn pool_drop() {
+    Diff::new(entry!(0x008c_a350, task_queue::pool_drop(Ptr<_>)))
+        .queue_plain(0x008c_a350)
+        .queue_case(SEED, &[0x008c_a3c0], |e, case| {
+            vec![object(e, case.word(0))]
+        })
+        .run()
+        .assert_same();
+}
+#[test]
+fn pool_base_drop() {
+    Diff::new(entry!(0x008c_a3c0, task_queue::pool_base_drop(Ptr<_>)))
+        .queue_plain(0x008c_a3c0)
+        .queue_case(SEED, &[], |e, case| vec![object(e, case.word(0))])
+        .run()
+        .assert_same();
+}
+#[test]
+fn pool_base_delete() {
+    Diff::new(entry!(
         0x008c_a3e0,
         task_queue::pool_base_delete(Ptr<_>, u32) -> Ptr<_>
-    ),
-    SEED_WORD,
-    &[0x008c_a3c0],
-    |e, case| vec![object(e, case.word(0)), case.word(1)]
-);
-queue_test!(
-    pool_delete,
-    entry!(0x008c_a410, task_queue::pool_delete(Ptr<_>, u32) -> Ptr<_>),
-    SEED_WORD,
-    &[0x008c_a350, 0x008c_a3c0],
-    |e, case| vec![object(e, case.word(0)), case.word(1)]
-);
-queue_test!(
-    common_queue_new,
-    entry!(
+    ))
+    .queue_plain(0x008c_a3e0)
+    .queue_case(SEED_WORD, &[0x008c_a3c0], |e, case| {
+        vec![object(e, case.word(0)), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+#[test]
+fn pool_delete() {
+    Diff::new(entry!(
+        0x008c_a410,
+        task_queue::pool_delete(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .queue_plain(0x008c_a410)
+    .queue_case(SEED_WORD, &[0x008c_a350, 0x008c_a3c0], |e, case| {
+        vec![object(e, case.word(0)), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+#[test]
+fn common_queue_new() {
+    Diff::new(entry!(
         0x008c_a440,
         task_queue::common_queue_new(Ptr<_>, Ptr<_>) -> Ptr<_>
-    ),
-    SEED_WORD,
-    &[],
-    |e, case| vec![object(e, case.word(0)), case.word(1)]
-);
-queue_test!(
-    common_queue_drop,
-    entry!(0x008c_a480, task_queue::common_queue_drop(Ptr<_>)),
-    &[Input::Of(&[0, 1, 2])],
-    &[0x008c_8190, 0x008c_a500, 0x008c_a520],
-    |e, case| vec![queue(e, 1, case.word(0))]
-);
-queue_test!(
-    queue_drop,
-    entry!(0x008c_a500, task_queue::queue_drop(Ptr<_>)),
-    SEED,
-    &[0x008c_a520],
-    |e, case| vec![object(e, case.word(0))]
-);
-queue_test!(
-    queue_base_drop,
-    entry!(0x008c_a520, task_queue::queue_base_drop(Ptr<_>)),
-    SEED,
-    &[],
-    |e, case| vec![object(e, case.word(0))]
-);
-queue_test!(
-    queue_delete,
-    entry!(0x008c_a540, task_queue::queue_delete(Ptr<_>, u32) -> Ptr<_>),
-    SEED_WORD,
-    &[0x008c_a500, 0x008c_a520],
-    |e, case| vec![object(e, case.word(0)), case.word(1)]
-);
-queue_test!(
-    queue_base_delete,
-    entry!(
+    ))
+    .queue_plain(0x008c_a440)
+    .queue_case(SEED_WORD, &[], |e, case| {
+        vec![object(e, case.word(0)), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+#[test]
+fn common_queue_drop() {
+    Diff::new(entry!(0x008c_a480, task_queue::common_queue_drop(Ptr<_>)))
+        .queue_plain(0x008c_a480)
+        .queue_case(
+            &[Input::Of(&[0, 1, 2])],
+            &[0x008c_8190, 0x008c_a500, 0x008c_a520],
+            |e, case| vec![queue(e, 1, case.word(0))],
+        )
+        .run()
+        .assert_same();
+}
+#[test]
+fn queue_drop() {
+    Diff::new(entry!(0x008c_a500, task_queue::queue_drop(Ptr<_>)))
+        .queue_plain(0x008c_a500)
+        .queue_case(SEED, &[0x008c_a520], |e, case| {
+            vec![object(e, case.word(0))]
+        })
+        .run()
+        .assert_same();
+}
+#[test]
+fn queue_base_drop() {
+    Diff::new(entry!(0x008c_a520, task_queue::queue_base_drop(Ptr<_>)))
+        .queue_plain(0x008c_a520)
+        .queue_case(SEED, &[], |e, case| vec![object(e, case.word(0))])
+        .run()
+        .assert_same();
+}
+#[test]
+fn queue_delete() {
+    Diff::new(entry!(
+        0x008c_a540,
+        task_queue::queue_delete(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .queue_plain(0x008c_a540)
+    .queue_case(SEED_WORD, &[0x008c_a500, 0x008c_a520], |e, case| {
+        vec![object(e, case.word(0)), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+#[test]
+fn queue_base_delete() {
+    Diff::new(entry!(
         0x008c_a570,
         task_queue::queue_base_delete(Ptr<_>, u32) -> Ptr<_>
-    ),
-    SEED_WORD,
-    &[0x008c_a520],
-    |e, case| vec![object(e, case.word(0)), case.word(1)]
-);
-queue_test!(
-    try_push,
-    entry!(0x008c_a5a0, task_queue::try_push(Ptr<_>, Ptr<_>) -> bool),
-    &[
-        Input::Of(&[0, 1, 2]),
-        Input::Of(&[0, 1, 2]),
-        Input::Of(&[0, 1])
-    ],
-    &[],
-    |e, case| {
-        let this = queue(e, case.word(0), case.word(1));
-        if case.word(2) != 0 {
-            e.mem.set_u32(this + 8, 0);
-        }
-        vec![this, message(e, 1)]
-    }
-);
-queue_test!(
-    try_pop,
-    entry!(0x008c_a620, task_queue::try_pop(Ptr<_>, Ptr<_>) -> bool),
-    &[Input::Of(&[0, 1, 2]), Input::Of(&[0, 1, 2])],
-    &[0x008c_a770, 0x008c_a8d0],
-    |e, case| vec![queue(e, case.word(0), case.word(1)), message(e, 3)]
-);
-queue_test!(
-    pool_new,
-    entry!(0x008c_a680, task_queue::pool_new(Ptr<_>) -> Ptr<_>),
-    &[Input::Of(&[0])],
-    &[0x008c_a800, 0x008c_a830],
-    |e, _| vec![e.mem.alloc(0x1_0010)]
-);
-queue_test!(
-    common_queue_delete,
-    entry!(
+    ))
+    .queue_plain(0x008c_a570)
+    .queue_case(SEED_WORD, &[0x008c_a520], |e, case| {
+        vec![object(e, case.word(0)), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+#[test]
+fn try_push() {
+    Diff::new(entry!(
+        0x008c_a5a0,
+        task_queue::try_push(Ptr<_>, Ptr<_>) -> bool
+    ))
+    .queue_plain(0x008c_a5a0)
+    .queue_case(
+        &[
+            Input::Of(&[0, 1, 2]),
+            Input::Of(&[0, 1, 2]),
+            Input::Of(&[0, 1]),
+        ],
+        &[],
+        |e, case| {
+            let this = queue(e, case.word(0), case.word(1));
+            if case.word(2) != 0 {
+                e.mem.set_u32(this + 8, 0);
+            }
+            vec![this, message(e, 1)]
+        },
+    )
+    .run()
+    .assert_same();
+}
+#[test]
+fn try_pop() {
+    Diff::new(entry!(
+        0x008c_a620,
+        task_queue::try_pop(Ptr<_>, Ptr<_>) -> bool
+    ))
+    .queue_plain(0x008c_a620)
+    .queue_case(
+        &[Input::Of(&[0, 1, 2]), Input::Of(&[0, 1, 2])],
+        &[0x008c_a770, 0x008c_a8d0],
+        |e, case| vec![queue(e, case.word(0), case.word(1)), message(e, 3)],
+    )
+    .run()
+    .assert_same();
+}
+#[test]
+fn pool_new() {
+    Diff::new(entry!(0x008c_a680, task_queue::pool_new(Ptr<_>) -> Ptr<_>))
+        .queue_plain(0x008c_a680)
+        .queue_case(&[Input::Of(&[0])], &[0x008c_a800, 0x008c_a830], |e, _| {
+            vec![e.mem.alloc(0x1_0010)]
+        })
+        .run()
+        .assert_same();
+}
+#[test]
+fn common_queue_delete() {
+    Diff::new(entry!(
         0x008c_a710,
         task_queue::common_queue_delete(Ptr<_>, u32) -> Ptr<_>
-    ),
-    &[Input::Of(&[0, 1, 2]), Input::Of(&[0, 1, 3])],
-    &[0x008c_a480, 0x008c_8190, 0x008c_a500, 0x008c_a520],
-    |e, case| vec![queue(e, 1, case.word(0)), case.word(1)]
-);
-queue_test!(
-    queue_new,
-    entry!(0x008c_a740, task_queue::queue_new(Ptr<_>) -> Ptr<_>),
-    SEED,
-    &[0x008c_a7a0],
-    |e, case| vec![object(e, case.word(0))]
-);
-queue_test!(
-    pool_release,
-    entry!(0x008c_a770, task_queue::pool_release(Ptr<_>, Ptr<_>)),
-    &[Input::Of(&[0, 1, 2])],
-    &[0x008c_a8d0],
-    |e, case| {
+    ))
+    .queue_plain(0x008c_a710)
+    .queue_case(
+        &[Input::Of(&[0, 1, 2]), Input::Of(&[0, 1, 3])],
+        &[0x008c_a480, 0x008c_8190, 0x008c_a500, 0x008c_a520],
+        |e, case| vec![queue(e, 1, case.word(0)), case.word(1)],
+    )
+    .run()
+    .assert_same();
+}
+#[test]
+fn queue_new() {
+    Diff::new(entry!(0x008c_a740, task_queue::queue_new(Ptr<_>) -> Ptr<_>))
+        .queue_plain(0x008c_a740)
+        .queue_case(SEED, &[0x008c_a7a0], |e, case| {
+            vec![object(e, case.word(0))]
+        })
+        .run()
+        .assert_same();
+}
+#[test]
+fn pool_release() {
+    Diff::new(entry!(
+        0x008c_a770,
+        task_queue::pool_release(Ptr<_>, Ptr<_>)
+    ))
+    .queue_plain(0x008c_a770)
+    .queue_case(&[Input::Of(&[0, 1, 2])], &[0x008c_a8d0], |e, case| {
         let pool = pool(e, case.word(0));
         let node = e.mem.alloc(0x10);
         let slot = e.mem.alloc(4);
         e.mem.set_u32(slot, node);
         vec![pool, slot]
-    }
-);
-queue_test!(
-    queue_base_new,
-    entry!(0x008c_a7a0, task_queue::queue_base_new(Ptr<_>) -> Ptr<_>),
-    SEED,
-    &[],
-    |e, case| vec![object(e, case.word(0))]
-);
-queue_test!(
-    pool_allocate,
-    entry!(
+    })
+    .run()
+    .assert_same();
+}
+#[test]
+fn queue_base_new() {
+    Diff::new(entry!(
+        0x008c_a7a0,
+        task_queue::queue_base_new(Ptr<_>) -> Ptr<_>
+    ))
+    .queue_plain(0x008c_a7a0)
+    .queue_case(SEED, &[], |e, case| vec![object(e, case.word(0))])
+    .run()
+    .assert_same();
+}
+#[test]
+fn pool_allocate() {
+    Diff::new(entry!(
         0x008c_a7c0,
         task_queue::pool_allocate(Ptr<_>, Ptr<_>, Ptr<_>) -> bool
-    ),
-    &[Input::Of(&[0, 1, 2])],
-    &[0x008c_a940, 0x008c_a9e0],
-    |e, case| {
-        let pool = pool(e, case.word(0));
-        let out = e.mem.alloc(4);
-        e.mem.set_u32(out, 0x5555_5555);
-        vec![pool, out, message(e, 1)]
-    }
-);
-queue_test!(
-    pool_base_new,
-    entry!(0x008c_a800, task_queue::pool_base_new(Ptr<_>) -> Ptr<_>),
-    SEED,
-    &[],
-    |e, case| vec![object(e, case.word(0))]
-);
-queue_test!(
-    pool_link,
-    entry!(0x008c_a830, task_queue::pool_link(Ptr<_>, u32, Ptr<_>)),
-    &[Input::Of(&[1, 2, 7])],
-    &[],
-    |e, case| {
+    ))
+    .queue_plain(0x008c_a7c0)
+    .queue_case(
+        &[Input::Of(&[0, 1, 2])],
+        &[0x008c_a940, 0x008c_a9e0],
+        |e, case| {
+            let pool = pool(e, case.word(0));
+            let out = e.mem.alloc(4);
+            e.mem.set_u32(out, 0x5555_5555);
+            vec![pool, out, message(e, 1)]
+        },
+    )
+    .run()
+    .assert_same();
+}
+#[test]
+fn pool_base_new() {
+    Diff::new(entry!(
+        0x008c_a800,
+        task_queue::pool_base_new(Ptr<_>) -> Ptr<_>
+    ))
+    .queue_plain(0x008c_a800)
+    .queue_case(SEED, &[], |e, case| vec![object(e, case.word(0))])
+    .run()
+    .assert_same();
+}
+#[test]
+fn pool_link() {
+    Diff::new(entry!(
+        0x008c_a830,
+        task_queue::pool_link(Ptr<_>, u32, Ptr<_>)
+    ))
+    .queue_plain(0x008c_a830)
+    .queue_case(&[Input::Of(&[1, 2, 7])], &[], |e, case| {
         let pool = pool(e, 0);
         let count = case.word(0);
         let array = e.mem.alloc(0x10 * count.max(1));
         vec![pool, count, array]
-    }
-);
-queue_test!(
-    pool_push,
-    entry!(0x008c_a8d0, task_queue::pool_push(Ptr<_>, Ptr<_>)),
-    &[Input::Of(&[0, 1, 2])],
-    &[],
-    |e, case| {
-        let pool = pool(e, case.word(0));
-        let node = e.mem.alloc(0x10);
-        let slot = e.mem.alloc(4);
-        e.mem.set_u32(slot, node);
-        vec![pool, slot]
-    }
-);
-queue_test!(
-    pool_pop,
-    entry!(0x008c_a940, task_queue::pool_pop(Ptr<_>, Ptr<_>) -> bool),
-    &[Input::Of(&[0, 1, 2])],
-    &[],
-    |e, case| {
+    })
+    .run()
+    .assert_same();
+}
+#[test]
+fn pool_push() {
+    Diff::new(entry!(0x008c_a8d0, task_queue::pool_push(Ptr<_>, Ptr<_>)))
+        .queue_plain(0x008c_a8d0)
+        .queue_case(&[Input::Of(&[0, 1, 2])], &[], |e, case| {
+            let pool = pool(e, case.word(0));
+            let node = e.mem.alloc(0x10);
+            let slot = e.mem.alloc(4);
+            e.mem.set_u32(slot, node);
+            vec![pool, slot]
+        })
+        .run()
+        .assert_same();
+}
+#[test]
+fn pool_pop() {
+    Diff::new(entry!(
+        0x008c_a940,
+        task_queue::pool_pop(Ptr<_>, Ptr<_>) -> bool
+    ))
+    .queue_plain(0x008c_a940)
+    .queue_case(&[Input::Of(&[0, 1, 2])], &[], |e, case| {
         let pool = pool(e, case.word(0));
         let out = e.mem.alloc(4);
         e.mem.set_u32(out, 0x5555_5555);
         vec![pool, out]
-    }
-);
-queue_test!(
-    construct_copy,
-    entry!(
+    })
+    .run()
+    .assert_same();
+}
+#[test]
+fn construct_copy() {
+    Diff::new(entry!(
         0x008c_a9e0,
         task_queue::construct_copy(Ptr<_>, Ptr<_>) -> Ptr<_>
-    ),
-    &[Input::Of(&[0, 1, 2])],
-    &[],
-    |e, case| vec![e.mem.alloc(0x10), message(e, case.word(0))]
-);
+    ))
+    .queue_plain(0x008c_a9e0)
+    .queue_case(&[Input::Of(&[0, 1, 2])], &[], |e, case| {
+        vec![e.mem.alloc(0x10), message(e, case.word(0))]
+    })
+    .run()
+    .assert_same();
+}
 
-queue_test!(
-    movement_task_data_mob,
-    entry!(
+#[test]
+fn movement_task_data_mob() {
+    Diff::new(entry!(
         0x008c_9220,
         ai_task_manager::movement_task_data_mob(Ptr<_>, Ptr<_>)
-    ),
-    &[Input::Of(&[1, 2, 3, 4, 5]), Input::Of(&[0, 1])],
-    &[],
-    |e, case| {
-        // Kinds 1 and 2 are actors; 3, 4 and 5 are not, and ask for the update of +0x224, of
-        // +0x220 and of neither.
-        let mob = mob(e, case.word(0).min(4));
-        let vtable = e.mem.u32(mob);
-        e.mem.set_u32(vtable + 0x224, MOB_IS_ACTOR + 0x10);
-        e.mem.set_u32(vtable + 0x220, MOB_IS_ACTOR + 0x14);
-        e.mem.set_u32(vtable + 0x348, MOB_STEP);
-        e.register(MOB_IS_ACTOR + 0x10, |e, words| Ret {
-            eax: u32::from(e.mem.u8(words[0] + 0xc) == 3),
-            ..Ret::default()
-        });
-        e.register(MOB_IS_ACTOR + 0x14, |e, words| Ret {
-            eax: u32::from(e.mem.u8(words[0] + 0xc) == 4),
-            ..Ret::default()
-        });
-        e.mem.set_u8(mob + 0xc, case.word(0) as u8);
-        let player = e.mem.u32(0x011d_ea3c);
-        e.mem.set_u8(player + 0x10, case.word(1) as u8);
-        vec![object(e, 1), mob]
-    }
-);
+    ))
+    .queue_plain(0x008c_9220)
+    .queue_case(
+        &[Input::Of(&[1, 2, 3, 4, 5]), Input::Of(&[0, 1])],
+        &[],
+        |e, case| {
+            // Kinds 1 and 2 are actors; 3, 4 and 5 are not, and ask for the update of +0x224, of
+            // +0x220 and of neither.
+            let mob = mob(e, case.word(0).min(4));
+            let vtable = e.mem.u32(mob);
+            e.mem.set_u32(vtable + 0x224, MOB_IS_ACTOR + 0x10);
+            e.mem.set_u32(vtable + 0x220, MOB_IS_ACTOR + 0x14);
+            e.mem.set_u32(vtable + 0x348, MOB_STEP);
+            e.register(MOB_IS_ACTOR + 0x10, |e, words| Ret {
+                eax: u32::from(e.mem.u8(words[0] + 0xc) == 3),
+                ..Ret::default()
+            });
+            e.register(MOB_IS_ACTOR + 0x14, |e, words| Ret {
+                eax: u32::from(e.mem.u8(words[0] + 0xc) == 4),
+                ..Ret::default()
+            });
+            e.mem.set_u8(mob + 0xc, case.word(0) as u8);
+            let player = e.mem.u32(0x011d_ea3c);
+            e.mem.set_u8(player + 0x10, case.word(1) as u8);
+            vec![object(e, 1), mob]
+        },
+    )
+    .run()
+    .assert_same();
+}
 
 /// The offsets of the six tasklets in `AITaskManager`.
 const TASKLETS: [u32; 6] = [0, 0x40, 0x78, 0xbc, 0xf8, 0x138];
@@ -3099,64 +3304,90 @@ const SCHEDULING_PLAIN: &[u32] = &[
     0x008c_a2e0,
 ];
 
-queue_test!(
-    manager_process,
-    entry!(0x008c_94e0, task_queue::manager_process(Ptr<_>)),
-    &[
-        Input::Of(&[0, 1]),
-        Input::Of(&[0, 1]),
-        Input::Of(&[0, 1]),
-        Input::Of(&[0, 1]),
-        Input::Of(&[0, 1]),
-        Input::Of(&[0, 2]),
-    ],
-    SCHEDULING_PLAIN,
-    scheduling
-);
-queue_test!(
-    manager_process_parallel,
-    entry!(0x008c_a070, task_queue::manager_process_parallel(Ptr<_>)),
-    &[
-        Input::Of(&[0, 1]),
-        Input::Of(&[0, 1]),
-        Input::Of(&[0, 1]),
-        Input::Of(&[0, 1, 2]),
-        Input::Of(&[0]),
-        Input::Of(&[0, 2]),
-    ],
-    SCHEDULING_PLAIN,
-    scheduling
-);
-queue_test!(
-    manager_new,
-    entry!(0x008c_9330, task_queue::manager_new(Ptr<_>) -> Ptr<_>),
-    &[Input::Of(&[0])],
-    &[
-        0x008c_82a0,
-        0x008c_82e0,
-        0x008c_8830,
-        0x008c_8ae0,
-        0x008c_89a0,
-        0x008c_9020,
-        0x008c_9170,
-    ],
-    |e, _| vec![e.mem.alloc(0x1_0200)]
-);
-queue_test!(
-    manager_drop,
-    entry!(0x008c_9430, task_queue::manager_drop(Ptr<_>)),
-    &[Input::Of(&[0])],
-    &[
-        0x008c_91d0,
-        0x008c_9080,
-        0x008c_8a00,
-        0x008c_8b50,
-        0x008c_8890,
-        0x008c_8430,
-        0x008c_83a0,
-    ],
-    |e, _| vec![task_manager(e)]
-);
+#[test]
+fn manager_process() {
+    Diff::new(entry!(0x008c_94e0, task_queue::manager_process(Ptr<_>)))
+        .queue_plain(0x008c_94e0)
+        .queue_case(
+            &[
+                Input::Of(&[0, 1]),
+                Input::Of(&[0, 1]),
+                Input::Of(&[0, 1]),
+                Input::Of(&[0, 1]),
+                Input::Of(&[0, 1]),
+                Input::Of(&[0, 2]),
+            ],
+            SCHEDULING_PLAIN,
+            scheduling,
+        )
+        .run()
+        .assert_same();
+}
+#[test]
+fn manager_process_parallel() {
+    Diff::new(entry!(
+        0x008c_a070,
+        task_queue::manager_process_parallel(Ptr<_>)
+    ))
+    .queue_plain(0x008c_a070)
+    .queue_case(
+        &[
+            Input::Of(&[0, 1]),
+            Input::Of(&[0, 1]),
+            Input::Of(&[0, 1]),
+            Input::Of(&[0, 1, 2]),
+            Input::Of(&[0]),
+            Input::Of(&[0, 2]),
+        ],
+        SCHEDULING_PLAIN,
+        scheduling,
+    )
+    .run()
+    .assert_same();
+}
+#[test]
+fn manager_new() {
+    Diff::new(entry!(
+        0x008c_9330,
+        task_queue::manager_new(Ptr<_>) -> Ptr<_>
+    ))
+    .queue_plain(0x008c_9330)
+    .queue_case(
+        &[Input::Of(&[0])],
+        &[
+            0x008c_82a0,
+            0x008c_82e0,
+            0x008c_8830,
+            0x008c_8ae0,
+            0x008c_89a0,
+            0x008c_9020,
+            0x008c_9170,
+        ],
+        |e, _| vec![e.mem.alloc(0x1_0200)],
+    )
+    .run()
+    .assert_same();
+}
+#[test]
+fn manager_drop() {
+    Diff::new(entry!(0x008c_9430, task_queue::manager_drop(Ptr<_>)))
+        .queue_plain(0x008c_9430)
+        .queue_case(
+            &[Input::Of(&[0])],
+            &[
+                0x008c_91d0,
+                0x008c_9080,
+                0x008c_8a00,
+                0x008c_8b50,
+                0x008c_8890,
+                0x008c_8430,
+                0x008c_83a0,
+            ],
+            |e, _| vec![task_manager(e)],
+        )
+        .run()
+        .assert_same();
+}
 
 /// The words the detection and package update doubles answer from, one per callee (see
 /// [`detection_world`] and [`package_world`]).
@@ -3362,10 +3593,11 @@ fn detection_world(e: &mut Engine, case: &Case) -> Vec<u32> {
 
 #[test]
 fn detection_task_data_mob() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_84c0,
         ai_task_manager::detection_task_data_mob(Ptr<_>, Ptr<_>)
     ))
+    .queue_plain(0x008c_84c0)
     .family(&PROCESS_FIELDS)
     .family(&LEAVES)
     .goes_by_address(QUEUE_DOUBLES)
@@ -3544,10 +3776,11 @@ fn package_world(e: &mut Engine, case: &Case) -> Vec<u32> {
 
 #[test]
 fn package_update_task_data_mob() {
-    new_diff(entry!(
+    Diff::new(entry!(
         0x008c_8be0,
         ai_task_manager::package_update_task_data_mob(Ptr<_>, Ptr<_>)
     ))
+    .queue_plain(0x008c_8be0)
     .family(&PROCESS_FIELDS)
     .family(&LEAVES)
     .goes_by_address(QUEUE_DOUBLES)

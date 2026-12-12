@@ -7,6 +7,7 @@
 //! size and format into the text). The calls' words are compared on every run, so a wrong size,
 //! format or value word shows.
 
+use crate::Then;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_typed::nimain_data::viewer_strings;
@@ -84,70 +85,77 @@ fn heading() {
 
 #[test]
 fn of_bool() {
-    of_word(Diff::new(entry!(
+    Diff::new(entry!(
         0x00a7_d370,
         viewer_strings::of_bool(Ptr<_>, bool) -> Ptr<_>
-    )))
+    ))
+    .then(of_word)
     .run()
     .assert_same();
 }
 
 #[test]
 fn of_char() {
-    of_word(Diff::new(entry!(
+    Diff::new(entry!(
         0x00a7_d3d0,
         viewer_strings::of_char(Ptr<_>, i8) -> Ptr<_>
-    )))
+    ))
+    .then(of_word)
     .run()
     .assert_same();
 }
 
 #[test]
 fn of_byte() {
-    of_word(Diff::new(entry!(
+    Diff::new(entry!(
         0x00a7_d410,
         viewer_strings::of_byte(Ptr<_>, u8) -> Ptr<_>
-    )))
+    ))
+    .then(of_word)
     .run()
     .assert_same();
 }
 
 #[test]
 fn of_short() {
-    of_word(Diff::new(entry!(
+    Diff::new(entry!(
         0x00a7_d450,
         viewer_strings::of_short(Ptr<_>, i16) -> Ptr<_>
-    )))
+    ))
+    .then(of_word)
     .run()
     .assert_same();
 }
 
 #[test]
 fn of_unsigned_short() {
-    of_word(Diff::new(entry!(
+    Diff::new(entry!(
         0x00a7_d490,
         viewer_strings::of_unsigned_short(Ptr<_>, u16) -> Ptr<_>
-    )))
+    ))
+    .then(of_word)
     .run()
     .assert_same();
 }
 
 #[test]
 fn of_int() {
-    of_word(Diff::new(entry!(
+    Diff::new(entry!(
         0x00a7_d4d0,
         viewer_strings::of_int(Ptr<_>, i32) -> Ptr<_>
-    )))
+    ))
+    .then(of_word)
     .run()
     .assert_same();
 }
 
 #[test]
 fn of_unsigned() {
-    of_word(Diff::new(entry!(
+    Diff::new(entry!(
         0x00a7_d510,
         viewer_strings::of_unsigned(Ptr<_>, u32) -> Ptr<_>
-    )))
+    ))
+    .then(of_word)
     .run()
     .assert_same();
 }
@@ -170,10 +178,11 @@ fn of_float() {
 
 #[test]
 fn of_pointer() {
-    of_word(Diff::new(entry!(
+    Diff::new(entry!(
         0x00a7_d5a0,
         viewer_strings::of_pointer(Ptr<_>, u32) -> Ptr<_>
-    )))
+    ))
+    .then(of_word)
     .run()
     .assert_same();
 }
