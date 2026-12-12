@@ -105,3 +105,39 @@ The fork is the product and upstream is an input: it may edit upstream-owned tes
 `.fork/overlay-paths` (the last block): `verify-sync.sh` leaves it out of the comparison, and the replay keeps the fork's version
 of it and lists it in the sync summary ([`KEEPING-IN-SYNC.md`](KEEPING-IN-SYNC.md)). Review that list after a sync: upstream's
 change to such a file is not applied and may need porting by hand.
+
+## Unit tests and integration tests
+
+**Unit tests** are the `#[cfg(test)]` modules in a crate's `src/` (the `lib` target). They need no game files, no window,
+no GPU and nothing built beforehand (a data-gated test prints `skipped:`), so a crate's unit tests run alone:
+
+```sh
+cargo test -p <crate> --lib                 # every unit test of one crate
+cargo test -p <crate> --lib -- <filter>     # the ones whose name contains <filter>
+```
+
+**Integration tests** are the files `crates/<crate>/tests/<name>.rs` and the folders `crates/<crate>/tests/<name>/main.rs`.
+Each is a test binary of its own that links the crate and everything below it: an `engine` or `host` test binary links
+the whole engine (about 430 MB, debug). Run them per crate or per binary:
+
+```sh
+cargo test -p <crate> --tests               # every integration test binary of one crate
+cargo test -p <crate> --test <name>         # one binary
+cargo test -p <crate>                       # one crate whole: unit, integration and doc tests
+```
+
+On a workstation never `cargo test -p engine` without `--test <name>`: its test binaries together take tens of GB.
+
+Where a new test goes:
+
+- It calls the crate's functions on input made in memory: a unit test beside the code it tests (the A8B8G8R8 tests of
+  `d3dx-tex`, `src/fork_abgr_tests.rs`, were an integration binary of their own until 2026-12-12).
+- It needs a process of its own, a child process, the repository's files, a window, a GPU device or the assembled
+  engine: an integration test, added as a module of the crate's fork binary where there is one instead of a new file:
+  `crates/engine-core/tests/fork_seams/` (the job seams on helper threads, the `bhk` source scan) and
+  `crates/host/tests/thread_races/`. A test whose helper or pool is one per process starts with `in_own_process!();`
+  ([`scripts/fork/own_process.rs`](../../scripts/fork/own_process.rs)): the binary runs that test in a child of
+  itself, one child at a time, so one link serves the tests that used to need a binary each.
+
+Upstream's test files stay where upstream puts them. How CI groups the test binaries into jobs is
+[`CI.md`](CI.md)'s subject (`.fork/components.toml`).

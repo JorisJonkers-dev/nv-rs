@@ -1,6 +1,6 @@
-//! What the two thread-race tests share (`thread_races.rs` with the row installed,
-//! `thread_races_vanilla.rs` without it; one per test binary, since the render helpers' pool is one
-//! per process and takes the function table when it is made): the render helpers
+//! What the two thread-race tests share (`row.rs` with the row installed, `vanilla.rs` without it;
+//! each in a process of its own, since the render helpers' pool is one per process and takes the
+//! function table when it is made): the render helpers
 //! (`engine::real_threads::fork_join`) and the caller run the same exe functions side by side on one
 //! shared memory, in rounds that start together.
 //!
