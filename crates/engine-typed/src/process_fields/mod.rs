@@ -11,6 +11,8 @@
 //! - [`constructor`]: `HighProcess`'s constructor.
 //! - [`ai_task_manager`]: the tasklet data constructors and destructors, and the count, end and mob
 //!   messages around one AI pass.
+//! - [`task_queue`]: one tasklet's message loop, the task ring, the worker threads, and the message
+//!   queue with its pool.
 //!
 //! **Native.** The exe's order of work. A float field goes through the x87 as the exe moves it
 //! (`fld`, then `fstp` or the return in ST0), so a signalling NaN comes out quiet; a field the exe
@@ -33,6 +35,7 @@ use engine_core::{entry, AbiFn};
 pub mod ai_task_manager;
 pub mod constructor;
 pub mod high_process;
+pub mod task_queue;
 
 /// This family's bit: what each `typed_call!` of it names. Id 42:
 /// one no family of the fork or of upstream's open work uses.
@@ -188,5 +191,50 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x008c_91d0, ai_task_manager::drop_movement_task_data(Ptr)),
         entry!(0x008c_91f0, ai_task_manager::movement_task_data_count(Ptr, u32)),
         entry!(0x008c_9300, ai_task_manager::movement_task_data_end(Ptr, u32)),
+        entry!(0x008c_81c0, task_queue::dispatch_message(Ptr, Ptr, u32) -> bool),
+        entry!(0x008c_8130, task_queue::process(Ptr)),
+        entry!(0x008c_8240, task_queue::run_to_completion(Ptr, u32)),
+        entry!(0x008c_9a20, task_queue::count_message(Ptr, u32) -> Ptr),
+        entry!(0x008c_9a50, task_queue::mob_message(Ptr, u32) -> Ptr),
+        entry!(0x008c_9a80, task_queue::enqueue(Ptr, u32)),
+        entry!(0x008c_9cf0, task_queue::dequeue(Ptr) -> u32),
+        entry!(0x008c_9bd0, task_queue::thread_new(Ptr, u32) -> Ptr),
+        entry!(0x008c_9ae0, task_queue::add_thread(Ptr, u32)),
+        entry!(0x008c_9c70, task_queue::thread_proc(Ptr) -> u32),
+        entry!(0x008c_9d70, task_queue::on_startup(Ptr)),
+        entry!(0x008c_9e40, task_queue::on_shutdown(Ptr)),
+        entry!(0x008c_9ec0, task_queue::thread_delete(Ptr, u32) -> Ptr),
+        entry!(0x008c_9ef0, task_queue::thread_drop(Ptr)),
+        entry!(0x008c_9f70, task_queue::release_all(Ptr)),
+        entry!(0x008c_9fb0, task_queue::release_start(Ptr)),
+        entry!(0x008c_9fd0, task_queue::signal_all(Ptr)),
+        entry!(0x008c_a010, task_queue::push_message(Ptr, Ptr)),
+        entry!(0x008c_a040, task_queue::push_end_message(Ptr)),
+        entry!(0x008c_a2e0, task_queue::release_thread(Ptr, u32)),
+        entry!(0x008c_a300, task_queue::finish_parallel(Ptr)),
+        entry!(0x008c_a330, task_queue::signal_thread(Ptr, u32)),
+        entry!(0x008c_a350, task_queue::pool_drop(Ptr)),
+        entry!(0x008c_a3c0, task_queue::pool_base_drop(Ptr)),
+        entry!(0x008c_a3e0, task_queue::pool_base_delete(Ptr, u32) -> Ptr),
+        entry!(0x008c_a410, task_queue::pool_delete(Ptr, u32) -> Ptr),
+        entry!(0x008c_a440, task_queue::common_queue_new(Ptr, Ptr) -> Ptr),
+        entry!(0x008c_a480, task_queue::common_queue_drop(Ptr)),
+        entry!(0x008c_a500, task_queue::queue_drop(Ptr)),
+        entry!(0x008c_a520, task_queue::queue_base_drop(Ptr)),
+        entry!(0x008c_a540, task_queue::queue_delete(Ptr, u32) -> Ptr),
+        entry!(0x008c_a570, task_queue::queue_base_delete(Ptr, u32) -> Ptr),
+        entry!(0x008c_a5a0, task_queue::try_push(Ptr, Ptr) -> bool),
+        entry!(0x008c_a620, task_queue::try_pop(Ptr, Ptr) -> bool),
+        entry!(0x008c_a680, task_queue::pool_new(Ptr) -> Ptr),
+        entry!(0x008c_a710, task_queue::common_queue_delete(Ptr, u32) -> Ptr),
+        entry!(0x008c_a740, task_queue::queue_new(Ptr) -> Ptr),
+        entry!(0x008c_a770, task_queue::pool_release(Ptr, Ptr)),
+        entry!(0x008c_a7a0, task_queue::queue_base_new(Ptr) -> Ptr),
+        entry!(0x008c_a7c0, task_queue::pool_allocate(Ptr, Ptr, Ptr) -> bool),
+        entry!(0x008c_a800, task_queue::pool_base_new(Ptr) -> Ptr),
+        entry!(0x008c_a830, task_queue::pool_link(Ptr, u32, Ptr)),
+        entry!(0x008c_a8d0, task_queue::pool_push(Ptr, Ptr)),
+        entry!(0x008c_a940, task_queue::pool_pop(Ptr, Ptr) -> bool),
+        entry!(0x008c_a9e0, task_queue::construct_copy(Ptr, Ptr) -> Ptr),
     ]
 }

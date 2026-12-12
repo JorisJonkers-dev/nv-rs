@@ -59,7 +59,7 @@ fn count_up(e: &mut Engine, this: Ptr, offset: u32) {
 }
 
 /// `EnterCriticalSection` on one of the task locks (`004538a0`, 0 for its second word).
-fn enter(e: &mut Engine, lock: u32) {
+pub(super) fn enter(e: &mut Engine, lock: u32) {
     typed_call!(
         game_update::FAMILY,
         0x0045_38a0,
@@ -68,7 +68,7 @@ fn enter(e: &mut Engine, lock: u32) {
 }
 
 /// `LeaveCriticalSection` on one of the task locks (`004538c0`).
-fn leave(e: &mut Engine, lock: u32) {
+pub(super) fn leave(e: &mut Engine, lock: u32) {
     typed_call!(
         game_update::FAMILY,
         0x0045_38c0,
@@ -77,7 +77,7 @@ fn leave(e: &mut Engine, lock: u32) {
 }
 
 /// `operator delete` (`00401030`) when bit 0 of `flags` is set.
-fn delete_if(e: &mut Engine, this: Ptr, flags: u32) {
+pub(super) fn delete_if(e: &mut Engine, this: Ptr, flags: u32) {
     if flags & 1 != 0 {
         typed_call!(
             draw_f::FAMILY,
