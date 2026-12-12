@@ -290,6 +290,8 @@ fn present_fx(m: &fork_gfx::ModuleSettings) -> d3d9_wgpu::present_fx::Params {
         warmth: m.slider("warmth") as f32,
         saturation: m.slider("saturation") as f32,
         contrast: m.slider("contrast") as f32,
+        vignette: m.slider("vignette") as f32,
+        grain: m.slider("grain") as f32,
     }
 }
 
@@ -860,6 +862,18 @@ mod tests {
             (p.exposure, p.warmth, p.saturation, p.contrast),
             (0.5, -0.25, 1.25, 0.75)
         );
+    }
+
+    #[test]
+    fn the_film_effects_reach_the_picture_steps_only_when_chosen() {
+        let fx = |pairs: &[(&str, &str)]| {
+            let r = resolve_at(&read(env(pairs), None).unwrap(), &Place::default());
+            apply(Choice::vanilla(), &r).1.present_fx
+        };
+        assert!(!fx(&[]).films(), "the game's picture by default");
+        assert!(!fx(&[("NV_GFX_PRESET", "modern")]).films());
+        let p = fx(&[("NV_GFX", "post.vignette=0.25,post.grain=0.5")]);
+        assert_eq!((p.vignette, p.grain), (0.25, 0.5));
     }
 
     #[test]

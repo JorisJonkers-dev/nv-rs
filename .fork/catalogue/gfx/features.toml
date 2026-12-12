@@ -51,3 +51,8 @@ status = "implemented"
 id = "far_behave"
 title = "Far-view behaviour"
 status = "implemented"
+
+[[item]]
+id = "cinematic"
+title = "Film effects"
+status = "implemented"

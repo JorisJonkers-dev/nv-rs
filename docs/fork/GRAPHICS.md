@@ -304,6 +304,8 @@ pictures take the stepped one. Every wgpu backend (Vulkan, Direct3D 12, Metal).
 | `warmth` | -1 (cooler) to 1 (warmer) | 0 (every preset) | live |
 | `saturation` | 0 (grey) to 2 | 1 (every preset) | live |
 | `contrast` | 0.5 to 1.5 | 1 (every preset) | live |
+| `vignette` | 0 to 1 | 0 (every preset) | live |
+| `grain` | 0 to 1 | 0 (every preset) | live |
 
 `sharpen` (nv-rs#643): contrast-adaptive sharpening adapted from AMD FidelityFX CAS 1.0 (`ffx_cas.h`, the path without
 scaling; MIT, AMD's notice in the source file). Per colour channel, the pixel is pushed away from its four direct
@@ -320,6 +322,15 @@ luminance by its factor, so the brightness stays. Contrast then works on the dis
 result is clamped to 0..1. With all four at their original values the grade is left out (the bytes are the game's);
 tests: the grade's maths, and the shader against it on a synthetic picture, within one 8-bit step, alone and after
 sharpening.
+
+The film effects (`vignette`, `grain`) come last. The vignette darkens the linear light by `1 - 0.5 v r^4`, `r` the distance
+from the middle of the frame with the corners at 1 (the width's share follows the frame's shape): the middle stays, the
+corners lose up to half their light at 1. The grain adds one value to the three display channels, `n * 0.1 g * 4 l (1 - l)`:
+`n` in `-0.5..0.5` an integer scramble of the pixel's place and the frame's number, `l` the pixel's Rec. 709 luma, so it
+averages to nothing, spares black and white (the HUD's white text, black bars) and is strongest in the middle tones. It
+changes every frame, and the same frame number gives the same grain in every run. Tests: the vignette's gains (the middle
+1, the corners 0.5 at 1, in linear light), the grain's mean, range and clean ends, and the shader against the maths
+alone and after sharpening and grading.
 
 Tests (`present_fx.rs`): the maths in Rust (a flat patch stays flat, a soft step gets steeper and stays in 0..1, a
 neighbourhood spanning black to white is unchanged, 0 is the game's pixel), and the shader on the machine's GPU against

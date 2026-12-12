@@ -28,6 +28,16 @@
 //! `(v - 0.5) * k + 0.5`. All four at their original values leave the grade out, so the bytes are
 //! the game's.
 //!
+//! **Film effects** (`post.vignette`, `post.grain`, the plan's `cinematic`): last, per pixel
+//! ([`film`]). The vignette darkens the linear light toward the corners by `1 - 0.5 v r^4`, with
+//! `r` the distance from the middle of the frame measured so the corners are at 1 (the width's
+//! share follows the frame's shape): the middle stays as it is, the corners lose up to half their
+//! light. The grain adds one value per pixel to all three display channels, `n * 0.1 g * 4 l (1 -
+//! l)`, with `n` in `-0.5..0.5` an integer scramble of the pixel's place and the frame's number
+//! ([`grain_noise`]) and `l` the pixel's Rec. 709 luma: mean zero, none on black or white (the
+//! HUD's white text and black bars stay), most in the middle tones; it changes every frame as
+//! film grain does, and two runs give the same grain for the same frame number.
+//!
 //! ```text
 //! Copyright (c) 2019 Advanced Micro Devices, Inc. All rights reserved.
 //!
@@ -65,6 +75,10 @@ pub struct Params {
     pub saturation: f32,
     /// `post.contrast`: 0.5 to 1.5; 1 is the game's.
     pub contrast: f32,
+    /// `post.vignette`: 0 (the game's) to 1.
+    pub vignette: f32,
+    /// `post.grain`: 0 (the game's) to 1.
+    pub grain: f32,
 }
 
 impl Params {
@@ -75,11 +89,18 @@ impl Params {
         warmth: 0.0,
         saturation: 1.0,
         contrast: 1.0,
+        vignette: 0.0,
+        grain: 0.0,
     };
 
     /// Whether the frame is shown as the game drew it (no step drawn).
     pub fn is_original(&self) -> bool {
-        !self.sharpens() && !self.grades()
+        !self.sharpens() && !self.grades() && !self.films()
+    }
+
+    /// Whether a film effect is drawn.
+    pub fn films(&self) -> bool {
+        self.vignette > 0.0 || self.grain > 0.0
     }
 
     /// Whether sharpening is drawn.
@@ -112,12 +133,15 @@ impl Params {
             warmth: at(self.warmth, -1.0, 1.0, o.warmth),
             saturation: at(self.saturation, 0.0, 2.0, o.saturation),
             contrast: at(self.contrast, 0.5, 1.5, o.contrast),
+            vignette: at(self.vignette, 0.0, 1.0, o.vignette),
+            grain: at(self.grain, 0.0, 1.0, o.grain),
         }
     }
 
-    /// The shader's uniform block (32 bytes): sharpen, whether to grade, the exposure gain,
-    /// contrast; saturation, the red and blue gains of warmth, unused.
-    fn uniform(&self) -> [u8; 32] {
+    /// The shader's uniform block (48 bytes): sharpen, whether to grade, the exposure gain,
+    /// contrast; saturation, the red and blue gains of warmth, unused; vignette, grain, the frame's
+    /// number (as `u32`), unused.
+    fn uniform(&self, frame: u32) -> [u8; 48] {
         let words = [
             self.sharpen,
             if self.grades() { 1.0 } else { 0.0 },
@@ -127,8 +151,12 @@ impl Params {
             1.0 + WARMTH * self.warmth,
             1.0 - WARMTH * self.warmth,
             0.0,
+            self.vignette,
+            self.grain,
+            f32::from_bits(frame),
+            0.0,
         ];
-        let mut b = [0u8; 32];
+        let mut b = [0u8; 48];
         for (i, w) in words.iter().enumerate() {
             b[i * 4..i * 4 + 4].copy_from_slice(&w.to_le_bytes());
         }
@@ -186,6 +214,49 @@ pub fn grade(rgb: [f32; 3], p: &Params) -> [f32; 3] {
     })
 }
 
+/// The grain's value at pixel (`x`, `y`) of frame `frame`, in `-0.5..0.5`: an integer scramble of
+/// the three (the shader computes the same bits), its top 24 bits as a fraction.
+pub fn grain_noise(x: u32, y: u32, frame: u32) -> f32 {
+    let mut h =
+        x.wrapping_mul(0x8da6_b343) ^ y.wrapping_mul(0xd816_3841) ^ frame.wrapping_mul(0xcb1a_b31f);
+    h ^= h >> 16;
+    h = h.wrapping_mul(0x7feb_352d);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x846c_a68b);
+    h ^= h >> 16;
+    (h >> 8) as f32 / 16_777_216.0 - 0.5
+}
+
+/// The vignette's gain at pixel (`x`, `y`) of a `w` by `h` frame for `v`: `1 - 0.5 v r^4`, `r^2`
+/// the squared distance from the middle with the corners at 1.
+pub fn vignette_gain(x: u32, y: u32, w: u32, h: u32, v: f32) -> f32 {
+    let (wf, hf) = (w as f32, h as f32);
+    let dx = ((x as f32 + 0.5) / wf - 0.5) * 2.0;
+    let dy = ((y as f32 + 0.5) / hf - 0.5) * 2.0;
+    let a = wf / hf;
+    let r2 = (dx * dx * a * a + dy * dy) / (a * a + 1.0);
+    1.0 - 0.5 * v * r2 * r2
+}
+
+/// The film effects on one pixel's display values `rgb` at (`x`, `y`) of a `w` by `h` frame,
+/// frame number `frame`; `rgb` as it is when `p` has none. The shader does the same.
+pub fn film(rgb: [f32; 3], p: &Params, at: (u32, u32), size: (u32, u32), frame: u32) -> [f32; 3] {
+    if !p.films() {
+        return rgb;
+    }
+    let mut rgb = rgb.map(|v| v.clamp(0.0, 1.0));
+    if p.vignette > 0.0 {
+        let g = vignette_gain(at.0, at.1, size.0, size.1, p.vignette);
+        rgb = rgb.map(|v| to_display(to_linear(v) * g).clamp(0.0, 1.0));
+    }
+    if p.grain > 0.0 {
+        let l = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+        let d = grain_noise(at.0, at.1, frame) * 0.1 * p.grain * 4.0 * l * (1.0 - l);
+        rgb = rgb.map(|v| (v + d).clamp(0.0, 1.0));
+    }
+    rgb
+}
+
 /// CAS's weight of the four direct neighbours for one channel: `mn` and `mx` are the channel's
 /// minimum and maximum over the cross (the pixel and its four direct neighbours) plus those over
 /// the whole 3x3 neighbourhood, so both lie in `0..=2`. Zero (no change) where the neighbourhood is
@@ -216,7 +287,7 @@ pub fn cas(n: [f32; 9], s: f32) -> f32 {
 /// The step: one texel read of the 3x3 neighbourhood per pixel (same size, edges clamped), CAS
 /// per colour channel ([`cas`]); alpha is the game's.
 pub(crate) const SHADER: &str = "
-struct P { sharpen: f32, grade: f32, gain: f32, contrast: f32, saturation: f32, warm_r: f32, warm_b: f32, pad: f32 }
+struct P { sharpen: f32, grade: f32, gain: f32, contrast: f32, saturation: f32, warm_r: f32, warm_b: f32, pad: f32, vignette: f32, grain: f32, frame: u32, pad2: f32 }
 @group(0) @binding(0) var t: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> p: P;
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -228,6 +299,15 @@ fn to_linear(v: vec3<f32>) -> vec3<f32> {
 }
 fn to_display(v: vec3<f32>) -> vec3<f32> {
     return select(1.055 * pow(v, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055), v * 12.92, v <= vec3<f32>(0.0031308));
+}
+fn noise(q: vec2<u32>, frame: u32) -> f32 {
+    var h = (q.x * 0x8da6b343u) ^ (q.y * 0xd8163841u) ^ (frame * 0xcb1ab31fu);
+    h = h ^ (h >> 16u);
+    h = h * 0x7feb352du;
+    h = h ^ (h >> 15u);
+    h = h * 0x846ca68bu;
+    h = h ^ (h >> 16u);
+    return f32(h >> 8u) / 16777216.0 - 0.5;
 }
 fn at(q: vec2<i32>, m: vec2<i32>) -> vec3<f32> {
     return saturate(textureLoad(t, clamp(q, vec2<i32>(0), m), 0).rgb);
@@ -264,6 +344,20 @@ fn at(q: vec2<i32>, m: vec2<i32>) -> vec3<f32> {
         let luma = dot(lin, vec3<f32>(0.2126, 0.7152, 0.0722));
         let sat = saturate(vec3<f32>(luma) + (lin - vec3<f32>(luma)) * p.saturation);
         rgb = saturate((to_display(sat) - vec3<f32>(0.5)) * p.contrast + vec3<f32>(0.5));
+    }
+    if (p.vignette > 0.0) {
+        let size = vec2<f32>(textureDimensions(t));
+        let d = ((vec2<f32>(q) + vec2<f32>(0.5)) / size - vec2<f32>(0.5)) * 2.0;
+        let a = size.x / size.y;
+        let r2 = (d.x * d.x * a * a + d.y * d.y) / (a * a + 1.0);
+        let g = 1.0 - 0.5 * p.vignette * r2 * r2;
+        rgb = saturate(to_display(to_linear(saturate(rgb)) * g));
+    }
+    if (p.grain > 0.0) {
+        let c = saturate(rgb);
+        let l = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+        let d = noise(vec2<u32>(q), p.frame) * 0.1 * p.grain * 4.0 * l * (1.0 - l);
+        rgb = saturate(c + vec3<f32>(d));
     }
     return vec4<f32>(rgb, mid.a);
 }
@@ -346,7 +440,8 @@ pub(crate) fn pipeline(
 pub(crate) struct Step {
     layout: wgpu::BindGroupLayout,
     pipeline: (wgpu::TextureFormat, wgpu::RenderPipeline),
-    values: Option<(Params, wgpu::Buffer)>,
+    /// The values and the frame number the buffer holds (the number only while grain is drawn).
+    values: Option<((Params, u32), wgpu::Buffer)>,
     frame: Option<(wgpu::Texture, wgpu::TextureView)>,
 }
 
@@ -362,8 +457,8 @@ impl Step {
         }
     }
 
-    /// The frame `source` (of `size`, `format`) turned into with `p`: made or reused, then drawn
-    /// by `encoder`.
+    /// The frame `source` (of `size`, `format`) turned into with `p` as frame `number` (the grain's
+    /// seed): made or reused, then drawn by `encoder`.
     pub(crate) fn draw(
         &mut self,
         device: &wgpu::Device,
@@ -372,7 +467,10 @@ impl Step {
         size: (u32, u32),
         format: wgpu::TextureFormat,
         p: Params,
+        number: u32,
     ) -> (wgpu::Texture, wgpu::TextureView) {
+        // The grain changes with the frame; nothing else does.
+        let key = (p, if p.grain > 0.0 { number } else { 0 });
         if self.pipeline.0 != format {
             self.pipeline = (format, pipeline(device, &self.layout, format));
         }
@@ -400,8 +498,8 @@ impl Step {
             let view = texture.create_view(&Default::default());
             self.frame = Some((texture, view));
         }
-        if self.values.as_ref().is_none_or(|(had, _)| *had != p) {
-            let bytes = p.uniform();
+        if self.values.as_ref().is_none_or(|(had, _)| *had != key) {
+            let bytes = p.uniform(key.1);
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("present fx values"),
                 size: bytes.len() as u64,
@@ -412,7 +510,7 @@ impl Step {
                 mapped.copy_from_slice(&bytes);
             }
             buffer.unmap();
-            self.values = Some((p, buffer));
+            self.values = Some((key, buffer));
         }
         let (texture, view) = self.frame.clone().expect("made above");
         let values = &self.values.as_ref().expect("made above").1;
@@ -688,6 +786,7 @@ mod tests {
             (w, h),
             format,
             p,
+            FRAME,
         );
         let row = (w * 4).div_ceil(256) * 256;
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -921,6 +1020,121 @@ mod tests {
                     assert_eq!(got[i][3], pic[i][3], "alpha at ({x}, {y})");
                     let sharp = [0, 1, 2].map(|c| reference(&pic, w, h, x, y, c, p.sharpen));
                     let want = grade(sharp, &p);
+                    for c in 0..3 {
+                        let g = f32::from(got[i][c]);
+                        assert!(
+                            (g - want[c] * 255.0).abs() <= 1.0,
+                            "({x}, {y}) channel {c} with {p:?}: {g} against {}",
+                            want[c] * 255.0
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// The frame number the GPU tests draw.
+    const FRAME: u32 = 7;
+
+    #[test]
+    fn the_film_effects_are_off_at_zero() {
+        let o = Params::ORIGINAL;
+        assert!(!o.films());
+        assert_eq!(
+            film([0.3, 0.6, 0.9], &o, (5, 5), (64, 32), 3),
+            [0.3, 0.6, 0.9]
+        );
+        for p in [Params { vignette: 0.1, ..o }, Params { grain: 0.1, ..o }] {
+            assert!(p.films() && !p.is_original());
+        }
+        let c = Params {
+            vignette: 3.0,
+            grain: f32::NAN,
+            ..o
+        }
+        .clamped();
+        assert_eq!((c.vignette, c.grain), (1.0, 0.0));
+    }
+
+    #[test]
+    fn the_vignette_leaves_the_middle_and_darkens_the_corners_by_up_to_half() {
+        let (w, h) = (2560, 1440);
+        let mid = vignette_gain(w / 2, h / 2, w, h, 1.0);
+        assert!(mid > 0.999_999, "{mid}");
+        let corner = vignette_gain(0, 0, w, h, 1.0);
+        assert!((corner - 0.5).abs() < 0.01, "{corner}");
+        assert!((vignette_gain(w - 1, h - 1, w, h, 1.0) - corner).abs() < 1e-6);
+        // Half as strong, half the loss; nearer the middle, less.
+        assert!((vignette_gain(0, 0, w, h, 0.5) - 0.75).abs() < 0.01);
+        assert!(vignette_gain(w / 4, h / 4, w, h, 1.0) > corner);
+        // In linear light: a corner pixel's light halves.
+        let p = Params {
+            vignette: 1.0,
+            ..Params::ORIGINAL
+        };
+        let [r, ..] = film([0.6, 0.6, 0.6], &p, (0, 0), (w, h), 0);
+        assert!((to_linear(r) / to_linear(0.6) - corner).abs() < 1e-3);
+    }
+
+    #[test]
+    fn the_grain_averages_to_nothing_and_spares_black_and_white() {
+        let p = Params {
+            grain: 1.0,
+            ..Params::ORIGINAL
+        };
+        let (mut sum, mut moved, n) = (0.0f64, 0, 128u32);
+        for y in 0..n {
+            for x in 0..n {
+                let [r, ..] = film([0.5, 0.5, 0.5], &p, (x, y), (n, n), 3);
+                sum += f64::from(r - 0.5);
+                moved += usize::from(r != 0.5);
+                assert!((r - 0.5).abs() <= 0.05 + 1e-6, "{r}");
+                assert_eq!(film([0.0; 3], &p, (x, y), (n, n), 3), [0.0; 3]);
+                assert_eq!(film([1.0; 3], &p, (x, y), (n, n), 3), [1.0; 3]);
+            }
+        }
+        assert!((sum / f64::from(n * n)).abs() < 0.001, "{sum}");
+        assert!(moved > (n * n) as usize * 9 / 10);
+        // Another frame, other grain; the same frame, the same grain.
+        assert_eq!(grain_noise(10, 20, 3), grain_noise(10, 20, 3));
+        assert_ne!(grain_noise(10, 20, 3), grain_noise(10, 20, 4));
+        for (x, y, f) in [(0, 0, 0), (u32::MAX, 3, 9), (2559, 1439, 12345)] {
+            assert!((-0.5..0.5).contains(&grain_noise(x, y, f)));
+        }
+    }
+
+    #[test]
+    fn the_shader_draws_the_film_effects_as_this_module_works_out() {
+        let Some((device, queue)) = device() else {
+            eprintln!("no adapter: skipped");
+            return;
+        };
+        let (w, h) = (48u32, 16u32);
+        let pic = picture(w, h);
+        for p in [
+            Params {
+                vignette: 1.0,
+                ..Params::ORIGINAL
+            },
+            Params {
+                grain: 1.0,
+                ..Params::ORIGINAL
+            },
+            Params {
+                sharpen: 0.4,
+                saturation: 1.2,
+                vignette: 0.6,
+                grain: 0.5,
+                ..Params::ORIGINAL
+            },
+        ] {
+            let got = run(&device, &queue, w, h, p);
+            for y in 0..h {
+                for x in 0..w {
+                    let i = (y * w + x) as usize;
+                    assert_eq!(got[i][3], pic[i][3], "alpha at ({x}, {y})");
+                    let sharp = [0, 1, 2].map(|c| reference(&pic, w, h, x, y, c, p.sharpen));
+                    let want = film(grade(sharp, &p), &p, (x, y), (w, h), FRAME);
                     for c in 0..3 {
                         let g = f32::from(got[i][c]);
                         assert!(

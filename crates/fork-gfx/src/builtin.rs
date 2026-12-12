@@ -351,10 +351,23 @@ pub static POST: ModuleSpec = ModuleSpec {
         help: "Spreads the tones away from middle grey (above 1) or toward it (below 1). 1 is the game's.",
         applies: Applies::Live,
         kind: Kind::Slider { min: 0.5, max: 1.5, step: 0.05, default: 1.0 },
+    }, Setting {
+        key: "vignette",
+        label: "Vignette",
+        help: "Darkens the picture toward its corners, as a camera lens does: the middle stays, the corners lose up to half their light at 1. 0 is the game's.",
+        applies: Applies::Live,
+        kind: Kind::Slider { min: 0.0, max: 1.0, step: 0.05, default: 0.0 },
+    }, Setting {
+        key: "grain",
+        label: "Film grain",
+        help: "A fine grain that changes every frame, strongest in the middle tones; black and white stay clean. 0 is the game's.",
+        applies: Applies::Live,
+        kind: Kind::Slider { min: 0.0, max: 1.0, step: 0.05, default: 0.0 },
     }],
     owns: &[
         Owns::Pass { name: "sharpening", at: Insertion::AtPresent },
         Owns::Pass { name: "colour grading", at: Insertion::AtPresent },
+        Owns::Pass { name: "film effects", at: Insertion::AtPresent },
     ],
     cost: "docs/fork/GRAPHICS.md, picture",
 };
@@ -594,6 +607,33 @@ mod tests {
             "original",
             Some("textures.precise_depth=true")
         ));
+    }
+
+    /// The film effects: every preset keeps the game's picture; values set are taken.
+    #[test]
+    fn the_film_effects_are_the_game_s_unless_chosen() {
+        fork_catalogue::covers(&[fork_catalogue::ids::gfx::features::CINEMATIC]);
+        let specs = specs();
+        let presets = presets();
+        let at = |id: &str, overrides: Option<&SettingsFile>| {
+            let r = resolve(
+                &Inputs {
+                    specs: &specs,
+                    presets: &presets,
+                    file: None,
+                    override_preset: Some(id),
+                    overrides,
+                },
+                &Place::default(),
+            );
+            let m = r.module("post").unwrap();
+            [m.slider("vignette"), m.slider("grain")]
+        };
+        for id in ["original", "modern", "performance"] {
+            assert_eq!(at(id, None), [0.0, 0.0], "{id}");
+        }
+        let set = SettingsFile::parse_overrides("post.vignette=0.3,post.grain=0.2").unwrap();
+        assert_eq!(at("modern", Some(&set)), [0.3, 0.2]);
     }
 
     #[test]
