@@ -178,6 +178,16 @@ pub fn knvse(main: &str, animation: &str) -> Vec<RefCmd> {
     out
 }
 
+/// AnhNVSE: the `REG_*` calls of `main.cpp` that carry an opcode comment (its registrations from
+/// `SetOpcodeBase(0x3600)`; the lines without one are the macros' own `#define`s).
+pub fn anh_nvse(text: &str) -> Vec<RefCmd> {
+    reg_calls(&cpp::read(text, &[]))
+        .into_iter()
+        .filter(|(n, op)| !n.is_empty() && op.is_some())
+        .map(|(n, op)| cmd(n, op))
+        .collect()
+}
+
 /// An extender as the summary and the picture show it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Extender {
@@ -202,7 +212,7 @@ pub const SHOWN: &[(&str, &str, Option<&str>)] = &[
     ("knvse", "kNVSE", Some("knvse")),
     ("stewie-tweaks", "lStewieAl's Tweaks", None),
     ("ttw-nvse", "TTW NVSE", None),
-    ("anh-nvse", "AnhNVSE", None),
+    ("anh-nvse", "AnhNVSE", Some("anh-nvse")),
 ];
 
 /// The reference list of a pinned extender, read from `sources`.
@@ -228,6 +238,7 @@ pub fn reference(sources: &Path, id: &str) -> Result<Vec<RefCmd>, String> {
             &r("nvse_plugin_example/main.cpp")?,
             &r("nvse_plugin_example/commands_animation.cpp")?,
         ),
+        "anh-nvse" => anh_nvse(&r("AnhNVSE/main.cpp")?),
         other => return Err(format!("no reference reader for {other}")),
     })
 }
@@ -550,6 +561,18 @@ void CommandTable::AddCommandsV1()
         );
         let so = "#define REG_CMD(name) x\n\t\t/*3C93*/ REG_CMD(ModNumericGameSetting)\n\t\tREG_CMD(IsGameSetting)\n#if 0\n\t\t/*3C94*/ REG_CMD(Never)\n#endif\n";
         assert_eq!(showoff(so), [cmd("ModNumericGameSetting", Some(0x3c93))]);
+    }
+
+    #[test]
+    fn anh_nvse_takes_the_opcode_comments_and_not_its_defines() {
+        let src = "#ifndef RegisterScriptCommand\n#define REG_CMD(name) nvse->RegisterCommand(&kCommandInfo_##name);\n#define REG_CMD_STR(name) x\n#endif\n\tnvse->SetOpcodeBase(0x3600);\n\t/*3600*/ REG_CMD(DegToRad);\n\t/*3602*/ REG_CMD_STR(ScancodeToChar);\n";
+        assert_eq!(
+            anh_nvse(src),
+            [
+                cmd("DegToRad", Some(0x3600)),
+                cmd("ScancodeToChar", Some(0x3602))
+            ]
+        );
     }
 
     #[test]
