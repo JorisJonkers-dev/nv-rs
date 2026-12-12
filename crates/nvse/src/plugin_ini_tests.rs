@@ -57,3 +57,35 @@ fn each_line_is_logged_once_a_run() {
     let lines = e.ext::<State>().lines.clone();
     assert_eq!(lines.len(), 2, "{lines:?}");
 }
+
+/// A synthetic `JohnnyGuitar.ini` and `nvse_config.ini` as their mods ship them: every key of
+/// each is in the table (none named unknown), and none is honoured yet.
+#[test]
+fn johnnyguitar_and_nvse_config_keys_are_known() {
+    let jg = b"[MAIN]\r\nbJIPFixes=1\r\nbBSAUpgrade=1\r\niFPSLimitLoadScreen=0\r\n\
+[Archives]\r\nbFullOffsetRange=1\r\n[JIP]\r\nbWorldSpaceShellCasings=0\r\n\
+[DeathResponses]\r\niDeathSoundMAXTimer=10\r\n";
+    let lines = audit("JohnnyGuitar.ini", jg);
+    assert_eq!(lines.len(), 6, "{lines:?}");
+    assert!(
+        lines
+            .iter()
+            .all(|l| l.contains(" is ignored by the engine: ")),
+        "{lines:?}"
+    );
+    let config = b"[RELEASE]\nbWarnScriptErrors=1\nLogLevel=0\n[Memory]\nFileHeapSizeMB=0\n[Logging]\nbAppendErrorLogs=0\n";
+    let lines = audit("nvse_config.ini", config);
+    assert_eq!(lines.len(), 4, "{lines:?}");
+    assert!(lines[2].contains("FileHeapSizeMB is moot"), "{lines:?}");
+    assert!(!lines
+        .iter()
+        .any(|l| l.contains("not a key the engine knows")));
+}
+
+/// With no file calls (a stand-in engine) a file no reader reads is passed over.
+#[test]
+fn without_file_calls_nothing_is_read() {
+    let mut e = Engine::new();
+    report_file(&mut e, "nvse_config.ini", NVSE_CONFIG_PATH);
+    assert!(e.ext::<State>().lines.is_empty());
+}
