@@ -1,13 +1,69 @@
-This crate is an original implementation for nv-rs of the role kNVSE plays for mods (ADR-0016's
-"later built-ins"; nv-rs#865). It contains no code of the plugin and no decompiled code of it, and
-none was read for it: it is written from public behaviour and documentation only.
+This crate builds kNVSE into nv-rs (ADR-0016's "later built-ins"; nv-rs#865, #160, #550).
 
-Plugin: kNVSE (DLL file name kNVSE.dll). Its public repository states no licence, so this crate
-takes nothing but facts: command names, parameter lists and behaviour as the GECK Wiki pages of
-the commands and of the plugin describe them (the owner's saved copies of 2026-11-21). No code or
-example text of a page is copied. The pages state no licence of their own.
+kNVSE
+  Authors:    korri123 (Kormakur), with contributions from Jef, carxt and others (the
+              plugin's README, "Credits").
+  Repository: https://github.com/korri123/kNVSE
+  Commit:     0777ffbe91f8d82ce6be7c7587cfcbac8c820657 (VERSION_MAJOR 40), the commit the
+              coverage catalogue pins (.fork/catalogue/sources.toml).
+  DLL:        kNVSE.dll
 
-Where kNVSE changes the game's animation code, this crate does not copy the change: the engine's
+Licence: the repository states no licence. The owner of nv-rs decided on 2026-12-12 that kNVSE
+is built in regardless: its source is read for its behaviour, the behaviour is translated into
+this crate's own Rust, and kNVSE and its authors are credited here, in `provenance/` and in each
+pull request. No source file, function body or comment of kNVSE is copied into this crate; each
+translated function names the kNVSE file and function it comes from, and the game functions it
+calls carry their exe address, as the other extender crates do.
+
+What was taken from kNVSE, file by file (paths in its repository at the commit above):
+
+- `nvse_plugin_example/main.cpp`: the plugin's name, version (40) and opcode base (0x3920),
+  the order its commands are registered in (their opcodes), and when it reads its override
+  folders (xNVSE's DeferredInit message).
+- `nvse_plugin_example/commands_animation.h` and `.cpp`: command names and parameter lists;
+  the behaviour of SetWeaponAnimationPath, SetActorAnimationPath and kNVSEReset
+  (OverrideAnimsFromScript, GetDirectoryAnimPaths, GetScriptOrigin, ReloadOverrideFiles); how a
+  file's name gives its animation group (GetAnimGroupId, GetBaseAnimGroupName,
+  SimpleGroupNameToId), custom anim group files (ExtractCustomAnimGroupName, GetAnimBasePath);
+  the commands that read and set the playing animations (GetPlayingAnimSequencePaths,
+  SetAnimCurrentTime, IsAnimSequencePlaying, SetAnimWeight, Set/GetGlobalAnimTime,
+  GetAnimCurrentTime, IsAnimPlayingAlt, GetAnimPathBySequenceType, GetAnimHandType,
+  GetAnimTextKeyTime, GetAnimWeight, GetActiveAnims, GetAnimMovementSpeedMult, CloneAnimation)
+  and their helpers (GetAnimData, IsPlayerInFirstPerson, FindActiveAnimationByPath,
+  FindActiveAnimationForActor).
+- `nvse_plugin_example/settings.h` and `.cpp`: the table of kNVSE.ini settings (sections, keys,
+  types, defaults, ranges, when a change applies, requirements), how a setting is found by its
+  key or short name, clamped, set from a text and read from the file; with
+  `SimpleINILibrary.h` for what a value in the file must look like. The commands GetkNVSESetting,
+  SetkNVSESetting, kNVSEToggleSetting, PlayAnimSequenceEx and SetAnimSequenceFrequencyAlt
+  (`commands_animation.cpp`), `NiObjectNET::GetController` (`nvse/nvse/NiTypes.cpp`) and
+  `BSUtilities::GetObjectByName` (`game_types.h`).
+- The commands GetAnimInterpPriority, SetAnimInterpPriority and CopyAnimPriorities with their
+  helpers FindActiveAnimationForRef, GetAnimationByPath and FindAnimInterp
+  (`commands_animation.cpp`) and `NiControllerSequence::GetControlledBlock` (`game_types.cpp`).
+- EraseCurrentAnimAction (`commands_animation.cpp`), with the process's current action and
+  sequence from `game_types.h`.
+- `nvse/nvse/GameProcess.h`, `NiNodes.h`, `GameObjects.h` (kNVSE's copy of the NVSE headers):
+  the layouts of AnimData, NiControllerSequence, NiControllerManager, NiTextKeyExtraData,
+  TESAnimGroup, AnimGroupInfo and PlayerCharacter's animation fields.
+- `nvse_plugin_example/anim_overrides.h` and `.cpp`: the registry of override sets (sets per
+  point of view, identifier and group; batches, variants, folder conditions mod1/mod2/mod3/hurt/
+  human/male/female; the `_order_`, `_partial`, `_ammo_swap`, `_additive`, `__<group>` names;
+  re-registration, condition replacement and retired copies; DisableForm, CopyForm, Clear,
+  CollectCandidates' order, CollectFormPaths).
+- `nvse_plugin_example/file_animations.cpp`: the layout of Data\Meshes\AnimGroupOverride
+  (`<mod>.esp` folders, form id folders, `_male` and `_1stperson`, the condition subfolders) and
+  its JSON format (`mod`, `form`, `folder`, `condition`, `pollCondition`, `matchBaseAnimGroup`,
+  `priority`), the order folders, files and entries are read and registered in.
+- `nvse_plugin_example/actor_overrides.cpp`: how a set is chosen for an actor's group (Find,
+  FindForGroup, Judge), how a variant is chosen (ChoosePath, Consume, GetTripleBase, the game's
+  random number), the special idle filter, and polling (Poll).
+- `nvse_plugin_example/transition_anims.cpp`: which files are start and stop transitions.
+- `nvse_plugin_example/utility_knvse.cpp`: how form ids are read (HexStringToInt) and how a
+  condition text is wrapped (CompileConditionScript, which xNVSE's CompileExpression matches).
+
+Where kNVSE detours the game's animation code, the port does not patch the exe: the engine's
 translated Animation::StartGroup (004948c0) asks a seam of its own (ADR-0016's seams) and this
-crate answers it from its override store. One file per step in `provenance/` names the pages it
-was written from and what they leave open.
+crate answers it. One file per step in `provenance/` says what was built and what differs.
+Earlier steps (provenance 01 to 03) were written from the GECK Wiki's public pages before the
+owner's decision; step 04 replaced their store with the translation above.

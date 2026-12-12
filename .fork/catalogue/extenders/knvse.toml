@@ -13,3 +13,171 @@ id = "setactoranimationpath"
 title = "SetActorAnimationPath"
 status = "implemented"
 ref = ["knvse:setactoranimationpath"]
+
+[[item]]
+id = "setweaponanimationpath"
+title = "SetWeaponAnimationPath"
+status = "implemented"
+ref = ["knvse:setweaponanimationpath"]
+
+[[item]]
+id = "knvsereset"
+title = "kNVSEReset"
+status = "implemented"
+ref = ["knvse:knvsereset"]
+
+[[item]]
+id = "copyanimationstoform"
+title = "CopyAnimationsToForm"
+status = "implemented"
+ref = ["knvse:copyanimationstoform"]
+
+[[item]]
+id = "getdirectoryfiles"
+title = "GetDirectoryFiles"
+status = "implemented"
+ref = ["knvse:getdirectoryfiles"]
+
+[[item]]
+id = "getplayinganimsequencepaths"
+title = "GetPlayingAnimSequencePaths"
+status = "implemented"
+ref = ["knvse:getplayinganimsequencepaths"]
+
+[[item]]
+id = "setanimcurrenttime"
+title = "SetAnimCurrentTime"
+status = "implemented"
+ref = ["knvse:setanimcurrenttime"]
+
+[[item]]
+id = "isanimsequenceplaying"
+title = "IsAnimSequencePlaying"
+status = "implemented"
+ref = ["knvse:isanimsequenceplaying"]
+
+[[item]]
+id = "setanimweight"
+title = "SetAnimWeight"
+status = "implemented"
+ref = ["knvse:setanimweight"]
+
+[[item]]
+id = "setglobalanimtime"
+title = "SetGlobalAnimTime"
+status = "implemented"
+ref = ["knvse:setglobalanimtime"]
+
+[[item]]
+id = "getglobalanimtime"
+title = "GetGlobalAnimTime"
+status = "implemented"
+ref = ["knvse:getglobalanimtime"]
+
+[[item]]
+id = "getanimcurrenttime"
+title = "GetAnimCurrentTime"
+status = "implemented"
+ref = ["knvse:getanimcurrenttime"]
+
+[[item]]
+id = "isanimplayingalt"
+title = "IsAnimPlayingAlt"
+status = "implemented"
+ref = ["knvse:isanimplayingalt"]
+
+[[item]]
+id = "getanimpathbysequencetype"
+title = "GetAnimPathBySequenceType"
+status = "implemented"
+ref = ["knvse:getanimpathbysequencetype"]
+
+[[item]]
+id = "getanimhandtype"
+title = "GetAnimHandType"
+status = "implemented"
+ref = ["knvse:getanimhandtype"]
+
+[[item]]
+id = "getanimtextkeytime"
+title = "GetAnimTextKeyTime"
+status = "implemented"
+ref = ["knvse:getanimtextkeytime"]
+
+[[item]]
+id = "getanimweight"
+title = "GetAnimWeight"
+status = "implemented"
+ref = ["knvse:getanimweight"]
+
+[[item]]
+id = "getactiveanims"
+title = "GetActiveAnims"
+status = "implemented"
+ref = ["knvse:getactiveanims"]
+
+[[item]]
+id = "getanimmovementspeedmult"
+title = "GetAnimMovementSpeedMult"
+status = "implemented"
+ref = ["knvse:getanimmovementspeedmult"]
+
+[[item]]
+id = "cloneanimation"
+title = "CloneAnimation"
+status = "implemented"
+ref = ["knvse:cloneanimation"]
+
+[[item]]
+id = "playanimsequenceex"
+title = "PlayAnimSequenceEx"
+status = "implemented"
+ref = ["knvse:playanimsequenceex"]
+
+[[item]]
+id = "setanimsequencefrequencyalt"
+title = "SetAnimSequenceFrequencyAlt"
+status = "implemented"
+ref = ["knvse:setanimsequencefrequencyalt"]
+
+[[item]]
+id = "getknvsesetting"
+title = "GetkNVSESetting"
+status = "implemented"
+ref = ["knvse:getknvsesetting"]
+
+[[item]]
+id = "setknvsesetting"
+title = "SetkNVSESetting"
+status = "implemented"
+ref = ["knvse:setknvsesetting"]
+
+[[item]]
+id = "knvsetogglesetting"
+title = "kNVSEToggleSetting"
+status = "implemented"
+ref = ["knvse:knvsetogglesetting"]
+
+[[item]]
+id = "getaniminterppriority"
+title = "GetAnimInterpPriority"
+status = "implemented"
+ref = ["knvse:getaniminterppriority"]
+
+[[item]]
+id = "setaniminterppriority"
+title = "SetAnimInterpPriority"
+status = "implemented"
+ref = ["knvse:setaniminterppriority"]
+
+[[item]]
+id = "copyanimpriorities"
+title = "CopyAnimPriorities"
+status = "implemented"
+ref = ["knvse:copyanimpriorities"]
+
+[[item]]
+id = "erasecurrentanimaction"
+title = "EraseCurrentAnimAction"
+status = "implemented"
+ref = ["knvse:erasecurrentanimaction"]

@@ -20,6 +20,7 @@
 004a0370	1	NVTF
 004a03c0	1	NVTF
 004ab400	0	JIP
+004ae790	0	nv-rs part lock left before face-gen loads
 004b5d10	2	nv-rs thread races
 004bd570	2	ITR
 004bd820	1	JIP
@@ -69,6 +70,7 @@
 00646260	0	JIP
 00646360	0	JIP
 00646d00	0	JIP
+00651b50	0	nv-rs part lock left before face-gen loads
 00652140	0	nv-rs thread races
 00652160	0	nv-rs thread races
 00652190	0	nv-rs thread races

@@ -26,6 +26,7 @@
 //! file's `ListBoxBase` constructor and the collection's add and remove (`007240c0`, `00721130`,
 //! `007211c0`) through `typed_call!`, as the exe calls them.
 
+use crate::native::div32;
 use crate::scene;
 use crate::{crt, dispatch, pathing};
 use engine_core::prelude::*;
@@ -800,7 +801,8 @@ fn page_step(e: &mut Engine, this: Ptr, up: bool) -> i32 {
     let scroll_delta = trait_by_name(e, SCROLL_DELTA_TEXT);
     let container = e.mem.u32(at.wrapping_add(CONTAINER));
     let delta = tile_float(e, container, scroll_delta);
-    let step = numerator / delta;
+    // `0 / 0` is the indefinite on every processor, as the exe's `FDIV` gives it.
+    let step = div32(numerator, delta);
     let rounded = e.call(SCROLL_ROUND, &args![step, 1.0f32]).f64();
     ftol2(e, rounded)
 }

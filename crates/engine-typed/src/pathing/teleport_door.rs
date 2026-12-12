@@ -17,7 +17,7 @@ use super::{double_global, float, float_global, real, FAMILY};
 use crate::archives;
 use crate::culling::layout::{NiPoint3, NiPoint3Image};
 use crate::image;
-use crate::native::{float_precision, Real};
+use crate::native::{float_precision, Double, Real, Single};
 use engine_core::ptr::{Inline, Ptr};
 use engine_core::{args, typed_call, Engine};
 
@@ -992,19 +992,19 @@ pub fn get_node_connections(e: &mut Engine, this: Ptr, node: u32, neighbours: Pt
             // The step's cost chain: `(cost + distance) [+ penalty]` at the running thread's
             // precision, the sum stored to a float; the limit compared before it is stored.
             let total = if float_precision() {
-                let sum = real::<f32>(node_cost) + real::<f32>(distance);
-                if real::<f32>(cost_limit).wide() != zero && real::<f32>(cost_limit) < sum {
+                let sum = real::<Single>(node_cost) + real::<Single>(distance);
+                if real::<Single>(cost_limit).wide() != zero && real::<Single>(cost_limit) < sum {
                     e.call(LOCK_DTOR, &args![lock]);
                     continue;
                 }
-                float::<f32>(sum + real::<f32>(penalty))
+                float::<Single>(sum + real::<Single>(penalty))
             } else {
-                let sum = real::<f64>(node_cost) + real::<f64>(distance);
-                if real::<f64>(cost_limit).wide() != zero && real::<f64>(cost_limit) < sum {
+                let sum = real::<Double>(node_cost) + real::<Double>(distance);
+                if real::<Double>(cost_limit).wide() != zero && real::<Double>(cost_limit) < sum {
                     e.call(LOCK_DTOR, &args![lock]);
                     continue;
                 }
-                float::<f64>(sum + real::<f64>(penalty))
+                float::<Double>(sum + real::<Double>(penalty))
             };
             teleport_cell(e, door);
             let found = local(0x1c);
