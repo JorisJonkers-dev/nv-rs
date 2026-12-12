@@ -154,6 +154,11 @@ pub fn engine_as(on: bool) -> Engine {
         eax: 0xffff_ffff,
         ..Ret::default()
     });
+    // No `kNVSE.ini`: `CreateFileA` opens nothing, the settings keep their defaults.
+    e.register(0x00fd_f088, |_, _| Ret {
+        eax: 0xffff_ffff,
+        ..Ret::default()
+    });
     // The animation's map of groups finds nothing (no idle plays).
     e.register(0x0049_c390, |_, _| Ret::default());
     e.set_global(0x011c_3b3c, LOADER);
