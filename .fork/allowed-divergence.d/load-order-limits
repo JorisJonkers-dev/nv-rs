@@ -1,0 +1,7 @@
+crates/engine-fallout-forms/src/lib.rs  # `pub mod fork_load_order;` (nv-rs#1253, nv-rs#608)
+crates/engine-fallout-forms/src/units/fallout_shared/tesdatahandler.rs  # fn_00463070 stops on a missing master and on more than 255 selected files (nv-rs#1253, nv-rs#608), with tests
+crates/esm/src/record.rs  # flags::LIGHT (nv-rs#751)
+crates/esm/src/plugin.rs  # PluginHeader::is_light, Plugin::new_records (nv-rs#751, nv-rs#752)
+crates/esm/src/error.rs  # Error::LightPlugin (nv-rs#751)
+crates/esm/src/load_order.rs  # game_load_order: the version check, the light flag and the 255 limit; fits_light_slot (nv-rs#608, nv-rs#751, nv-rs#752)
+crates/esm/tests/load_order.rs  # tests of the limits and the version check

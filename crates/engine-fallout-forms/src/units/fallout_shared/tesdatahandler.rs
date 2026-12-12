@@ -3588,10 +3588,22 @@ pub fn fn_00463070(e: &mut Engine, this: Ptr<TESDataHandler>, flag: u8) -> bool 
                         // `Error` ("Unable to find masterfile: %s" with the name of the
                         // master, or the "<unknown>" text when it has none; the name is
                         // asked for twice, to choose the text and as its argument).
-                        if e.call(FILE_GET_MASTER_NAME, &args![file, index + 1]).u32() != 0 {
+                        let named = e.call(FILE_GET_MASTER_NAME, &args![file, index + 1]).u32();
+                        if named != 0 {
                             e.call(FILE_GET_MASTER_NAME, &args![file, index + 1]);
                         }
                         error(e);
+                        // Fork (nv-rs#1253): `Error` is empty and the start crashes later;
+                        // stop here naming the plugin and the master.
+                        if crate::fork_load_order::on() {
+                            let plugin = e.call(FILE_NAME, &args![file]).u32();
+                            let plugin = String::from_utf8_lossy(&e.mem.cstr(plugin)).into_owned();
+                            let master = (named != 0)
+                                .then(|| String::from_utf8_lossy(&e.mem.cstr(named)).into_owned());
+                            crate::fork_load_order::stop(
+                                &crate::fork_load_order::missing_master_text(&plugin, master.as_deref()),
+                            );
+                        }
                         e.set(this, TESDataHandler::bSaveLoad, false);
                         scope_leave(e, scope);
                         return false;
@@ -3603,6 +3615,16 @@ pub fn fn_00463070(e: &mut Engine, this: Ptr<TESDataHandler>, flag: u8) -> bool 
             }
         }
         node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
+    }
+
+    // Fork (nv-rs#608): more than 255 selected files would wrap the compile index and write
+    // past `pFileIndex`; stop with the count first.
+    if crate::fork_load_order::on() {
+        let count = selected_files(e, this);
+        if count > crate::fork_load_order::MOST_FILES {
+            scope_leave(e, scope);
+            crate::fork_load_order::stop(&crate::fork_load_order::too_many_text(count));
+        }
     }
 
     // 2. The files to compile.
@@ -3915,6 +3937,21 @@ fn call_slot_88(e: &mut Engine, mut node: u32, null_item: NullItem) {
         }
         node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
     }
+}
+
+/// Fork (nv-rs#608): how many files of the data handler's list are selected (bit 2 of `m_Flags`,
+/// `00471cd0`), as step 2 of [`fn_00463070`] will compile them.
+fn selected_files(e: &mut Engine, this: Ptr<TESDataHandler>) -> u32 {
+    let mut count = 0u32;
+    let mut node = fn_0045dfc0(e, this).addr();
+    while node != 0 && list_item(e, node) != 0 {
+        let file = list_item(e, node);
+        if e.call(FILE_IS_SELECTED, &args![file]).bool() {
+            count += 1;
+        }
+        node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
+    }
+    count
 }
 
 /// The file at `index` of `pFileIndex`.
@@ -14851,7 +14888,8 @@ mod tests {
         l.e.register(FILE_GET_INDEX_FILE, |_, _| ret(0));
         l.e.register(FILE_GET_MASTER_NAME, |_, _| ret(0x7000));
         start_log(&mut l.e);
-        assert!(!load(&mut l, 0));
+        // The shipped behaviour: the fork's stop switched off.
+        assert!(!crate::fork_load_order::with_checks(false, || load(&mut l, 0)));
         let this = l.this;
         let e = &mut l.e;
         assert!(!e.get(this, TESDataHandler::bSaveLoad));
@@ -14864,6 +14902,39 @@ mod tests {
         // No file was opened and the scope was left.
         assert!(calls(e, FILE_OPEN).is_empty());
         assert_eq!(calls(e, SCOPE_LEAVE).len(), 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "File0.esp needs the master file Needed.esm")]
+    fn fork_a_missing_master_stops_the_load_naming_the_plugin_and_the_master() {
+        let mut l = loader_setup(&[4]);
+        let needed = c_string(&mut l.e, "Needed.esm");
+        l.e.register(FILE_INDEX_COUNT, |_, _| ret(1));
+        l.e.register(FILE_GET_INDEX_FILE, |_, _| ret(0));
+        l.e.register_double(FILE_GET_MASTER_NAME, move |_, _| ret(needed));
+        start_log(&mut l.e);
+        load(&mut l, 0);
+    }
+
+    #[test]
+    fn fork_255_selected_files_load() {
+        for count in [254usize, 255] {
+            let mut l = loader_setup(&vec![4; count]);
+            start_log(&mut l.e);
+            assert!(load(&mut l, 0), "{count}");
+            assert_eq!(l.e.get(l.this, TESDataHandler::iNumCompile), count as u32);
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "256 plugins are selected, and the game holds at most 255")]
+    fn fork_a_256th_selected_file_stops_the_load_with_the_count() {
+        // 256 selected and one not: only the selected count.
+        let mut flags = vec![4; 256];
+        flags.push(0);
+        let mut l = loader_setup(&flags);
+        start_log(&mut l.e);
+        load(&mut l, 0);
     }
 
     #[test]

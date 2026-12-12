@@ -379,3 +379,112 @@ fn names_the_plugin_that_failed_to_load() {
         "{err}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// The load order's limits (nv-rs#608, nv-rs#751, nv-rs#752) and the version check
+// ---------------------------------------------------------------------------
+
+/// A plugin header of `version` (`HEDR`'s first word), master of nothing but FalloutNV.esm.
+fn plugin_of_version(master_flag: u32, masters: &[&str], version: f32) -> Vec<u8> {
+    let mut bytes = tes4(master_flag, masters, "t");
+    // The record header (24 bytes), then `HEDR` and its 2-byte size.
+    bytes[30..34].copy_from_slice(&version.to_le_bytes());
+    bytes
+}
+
+fn listed(names: &[&str]) -> ActivePlugins {
+    ActivePlugins::List(names.iter().map(|n| n.to_string()).collect())
+}
+
+#[test]
+fn a_light_flagged_active_plugin_is_refused_by_name() {
+    let dir = data_folder("light");
+    dir.write("Light.esp", &plain_plugin(flags::LIGHT), 60);
+    let err = esm::load_order::game_load_order(dir.path(), &listed(&["Light.esp"])).unwrap_err();
+    assert!(
+        matches!(&err, Error::LightPlugin { plugin } if plugin == "Light.esp"),
+        "{err}"
+    );
+    assert!(err.to_string().contains("Light.esp carries the light-plugin flag"));
+    // Not active: no refusal.
+    assert!(esm::load_order::game_load_order(dir.path(), &listed(&["AMod.esp"])).is_ok());
+    let header = esm::plugin::read_header(dir.path().join("Light.esp")).unwrap();
+    assert!(header.is_light && !header.is_master);
+}
+
+#[test]
+fn up_to_255_active_plugins_load_and_the_256th_is_refused_with_the_count() {
+    for (plugins, ok) in [(254usize, true), (255, true), (256, false)] {
+        let dir = TempDir::new(&format!("limit-{plugins}"));
+        dir.write("FalloutNV.esm", &base(), 0);
+        let names: Vec<String> = (1..plugins).map(|i| format!("Mod{i:03}.esp")).collect();
+        for (i, name) in names.iter().enumerate() {
+            dir.write(name, &plain_plugin(0), 1 + i as u64);
+        }
+        let result = esm::load_order::game_load_order(dir.path(), &ActivePlugins::List(names));
+        match (ok, result) {
+            (true, Ok((order, _))) => assert_eq!(order.len(), plugins),
+            (false, Err(Error::TooManyPlugins { count })) => assert_eq!(count, 256),
+            (_, other) => panic!("{plugins} plugins: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_plugin_of_a_higher_version_is_skipped_and_a_master_of_one_is_missing() {
+    let dir = data_folder("version");
+    dir.write("Newer.esp", &plugin_of_version(0, &["FalloutNV.esm"], 1.7), 60);
+    let (order, warnings) =
+        esm::load_order::game_load_order(dir.path(), &listed(&["Newer.esp", "AMod.esp"])).unwrap();
+    assert!(!order.iter().any(|n| n == "Newer.esp"), "{order:?}");
+    assert!(order.iter().any(|n| n == "AMod.esp"));
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.starts_with("File Newer.esp is a higher version than this EXE can load.")),
+        "{warnings:?}"
+    );
+    // 1.34 itself, as every New Vegas file has, loads.
+    dir.write("Same.esp", &plugin_of_version(0, &["FalloutNV.esm"], 1.34), 61);
+    let (order, _) = esm::load_order::game_load_order(dir.path(), &listed(&["Same.esp"])).unwrap();
+    assert!(order.iter().any(|n| n == "Same.esp"));
+    // A master of a higher version is as missing as one not there.
+    dir.write("NewerMaster.esm", &plugin_of_version(flags::MASTER, &[], 1.7), 62);
+    dir.write("NeedsNewer.esp", &plain_plugin_with(&["NewerMaster.esm"]), 63);
+    let err = esm::load_order::game_load_order(dir.path(), &listed(&["NeedsNewer.esp"])).unwrap_err();
+    assert!(
+        matches!(&err, Error::MissingMaster { plugin, master }
+            if plugin == "NeedsNewer.esp" && master == "NewerMaster.esm"),
+        "{err}"
+    );
+}
+
+fn plain_plugin_with(masters: &[&str]) -> Vec<u8> {
+    tes4(0, masters, "t")
+}
+
+/// A plugin with one master that overrides one of its records and adds `added` of its own.
+fn plugin_adding(added: u32) -> Plugin {
+    let mut records = named_record(b"WEAP", 0x0000_0800, "BaseGun", "Overridden");
+    for i in 0..added {
+        records.extend(record(b"MISC", 0x0100_0001 + i, 0, &[]));
+    }
+    let mut file = tes4(0, &["FalloutNV.esm"], "t");
+    file.extend(group(*b"WEAP", 0, &records));
+    p(file)
+}
+
+#[test]
+fn new_records_count_what_a_plugin_adds_and_4095_fit_a_light_slot() {
+    for (added, fits) in [(4095u32, true), (4096, false), (4097, false)] {
+        let plugin = plugin_adding(added);
+        assert_eq!(plugin.new_records(), added as usize);
+        assert_eq!(
+            esm::load_order::fits_light_slot(plugin.new_records()),
+            fits,
+            "{added}"
+        );
+    }
+    // A master's own records are all new.
+    assert_eq!(p(base()).new_records(), 2);
+}

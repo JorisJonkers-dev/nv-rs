@@ -43,6 +43,18 @@ pub const PLACED_TYPES: [FourCC; 5] = [sig::REFR, sig::ACHR, sig::ACRE, sig::PGR
 /// for objects created while playing.
 const MAX_PLUGINS: usize = 255;
 
+/// The highest header version the game loads (`TESFile::IsFileVersionTooHigh`, `004738a0`).
+pub const HIGHEST_VERSION: f32 = 1.34;
+
+/// The most new records a plugin may add and still fit a light slot (nv-rs#752: 0x001 to
+/// 0xFFF, the rule xEdit applies to light plugins of later games).
+pub const LIGHT_SLOT_RECORDS: usize = 4095;
+
+/// Whether a plugin adding `new_records` records could load as a light plugin.
+pub fn fits_light_slot(new_records: usize) -> bool {
+    new_records <= LIGHT_SLOT_RECORDS
+}
+
 /// Which plugins are active.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ActivePlugins {
@@ -564,6 +576,10 @@ fn is_default_form(id: FormId) -> bool {
 struct ListedFile {
     name: String,
     master: bool,
+    /// The light-plugin flag ([`crate::flags::LIGHT`]).
+    light: bool,
+    /// The header version (`HEDR`).
+    version: f32,
     modified: Option<SystemTime>,
     masters: Vec<String>,
     active: bool,
@@ -628,6 +644,8 @@ pub fn game_load_order(dir: &Path, active: &ActivePlugins) -> Result<(Vec<String
         let file = ListedFile {
             name,
             master: header.is_master,
+            light: header.is_light,
+            version: header.version,
             modified,
             masters: header.masters,
             active: false,
@@ -698,8 +716,18 @@ pub fn game_load_order(dir: &Path, active: &ActivePlugins) -> Result<(Vec<String
         if !list[i].active {
             continue;
         }
+        // A file of a higher version is not loaded, and its masters are not made active
+        // (`fn_00463070` step 1, `004738a0`).
+        if list[i].version > HIGHEST_VERSION {
+            warnings.push(format!(
+                "File {} is a higher version than this EXE can load. (version {}, at most {HIGHEST_VERSION}): it was skipped",
+                list[i].name, list[i].version
+            ));
+            list[i].active = false;
+            continue;
+        }
         for master in list[i].masters.clone() {
-            match find(&list, &master) {
+            match find(&list, &master).filter(|&m| list[m].version <= HIGHEST_VERSION) {
                 Some(m) => list[m].active = true,
                 None => {
                     return Err(Error::MissingMaster {
@@ -710,11 +738,21 @@ pub fn game_load_order(dir: &Path, active: &ActivePlugins) -> Result<(Vec<String
             }
         }
     }
-    let names = list
+    // Fork (nv-rs#751): a light-flagged plugin would need form ids the game does not have.
+    if let Some(light) = list.iter().find(|e| e.active && e.light) {
+        return Err(Error::LightPlugin {
+            plugin: light.name.clone(),
+        });
+    }
+    let names: Vec<String> = list
         .into_iter()
         .filter(|e| e.active)
         .map(|e| e.name)
         .collect();
+    // Fork (nv-rs#608): more than 255 would wrap the form ids' plugin byte.
+    if names.len() > MAX_PLUGINS {
+        return Err(Error::TooManyPlugins { count: names.len() });
+    }
     Ok((names, warnings))
 }
 
