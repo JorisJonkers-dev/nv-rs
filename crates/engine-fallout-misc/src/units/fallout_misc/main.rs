@@ -3864,6 +3864,8 @@ pub fn fn_0086ff70(e: &mut Engine, this: Ptr) {
     }
     e.call(0x00c4_58f0, &args![]);
     if e.call(0x004e_9530, &args![renderer]).u32() != 0 {
+        // The seam at this call (`0x0087055E`, ADR-0016): the script extender's present message.
+        e.site(0x0087_055e, &[]);
         e.call(0x00b6_b730, &args![]);
     }
     if pending_target != 0 {

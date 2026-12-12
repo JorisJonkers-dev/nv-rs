@@ -48,3 +48,7 @@ crates/nvse/src/form_extra_data_tests.rs::removal_tells_the_data_and_releases_it
 crates/nvse/src/form_extra_data_tests.rs::a_form_that_goes_takes_its_data_along	features.plugins.nvse_interfaces
 crates/nvse/src/form_extra_data_tests.rs::legacy_data_by_its_name_field	features.plugins.nvse_interfaces
 crates/nvse/src/lambda_tests.rs::a_parents_lambdas_are_invalidated	features.plugins.nvse_interfaces
+crates/nvse/src/handover_tests.rs::on_the_main_thread_a_message_goes_out_at_once	features.plugins.nvse_interfaces
+crates/nvse/src/handover_tests.rs::messages_from_other_threads_are_delivered_on_the_main_thread	features.plugins.nvse_interfaces
+crates/nvse/src/handover_tests.rs::an_unheard_message_is_not_kept	features.plugins.nvse_interfaces
+crates/nvse/src/handover_tests.rs::the_seams_send_xnvses_messages	features.plugins.nvse_interfaces

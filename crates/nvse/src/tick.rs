@@ -143,6 +143,9 @@ fn tick(e: &mut Engine, _: &[u32]) -> Option<u32> {
     if first {
         first_frame(e);
     }
+    // The messages raised on other threads since the last frame (their safe point, before
+    // `MainGameLoop`).
+    crate::handover::deliver(e);
     // `MainGameLoop`, only when a built-in listens to it (no other work in a frame otherwise).
     if per_frame {
         crate::plugins::dispatch(e, crate::plugins::msg::MAIN_GAME_LOOP, 0, 0);

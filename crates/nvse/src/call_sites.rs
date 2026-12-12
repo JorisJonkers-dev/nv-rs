@@ -18,6 +18,8 @@
 //! `MagicTarget::CheckAddEffect` (`008232B5`), a fix of the game's that belongs to a fixes row.
 
 use crate::events::{self, id};
+use crate::handover::{self, Payload};
+use crate::plugins::msg;
 use engine_core::extend::{Owner, SiteSlot, WrapSlot};
 use engine_core::prelude::*;
 
@@ -68,6 +70,12 @@ pub const REPAIR_BY_VENDOR: SiteSlot = SiteSlot::new(Owner::Nvse, 0x007b_800e);
 const REPAIR_ITEM: u32 = 0x011d_a760;
 const REPAIR_VENDOR: u32 = 0x011d_a7f4;
 const PLAYER: u32 = 0x011d_ea3c;
+/// `FormLoading_LowLevel::WriteHooks` (`Hooks_Other.cpp`): `BGSSaveLoadGame::LoadForm` before it
+/// tests the load flag, `UnloadForm` before its memory context guard; and the present's
+/// (`DisplayFrameHook<false>`, `Hooks_Gameplay.cpp`), before `00B6B730` in `Main::Swap`.
+pub const FORM_LOAD: SiteSlot = SiteSlot::new(Owner::Nvse, 0x0084_95dc);
+pub const FORM_UNLOAD: SiteSlot = SiteSlot::new(Owner::Nvse, 0x0084_9769);
+pub const FRAME_PRESENT: SiteSlot = SiteSlot::new(Owner::Nvse, 0x0087_055e);
 /// `FormExtraData`'s removal hooks (`Hooks::InitHooks`): a form destroyed, a reference trashed.
 pub const FORM_DESTROYED: SiteSlot = SiteSlot::new(Owner::Nvse, 0x0048_3669);
 pub const REFERENCE_TRASHED: SiteSlot = SiteSlot::new(Owner::Nvse, 0x0086_80a4);
@@ -400,19 +408,25 @@ fn enable(e: &mut Engine, a: &[u32]) -> Option<u32> {
 // RefLoading::OnRefSet3DHook (after the loaded data is made), OnRefUnset3DHook (before it goes,
 // when there is one), OnRefAttachHook.
 fn ref_set_3d(e: &mut Engine, a: &[u32]) -> Option<u32> {
+    // `kMessage_OnRefSet3D`: the reference and its new model (the seam's second word).
+    let model = a.get(1).copied().unwrap_or(0);
+    handover::send(e, msg::ON_REF_SET_3D, Payload::Words(vec![a[0], model]));
     dispatch_safe(e, id::ON_REF_SET_3D, b"onrefset3d", a[0]);
     None
 }
 
 fn ref_unset_3d(e: &mut Engine, a: &[u32]) -> Option<u32> {
-    if events::has_handlers_lock_free(e, id::ON_REF_UNSET_3D) && e.mem.u32(a[0] + RENDER_STATE) != 0
-    {
-        dispatch_safe(e, id::ON_REF_UNSET_3D, b"onrefunset3d", a[0]);
+    if e.mem.u32(a[0] + RENDER_STATE) != 0 {
+        handover::send(e, msg::ON_REF_UNSET_3D, Payload::Object(a[0]));
+        if events::has_handlers_lock_free(e, id::ON_REF_UNSET_3D) {
+            dispatch_safe(e, id::ON_REF_UNSET_3D, b"onrefunset3d", a[0]);
+        }
     }
     None
 }
 
 fn ref_attach(e: &mut Engine, a: &[u32]) -> Option<u32> {
+    handover::send(e, msg::ON_REF_ATTACH, Payload::Object(a[0]));
     dispatch_safe(e, id::ON_REF_ATTACH, b"onrefattach", a[0]);
     None
 }
@@ -422,7 +436,14 @@ fn ref_attach(e: &mut Engine, a: &[u32]) -> Option<u32> {
 /// The setter stores the state (the next link); then, for a cell that may have script events,
 /// OnCellDetach for "detaching" and OnCellAttach for "attached".
 fn cell_set_state(e: &mut Engine, a: &[u32]) -> Ret {
+    let previous = u32::from(e.mem.u8(a[0] + CELL_STATE));
     let ret = e.call_next(CELL_SET_STATE.addr(), a);
+    // `kMessage_OnCellStateChange`: the cell, the new state, the one before.
+    handover::send(
+        e,
+        msg::ON_CELL_STATE_CHANGE,
+        Payload::Words(vec![a[0], a[1], previous]),
+    );
     let (cell, state) = (a[0], a[1] & 0xff);
     let (at, name): (usize, &[u8]) = match state {
         CELL_DETACHING => (id::ON_CELL_DETACH, &b"oncelldetach"[..]),
@@ -447,8 +468,27 @@ fn cell_refs_loaded(e: &mut Engine, a: &[u32]) -> Option<u32> {
         && e.mem.u32(cell + CELL_QUEUED) == 0
         && e.ext_free::<CellLoads>().mark(cell)
     {
+        handover::send(e, msg::ON_CELL_REFS_LOADED, Payload::Object(cell));
         dispatch_safe(e, id::ON_CELL_REFS_LOADED, b"oncellrefsloaded", cell);
     }
+    None
+}
+
+// Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), Hooks_Other.cpp: FormLoading_LowLevel::
+// OnFormLoad and OnFormUnload (the form, its address as the data).
+fn form_load(e: &mut Engine, a: &[u32]) -> Option<u32> {
+    handover::send(e, msg::ON_NON_PERSISTENT_FORM_LOAD, Payload::Object(a[0]));
+    None
+}
+fn form_unload(e: &mut Engine, a: &[u32]) -> Option<u32> {
+    handover::send(e, msg::ON_NON_PERSISTENT_FORM_UNLOAD, Payload::Object(a[0]));
+    None
+}
+
+// Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), Hooks_Gameplay.cpp:
+// DisplayFrameHook<false> (`loadingScreen` 0: the main loop's present).
+fn frame_present(e: &mut Engine, _: &[u32]) -> Option<u32> {
+    handover::send(e, msg::ON_FRAME_PRESENT, Payload::Words(vec![0]));
     None
 }
 
@@ -506,6 +546,9 @@ pub fn install(e: &mut Engine) {
     e.on_site(REPAIR_BY_VENDOR, repair_by_vendor);
     e.on_site(LOCK_BROKEN, lock_broken);
     e.on_site(REFERENCE_TRASHED, reference_trashed);
+    e.on_site(FORM_LOAD, form_load);
+    e.on_site(FORM_UNLOAD, form_unload);
+    e.on_site(FRAME_PRESENT, frame_present);
     e.on_site(IMOD_RAN_OUT, imod_ran_out);
     for slot in ADD_WORN_ITEM {
         e.on_site(slot, add_worn_item);
