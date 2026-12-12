@@ -11,7 +11,7 @@ use crate::render::pass::property_clamp_mode;
 use crate::shader::{self, accumulator, state};
 use engine_core::ptr::Ptr;
 use engine_core::x87::{
-    x87_add, x87_div, x87_load32, x87_m32, x87_quiet_bits, x87_store32, x87_sub,
+    x87_add, x87_div, x87_load32, x87_m32, x87_mul, x87_quiet_bits, x87_store32, x87_sub,
 };
 use engine_core::{args, typed_call, Engine};
 
@@ -26,8 +26,15 @@ const ONE_DOUBLE: u32 = 0x0101_2070;
 /// The shader's own set-ups these call: the fog upload, the pixel entries, the ambient and the light colour
 /// (`00b7c3a0`, `00b7c510`, `00b7c580`, `00b7c600`, `thiscall(shader)`: this file's) and by address `00b7c850` (`stdcall(matrix, scale)`), `00b7cb00` (`stdcall(matrix, scale,
 /// word)`); `D3DXVec3TransformCoord` (`00ee6df8`) and `D3DXMatrixTranspose` (`00ee6dd4`) are [`super::thunks`].
-const SCALED_LIGHT: u32 = 0x00b7_c850;
-const SCALED_LIGHT_WORD: u32 = 0x00b7_cb00;
+const PIXEL_ENTRIES_011FEC30: u32 = 0x011f_ec30;
+const FAR_PLANE_011FA0E0: u32 = 0x011f_a0e0;
+const NINETY_NINE_010AF450: u32 = 0x010a_f450;
+const NINE_01050C98: u32 = 0x0105_0c98;
+const THIRTY_01018F5C: u32 = 0x0101_8f5c;
+const ROWS_011FA0C0: u32 = 0x011f_a0c0;
+const LIGHT_VECTORS_011FD9A8: u32 = 0x011f_d9a8;
+const ONE_01012070: u32 = 0x0101_2070;
+const HDR_011F941E: u32 = 0x011f_941e;
 
 /// An array index as a word (0..4 here).
 #[inline(always)]
@@ -175,7 +182,7 @@ pub fn setup_type_ca(e: &mut Engine, this: Ptr, state: Ptr) {
         let local = frame + 0x10;
         let object = view_matrix(e, shader, local);
         let scale = x87_quiet_bits(packet::bone_scale(e, object));
-        e.call(SCALED_LIGHT, &args![local, scale]);
+        typed_call!(FAMILY, 0x00b7_c850, fn_00b7c850(e, local, scale));
         upload_last(e, shader, frame + 0x50, frame);
     });
 }
@@ -198,7 +205,7 @@ pub fn setup_type_d1(e: &mut Engine, this: Ptr, state: Ptr) {
         let object = view_matrix(e, shader, local);
         let scale = x87_quiet_bits(packet::bone_scale(e, object));
         let word = packet::state_property(e, state.addr(), 2);
-        e.call(SCALED_LIGHT_WORD, &args![local, scale, word]);
+        typed_call!(FAMILY, 0x00b7_cb00, fn_00b7cb00(e, local, scale, word));
         let byte = packet::rendering_pass_byte9(e, holder);
         let one: f64 = e.global(ONE_DOUBLE);
         let w = x87_store32(x87_sub(f64::from(byte), one));
@@ -212,6 +219,208 @@ pub fn setup_type_d1(e: &mut Engine, this: Ptr, state: Ptr) {
         light_constant(e, vector);
         upload_last(e, shader, frame + 0x54, frame + 4);
     });
+}
+
+// Typed from 00b7cb00
+pub fn fn_00b7cb00(e: &mut Engine, matrix: u32, scale: u32, object: u32) {
+    let rendering = packet::rendering_pass(e);
+    let holder = packet::rendering_geometry(e);
+    let source = capture::own_word(e, holder, 0xa8);
+    let value = if source != 0 {
+        e.vcall(source, 0x10c, &args![]).f64()
+    } else {
+        1.0
+    };
+    let value = x87_store32(value);
+    e.with_stack(0x10, |e, constant| {
+        let constant = constant.addr();
+        let ninety_nine = x87_quiet_bits(e.mem.u32(NINETY_NINE_010AF450));
+        for index in 0..3u32 {
+            e.mem.set_u32(constant + 4 * index, ninety_nine);
+        }
+        e.mem.set_u32(constant + 0xc, x87_quiet_bits(value));
+        let pass = packet::current_pass(e);
+        let shader = e.mem.u32(pass + 0x5c);
+        let device = e.mem.u32(shader + 0x20);
+        e.vcall(device, 0x178, &args![0x19u32, constant, 1u32]);
+    });
+    let mut count = u32::from(packet::rendering_pass_byte9(e, rendering)).wrapping_sub(1);
+    if (count as i32) < 2 {
+        count = 2;
+    }
+    let entry = e.global::<u32>(PIXEL_ENTRIES_011FEC30 + 4 * 2);
+    e.mem.set_u32(entry + 0x20, count);
+    let entry = e.global::<u32>(PIXEL_ENTRIES_011FEC30 + 4 * 7);
+    if e.mem.u8(entry + 8) != 0 {
+        let count = u32::from(packet::rendering_pass_byte9(e, rendering)).wrapping_sub(1);
+        e.mem.set_u32(entry + 0x20, count);
+    }
+    let far = if object != 0 {
+        x87_quiet_bits(e.mem.u32(object + 0x38))
+    } else {
+        x87_quiet_bits(e.mem.u32(THIRTY_01018F5C))
+    };
+    let mut fourth = {
+        let c = f64::from(packet::rendering_pass_byte9(e, rendering));
+        x87_store32(x87_sub(c, e.global::<f64>(ONE_01012070)))
+    };
+    let mut index: u8 = 1;
+    if packet::rendering_pass_byte9(e, rendering) > 1 {
+        loop {
+            let word = x87_quiet_bits(fourth);
+            let lights = packet::rendering_pass_lights(e, rendering);
+            let light = packet::pass_light_at(e, lights, u32::from(index));
+            let values = packet::pass_light_word(e, light, 0xf8);
+            e.with_stack(0x18, |e, frame| {
+                let frame = frame.addr();
+                let position = frame;
+                let transformed = frame + 0xc;
+                for axis in 0..3u32 {
+                    let coordinate = x87_load32(packet::light_value_word(e, values, 0x8c + 4 * axis));
+                    let offset = x87_m32(packet::scene_camera_position(e, axis));
+                    let value = x87_store32(x87_add(coordinate, offset));
+                    e.mem.set_u32(position + 4 * axis, value);
+                }
+                crate::draw::thunks::call_vec3_transform_coord(e, transformed, position, matrix);
+                let radius = x87_load32(packet::light_value_word(e, values, 0xe0));
+                let range = x87_store32(x87_div(radius, x87_m32(scale)));
+                let row = LIGHT_VECTORS_011FD9A8 + u32::from(index) * 0x10;
+                for axis in 0..3u32 {
+                    let value = x87_quiet_bits(e.mem.u32(transformed + 4 * axis));
+                    e.mem.set_u32(row + 4 * axis, value);
+                }
+                e.mem.set_u32(row + 0xc, x87_quiet_bits(range));
+                let pass = packet::current_pass(e);
+                let shader = e.mem.u32(pass + 0x5c);
+                let device = e.mem.u32(shader + 0x20);
+                e.vcall(device, 0x178, &args![u32::from(index) + 0x19, row, 1u32]);
+            });
+            let strength_bits = x87_quiet_bits(packet::light_value_word(e, values, 0xc4));
+            let mut strength = x87_load32(strength_bits);
+            if e.global::<u8>(HDR_011F941E) == 0 && strength > e.global::<f64>(ONE_01012070) {
+                strength = x87_load32(1.0f32.to_bits());
+            }
+            let scale_bits = x87_quiet_bits(packet::pass_light_word(e, light, 0xd0));
+            let red = packet::light_value_word(e, values, 0xd4);
+            let green = packet::light_value_word(e, values, 0xd8);
+            let blue = packet::light_value_word(e, values, 0xdc);
+            let red_strength = x87_store32(x87_mul(x87_load32(red), strength));
+            let green_strength = x87_store32(x87_mul(x87_load32(green), strength));
+            let blue_strength = x87_store32(x87_mul(strength, x87_m32(blue)));
+            let scale_f = x87_load32(scale_bits);
+            let colour = [
+                x87_store32(x87_mul(x87_load32(red_strength), scale_f)),
+                x87_store32(x87_mul(scale_f, x87_m32(green_strength))),
+                x87_store32(x87_mul(scale_f, x87_m32(blue_strength))),
+            ];
+            let row = ROWS_011FA0C0 + u32::from(index) * 0x10;
+            for (axis, value) in colour.iter().enumerate() {
+                e.mem.set_u32(row + 4 * axis as u32, x87_quiet_bits(*value));
+            }
+            e.mem.set_u32(row + 0xc, word);
+            fourth = x87_quiet_bits(far);
+            index = index.wrapping_add(1);
+            if index >= packet::rendering_pass_byte9(e, rendering) {
+                break;
+            }
+        }
+    }
+    if packet::rendering_pass_byte9(e, rendering) == 2 {
+        for offset in [0u32, 4, 8] {
+            e.set_global(FAR_PLANE_011FA0E0 + offset, 0u32);
+        }
+        e.set_global(FAR_PLANE_011FA0E0 + 0xc, x87_quiet_bits(far));
+    }
+}
+
+// Typed from 00b7c850
+pub fn fn_00b7c850(e: &mut Engine, matrix: u32, scale: u32) {
+    let rendering = packet::rendering_pass(e);
+    let less_one = {
+        let c = f64::from(packet::rendering_pass_byte9(e, rendering));
+        x87_store32(x87_sub(c, e.global::<f64>(ONE_01012070)))
+    };
+    e.with_stack(0x10, |e, constant| {
+        let constant = constant.addr();
+        let nine = x87_quiet_bits(e.mem.u32(NINE_01050C98));
+        for index in 0..3u32 {
+            e.mem.set_u32(constant + 4 * index, nine);
+        }
+        e.mem.set_u32(constant + 0xc, x87_quiet_bits(less_one));
+        let pass = packet::current_pass(e);
+        let shader = e.mem.u32(pass + 0x5c);
+        let device = e.mem.u32(shader + 0x20);
+        e.vcall(device, 0x178, &args![0x19u32, constant, 1u32]);
+    });
+    let count = u32::from(packet::rendering_pass_byte9(e, rendering)).wrapping_sub(1);
+    let entry = e.global::<u32>(PIXEL_ENTRIES_011FEC30 + 4 * 2);
+    e.mem.set_u32(entry + 0x20, count);
+    let entry = e.global::<u32>(PIXEL_ENTRIES_011FEC30 + 4 * 7);
+    if e.mem.u8(entry + 8) != 0 {
+        let count = u32::from(packet::rendering_pass_byte9(e, rendering)).wrapping_sub(1);
+        e.mem.set_u32(entry + 0x20, count);
+    }
+    let fourth = x87_quiet_bits(less_one);
+    let mut index: u8 = 1;
+    if packet::rendering_pass_byte9(e, rendering) > 1 {
+        loop {
+            let word = fourth;
+            let lights = packet::rendering_pass_lights(e, rendering);
+            let light = packet::pass_light_at(e, lights, u32::from(index));
+            let values = packet::pass_light_word(e, light, 0xf8);
+            e.with_stack(0x18, |e, frame| {
+                let frame = frame.addr();
+                let position = frame;
+                let transformed = frame + 0xc;
+                for axis in 0..3u32 {
+                    let coordinate = x87_load32(packet::light_value_word(e, values, 0x8c + 4 * axis));
+                    let offset = x87_m32(packet::scene_camera_position(e, axis));
+                    let value = x87_store32(x87_add(coordinate, offset));
+                    e.mem.set_u32(position + 4 * axis, value);
+                }
+                crate::draw::thunks::call_vec3_transform_coord(e, transformed, position, matrix);
+                let radius = x87_load32(packet::light_value_word(e, values, 0xe0));
+                let range = x87_store32(x87_div(radius, x87_m32(scale)));
+                let row = LIGHT_VECTORS_011FD9A8 + u32::from(index) * 0x10;
+                for axis in 0..3u32 {
+                    let value = x87_quiet_bits(e.mem.u32(transformed + 4 * axis));
+                    e.mem.set_u32(row + 4 * axis, value);
+                }
+                e.mem.set_u32(row + 0xc, x87_quiet_bits(range));
+                let pass = packet::current_pass(e);
+                let shader = e.mem.u32(pass + 0x5c);
+                let device = e.mem.u32(shader + 0x20);
+                e.vcall(device, 0x178, &args![u32::from(index) + 0x19, row, 1u32]);
+            });
+            let strength_bits = x87_quiet_bits(packet::light_value_word(e, values, 0xc4));
+            let mut strength = x87_load32(strength_bits);
+            if e.global::<u8>(HDR_011F941E) == 0 && strength > e.global::<f64>(ONE_01012070) {
+                strength = x87_load32(1.0f32.to_bits());
+            }
+            let scale_bits = x87_quiet_bits(packet::pass_light_word(e, light, 0xd0));
+            let red = packet::light_value_word(e, values, 0xd4);
+            let green = packet::light_value_word(e, values, 0xd8);
+            let blue = packet::light_value_word(e, values, 0xdc);
+            let red_strength = x87_store32(x87_mul(x87_load32(red), strength));
+            let green_strength = x87_store32(x87_mul(x87_load32(green), strength));
+            let blue_strength = x87_store32(x87_mul(strength, x87_m32(blue)));
+            let scale_f = x87_load32(scale_bits);
+            let colour = [
+                x87_store32(x87_mul(x87_load32(red_strength), scale_f)),
+                x87_store32(x87_mul(scale_f, x87_m32(green_strength))),
+                x87_store32(x87_mul(scale_f, x87_m32(blue_strength))),
+            ];
+            let row = ROWS_011FA0C0 + u32::from(index) * 0x10;
+            for (axis, value) in colour.iter().enumerate() {
+                e.mem.set_u32(row + 4 * axis as u32, x87_quiet_bits(*value));
+            }
+            e.mem.set_u32(row + 0xc, word);
+            index = index.wrapping_add(1);
+            if index >= packet::rendering_pass_byte9(e, rendering) {
+                break;
+            }
+        }
+    }
 }
 
 // Typed from 00b7e150

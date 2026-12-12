@@ -17933,3 +17933,13 @@ fn set_defined_constant() {
     .run()
     .assert_same();
 }
+
+#[test]
+fn fn_00b7cb00_typed() {
+    use engine_typed::draw::setups;
+    Diff::new(entry!(0x00b7_cb00, setups::fn_00b7cb00(u32, u32, u32)))
+        .common()
+        .expect_stops(|_| true)
+        .run()
+        .assert_same();
+}

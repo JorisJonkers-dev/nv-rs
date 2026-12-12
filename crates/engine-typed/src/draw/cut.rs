@@ -43,6 +43,7 @@ pub(crate) const WORLD: (u32, u32) = (0x68, 0x9c);
 pub(crate) const BOUND: (u32, u32) = (0, 0x10);
 /// A shader property's per-frame values: the second flags, the alpha, the fade alpha, two words, the distance.
 pub(crate) const PROPERTY: (u32, u32) = (0x24, 0x38);
+pub(crate) const SHADER_PROPERTY_POINTER: (u32, u32) = (0xa8, 0xac);
 /// The camera (`NiCamera`, 0x114 bytes: its factory `00a71430` allocates that): its world transform and all it
 /// adds (the world-to-camera matrix, the frustum and port the getters `004a0d10` and `0045bbe0` point into).
 pub(crate) const CAMERA: (u32, u32) = (0x68, 0x114);
@@ -331,6 +332,7 @@ fn walk_list(e: &Engine, list: u32, passes: &mut Vec<u32>) {
 /// its particles.
 fn take_geometry(e: &mut Engine, geometry: u32, nodes: &mut AddrSet<u32>, subtextures: bool) {
     capture::take(e, geometry, WORLD.0, WORLD.1);
+    capture::take(e, geometry, SHADER_PROPERTY_POINTER.0, SHADER_PROPERTY_POINTER.1);
     let bound = e.global::<u32>(geometry.wrapping_add(0x20));
     capture::take(e, bound, BOUND.0, BOUND.1);
     take_skin(e, packet::skin_instance(e, geometry), nodes);

@@ -217,6 +217,8 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00b7_deb0, setups::begin_types_ca(Ptr<_>)),
         entry!(0x00b7_ded0, setups::setup_type_ca(Ptr<_>, Ptr<_>)),
         entry!(0x00b7_dfe0, setups::setup_type_d1(Ptr<_>, Ptr<_>)),
+        entry!(0x00b7_cb00, setups::fn_00b7cb00(u32, u32, u32)),
+        entry!(0x00b7_c850, setups::fn_00b7c850(u32, u32)),
         entry!(0x00b7_e150, setups::setup_type_102(Ptr<_>, Ptr<_>)),
         entry!(0x00b7_ac20, setups::tail_kinds_1_to_5(Ptr<_>, u32)),
         entry!(0x00b7_b450, setups::setup_pass_constants(Ptr<_>, u32)),
