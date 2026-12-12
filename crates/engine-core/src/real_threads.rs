@@ -3301,6 +3301,21 @@ impl Pool {
 
 static POOL: std::sync::OnceLock<&'static Pool> = std::sync::OnceLock::new();
 
+/// Whether this OS thread is one of the pool's helpers ([`fork_join`]): not the game's main thread,
+/// although with stepped threads its engine answers with main's thread id.
+pub fn on_pool_helper() -> bool {
+    HELPER.with(Cell::get)
+}
+
+/// A helper's job has ended: the shared extension slots it took go back before its poster goes on,
+/// or the poster's next use of one waits for the idle helper for ever (nv-rs#1339). Real threads
+/// give them back in `leave_guest` already; stepped threads have no release point on a helper.
+pub(crate) fn release_job_slots() {
+    if crate::extend::holds_shared() {
+        crate::extend::release_held();
+    }
+}
+
 thread_local! {
     /// This OS thread is a helper: it never forks itself.
     static HELPER: Cell<bool> = const { Cell::new(false) };
@@ -3463,6 +3478,9 @@ fn fork(e: &mut Engine, helpers: usize, job: HelperJob<'_>, every: bool) -> bool
     if e.slice_hook.is_none() {
         e.slice_hook = hook;
     }
+    // A helper's part may ask for a shared extension slot this engine holds: give them back
+    // before waiting for the helpers (nv-rs#1339).
+    crate::extend::release_for_join(&e.extend);
     drop(join);
     if let Err(payload) = own {
         std::panic::resume_unwind(payload);
@@ -3593,6 +3611,8 @@ fn run_helper(
         if let Some(world) = world {
             world.leave_guest();
         }
+        // Stepped threads have no release point here: the slots go back with the job's end.
+        release_job_slots();
         let mut s = guard(&pool.state);
         if let Err(payload) = out {
             s.panic.get_or_insert(payload);
@@ -3789,6 +3809,8 @@ pub fn wait_draw(e: &Engine) -> bool {
         s.go = true;
     }
     d.start.notify_all();
+    // The job may ask for a shared extension slot this engine holds (nv-rs#1339).
+    crate::extend::release_for_join(&e.extend);
     let world = e.real.as_ref().map(|r| r.world);
     let held = world.map(|w| (w.kernel.release_all(), w.device.release_all()));
     let counted = world.is_some_and(World::leave_guest);
@@ -3959,6 +3981,8 @@ fn run_draw_helper(engine: SendEngine, world: Option<&'static World>, d: &'stati
         if let Some(world) = world {
             world.leave_guest();
         }
+        // Stepped threads have no release point here: the slots go back with the job's end.
+        release_job_slots();
         if let Err(payload) = &out {
             if let Some(world) = world {
                 draw_stopped(world, &e, &**payload);
