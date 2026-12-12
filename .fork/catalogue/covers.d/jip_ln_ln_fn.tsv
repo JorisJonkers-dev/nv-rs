@@ -3,7 +3,7 @@
 # here; docs/fork/CATALOGUE.md). A row names only the commands the test calls and whose answer or effect it asserts, so the
 # test fails when the command is missing.
 test	covers
-crates/jip/src/commands/ln_fn_activator_tests.rs::the_forms_by_argument_and_by_caller	extenders.jip_ln.getactivatorradiostation extenders.jip_ln.setactivatorradiostation extenders.jip_ln.getactivatorsoundlooping extenders.jip_ln.setactivatorsoundlooping
+crates/jip/src/commands/ln_fn_activator_tests.rs::the_forms_by_argument_and_by_caller	extenders.jip_ln.getactivatorradiostation extenders.jip_ln.setactivatorradiostation extenders.jip_ln.getactivatorsoundlooping extenders.jip_ln.setactivatorsoundlooping extenders.jip_ln.getactivatorsoundactivate extenders.jip_ln.setactivatorsoundactivate
 crates/jip/src/commands/ln_fn_activator_tests.rs::the_prompt	extenders.jip_ln.getactivatorprompt extenders.jip_ln.setactivatorprompt
 crates/jip/src/commands/ln_fn_activator_tests.rs::the_water_of_an_activator_or_a_placeable_water	extenders.jip_ln.getactivatorwatertype extenders.jip_ln.setactivatorwatertype
 crates/jip/src/commands/ln_fn_actor_c3_tests.rs::copy_face_gen_from_keeps_the_old_face_once_and_copies	extenders.jip_ln.copyfacegenfrom
@@ -39,7 +39,7 @@ crates/jip/src/commands/ln_fn_cell_tests.rs::water_form	extenders.jip_ln.getcell
 crates/jip/src/commands/ln_fn_cell_tests.rs::image_space_and_lighting_template	extenders.jip_ln.getcelllightingtemplate extenders.jip_ln.setcelllightingtemplate extenders.jip_ln.getcellimagespace
 crates/jip/src/commands/ln_fn_cell_tests.rs::flags	extenders.jip_ln.getcellflag extenders.jip_ln.setcellflag
 crates/jip/src/commands/ln_fn_challenge_tests.rs::the_type	extenders.jip_ln.getchallengetype
-crates/jip/src/commands/ln_fn_challenge_tests.rs::the_words_each_in_place	extenders.jip_ln.getchallengethreshold extenders.jip_ln.setchallengethreshold extenders.jip_ln.getchallengeflags extenders.jip_ln.setchallengeflags
+crates/jip/src/commands/ln_fn_challenge_tests.rs::the_words_each_in_place	extenders.jip_ln.getchallengethreshold extenders.jip_ln.setchallengethreshold extenders.jip_ln.getchallengeflags extenders.jip_ln.setchallengeflags extenders.jip_ln.getchallengeinterval extenders.jip_ln.getchallengevalue3 extenders.jip_ln.setchallengeinterval extenders.jip_ln.setchallengevalue3
 crates/jip/src/commands/ln_fn_challenge_tests.rs::the_16_bit_values	extenders.jip_ln.getchallengevalue1 extenders.jip_ln.setchallengevalue1 extenders.jip_ln.getchallengevalue2 extenders.jip_ln.setchallengevalue2
 crates/jip/src/commands/ln_fn_challenge_tests.rs::the_forms	extenders.jip_ln.getchallengeform1 extenders.jip_ln.setchallengeform1 extenders.jip_ln.getchallengeform2 extenders.jip_ln.setchallengeform2
 crates/jip/src/commands/ln_fn_game_data_tests.rs::loaded_types_into_an_array	extenders.jip_ln.getloadedtypearray
@@ -100,7 +100,7 @@ crates/jip/src/commands/ln_fn_leveled_list_tests.rs::the_dump_of_a_loop	extender
 crates/jip/src/commands/ln_fn_leveled_list_tests.rs::the_dump_with_the_built_ins_data_full	extenders.jip_ln.dumplevlist
 crates/jip/src/commands/ln_fn_map_marker_tests.rs::is_a_map_marker	extenders.jip_ln.ismapmarker
 crates/jip/src/commands/ln_fn_map_marker_tests.rs::the_name	extenders.jip_ln.getmapmarkername extenders.jip_ln.setmapmarkername
-crates/jip/src/commands/ln_fn_map_marker_tests.rs::the_flags	extenders.jip_ln.setmapmarkervisible extenders.jip_ln.setmapmarkerhidden
+crates/jip/src/commands/ln_fn_map_marker_tests.rs::the_flags	extenders.jip_ln.setmapmarkervisible extenders.jip_ln.setmapmarkerhidden extenders.jip_ln.setmapmarkertravel
 crates/jip/src/commands/ln_fn_map_marker_tests.rs::the_type	extenders.jip_ln.getmapmarkertype extenders.jip_ln.setmapmarkertype
 crates/jip/src/commands/ln_fn_map_marker_tests.rs::the_reputation	extenders.jip_ln.getmapmarkerrep extenders.jip_ln.setmapmarkerrep
 crates/jip/src/commands/ln_fn_math_tests.rs::distance_commands_and_conditions	extenders.jip_ln.getdistance2d extenders.jip_ln.getdistance3d

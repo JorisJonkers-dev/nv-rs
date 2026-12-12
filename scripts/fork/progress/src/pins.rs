@@ -74,6 +74,15 @@ pub const PINS: &[Pin] = &[
         ],
     },
     Pin {
+        id: "anh-nvse",
+        repo: "anhatthezoo/AnhNVSE",
+        // 1.3.0, the commit crates/anh-nvse is translated from (its NOTICE).
+        commit: "b9d79b2942b5c2d99349936915725cd43d34acc4",
+        version: "1.3.0",
+        read: "2026-12-12",
+        paths: &["/AnhNVSE/main.cpp"],
+    },
+    Pin {
         id: "d3d9-headers",
         repo: "mingw-w64/mingw-w64",
         // Tag v13.0.0.

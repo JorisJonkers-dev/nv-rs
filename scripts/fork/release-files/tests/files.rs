@@ -278,3 +278,36 @@ fn only_set_linked_reference_sits_in_two_jip_slots() {
     let repeated: Vec<(&str, i32)> = seen.into_iter().filter(|(_, n)| *n > 1).collect();
     assert_eq!(repeated, [("SetLinkedReference", 2)]);
 }
+
+/// MCM's plugin lists its nine commands, all built, and UI Organizer, which registers no command,
+/// lists none; both say they answer "installed" only with their fixes row on.
+#[test]
+fn mcm_and_ui_organizer_say_what_they_have() {
+    let c = capabilities();
+    let entry = |id: &str| {
+        c["extenders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["id"] == id)
+            .unwrap_or_else(|| panic!("{id} listed"))
+            .clone()
+    };
+    let mcm = entry("mcm");
+    assert_eq!(mcm["commands"]["total"], 9);
+    assert_eq!(mcm["commands"]["implemented"], 9);
+    assert_eq!(mcm["commands"]["implemented_names"][0], "GetModINISetting");
+    assert_eq!(mcm["version"], 1);
+    assert!(mcm["reported_installed"]
+        .as_str()
+        .unwrap()
+        .contains("NV_MCM"));
+    let uio = entry("uio");
+    assert_eq!(uio["commands"]["total"], 0);
+    assert_eq!(uio["commands"]["implemented"], 0);
+    assert_eq!(uio["version"], 230);
+    assert!(uio["reported_installed"]
+        .as_str()
+        .unwrap()
+        .contains("NV_UIO"));
+}

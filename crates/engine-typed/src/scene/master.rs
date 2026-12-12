@@ -11,6 +11,7 @@
 use super::{passes, FAMILY};
 use crate::dispatch;
 use engine_core::ptr::Ptr;
+use engine_core::x87::{x87_add, x87_load32, x87_m32, x87_store32};
 use engine_core::{args, typed_call, Engine};
 
 /// The emitter list (`lEmitterObjList`, +0xac: head, tail +0xb0, count +0xb4), the active emitter
@@ -148,7 +149,12 @@ fn master_pass(e: &mut Engine, this: Ptr, time: Ptr, flags: u32, pass: Pass) {
     {
         return;
     }
-    let own = f32::from_bits(e.mem.u32(t + TIME)) + f32::from_bits(e.mem.u32(d));
+    // `FLD dword` the own time, `FADD dword` the time: of a quiet and a signalling NaN the quiet
+    // one, on every processor (an ARM processor's own addition prefers the signalling one).
+    let own = f32::from_bits(x87_store32(x87_add(
+        x87_load32(e.mem.u32(t + TIME)),
+        x87_m32(e.mem.u32(d)),
+    )));
     e.mem.set_u32(t + TIME, own.to_bits());
     let saved = engine_core::x87::x87_quiet_bits(e.mem.u32(d));
     e.mem

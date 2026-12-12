@@ -411,6 +411,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mcm"
+version = "0.1.0"
+dependencies = [
+ "engine-core",
+ "nvse",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -667,11 +675,13 @@ dependencies = [
  "johnnyguitar",
  "jsonschema",
  "knvse",
+ "mcm",
  "nvse",
  "serde_json",
  "showoff",
  "stewie",
  "ttw-nvse",
+ "uio",
 ]
 
 [[package]]

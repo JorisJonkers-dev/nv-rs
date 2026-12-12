@@ -39,7 +39,7 @@ features = "Engine features"
 [[evidence]]
 kind = "capabilities"
 path = ".fork/capabilities.json"
-groups = ["extenders.xnvse", "extenders.jip_ln", "extenders.johnnyguitar", "extenders.showoff", "extenders.stewie_tweaks", "extenders.ttw_nvse", "extenders.anh_nvse"]
+groups = ["extenders.xnvse", "extenders.jip_ln", "extenders.johnnyguitar", "extenders.showoff", "extenders.stewie_tweaks", "extenders.ttw_nvse", "extenders.anh_nvse", "extenders.mcm"]
 
 # The function ledger: `cargo run --release --manifest-path scripts/ledger/Cargo.toml -- --tsv target/catalogue/ledger.tsv`.
 [[evidence]]

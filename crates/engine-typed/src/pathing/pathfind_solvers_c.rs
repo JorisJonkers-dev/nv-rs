@@ -11,7 +11,7 @@
 
 use super::{float, real};
 use crate::game_update;
-use crate::native::{float_precision, Real};
+use crate::native::{float_precision, Double, Real, Single};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::{args, typed_call, Engine};
@@ -320,15 +320,15 @@ pub fn random_point_near_origin(e: &mut Engine, request: Ptr, out: Ptr) {
     let radius = e.call(0x0047_6b70, &args![minimum, maximum]).f32();
     let y_scale = e.call(0x004e_44d0, &args![angle]).f64();
     let y = if float_precision() {
-        scaled_radius::<f32>(y_scale, radius)
+        scaled_radius::<Single>(y_scale, radius)
     } else {
-        scaled_radius::<f64>(y_scale, radius)
+        scaled_radius::<Double>(y_scale, radius)
     };
     let x_scale = e.call(0x004e_4490, &args![angle]).f64();
     let x = if float_precision() {
-        scaled_radius::<f32>(x_scale, radius)
+        scaled_radius::<Single>(x_scale, radius)
     } else {
-        scaled_radius::<f64>(x_scale, radius)
+        scaled_radius::<Double>(x_scale, radius)
     };
     with_frame(e, 0x3c, |e, f| {
         let offset = f.at(-0x10);

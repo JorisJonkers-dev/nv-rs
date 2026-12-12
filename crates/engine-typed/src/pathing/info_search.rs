@@ -13,7 +13,7 @@ use super::layout::{AStarQueue, NavMeshInfo, SortNode};
 use super::{double_global, real, FAMILY};
 use crate::archives;
 use crate::culling::layout::NiPoint3;
-use crate::native::{float_precision, to_float, Real};
+use crate::native::{float_precision, mul64, to_float, Double, Real, Single};
 use crate::{dispatch, extra_data, process};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
@@ -610,7 +610,7 @@ fn add_mesh_connections(
                 mesh_point(e, base, other, GOAL_MESH, GOAL_LOCATION, to);
                 let length = distance(e, to, from);
                 if float_precision() {
-                    mesh_cost::<f32>(
+                    mesh_cost::<Single>(
                         length,
                         f32::from_bits(factor),
                         scaled,
@@ -618,7 +618,7 @@ fn add_mesh_connections(
                         double_global(e, EDGE_SCALE),
                     )
                 } else {
-                    mesh_cost::<f64>(
+                    mesh_cost::<Double>(
                         length,
                         f32::from_bits(factor),
                         scaled,
@@ -684,9 +684,9 @@ pub fn get_node_connections(e: &mut Engine, this: Ptr, node: Ptr, out: Ptr) -> b
         ));
         let hundred = double_global(e, FACTOR_SCALE);
         let factor_bits = if float_precision() {
-            cost_factor::<f32>(value, hundred).to_bits()
+            cost_factor::<Single>(value, hundred).to_bits()
         } else {
-            cost_factor::<f64>(value, hundred).to_bits()
+            cost_factor::<Double>(value, hundred).to_bits()
         };
         e.mem.set_u32(factor_slot.addr(), factor_bits);
         let floor = x87_quiet_bits(e.global::<u32>(FACTOR_FLOOR));
@@ -906,7 +906,7 @@ pub fn run_from_locations(
                 super::point::length(e, at)
             ));
             // FMUL m64; FSTP dword: one operation with the `double`, stored.
-            to_float(length * double_global(e, HEURISTIC_SCALE))
+            to_float(mul64(length, double_global(e, HEURISTIC_SCALE)))
         })
     } else {
         to_float(1.0)

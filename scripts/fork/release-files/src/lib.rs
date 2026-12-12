@@ -214,6 +214,39 @@ fn stewie_entry() -> Value {
     entry
 }
 
+/// The Mod Configuration Menu's plugin (`MCM.dll`, "MCM Extensions"): its nine commands, read from
+/// the table `mcm::commands::install` registers, all built. It is listed with xNVSE only when its
+/// fixes row is on.
+fn mcm_entry() -> Value {
+    let names = mcm::commands::COMMANDS
+        .iter()
+        .map(|c| c.name.to_string())
+        .collect();
+    let mut entry = extender(
+        "mcm",
+        "Mod Configuration Menu (MCM Extensions)",
+        "crates/mcm",
+        names,
+        mcm::commands::COMMANDS.len(),
+    );
+    entry["version"] = json!(mcm::VERSION);
+    entry["reported_installed"] = json!(
+        "with the fixes row NV_MCM on: on in the fixes preset, off in vanilla (bMCM=0 turns it off)"
+    );
+    entry
+}
+
+/// UI Organizer (`ui_organizer.dll`): it registers no script command (no opcode base), so its
+/// entry has none of either; it is listed with xNVSE only when its fixes row is on.
+fn uio_entry() -> Value {
+    let mut entry = extender("uio", "UI Organizer Plugin", "crates/uio", Vec::new(), 0);
+    entry["version"] = json!(uio::VERSION);
+    entry["reported_installed"] = json!(
+        "with the fixes row NV_UIO on: on in the fixes preset, off in vanilla (bUIO=0 turns it off)"
+    );
+    entry
+}
+
 /// `capabilities.json`, generated from the command tables.
 pub fn capabilities() -> Value {
     let (x_names, x_total) = xnvse();
@@ -255,6 +288,8 @@ pub fn capabilities() -> Value {
                 ttw_nvse::COMMAND_NAMES.len(),
             ),
             anh_nvse_entry(),
+            mcm_entry(),
+            uio_entry(),
         ],
     })
 }
