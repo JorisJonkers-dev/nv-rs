@@ -12,6 +12,8 @@ counts and the catalogue (Progress counts), the census and capabilities freshnes
 (repo-checks), and the title, commit and attribution rules (PR text, Hygiene). Each check prints one line, PASS, FAIL
 or SKIP, and a failure prints the command that fixes it and the end of its output. Exit status 1 when any fails.
 
+`--pr N` lists pull request N's failing CI checks and the preflight check for each.
+`--no-cache` runs the checks whose inputs passed before too (they are kept by a hash of their inputs).
 `--quick` leaves out the checks that run cargo (fmt stays: it compiles nothing). `--all` also runs the checks a change
 does not reach (the script self-tests, the census, the window test). `--title` is the pull request's title (default:
 the branch's first commit subject). Run it inside the checkout to check (a copy run from another worktree checks that one). Run it with the machine's cargo set-up (on the shared Mac:
@@ -76,6 +78,7 @@ class Context:
     cache: Path
     tmp: Path
     run_all: bool = False
+    use_cache: bool = True
     env: dict = field(default_factory=lambda: dict(os.environ))
 
     def touches(self, pattern: re.Pattern) -> bool:
@@ -89,6 +92,11 @@ class Check:
     run: Callable[[Context], Result]
     fix: str
     cargo: bool = False
+    # The files a PASS depends on (git pathspecs): a PASS is kept under a hash of their content and of this script,
+    # and the same content passes again without running (`--no-cache` runs everything). None: never kept.
+    inputs: list[str] | None = None
+    # The check also reads files git does not track and does not ignore (the hygiene test reads every such file).
+    untracked: bool = False
 
 
 def sh(ctx: Context, cmd: list[str], cwd: Path | None = None) -> tuple[int, str]:
@@ -112,17 +120,6 @@ def steps(ctx: Context, *cmds: list[str]) -> Result:
         if rc != 0:
             return Result("FAIL", f"`{' '.join(cmd)}` exited {rc}", "".join(out))
     return Result("PASS", output="".join(out))
-
-
-def parallel_steps(ctx: Context, *cmds: list[str]) -> Result:
-    """Runs independent commands at once; every failure is reported."""
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(cmds) or 1) as pool:
-        done = list(pool.map(lambda c: (c, *sh(ctx, c)), cmds))
-    failed = [(c, rc, out) for c, rc, out in done if rc != 0]
-    if failed:
-        return Result("FAIL", "; ".join(f"`{' '.join(c)}` exited {rc}" for c, rc, _ in failed),
-                      "".join(f"$ {' '.join(c)}\n{out}" for c, _, out in failed))
-    return Result("PASS")
 
 
 def tool(name: str) -> str | None:
@@ -263,15 +260,18 @@ def fmt_groups(root: Path, changed: list[str], packages: list[dict]) -> dict[str
     return groups
 
 
-def check_repo_scripts(ctx: Context) -> Result:
-    """The single-file checks of `task scripts` and the Repository checks job: no cargo, no network."""
-    return parallel_steps(
-        ctx,
-        [python(), "-I", "scripts/fork/check_data_gates.py"],
-        [python(), "-I", "scripts/fork/private_integrity.py", "--check"],
-        [python(), "-I", "scripts/fork/public_text.py"],
-        [python(), "-I", "scripts/fork/extender_move_inventory.py", "--check"],
-    )
+def script_check(*cmd: str) -> Callable[[Context], Result]:
+    """A check that is one of the fork's Python scripts."""
+    return lambda ctx: steps(ctx, [python(), "-I", *cmd])
+
+
+def check_agents_md(ctx: Context) -> Result:
+    """The Hygiene job's AGENTS.md lint (report mode in CI: a dead path or symbol fails nothing there, so it is
+    found here)."""
+    scripts = shared_scripts(ctx)
+    if scripts is None or not (scripts / "check_agents_md.py").exists():
+        return Result("SKIP", "the shared workflows' scripts could not be fetched (offline?)")
+    return steps(ctx, [python(), str(scripts / "check_agents_md.py"), "."])
 
 
 def reached_tests(changed: list[str], sources: dict[str, str]) -> list[str]:
@@ -457,9 +457,22 @@ CHECKS = [
     Check("components", "Build / Plan components", check_components,
           "python3 -I scripts/fork/components.py fixture --write   (and .fork/components.toml for a new crate or test)"),
     Check("fmt", "Build / Format", check_fmt, "cargo fmt --all"),
-    Check("repo-scripts", "Repository checks: data gates, private integrity, public text, extender inventory",
-          check_repo_scripts,
-          "python3 -I scripts/fork/extender_move_inventory.py   (rewrites the inventory); the others name the line to fix"),
+    Check("agents-md", "Hygiene: AGENTS.md Lint (report mode in CI)", check_agents_md,
+          "fix the dead path or symbol it names in AGENTS.md", inputs=["AGENTS.md"]),
+    Check("data-gates", "Repository checks: Script self-tests (check_data_gates.py)",
+          script_check("scripts/fork/check_data_gates.py"),
+          "gate the read it names: crate::test_gate::require_data(..), or `.expect(..)` it under #[ignore]",
+          inputs=["*.rs", "scripts/fork/check_data_gates.py"]),
+    Check("integrity", "Repository checks: Script self-tests (private_integrity.py --check)",
+          script_check("scripts/fork/private_integrity.py", "--check"),
+          "re-pin the hash the message names (owner-reviewed; nv-rs#925)"),
+    Check("public-text", "Repository checks: Script self-tests (public_text.py)",
+          script_check("scripts/fork/public_text.py"), "reword the text it names",
+          inputs=["."]),
+    Check("inventory", "Repository checks: Extender move inventory",
+          script_check("scripts/fork/extender_move_inventory.py", "--check"),
+          "python3 -I scripts/fork/extender_move_inventory.py   (rewrites docs/fork/EXTENDER-MOVE-INVENTORY.md)",
+          inputs=["crates", "docs/fork/EXTENDER-MOVE-INVENTORY.md", "scripts/fork/extender_move_inventory.py"]),
     Check("self-tests", "Repository checks: Script self-tests", check_self_tests,
           "python3 -I -m unittest discover -s scripts/fork/tests -v   (read the failing test)"),
     Check("coverage-reports", "Progress counts: generated reports", check_generated_reports,
@@ -469,7 +482,8 @@ CHECKS = [
           "remove the secret from the commits (reword unpushed commits) and rotate it"),
     Check("deny", "Repository checks: Dependencies", check_deny, "cargo deny check   (deny.toml)"),
     Check("hygiene-test", "repo-checks: nvinspect repo_hygiene", check_hygiene_test,
-          "cargo test -p nvinspect --test repo_hygiene   (it names the file)", cargo=True),
+          "cargo test -p nvinspect --test repo_hygiene   (it names the file)", cargo=True, inputs=["."],
+          untracked=True),
     Check("census", "Repository checks: Component census", check_census,
           "cargo run --manifest-path research/component-census/Cargo.toml   (rewrites the report)", cargo=True),
     Check("capabilities", "release-files: .fork/capabilities.json", check_capabilities, "task capabilities",
@@ -500,6 +514,30 @@ def changed_files(root: Path, base: str, head: str) -> list[str]:
     return [f for f in out.splitlines() if f]
 
 
+def input_key(ctx: Context, check: Check) -> str:
+    """A hash of what a check's PASS depends on: this script, the check's name, the index's blob ids of its inputs,
+    the bytes of those inputs that differ from the index or HEAD (uncommitted work), and with `untracked` the
+    untracked files too. Reads no file that git already hashed."""
+    import hashlib
+
+    specs = check.inputs or []
+    h = hashlib.sha256()
+    h.update(Path(__file__).read_bytes())
+    h.update(check.name.encode())
+    staged = subprocess.run(["git", "ls-files", "-s", "--", *specs], cwd=ctx.root, capture_output=True, check=True)
+    h.update(staged.stdout)
+    dirty = subprocess.run(["git", "diff", "--name-only", "HEAD", "--", *specs], cwd=ctx.root, capture_output=True,
+                           text=True, check=True).stdout.split("\n")
+    if check.untracked:
+        dirty += subprocess.run(["git", "ls-files", "-o", "--exclude-standard", "--", *specs], cwd=ctx.root,
+                                capture_output=True, text=True, check=True).stdout.split("\n")
+    for name in sorted(set(f for f in dirty if f)):
+        h.update(name.encode() + b"\0")
+        path = ctx.root / name
+        h.update(path.read_bytes() if path.is_file() else b"<gone>")
+    return h.hexdigest()[:32]
+
+
 def run_checks(checks: list[Check], ctx: Context, jobs: int, say: Callable[[str], None]) -> dict[str, Result]:
     """Runs the checks: the ones without cargo in parallel, the cargo ones one after another beside them (one
     cargo at a time: they share a build lock). Prints a line per check as it ends."""
@@ -507,8 +545,17 @@ def run_checks(checks: list[Check], ctx: Context, jobs: int, say: Callable[[str]
 
     def one(check: Check) -> Result:
         start = time.monotonic()
+        kept = None
         try:
-            r = check.run(ctx)
+            if check.inputs is not None and ctx is not None and ctx.use_cache:
+                kept = ctx.cache / "passed" / f"{check.name}-{input_key(ctx, check)}"
+            if kept is not None and kept.exists():
+                r = Result("PASS", "cached: its inputs passed before")
+            else:
+                r = check.run(ctx)
+                if kept is not None and r.status == "PASS":
+                    kept.parent.mkdir(parents=True, exist_ok=True)
+                    kept.write_text(time.strftime("%Y-%m-%dT%H:%M:%S\n"))
         except Exception as e:  # a check that cannot run is a failure, never a pass
             r = Result("FAIL", f"the check itself failed: {e}")
         took = time.monotonic() - start
@@ -537,6 +584,56 @@ def run_checks(checks: list[Check], ctx: Context, jobs: int, say: Callable[[str]
     return results
 
 
+# A CI check's name (as `gh pr checks` lists it) and the preflight checks that run the same thing; an empty list is a
+# check preflight does not cover, with what to run instead.
+CI_TO_PREFLIGHT = [
+    (r"^Verify sync$", ["verify-sync"], ""),
+    (r"Plan components", ["components"], ""),
+    (r"^Build / Format$", ["fmt"], ""),
+    (r"^Repository checks$", ["data-gates", "integrity", "public-text", "inventory", "self-tests", "workflows",
+                              "secrets", "deny", "census"], ""),
+    (r"^Progress counts$", ["progress", "coverage-reports"], ""),
+    (r"repo-checks", ["hygiene-test"], ""),
+    (r"^Layout window test$", ["layout"], ""),
+    (r"PR title is a Conventional Commit|Commit messages", ["commits", "attribution"], ""),
+    (r"Agent Attribution Guard", ["attribution"], ""),
+    (r"AGENTS\.md Lint", ["agents-md"], ""),
+    (r"release-files", ["capabilities"], "and: cargo test -p release-files"),
+    (r"Upstream trailer|Progress-Drop", [], "the pull request's description: its Upstream: / Progress-Drop: line"),
+    (r"Clippy", [], "cargo clippy -p <the touched crates> --all-targets --locked -- -D warnings"),
+    (r"^Build / Component: |^macOS|^Facade crates|^Coverage", [], "cargo test -p <the component's crates> (compiles)"),
+]
+
+
+def preflight_for(name: str) -> tuple[list[str], str]:
+    """The preflight checks for a CI check's name, and what else to run."""
+    for pattern, checks, other in CI_TO_PREFLIGHT:
+        if re.search(pattern, name):
+            return checks, other
+    return [], "not mapped: read its log (gh run view --log-failed)"
+
+
+def explain_pr(number: int) -> int:
+    """Prints pull request `number`'s failing checks, each with the preflight checks that would have caught it, and
+    the preflight command running them. Exit 1 when one fails."""
+    out = subprocess.run(["gh", "pr", "checks", str(number), "--json", "name,bucket"], capture_output=True, text=True)
+    if out.returncode not in (0, 1, 8) or not out.stdout.strip():
+        print(f"preflight: gh pr checks {number} failed: {out.stderr.strip()}", file=sys.stderr)
+        return 2
+    failing = sorted({c["name"] for c in json.loads(out.stdout) if c.get("bucket") == "fail"})
+    if not failing:
+        print(f"#{number}: no failing check")
+        return 0
+    wanted: list[str] = []
+    for name in failing:
+        checks, other = preflight_for(name)
+        wanted += [c for c in checks if c not in wanted]
+        print(f"FAIL  {name}" + (f"  -> preflight: {', '.join(checks)}" if checks else "") + (f"  ({other})" if other else ""))
+    if wanted:
+        print("run: python3 -I scripts/fork/preflight.py " + " ".join(f"--only {c}" for c in wanted))
+    return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--base", default="origin/fork", help="the branch the pull request goes into (default origin/fork)")
@@ -547,6 +644,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--only", action="append", default=[], help="run only this check (repeatable)")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     parser.add_argument("--list", action="store_true", help="list the checks and the CI job each stands for")
+    parser.add_argument("--no-cache", action="store_true", help="run every check, also those whose inputs passed")
+    parser.add_argument("--pr", type=int, metavar="N",
+                        help="name pull request N's failing CI checks and the preflight check for each (needs gh)")
     args = parser.parse_args(argv)
 
     checks = [c for c in CHECKS if not (args.quick and c.cargo)]
@@ -559,6 +659,8 @@ def main(argv: list[str] | None = None) -> int:
         for c in CHECKS:
             print(f"{c.name:16} {'cargo' if c.cargo else '     '}  {c.ci}")
         return 0
+    if args.pr is not None:
+        return explain_pr(args.pr)
 
     root = checkout(Path.cwd())
     base = subprocess.run(["git", "merge-base", args.base, args.head], cwd=root, capture_output=True, text=True)
@@ -580,7 +682,8 @@ def main(argv: list[str] | None = None) -> int:
           + ("; uncommitted changes are checked too by fmt and the file checks" if dirty else ""))
     start = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="nv-preflight-") as tmp:
-        ctx = Context(root, base_sha, args.head, changed, args.title or messages_title, cache, Path(tmp), args.all)
+        ctx = Context(root, base_sha, args.head, changed, args.title or messages_title, cache, Path(tmp), args.all,
+                      not args.no_cache)
         results = run_checks(checks, ctx, args.jobs, lambda line: print(line, flush=True))
     failed = sorted(n for n, r in results.items() if r.status == "FAIL")
     took = time.monotonic() - start

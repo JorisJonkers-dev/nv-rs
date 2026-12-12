@@ -25,13 +25,14 @@ end of its output. It exits 1 when one fails. A failure here is a failure in CI,
 | `verify-sync` | Verify sync (`scripts/fork/verify-sync.sh`; fetches `origin/main` when missing) | always |
 | `components` | Build / Plan components (`components.py check` and `fixture`) | always |
 | `fmt` | Build / Format (`rustfmt --check` on the changed files of the workspace's members; `cargo fmt --all -- --check` with `--all` or a formatter setting change) | a Rust file changed |
-| `repo-scripts` | Repository checks: data gates, private integrity, public text, extender inventory | always |
+| `data-gates`, `integrity`, `public-text`, `inventory` | Repository checks: `check_data_gates.py`, `private_integrity.py --check`, `public_text.py`, `extender_move_inventory.py --check` | always (kept when their inputs passed) |
 | `self-tests` | Repository checks: Script self-tests (the scripts' own self-tests, then the test files the change reaches: a changed test, the test of a changed script, a test naming a changed file; one process each, in parallel) | a change under `scripts/`, `.fork/`, `.github/` or a Cargo file |
+| `agents-md` | Hygiene: AGENTS.md Lint (report mode in CI, so a dead path is found only here) | always |
 | `coverage-reports` | Progress counts: `docs/fork/coverage/` is not in the change | always |
 | `workflows` | Repository checks: Workflows (`task lint:actions`) | a workflow or shell script changed |
 | `secrets` | Repository checks: Secrets (gitleaks on the branch's commits) | always |
 | `deny` | Repository checks: Dependencies | a Cargo file or `deny.toml` changed |
-| `hygiene-test` | the `repo-checks` component (`nvinspect` `repo_hygiene`) | always (cargo) |
+| `hygiene-test` | the `repo-checks` component (`nvinspect` `repo_hygiene`) | always (cargo; kept when its inputs passed) |
 | `census` | Repository checks: Component census | the census tool or its report changed (cargo) |
 | `capabilities` | `.fork/capabilities.json` is current (`task capabilities` rewrites it) | always (cargo) |
 | `layout` | Layout window test | a layout constant of `mem.rs` changed (cargo) |
@@ -39,7 +40,14 @@ end of its output. It exits 1 when one fails. A failure here is a failure in CI,
 
 The checks without cargo run in parallel; the cargo ones run one after another beside them. `--quick` leaves the cargo
 ones out, `--all` runs every check whatever the change reaches (the progress check takes minutes), `--only NAME` runs one,
-`--title "..."` checks the pull request's title (default: the first commit's subject), `--list` lists them. The ledger's
+`--title "..."` checks the pull request's title (default: the first commit's subject), `--list` lists them. Each line gives the check's seconds. A check with known inputs (the file
+checks, the hygiene test, the AGENTS.md lint) keeps its pass under a hash of those inputs (git's blob ids of the
+committed and staged files, the bytes of uncommitted ones, untracked files for the hygiene test, and the script itself):
+the same inputs pass again at once, `cached` on its line; `--no-cache` runs everything.
+
+A pull request whose CI failed: `python3 -I scripts/fork/preflight.py --pr <number>` lists its failing checks, the
+preflight check that runs each (or what to run for a check preflight does not cover: a component's tests, clippy, the
+description's lines) and the command that runs them. The ledger's
 rewrite of `docs/LEDGER.md` is undone; the pinned sources and the shared scripts are kept in
 `$XDG_CACHE_HOME/nv-rs/preflight`. Not covered: the builds and tests of the components, clippy, the description's
 `Upstream:` and `Progress-Drop:` lines (pr-text.yml).

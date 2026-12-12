@@ -117,6 +117,69 @@ class Reach(Repo):
         self.assertIn("docs/fork/coverage/tally.svg", r.output)
 
 
+class Cache(Repo):
+    def test_a_pass_is_kept_for_the_same_inputs_and_dropped_when_they_change(self):
+        runs = []
+
+        def counted(_):
+            runs.append(1)
+            return pf.Result("PASS")
+
+        check = pf.Check("kept", "", counted, "", inputs=["a.txt"])
+        ctx = self.ctx()
+        pf.run_checks([check], ctx, 1, lambda _: None)
+        lines = []
+        pf.run_checks([check], ctx, 1, lines.append)
+        self.assertEqual(len(runs), 1)
+        self.assertIn("cached", lines[0])
+        (self.repo / "a.txt").write_text("changed, not committed\n")
+        pf.run_checks([check], ctx, 1, lambda _: None)
+        self.assertEqual(len(runs), 2)
+        (self.repo / "b.txt").write_text("another file\n")
+        pf.run_checks([check], ctx, 1, lambda _: None)
+        self.assertEqual(len(runs), 2, "a file outside the inputs changes nothing")
+        ctx.use_cache = False
+        pf.run_checks([check], ctx, 1, lambda _: None)
+        self.assertEqual(len(runs), 3)
+
+    def test_a_failure_is_never_kept(self):
+        runs = []
+
+        def failing(_):
+            runs.append(1)
+            return pf.Result("FAIL")
+
+        check = pf.Check("failing", "", failing, "", inputs=["a.txt"])
+        ctx = self.ctx()
+        pf.run_checks([check], ctx, 1, lambda _: None)
+        pf.run_checks([check], ctx, 1, lambda _: None)
+        self.assertEqual(len(runs), 2)
+
+    def test_untracked_files_count_only_when_the_check_reads_them(self):
+        ctx = self.ctx()
+        tracked = pf.Check("t", "", None, "", inputs=["."])
+        reads_all = pf.Check("u", "", None, "", inputs=["."], untracked=True)
+        before = (pf.input_key(ctx, tracked), pf.input_key(ctx, reads_all))
+        (self.repo / "new.txt").write_text("untracked\n")
+        self.assertEqual(pf.input_key(ctx, tracked), before[0])
+        self.assertNotEqual(pf.input_key(ctx, reads_all), before[1])
+
+
+class PullRequest(unittest.TestCase):
+    def test_ci_checks_map_to_the_preflight_checks_that_run_them(self):
+        self.assertEqual(pf.preflight_for("Verify sync")[0], ["verify-sync"])
+        self.assertEqual(pf.preflight_for("Build / Plan components")[0], ["components"])
+        self.assertEqual(pf.preflight_for("Build / Component: repo-checks (Linux)")[0], ["hygiene-test"])
+        self.assertIn("data-gates", pf.preflight_for("Repository checks")[0])
+        self.assertEqual(pf.preflight_for("Build / Component: play (Linux)")[0], [])
+        self.assertIn("not mapped", pf.preflight_for("Something new")[1])
+
+    def test_every_mapped_name_is_a_preflight_check(self):
+        names = {c.name for c in pf.CHECKS}
+        for _, checks, _ in pf.CI_TO_PREFLIGHT:
+            self.assertTrue(set(checks) <= names, checks)
+
+
 class Restore(unittest.TestCase):
     def test_a_rewritten_file_gets_its_bytes_back(self):
         with tempfile.TemporaryDirectory() as d:
