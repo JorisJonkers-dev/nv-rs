@@ -6,8 +6,11 @@
 //! to a stat already made, so a mod makes its stats at the main menu; the others are dropped. The
 //! section's other records are [`crate::cosave`]'s.
 //!
-//! Not built: the Pip-Boy's list of general stats does not show them (`UpdateMiscStatList`, the
-//! list's filter and the replaced callback at `0x7DDAB1`).
+//! Not translated: JohnnyGuitar's own Pip-Boy list of general stats (`UpdateMiscStatList`, the
+//! list's filter and the replaced callback at `0x7DDAB1`). nv-rs's own instead: the fork's Stats
+//! menu adds a row per stat after the game's own through three natives
+//! ([`engine_core::extend::EXTRA_MISC_STAT_COUNT`] and the two beside it, nv-rs#307), registered
+//! here as the fork's earlier JohnnyGuitar crate did.
 
 use crate::cosave::{kind, VERSION};
 use engine_core::prelude::*;
@@ -36,6 +39,29 @@ fn state(e: &Engine) -> std::sync::MutexGuard<'_, State> {
 
 pub fn install(e: &mut Engine) {
     e.ext_free::<MiscStats>();
+    install_stat_rows(e);
+}
+
+/// nv-rs's own: the three natives the fork's Stats menu asks for the rows after the game's own
+/// (nv-rs#307): how many stats are made, and the name and value of the one at an index (in name
+/// order).
+fn install_stat_rows(e: &mut Engine) {
+    use engine_core::extend::{EXTRA_MISC_STAT_COUNT, EXTRA_MISC_STAT_NAME, EXTRA_MISC_STAT_VALUE};
+    e.register(EXTRA_MISC_STAT_COUNT, |e, _| {
+        (state(e).values.len() as u32).into_ret()
+    });
+    e.register(EXTRA_MISC_STAT_NAME, |e, w| {
+        let at = w.first().copied().unwrap_or(u32::MAX) as usize;
+        let name = state(e).values.keys().nth(at).cloned();
+        match name {
+            Some(name) => nvse::table::guest_str(e, &name).into_ret(),
+            None => 0u32.into_ret(),
+        }
+    });
+    e.register(EXTRA_MISC_STAT_VALUE, |e, w| {
+        let at = w.first().copied().unwrap_or(u32::MAX) as usize;
+        (state(e).values.values().nth(at).copied().unwrap_or(0) as u32).into_ret()
+    });
 }
 
 // Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/internal/JG/ExtraMiscStats.cpp: Reset.
@@ -120,3 +146,7 @@ pub fn deserialize(e: &Engine, r: &mut Reader) -> Result<(), OutOfRange> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "misc_stats_tests.rs"]
+mod tests;

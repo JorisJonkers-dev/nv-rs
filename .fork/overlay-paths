@@ -256,6 +256,7 @@ crates/johnnyguitar/src/systems/gameplay_tests.rs
 crates/johnnyguitar/src/systems/land_remapping.rs
 crates/johnnyguitar/src/systems/land_remapping_tests.rs
 crates/johnnyguitar/src/systems/misc_stats.rs
+crates/johnnyguitar/src/systems/misc_stats_tests.rs
 crates/johnnyguitar/src/systems/task_queue.rs
 crates/johnnyguitar/src/systems/task_queue_tests.rs
 crates/johnnyguitar/src/systems/ui_sounds.rs
