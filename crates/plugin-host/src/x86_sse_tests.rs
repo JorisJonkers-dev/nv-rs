@@ -385,8 +385,8 @@ fn integer_lanes() {
     assert_eq!(c.sse.xmm[2], 2 + 1 + 10);
 }
 
-/// `mxcsr` starts at its default; the fences and `prefetch` do nothing; `rcpps` and an MMX
-/// form are not built and stop the call.
+/// `mxcsr` starts at its default; the fences and `prefetch` do nothing; an MMX form and SSSE3
+/// are not built and stop the call.
 #[test]
 fn control_fences_and_what_is_not_built() {
     let code = [
@@ -400,8 +400,129 @@ fn control_fences_and_what_is_not_built() {
     assert!(r.is_ok(), "{r:?}");
     assert_eq!((e.mem.u32(d), e.mem.u32(d + 4)), (MXCSR_DEFAULT, 77));
 
-    for code in [[0x0f, 0x53, 0xc1], [0x0f, 0xfe, 0xc1]] {
-        let (_, _, r, _) = run(&code, &[], |_| {});
+    for code in [&[0x0f, 0xfe, 0xc1][..], &[0x66, 0x0f, 0x38, 0x00, 0xc1]] {
+        let (_, _, r, _) = run(code, &[], |_| {});
         assert!(matches!(r, Err(Stop::BadOpcode { .. })), "{r:?}");
     }
+}
+
+/// SSE3's horizontal and alternating arithmetic and its duplicating moves, `lddqu` at any
+/// address.
+#[test]
+fn sse3_instructions() {
+    let code = [
+        0xf2, 0x0f, 0x7c, 0xc1, // haddps xmm0, xmm1
+        0x66, 0x0f, 0x7d, 0xd3, // hsubpd xmm2, xmm3
+        0xf2, 0x0f, 0xd0, 0xe5, // addsubps xmm4, xmm5
+        0xf3, 0x0f, 0x12, 0xf1, // movsldup xmm6, xmm1
+        0xf3, 0x0f, 0x16, 0xf9, // movshdup xmm7, xmm1
+        0xf2, 0x0f, 0x12, 0x2e, // movddup xmm5, [esi]
+        0xf2, 0x0f, 0xf0, 0x5e, 0x01, // lddqu xmm3, [esi+1]
+    ];
+    let data: Vec<u8> = (0u8..32).collect();
+    let (_, c, r, _) = run(&code, &data, |c| {
+        c.sse.xmm[0] = ps([1.0, 2.0, 3.0, 4.0]);
+        c.sse.xmm[1] = ps([10.0, 20.0, 30.0, 40.0]);
+        c.sse.xmm[2] = pd([5.0, 1.5]);
+        c.sse.xmm[3] = pd([2.0, 8.0]);
+        c.sse.xmm[4] = ps([1.0, 1.0, 1.0, 1.0]);
+        c.sse.xmm[5] = ps([0.5, 0.5, 0.5, 0.5]);
+    });
+    assert!(r.is_ok(), "{r:?}");
+    assert_eq!(c.sse.xmm[0], ps([3.0, 7.0, 30.0, 70.0]));
+    assert_eq!(c.sse.xmm[2], pd([3.5, -6.0]));
+    assert_eq!(c.sse.xmm[4], ps([0.5, 1.5, 0.5, 1.5]));
+    assert_eq!(c.sse.xmm[6], ps([10.0, 10.0, 30.0, 30.0]));
+    assert_eq!(c.sse.xmm[7], ps([20.0, 20.0, 40.0, 40.0]));
+    let low = u128::from(u64::from_le_bytes([0, 1, 2, 3, 4, 5, 6, 7]));
+    assert_eq!(c.sse.xmm[5], low | low << 64);
+    let unaligned = (1u8..17).fold(0u128, |v, b| v | u128::from(b) << (8 * (b - 1)));
+    assert_eq!(c.sse.xmm[3], unaligned);
+}
+
+/// `rcpps`/`rcpss` and `rsqrtps`/`rsqrtss` within the processor's error bound, with its special
+/// cases (a zero or denormal gives an infinity, a negative square root the default NaN).
+#[test]
+fn reciprocal_approximations() {
+    let code = [
+        0x0f, 0x53, 0xc1, // rcpps xmm0, xmm1
+        0x0f, 0x52, 0xd1, // rsqrtps xmm2, xmm1
+        0xf3, 0x0f, 0x53, 0xdc, // rcpss xmm3, xmm4
+    ];
+    let (_, c, r, _) = run(&code, &[], |c| {
+        c.sse.xmm[1] = dw([
+            4.0f32.to_bits(),
+            0x8000_0001,
+            (-16.0f32).to_bits(),
+            0x3e80_0000,
+        ]);
+        c.sse.xmm[3] = ps([9.0, 9.0, 9.0, 9.0]);
+        c.sse.xmm[4] = ps([3.0, 0.0, 0.0, 0.0]);
+    });
+    assert!(r.is_ok(), "{r:?}");
+    let lane = |v: u128, i: u32| f32::from_bits((v >> (32 * i)) as u32);
+    let near = |a: f32, b: f32| ((a - b) / b).abs() <= 1.5 / 4096.0;
+    assert!(near(lane(c.sse.xmm[0], 0), 0.25));
+    assert_eq!((c.sse.xmm[0] >> 32) as u32, 0xff80_0000, "a denormal: -inf");
+    assert!(near(lane(c.sse.xmm[0], 2), -0.0625));
+    assert!(near(lane(c.sse.xmm[2], 0), 0.5));
+    assert_eq!((c.sse.xmm[2] >> 64) as u32, QNAN32, "rsqrt of -16");
+    assert!(near(lane(c.sse.xmm[2], 3), 2.0));
+    assert!(near(lane(c.sse.xmm[3], 0), 1.0 / 3.0));
+    assert_eq!(
+        c.sse.xmm[3] >> 32,
+        ps([9.0, 9.0, 9.0, 9.0]) >> 32,
+        "the rest kept"
+    );
+}
+
+/// `maskmovdqu` writes the bytes whose mask byte has its top bit set, to `[edi]`.
+#[test]
+fn maskmovdqu_writes_the_masked_bytes() {
+    let code = [0x66, 0x0f, 0xf7, 0xc1]; // maskmovdqu xmm0, xmm1
+    let (e, _, r, d) = run(&code, &[0xaa; 16], |c| {
+        c.r[EDI] = c.r[ESI];
+        c.sse.xmm[0] = (0u8..16).fold(0u128, |v, b| v | u128::from(b + 1) << (8 * b));
+        c.sse.xmm[1] = 0x80u128 | 0xffu128 << 8 | 0x7fu128 << 16 | 0x80u128 << 120;
+    });
+    assert!(r.is_ok(), "{r:?}");
+    let mut got = [0u8; 16];
+    e.mem.read(d, &mut got);
+    let mut want = [0xaa; 16];
+    want[0] = 1;
+    want[1] = 2;
+    want[15] = 16;
+    assert_eq!(got, want);
+}
+
+/// `fxsave` writes the x87, `mxcsr` and `xmm` state in the 512-byte layout and `fxrstor` reads it
+/// back; a misaligned area stops the call. `cpuid` says `fxsave` and SSE3 are there, MMX not.
+#[test]
+fn fxsave_and_fxrstor_round_trip() {
+    let code = [
+        0xd9, 0xe8, // fld1
+        0x0f, 0xae, 0x06, // fxsave [esi]
+        0xdd, 0xd8, // fstp st(0)
+        0x0f, 0x57, 0xc0, // xorps xmm0, xmm0
+        0x0f, 0xae, 0x0e, // fxrstor [esi]
+        0x31, 0xc0, 0x40, // xor eax, eax; inc eax
+        0x0f, 0xa2, // cpuid
+    ];
+    let (e, c, r, d) = run(&code, &[0; 512], |c| {
+        c.sse.xmm[0] = 0x1234_5678;
+        c.sse.mxcsr = 0x1f80 | (1 << 13);
+    });
+    assert!(r.is_ok(), "{r:?}");
+    assert_eq!(e.mem.u32(d + 24), 0x1f80 | (1 << 13), "mxcsr");
+    assert_eq!(e.mem.u8(d + 4), 0x80, "one register in use: physical 7");
+    assert_eq!(e.mem.u16(d + 32 + 8), 0x3fff, "ST(0) = 1.0's exponent");
+    assert_eq!(e.mem.u32(d + 160), 0x1234_5678);
+    assert_eq!(c.sse.xmm[0], 0x1234_5678, "restored");
+    assert_eq!(c.fpu.top, 7);
+    assert_eq!(c.fpu.empty, 0x7f);
+    assert_eq!(c.r[ECX] & 1, 1, "SSE3");
+    assert_eq!((c.r[EDX] >> 23) & 3, 0b10, "fxsave, no MMX");
+
+    let (_, _, r, _) = run(&[0x0f, 0xae, 0x46, 0x08], &[0; 600], |_| {});
+    assert!(matches!(r, Err(Stop::Misaligned { .. })), "{r:?}");
 }

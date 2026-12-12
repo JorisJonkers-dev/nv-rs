@@ -12,7 +12,7 @@
 //! | 4 | string variables | [`nvse::vars`], `Assign` as xNVSE's string commands assign |
 //! | 5 | array variables | [`nvse::vars`] |
 //! | 6 | script | user functions ([`nvse::functions`]), the argument reader ([`nvse::args`]), format strings, the run-time compile, the decompiler |
-//! | 7 | data | the inventory reference, variable map, lambda and script analysis functions ([`nvse::invref`], [`nvse::vars`], [`nvse::decompile`]), the script data cache; the array and string maps as handles; the input hook object, the inventory reference map and the form extra data functions are not given |
+//! | 7 | data | the inventory reference, variable map, lambda, script analysis and form extra data functions ([`nvse::invref`], [`nvse::vars`], [`nvse::lambda`], [`nvse::decompile`], [`nvse::form_extra_data`]), the script data cache; the array and string maps as handles, the input hook object as a guest copy of xNVSE's ([`nvse::input`]); the inventory reference map is 0, as in xNVSE |
 //! | 8 | event manager | plugin events, native handlers and dispatches with result and post callbacks ([`nvse::events`]) |
 //! | 9 | logging | the plugin log folder: the game folder |
 //!
@@ -92,6 +92,8 @@ pub struct Ifaces {
     /// The handles `GetSingleton` gives for the array and string maps (`kNVSEData_ArrayMap`,
     /// `kNVSEData_StringMap`).
     var_maps: [u32; 2],
+    /// The guest copy of `DIHookControl` (`kNVSEData_DIHookControl`), once a plugin asked.
+    di_hook: u32,
     /// The guest block standing for each inventory reference a plugin was given (by the
     /// temporary reference's id), and back.
     invref_blocks: std::collections::HashMap<u32, u32>,
@@ -363,6 +365,12 @@ pub(crate) fn build(e: &mut Engine) {
     let i = ifaces(e);
     i.tables[..10].copy_from_slice(&t);
     nvse::events::set_plugin_calls(e, plugin_calls());
+    nvse::form_extra_data::set_calls(
+        e,
+        nvse::form_extra_data::Calls {
+            this_call: plugin_this_call,
+        },
+    );
 }
 
 /// The table `QueryInterface(id)` answers (0 for none; messaging is the caller's).
@@ -1169,19 +1177,25 @@ fn script_compile_expression(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
 
 // ---- data ------------------------------------------------------------------------------------
 
-/// `GetSingleton(id)`: the array map (2) and the string map (3) as handles a plugin passes back
-/// to `DeleteBySelf` (their contents are not xNVSE's C++ maps: the variables live in
-/// [`nvse::vars`]); the input hook object (1) and the inventory reference map (4) have no guest
-/// form here: 0, and a report line naming the one asked for.
+/// `GetSingleton(id)` (`PluginManager::GetSingleton`): the input hook object (1) as a guest copy
+/// of xNVSE's `DIHookControl` ([`di_hook_block`]); the array map (2) and the string map (3) as
+/// handles a plugin passes back to `DeleteBySelf` (their contents are not xNVSE's C++ maps: the
+/// variables live in [`nvse::vars`]); the inventory reference map (4) is 0, as xNVSE answers (its
+/// switch has no case for it); another id is 0, reported.
 fn data_singleton(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
-    if let 2 | 3 = a[0] {
-        let i = a[0] as usize - 2;
-        if ifaces(e).var_maps[i] == 0 {
-            let h = e.mem.alloc(4);
-            e.mem.set_u32(h, 0);
-            ifaces(e).var_maps[i] = h;
+    match a[0] {
+        1 => return Ok(di_hook_block(e)),
+        2 | 3 => {
+            let i = a[0] as usize - 2;
+            if ifaces(e).var_maps[i] == 0 {
+                let h = e.mem.alloc(4);
+                e.mem.set_u32(h, 0);
+                ifaces(e).var_maps[i] = h;
+            }
+            return Ok(ifaces(e).var_maps[i]);
         }
-        return Ok(ifaces(e).var_maps[i]);
+        4 => return Ok(0),
+        _ => {}
     }
     let who = current(e)?;
     let file = state(e).plugins[who].file.clone();
@@ -1193,6 +1207,98 @@ fn data_singleton(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
         ),
     );
     Ok(0)
+}
+
+/// `DIHookControl`'s layout (xNVSE 6.4.9, `Hooks_DirectInput8Create.h`): `m_keys`, 266 `KeyInfo`s
+/// of seven bools (raw, game and inserted state, hold, tap, user and script disable), then
+/// `m_bufferedPresses`, a `std::queue` of 20-byte `DIDEVICEOBJECTDATA` over a `std::deque`, in
+/// the x86 layout of Visual C++ 2015-2022's release library (assumed: the map, its size, the
+/// first element's offset, the element count; one element per block for a 20-byte element).
+const KEY_INFO_SIZE: u32 = 7;
+const DI_QUEUE: u32 = (nvse::input::MAX_MACROS * KEY_INFO_SIZE + 3) & !3;
+const DI_HOOK_SIZE: u32 = DI_QUEUE + 16;
+
+/// The guest copy of `DIHookControl` a plugin reads and writes with xNVSE's own (inlined or
+/// linked) member functions: made on first use; kept in step with [`nvse::input`]'s keys around
+/// each outermost call into plugin code ([`di_hook_in`], [`di_hook_out`]).
+fn di_hook_block(e: &mut Engine) -> u32 {
+    if ifaces(e).di_hook == 0 {
+        let b = e.mem.alloc(DI_HOOK_SIZE);
+        e.mem.zero(b, DI_HOOK_SIZE);
+        ifaces(e).di_hook = b;
+        di_hook_in(e);
+    }
+    ifaces(e).di_hook
+}
+
+/// Before plugin code runs: the keys as xNVSE's input hook holds them, into the guest copy.
+pub(crate) fn di_hook_in(e: &mut Engine) {
+    let b = ifaces(e).di_hook;
+    if b == 0 {
+        return;
+    }
+    let keys = e.ext::<nvse::Nvse>().input.keys;
+    let mut bytes = Vec::with_capacity(keys.len() * KEY_INFO_SIZE as usize);
+    for k in keys {
+        bytes.extend_from_slice(&[
+            u8::from(k.raw_state),
+            u8::from(k.game_state),
+            u8::from(k.inserted_state),
+            u8::from(k.hold),
+            u8::from(k.tap),
+            u8::from(k.user_disable),
+            u8::from(k.script_disable),
+        ]);
+    }
+    e.mem.write(b, &bytes);
+}
+
+/// After plugin code ran: what it changed in the keys back into xNVSE's input hook, and the keys
+/// it queued (`BufferedKeyTap`, `BufferedKeyPress`, `BufferedKeyRelease`) moved to the hook's
+/// queue, oldest first, the guest queue left empty as `pop` leaves it.
+pub(crate) fn di_hook_out(e: &mut Engine) {
+    let b = ifaces(e).di_hook;
+    if b == 0 {
+        return;
+    }
+    let mut bytes = vec![0u8; (nvse::input::MAX_MACROS * KEY_INFO_SIZE) as usize];
+    e.mem.read(b, &mut bytes);
+    let (map, map_size, off, size) = (
+        e.mem.u32(b + DI_QUEUE),
+        e.mem.u32(b + DI_QUEUE + 4),
+        e.mem.u32(b + DI_QUEUE + 8),
+        e.mem.u32(b + DI_QUEUE + 12),
+    );
+    let mut queued = Vec::new();
+    if size != 0 && map != 0 && map_size.is_power_of_two() {
+        for i in 0..size {
+            let block = e.mem.u32(map + 4 * (off.wrapping_add(i) & (map_size - 1)));
+            let mut ev = [0u32; 5];
+            for (j, w) in ev.iter_mut().enumerate() {
+                *w = e.mem.u32(block + 4 * j as u32);
+            }
+            queued.push(ev);
+        }
+        e.mem.set_u32(b + DI_QUEUE + 8, 0);
+        e.mem.set_u32(b + DI_QUEUE + 12, 0);
+    }
+    let input = &mut e.ext::<nvse::Nvse>().input;
+    for (k, c) in input
+        .keys
+        .iter_mut()
+        .zip(bytes.chunks(KEY_INFO_SIZE as usize))
+    {
+        *k = nvse::input::KeyInfo {
+            raw_state: c[0] != 0,
+            game_state: c[1] != 0,
+            inserted_state: c[2] != 0,
+            hold: c[3] != 0,
+            tap: c[4] != 0,
+            user_disable: c[5] != 0,
+            script_disable: c[6] != 0,
+        };
+    }
+    input.buffered.extend(queued);
 }
 
 /// The guest block standing for the inventory reference of temporary reference id `id`: its
@@ -1345,9 +1451,10 @@ fn is_lambda(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
 }
 
 /// `GetFunc(id)` (`PluginManager::GetFunc`): the inventory reference functions (1, 2, 3, 7),
-/// the variable maps' `DeleteBySelf` (4, 5), the lambda functions (8, 9, 10) and the script
-/// analysis (11, 12), all cdecl; the others (6, the hot reload's lambda clean-up, and the form
-/// extra data functions 13 to 22) are not given (0, reported).
+/// the variable maps' `DeleteBySelf` (4, 5), the lambda functions (6, 8, 9, 10), the script
+/// analysis (11, 12) and the legacy form extra data functions (13 to 17), all cdecl, and the
+/// form extra data functions (18 to 22), fastcall ([`nvse::form_extra_data`]); another id is 0,
+/// reported.
 fn data_func(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     let f: Option<(&str, HostFn, u32)> = match a[0] {
         1 => Some(("InventoryReferenceCreate", invref_create, 3)),
@@ -1361,8 +1468,36 @@ fn data_func(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
         10 => Some(("IsScriptLambda", is_lambda, 1)),
         11 => Some(("HasScriptCommand", script_contains_command, 3)),
         12 => Some(("DecompileScript", plugin_decompile, 4)),
+        6 => Some(("LambdaDeleteAllForScript", lambda_delete_all, 1)),
+        13 => Some(("LegacyFormExtraDataGet", legacy_extra_get, 2)),
+        14 => Some(("LegacyFormExtraDataGetAll", legacy_extra_get_all, 2)),
+        15 => Some(("LegacyFormExtraDataAdd", legacy_extra_add, 2)),
+        16 => Some((
+            "LegacyFormExtraDataRemoveByName",
+            legacy_extra_remove_name,
+            2,
+        )),
+        17 => Some(("LegacyFormExtraDataRemoveByPtr", legacy_extra_remove_ptr, 2)),
         _ => None,
     };
+    // The current kind's five are `__fastcall` (the form in `ecx`, the other in `edx`).
+    let fast: Option<(&str, crate::CpuFn)> = match a[0] {
+        18 => Some(("PluginFormExtraDataGet", extra_get)),
+        19 => Some(("PluginFormExtraDataGetAll", extra_get_all)),
+        20 => Some(("PluginFormExtraDataAdd", extra_add)),
+        21 => Some(("PluginFormExtraDataRemoveByName", extra_remove_name)),
+        22 => Some(("PluginFormExtraDataRemoveByPtr", extra_remove_ptr)),
+        _ => None,
+    };
+    if let Some((name, f)) = fast {
+        return Ok(crate::thunk_cpu(
+            e,
+            &format!("NVSEDataInterface.{name}"),
+            f,
+            0,
+            true,
+        ));
+    }
     match f {
         Some((name, f, argc)) => Ok(thunk(
             e,
@@ -1385,6 +1520,95 @@ fn data_func(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
         }
     }
 }
+// ---- form extra data ---------------------------------------------------------------------------
+
+/// `LambdaManager::DeleteAllForParentScript(parentScript)`.
+fn lambda_delete_all(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    nvse::lambda::delete_all_for_parent(e, a[0]);
+    Ok(0)
+}
+
+/// `LegacyFormExtraData::Get(form, name)` and the others of the legacy kind (cdecl).
+fn legacy_extra_get(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    Ok(nvse::form_extra_data::get(e, a[0], a[1], true))
+}
+fn legacy_extra_get_all(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    Ok(nvse::form_extra_data::get_all(e, a[0], a[1], true))
+}
+fn legacy_extra_add(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    Ok(u32::from(nvse::form_extra_data::add(e, a[0], a[1], true)))
+}
+/// `RemoveByName` and `RemoveByPtr` of the legacy kind return nothing.
+fn legacy_extra_remove_name(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    nvse::form_extra_data::remove_by_name(e, a[0], a[1], true);
+    Ok(0)
+}
+fn legacy_extra_remove_ptr(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    nvse::form_extra_data::remove_by_ptr(e, a[0], a[1], true);
+    Ok(0)
+}
+
+/// The two register arguments of a `__fastcall`.
+fn fast_args(cpu: &crate::x86::Cpu) -> (u32, u32) {
+    (cpu.r[crate::x86::ECX], cpu.r[crate::x86::EDX])
+}
+fn extra_get(e: &mut Engine, cpu: &mut crate::x86::Cpu, _: &[u32]) -> Result<Option<u32>, Stop> {
+    let (form, name) = fast_args(cpu);
+    Ok(Some(nvse::form_extra_data::get(e, form, name, false)))
+}
+fn extra_get_all(
+    e: &mut Engine,
+    cpu: &mut crate::x86::Cpu,
+    _: &[u32],
+) -> Result<Option<u32>, Stop> {
+    let (form, out) = fast_args(cpu);
+    Ok(Some(nvse::form_extra_data::get_all(e, form, out, false)))
+}
+fn extra_add(e: &mut Engine, cpu: &mut crate::x86::Cpu, _: &[u32]) -> Result<Option<u32>, Stop> {
+    let (form, data) = fast_args(cpu);
+    Ok(Some(u32::from(nvse::form_extra_data::add(
+        e, form, data, false,
+    ))))
+}
+fn extra_remove_name(
+    e: &mut Engine,
+    cpu: &mut crate::x86::Cpu,
+    _: &[u32],
+) -> Result<Option<u32>, Stop> {
+    let (form, name) = fast_args(cpu);
+    Ok(Some(u32::from(nvse::form_extra_data::remove_by_name(
+        e, form, name, false,
+    ))))
+}
+fn extra_remove_ptr(
+    e: &mut Engine,
+    cpu: &mut crate::x86::Cpu,
+    _: &[u32],
+) -> Result<Option<u32>, Stop> {
+    let (form, data) = fast_args(cpu);
+    Ok(Some(u32::from(nvse::form_extra_data::remove_by_ptr(
+        e, form, data, false,
+    ))))
+}
+
+/// The form extra data's virtual calls into the plugin that made the data (`thiscall`).
+fn plugin_this_call(e: &mut Engine, func: u32, this: u32, args: &[u32]) -> Option<u32> {
+    if state(e).plugins.is_empty() {
+        return None;
+    }
+    let p = owner_of(e, func);
+    if state(e).plugins[p].failed.is_some() {
+        return None;
+    }
+    match crate::call_guest_regs(e, p, func, args, (this, 0)) {
+        Ok(v) => Some(v),
+        Err(stop) => {
+            crate::fail(e, p, "a form extra data's virtual function", &stop);
+            None
+        }
+    }
+}
+
 /// `GetData(kNVSEData_NumPreloadMods)`: a word holding 0 (no mod is preloaded here).
 fn data_data(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     if a[0] != 1 {

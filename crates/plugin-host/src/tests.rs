@@ -1351,13 +1351,13 @@ mod interpreter {
 
     #[test]
     fn an_instruction_not_built_names_its_address_and_bytes() {
-        // rcpss: its approximation differs between processors, so it is not built.
-        let (_, r) = run(&[0xf3, 0x0f, 0x53, 0xc0], |_| {});
+        // paddb mm0, mm0: the MMX register forms are not built.
+        let (_, r) = run(&[0x0f, 0xfc, 0xc0, 0x90], |_| {});
         assert!(
             matches!(
                 r,
                 Err(Stop::BadOpcode {
-                    bytes: [0xf3, 0x0f, 0x53, 0xc0],
+                    bytes: [0x0f, 0xfc, 0xc0, 0x90],
                     ..
                 })
             ),
@@ -1534,11 +1534,11 @@ mod interpreter {
     }
 }
 
-/// `IsProcessorFeaturePresent` answers as `cpuid` does: SSE and SSE2 there, MMX not.
+/// `IsProcessorFeaturePresent` answers as `cpuid` does: SSE, SSE2 and SSE3 there, MMX not.
 #[test]
 fn processor_features_follow_cpuid() {
     let mut e = engine();
-    for (feature, there) in [(2, 1), (3, 0), (6, 1), (8, 1), (10, 1), (13, 0), (23, 0)] {
+    for (feature, there) in [(2, 1), (3, 0), (6, 1), (8, 1), (10, 1), (13, 1), (23, 0)] {
         assert_eq!(
             k32_feature(&mut e, &[feature]),
             Ok(there),

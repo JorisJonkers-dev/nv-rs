@@ -216,3 +216,8 @@ crates/engine-typed/src/process_fields/
 crates/engine/tests/typed_process_fields.rs
 # The Havok family's plain-float precisions until the Havok translations take the x87's NaN (nv-rs#1009).
 crates/engine-typed/src/havok/plain.rs
+crates/nvse/src/form_extra_data.rs
+crates/nvse/src/form_extra_data_tests.rs
+crates/nvse/src/lambda_tests.rs
+crates/nvse/src/handover.rs
+crates/nvse/src/handover_tests.rs

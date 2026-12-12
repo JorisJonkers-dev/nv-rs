@@ -10,9 +10,11 @@
 use super::*;
 
 /// `cpuid` leaf 1's feature bits (`edx`): the FPU (0), `cmpxchg8b` (8), `cmov` with `fcmov`
-/// (15), SSE (25) and SSE2 (26) ([`super::sse`]). No MMX (23) and no `fxsave` (24): neither is
-/// built, and a C runtime picks its SSE2 paths from bit 26 alone.
-pub(crate) const CPUID_FEATURES: u32 = 1 | (1 << 8) | (1 << 15) | (1 << 25) | (1 << 26);
+/// (15), `fxsave`/`fxrstor` (24), SSE (25) and SSE2 (26) ([`super::sse`]). No MMX (23): its
+/// register forms are not built, and a C runtime picks its SSE2 paths from bit 26 alone.
+pub(crate) const CPUID_FEATURES: u32 = 1 | (1 << 8) | (1 << 15) | (1 << 24) | (1 << 25) | (1 << 26);
+/// `cpuid` leaf 1's `ecx`: SSE3 (0). Nothing later (no SSSE3, no SSE4, no `monitor`).
+pub(crate) const CPUID_FEATURES_ECX: u32 = 1;
 
 /// The `eflags` bits the core keeps: CF 0, PF 2, ZF 6, SF 7, DF 10, OF 11, ID 21; bit 1 is
 /// always set.
@@ -114,7 +116,7 @@ impl Cpu {
                 // Family 6, model 15, stepping 0: a core of the game's years.
                 self.r[EAX] = 0x0000_06f0;
                 self.r[EBX] = 0;
-                self.r[ECX] = 0;
+                self.r[ECX] = CPUID_FEATURES_ECX;
                 self.r[EDX] = CPUID_FEATURES;
             }
             _ => {

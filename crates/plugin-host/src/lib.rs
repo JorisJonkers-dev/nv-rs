@@ -425,6 +425,10 @@ pub(crate) fn call_guest_regs(
     // between the two) is not left in the chain.
     let chain = e.mem.u32(teb + thread::EXCEPTION_LIST);
     let saved = state(e).sp;
+    let outermost = state(e).running.is_empty();
+    if outermost {
+        interfaces::di_hook_in(e);
+    }
     let mut cpu = Cpu {
         r: [0; 8],
         fs_base: teb,
@@ -456,6 +460,9 @@ pub(crate) fn call_guest_regs(
     st.eh.floors.pop();
     st.sp = saved;
     e.mem.set_u32(teb + thread::EXCEPTION_LIST, chain);
+    if outermost {
+        interfaces::di_hook_out(e);
+    }
     r.map(|()| cpu.r[EAX])
 }
 
@@ -522,10 +529,10 @@ fn k32_one(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
     Ok(1)
 }
 /// `IsProcessorFeaturePresent(feature)`, as `cpuid` answers ([`x86`]): `cmpxchg8b` (2), SSE (6),
-/// `rdtsc` (8) and SSE2 (10) are there; MMX (3), 3DNow (7), the later SSE levels, `int 0x29`
-/// fast fail (23) and the rest are not, so a C runtime keeps to what the x86 core runs.
+/// `rdtsc` (8), SSE2 (10) and SSE3 (13) are there; MMX (3), 3DNow (7), the later SSE levels,
+/// `int 0x29` fast fail (23) and the rest are not, so a C runtime keeps to what the x86 core runs.
 fn k32_feature(_: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
-    Ok(u32::from(matches!(a[0], 2 | 6 | 8 | 10)))
+    Ok(u32::from(matches!(a[0], 2 | 6 | 8 | 10 | 13)))
 }
 fn k32_pid(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
     Ok(1)
