@@ -83,7 +83,7 @@ mod tests {
     fn the_texts_name_the_line_and_the_file() {
         let text = unmatched_text(b"Mod.esp ");
         assert!(text.contains("\"Mod.esp \""), "{text}");
-        let text = unreadable_text(b"C:\\Users\\a\\AppData\\Local\\FalloutNV\\plugins.txt");
+        let text = unreadable_text(b"%USERPROFILE%\\AppData\\Local\\FalloutNV\\plugins.txt");
         assert!(
             text.contains("FalloutNV\\plugins.txt could not be opened"),
             "{text}"
