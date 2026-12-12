@@ -590,6 +590,26 @@ pub fn ambient_only(ao: f32, ambient: f32, direct: f32) -> f32 {
     (ambient * ao + direct) / (ambient + direct)
 }
 
+/// Whether the game's depth range is reversed (`shaders.reversed_depth`, nv-rs#533: the far plane at 0,
+/// the near plane at 1, as LOD Flicker Fix makes it). The steps that read the scene's depth (this
+/// one's and the sun shadows') turn each value back to the game's range as they read it, so the rest
+/// of their work is unchanged. Set by the host before the device is made; read as the shaders are made.
+pub mod reversed_depth {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static ON: AtomicBool = AtomicBool::new(false);
+
+    /// Sets whether the game's depth range is reversed.
+    pub fn set(on: bool) {
+        ON.store(on, Ordering::Relaxed);
+    }
+
+    /// Whether the game's depth range is reversed.
+    pub fn on() -> bool {
+        ON.load(Ordering::Relaxed)
+    }
+}
+
 /// A depth value (0 near, 1 far: Direct3D's projection) as distance along the view axis.
 pub fn linear_depth(d: f32, near: f32, far: f32) -> f32 {
     near * far / (far - d * (far - near))
@@ -673,7 +693,9 @@ const FULL: &str = "
 
 fn depth_at(xy: vec2<i32>) -> f32 {
     let c = clamp(xy, vec2<i32>(0), vec2<i32>(p.depth.zw) - 1);
-    return textureLoad(depth_tex, c, 0);
+    let d = textureLoad(depth_tex, c, 0);
+    // The game's range (0 near, 1 far) also when the depth is reversed (`reversed_depth`).
+    return select(d, 1.0 - d, REVERSED);
 }
 ";
 
@@ -924,8 +946,9 @@ pub fn shader_with(stage: Stage, multisampled_depth: bool, quality: Quality, sun
          const POWER: f32 = {POWER:?};\nconst MIN_HEIGHT: f32 = {MIN_HEIGHT:?};\n\
          const THIN: f32 = {THIN:?};\n\
          const FADE_FROM: f32 = {FADE_FROM:?};\nconst FADE_TO: f32 = {FADE_TO:?};\n\
-         const VIEW: u32 = {}u;\n",
-        view()
+         const VIEW: u32 = {}u;\nconst REVERSED: bool = {};\n",
+        view(),
+        reversed_depth::on()
     );
     let (textures, body) = match stage {
         Stage::Depth => (FULL, DEPTH.to_string()),
@@ -1543,6 +1566,38 @@ mod tests {
         }
         assert!((linear_depth(0.0, 10.0, 350_000.0) - 10.0).abs() < 1e-3);
         assert!((linear_depth(1.0, 10.0, 350_000.0) - 350_000.0).abs() < 1.0);
+    }
+
+    /// nv-rs#533: with the range reversed (LOD Flicker Fix's projection, `_33 = -n / (f - n)`,
+    /// `_43 = n f / (f - n)`) the steps read `1 - d`, which is the game's depth of the same distance; the
+    /// sky (cleared to 0) reads as the far plane. Both shaders carry the switch and are valid either way.
+    #[test]
+    fn a_reversed_depth_is_read_back_in_the_game_s_range() {
+        let (n, f) = (10.0f32, 350_000.0f32);
+        let reversed = |z: f32| (-n / (f - n) * z + n * f / (f - n)) / z;
+        for z in [10.0, 11.0, 100.0, 1234.5, 20_000.0] {
+            let back = linear_depth(1.0 - reversed(z), n, f);
+            assert!((back - z).abs() / z < 2e-3, "{z}: {back}");
+        }
+        assert!((linear_depth(1.0 - 0.0, n, f) - f).abs() < 1.0, "the sky");
+        let ao = shader(Stage::Apply, false);
+        let shadows = crate::sun_shadow::step_shader_with(false, 0);
+        for src in [ao, shadows] {
+            assert!(src.contains("const REVERSED: bool = false;"));
+            assert!(src.contains("select(d, 1.0 - d, REVERSED)"));
+            let src = src.replace(
+                "const REVERSED: bool = false;",
+                "const REVERSED: bool = true;",
+            );
+            let module = naga::front::wgsl::parse_str(&src)
+                .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
+            naga::valid::Validator::new(
+                naga::valid::ValidationFlags::all(),
+                naga::valid::Capabilities::all(),
+            )
+            .validate(&module)
+            .expect("valid reversed");
+        }
     }
 
     #[test]

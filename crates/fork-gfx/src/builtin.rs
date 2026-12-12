@@ -320,10 +320,19 @@ pub static SHADERS: ModuleSpec = ModuleSpec {
         help: "Uses a shader pack's replacement shaders from Data\\Shaders\\Loose before the shader package's, by name, as Shader Loader does. Turn it on when a mod needs Shader Loader; with no loose shaders installed it changes nothing.",
         applies: Applies::NextStart,
         kind: Kind::Toggle { default: false },
+    }, Setting {
+        key: "reversed_depth",
+        label: "Reversed depth (LOD Flicker Fix)",
+        help: "Turns the depth range round, the far plane at 0 and the near plane at 1, as the NVSE plugin LOD Flicker Fix does, so distant land and far objects no longer flicker against each other. Needs the LOD Flicker Fix pack's shaders and loose shaders on; without loose shaders it is not used.",
+        applies: Applies::NextStart,
+        kind: Kind::Toggle { default: false },
     }],
-    owns: &[Owns::GameValue(
-        "the bytes each named shader of the shader package is made from",
-    )],
+    owns: &[
+        Owns::GameValue("the bytes each named shader of the shader package is made from"),
+        Owns::GameValue(
+            "the renderer's depth clear value, depth bias, depth function and the projection's depth terms",
+        ),
+    ],
     cost: "docs/fork/GRAPHICS.md, shaders",
 };
 
@@ -498,6 +507,34 @@ mod tests {
             assert!(!loose(preset, None), "{preset}");
         }
         assert!(loose("original", Some("shaders.loose=true")));
+    }
+
+    /// nv-rs#533: the reversed depth stays off under every preset (the original's range); only a choice
+    /// turns `shaders.reversed_depth` on.
+    #[test]
+    fn reversed_depth_is_used_only_when_chosen() {
+        let specs = specs();
+        let presets = presets();
+        let reversed = |preset: &str, overrides: Option<&str>| {
+            let overrides = overrides.map(|o| SettingsFile::parse_overrides(o).unwrap());
+            resolve(
+                &Inputs {
+                    specs: &specs,
+                    presets: &presets,
+                    file: None,
+                    override_preset: Some(preset),
+                    overrides: overrides.as_ref(),
+                },
+                &Place::default(),
+            )
+            .module("shaders")
+            .unwrap()
+            .toggle("reversed_depth")
+        };
+        for preset in ["original", "modern", "performance"] {
+            assert!(!reversed(preset, None), "{preset}");
+        }
+        assert!(reversed("original", Some("shaders.reversed_depth=true")));
     }
 
     #[test]

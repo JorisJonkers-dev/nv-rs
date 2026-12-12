@@ -131,6 +131,17 @@ pub struct Levels {
     pub dither: bool,
     /// `shaders.loose` (set at the start only: the game makes its shaders then).
     pub loose_shaders: bool,
+    /// `shaders.reversed_depth` with `shaders.loose` (set at the start only: the renderer takes its depth
+    /// clear value and bias as it is made). LOD Flicker Fix needs Shader Loader for its pack's shaders, so
+    /// without loose shaders the range stays the game's.
+    pub reversed_depth: bool,
+}
+
+/// Whether the settings ask for `shaders.reversed_depth` (taken only with `shaders.loose`).
+fn reversed_depth_asked(r: &Resolved) -> bool {
+    r.module("shaders")
+        .expect("built in")
+        .toggle("reversed_depth")
 }
 
 /// The light balance's shares as `f32` bits (the original's), read by the sky's sun light once a
@@ -272,6 +283,8 @@ pub fn apply(mut choice: Choice, r: &Resolved) -> (Choice, Levels) {
                 .toggle("precise_targets"),
             dither: r.module("textures").expect("built in").toggle("dither"),
             loose_shaders: r.module("shaders").expect("built in").toggle("loose"),
+            reversed_depth: reversed_depth_asked(r)
+                && r.module("shaders").expect("built in").toggle("loose"),
         },
     )
 }
@@ -344,6 +357,14 @@ pub fn start(
     d3d9_wgpu::format::precise_targets::set(levels.precise_targets);
     d3d9_wgpu::format::dither::set(levels.dither);
     engine::loose_shaders::set(levels.loose_shaders);
+    engine::reversed_depth::set(levels.reversed_depth);
+    d3d9_wgpu::scene_light::reversed_depth::set(levels.reversed_depth);
+    if reversed_depth_asked(&r) && !levels.reversed_depth {
+        lines.push(
+            "nv-rs: graphics: shaders.reversed_depth needs shaders.loose (LOD Flicker Fix's shaders); the depth range stays the game's"
+                .to_string(),
+        );
+    }
     if !r.is_original() {
         lines.push(format!(
             "nv-rs: graphics: ambient occlusion {} ({:?}, strength {}), sun shadows {} (maps {}), fill light outdoors {} indoors {}",
@@ -539,6 +560,7 @@ mod tests {
             precise_targets: false,
             dither: false,
             loose_shaders: false,
+            reversed_depth: false,
         }
     }
 
@@ -787,6 +809,26 @@ mod tests {
         assert!(!on(&[]), "the shader package's shaders by default");
         assert!(!on(&[("NV_GFX_PRESET", "modern")]));
         assert!(on(&[("NV_GFX", "shaders.loose=true")]));
+    }
+
+    /// nv-rs#533: the depth range is reversed only when chosen, and only with loose shaders (LOD Flicker
+    /// Fix's pack needs Shader Loader).
+    #[test]
+    fn the_depth_is_reversed_only_when_chosen_with_loose_shaders() {
+        let on = |pairs: &[(&str, &str)]| {
+            let r = resolve_at(&read(env(pairs), None).unwrap(), &Place::default());
+            apply(Choice::vanilla(), &r).1.reversed_depth
+        };
+        assert!(!on(&[]), "the game's range by default");
+        assert!(!on(&[("NV_GFX_PRESET", "modern")]));
+        assert!(
+            !on(&[("NV_GFX", "shaders.reversed_depth=true")]),
+            "not without loose shaders"
+        );
+        assert!(on(&[(
+            "NV_GFX",
+            "shaders.loose=true,shaders.reversed_depth=true"
+        )]));
     }
 
     #[test]

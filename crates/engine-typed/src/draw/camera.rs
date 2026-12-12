@@ -227,7 +227,23 @@ pub fn set_camera_data(
     set(e, proj + 8, 0);
     set(e, proj + 0x18, 0);
     let inv = x87_load32(inverse_range);
-    if ortho {
+    // Fork: with the depth range reversed (`shaders.reversed_depth`, nv-rs#533) `_33` and `_43` put the
+    // far plane at 0 and the near plane at 1, as LOD Flicker Fix's patches at 00e6caf9 and 00e6cbb7 do.
+    let reversed = engine_core::reversed_depth::wanted();
+    if reversed {
+        let (m33, m43) = engine_core::reversed_depth::projection(
+            ortho,
+            inverse_range,
+            word(e, fr, 4),
+            word(e, fr, 5),
+        );
+        set(e, proj + 0x28, m33);
+        set(e, proj + 0x38, m43);
+        set(e, proj + 0xc, 0);
+        set(e, proj + 0x1c, 0);
+        set(e, proj + 0x2c, if ortho { 0 } else { ONE });
+        set(e, proj + 0x3c, if ortho { ONE } else { 0 });
+    } else if ortho {
         set(e, proj + 0x28, inverse_range);
         let near = x87_mul(inv, x87_m32(word(e, fr, 4)));
         set(e, proj + 0x38, x87_store32(-near));
@@ -361,4 +377,105 @@ pub fn set_camera_data(
     let far = copy(e, fr, 5);
     let near = copy(e, fr, 4);
     e.vcall(object, 0x48, &args![near, far]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use engine_core::abi::{Ret, RetVal};
+
+    const DEVICE_BASE: u32 = 0x6100_0000;
+    const GROUP_BASE: u32 = 0x6140_0000;
+    const OBJECT_BASE: u32 = 0x6180_0000;
+
+    fn nop(_: &mut Engine, _: &[u32]) -> Ret {
+        Ret::default()
+    }
+
+    fn object(e: &mut Engine, table: u32, base: u32) -> u32 {
+        let targets: Vec<u32> = (0..0x80).map(|n| base + 4 * n).collect();
+        e.put_vtable(table, &targets);
+        let o = e.mem.alloc(0x10);
+        e.mem.set_u32(o, table);
+        o
+    }
+
+    fn floats(e: &mut Engine, values: &[f32]) -> u32 {
+        let p = e.mem.alloc(4 * u32::try_from(values.len()).expect("few") + 4);
+        for (i, v) in (0u32..).zip(values) {
+            e.mem.set_u32(p + 4 * i, v.to_bits());
+        }
+        p
+    }
+
+    /// The projection's `_33`, `_43`, `_34` and `_44` after a camera set-up of the frustum near 1, far 5.
+    fn projection(e: &mut Engine, ortho: bool) -> [f32; 4] {
+        e.map(0x0126_e000, 0x2000);
+        e.map(0x011a_9000, 0x1000);
+        e.map(0x011f_4000, 0x1000);
+        e.map(0x0101_1000, 0x2000);
+        e.map(0x0106_d000, 0x1000);
+        e.map(TWO_TO_32 & !0xfff, 0x1000);
+        e.mem.set_u64(SCALE, 2.0f64.to_bits());
+        e.mem.set_u64(SCALE_FLIPPED, (-2.0f64).to_bits());
+        e.mem.set_u32(NEGATIVE_SIDE, (-1.0f32).to_bits());
+        let r = e.mem.alloc(0xb80);
+        let device = object(e, 0x6000, DEVICE_BASE);
+        e.mem.set_u32(r + DEVICE, device);
+        let group = object(e, 0x6400, GROUP_BASE);
+        e.mem.set_u32(r + TARGET_GROUP, group);
+        e.register(GROUP_BASE + 0x8c, |_, _| 800u32.into_ret());
+        e.register(GROUP_BASE + 0x90, |_, _| 600u32.into_ret());
+        let state = object(e, 0x6800, OBJECT_BASE);
+        e.mem.set_u32(r + RENDER_STATE, state);
+        e.register(OBJECT_BASE + 0x4c, |_, _| 0u32.into_ret());
+        e.register(OBJECT_BASE + 0x48, nop);
+        e.register(DEVICE_BASE + SET_TRANSFORM, nop);
+        e.register(DEVICE_BASE + SET_VIEWPORT, nop);
+        // The view-projection's product (`D3DXMatrixMultiply` through its import): not looked at here.
+        e.register(0x00fd_f424, nop);
+        let location = floats(e, &[1.0, 2.0, 3.0]);
+        let direction = floats(e, &[0.0, 0.0, 1.0]);
+        let up = floats(e, &[0.0, 1.0, 0.0]);
+        let right = floats(e, &[1.0, 0.0, 0.0]);
+        let frustum = floats(e, &[-1.0, 1.0, 1.0, -1.0, 1.0, 5.0, 0.0]);
+        e.mem.set_u8(frustum + 0x18, u8::from(ortho));
+        let port = floats(e, &[0.0, 1.0, 1.0, 0.0]);
+        set_camera_data(
+            e,
+            Ptr::new(r),
+            Ptr::new(location),
+            Ptr::new(direction),
+            Ptr::new(up),
+            Ptr::new(right),
+            Ptr::new(frustum),
+            Ptr::new(port),
+        );
+        [0x28, 0x38, 0x2c, 0x3c].map(|o| f32::from_bits(e.mem.u32(r + PROJECTION + o)))
+    }
+
+    /// nv-rs#533: the game's projection puts the near plane at depth 0 and the far plane at 1; with the
+    /// range reversed (`shaders.reversed_depth`, LOD Flicker Fix's patches at 00e6cbb7 and 00e6caf9) the
+    /// far plane is at 0 and the near plane at 1, perspective and orthographic.
+    #[test]
+    fn a_reversed_camera_puts_the_far_plane_at_zero() {
+        // Perspective: depth (_33 z + _43) / z; orthographic: _33 z + _43 (near 1, far 5).
+        assert_eq!(
+            projection(&mut Engine::new(), false),
+            [1.25, -1.25, 1.0, 0.0]
+        );
+        assert_eq!(
+            projection(&mut Engine::new(), true),
+            [0.25, -0.25, 0.0, 1.0]
+        );
+        let _on = engine_core::reversed_depth::for_this_thread(true);
+        assert_eq!(
+            projection(&mut Engine::new(), false),
+            [-0.25, 1.25, 1.0, 0.0]
+        );
+        assert_eq!(
+            projection(&mut Engine::new(), true),
+            [-0.25, 1.25, 0.0, 1.0]
+        );
+    }
 }

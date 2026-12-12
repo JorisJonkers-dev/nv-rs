@@ -170,6 +170,7 @@ scripts/vorbis-record/
 crates/engine-core/src/lamp_distance.rs
 crates/engine-core/src/land_lights.rs
 crates/engine-core/src/loose_shaders.rs
+crates/engine-core/src/reversed_depth.rs
 crates/engine-typed/src/draw/land_extra.rs
 crates/engine-core/src/typed/form_array.rs
 crates/engine-core/src/typed/form_map.rs

@@ -294,9 +294,23 @@ cached as any game shader. What Shader Loader also offers other plugins (its exp
 is not here. Read when the shaders are made, so it applies from the next start. Off by default and under every preset:
 turn it on for a mod that needs Shader Loader.
 
+`reversed_depth` (nv-rs#533, `engine_core::reversed_depth`): the game's projection puts the near plane at depth 0 and the
+far plane at 1, so a 24-bit depth buffer has most of its steps near the camera, and far land, far objects and the LOD's
+overlapping shapes fight over the few left: far terrain flickers. The NVSE plugin LOD Flicker Fix (GPL-3.0, read and
+reimplemented) turns the range round; with the setting on the engine makes the plugin's five changes itself: the
+renderer's depth clear value 0 instead of 1 (`00e6b990`), the shader manager's depth bias +0.00002 instead of the exe's
+-0.00002 (`00b4f710`), each depth function turned round in `NiDX9RenderState::SetRenderState` (`00e88780`: less and
+greater, less-equal and greater-equal trade places), and the projection's depth terms in the camera set-up (`00e6c780`,
+perspective and orthographic: the far plane at 0, the near plane at 1). The port's own steps that read the scene's depth
+(ambient occlusion, the sun shadows' screen pass) read it back in the game's range. Like the plugin it needs Shader
+Loader: the LOD Flicker Fix pack's loose shaders draw the sky and other far shapes at the reversed far plane, so the
+setting is taken only with `loose` on (one log line says so otherwise). Off by default and under every preset; applies
+from the next start. In the graphics atlas it is the capability "Far-view behaviour" (`far-behave`).
+
 | Setting | Values | Original | Applies |
 | --- | --- | --- | --- |
 | `loose` | `false`, `true` | `false` | next start |
+| `reversed_depth` | `false`, `true`; taken only with `loose` | `false` | next start |
 
 ## Scripted runs
 

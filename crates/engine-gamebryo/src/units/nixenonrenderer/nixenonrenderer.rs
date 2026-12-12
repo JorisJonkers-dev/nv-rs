@@ -1510,7 +1510,14 @@ pub fn fn_00e6b990(e: &mut Engine, this: Ptr) {
     let zero = x87_store32(0.0);
     set(e, 0x288, 0);
     e.call(MEMSET_ADDR, &args![base + 0x28c, 0u32, 0x130u32]);
-    set(e, 0x5e4, one);
+    // The depth clear value (`FLD1` at 00e6b9b3); the far plane is 0.0 with the range reversed
+    // (fork: `shaders.reversed_depth`, nv-rs#533, `engine_core::reversed_depth`).
+    let depth_clear = if engine_core::reversed_depth::wanted() {
+        x87_store32(f64::from(engine_core::reversed_depth::CLEAR))
+    } else {
+        one
+    };
+    set(e, 0x5e4, depth_clear);
     set(e, 0x3bc, 0);
     set_byte(e, 0x3c4, 0);
     for offset in [0x5c4u32, 0x3c0, 0x5cc, 0x5d0] {
@@ -2266,6 +2273,14 @@ mod b000v_tests {
         let this = e.mem.alloc(0xb80);
         let held = object(&mut e);
         e.mem.set_u32(this + 0x874, held);
+        e.call(0x00e6_b990, &args![this]);
+        assert_eq!(e.mem.f32(this + 0x5e4), 1.0);
+        // nv-rs#533: the far plane is the clear value; reversed (`shaders.reversed_depth`) it is 0.0.
+        {
+            let _on = engine_core::reversed_depth::for_this_thread(true);
+            e.call(0x00e6_b990, &args![this]);
+            assert_eq!(e.mem.f32(this + 0x5e4), 0.0);
+        }
         e.call(0x00e6_b990, &args![this]);
         assert_eq!(e.mem.f32(this + 0x5e4), 1.0);
         assert_eq!(e.mem.u32(this + 0x5e0), 0xff80_8080);
@@ -7476,7 +7491,23 @@ pub fn ni_xenon_renderer_do_set_camera_data(
     e.mem.set_u32(proj + 8, 0);
     e.mem.set_u32(proj + 0x18, 0);
     let inv = x87_load32(inverse_range);
-    if ortho {
+    if engine_core::reversed_depth::wanted() {
+        // Fork: the depth range reversed (`shaders.reversed_depth`, nv-rs#533): `_33` and `_43` put
+        // the far plane at 0 and the near plane at 1, as LOD Flicker Fix's patches at 00e6caf9 and
+        // 00e6cbb7 do.
+        let (m33, m43) = engine_core::reversed_depth::projection(
+            ortho,
+            inverse_range,
+            word(e, fr, 4),
+            word(e, fr, 5),
+        );
+        e.mem.set_u32(proj + 0x28, m33);
+        e.mem.set_u32(proj + 0x38, m43);
+        e.mem.set_u32(proj + 0xc, 0);
+        e.mem.set_u32(proj + 0x1c, 0);
+        e.mem.set_u32(proj + 0x2c, if ortho { 0 } else { ONE_BITS });
+        e.mem.set_u32(proj + 0x3c, if ortho { ONE_BITS } else { 0 });
+    } else if ortho {
         e.mem.set_u32(proj + 0x28, inverse_range);
         let near = x87_mul(inv, x87_m32(word(e, fr, 4)));
         e.mem.set_u32(proj + 0x38, x87_store32(-near));
@@ -7736,6 +7767,41 @@ mod a07_camera_tests {
             vec![vec![other, 1.0f32.to_bits(), 5.0f32.to_bits()]]
         );
         assert!(calls(&e, D3DX_VEC4_TRANSFORM).is_empty());
+    }
+
+    /// nv-rs#533: with the depth range reversed (`shaders.reversed_depth`, LOD Flicker Fix's patches
+    /// at 00e6cbb7 and 00e6caf9) the projection puts the near plane at 1 and the far plane at 0,
+    /// perspective and orthographic; the rest of the projection is the game's.
+    #[test]
+    fn a_reversed_camera_puts_the_far_plane_at_zero() {
+        let _on = engine_core::reversed_depth::for_this_thread(true);
+        for ortho in [false, true] {
+            let mut e = Engine::new();
+            let (r, _, [location, direction, up, right]) = set_up(&mut e, false);
+            let frustum = floats(&mut e, &[-1.0, 1.0, 1.0, -1.0, 1.0, 5.0, 0.0]);
+            e.mem.set_u8(frustum + 0x18, u8::from(ortho));
+            let port = floats(&mut e, &[0.0, 1.0, 1.0, 0.0]);
+            e.call(
+                0x00e6_c780,
+                &args![r, location, direction, up, right, frustum, port],
+            );
+            let proj = r.addr() + PROJECTION_MATRIX;
+            assert_eq!(f(&e, proj), 1.0);
+            assert_eq!(f(&e, proj + 0x14), 1.0);
+            if ortho {
+                // _33 = -1 / (5 - 1), _43 = 5 / (5 - 1): z' = 1 at the near plane, 0 at the far.
+                assert_eq!(f(&e, proj + 0x28), -0.25, "{ortho}");
+                assert_eq!(f(&e, proj + 0x38), 1.25, "{ortho}");
+                assert_eq!(f(&e, proj + 0x2c), 0.0);
+                assert_eq!(f(&e, proj + 0x3c), 1.0);
+            } else {
+                // _33 = -1 / 4, _43 = 1 * 5 / 4: z' = (_33 z + _43) / z, 1 at z = 1 and 0 at z = 5.
+                assert_eq!(f(&e, proj + 0x28), -0.25, "{ortho}");
+                assert_eq!(f(&e, proj + 0x38), 1.25, "{ortho}");
+                assert_eq!(f(&e, proj + 0x2c), 1.0);
+                assert_eq!(f(&e, proj + 0x3c), 0.0);
+            }
+        }
     }
 
     #[test]

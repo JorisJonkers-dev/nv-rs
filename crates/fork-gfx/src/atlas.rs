@@ -15,6 +15,7 @@ pub static ATLAS: &[(&str, &[&str])] = &[
     ("water.placed_reflections", &["reflections"]),
     ("textures.anisotropy", &["aniso"]),
     ("shaders.loose", &["shader-path"]),
+    ("shaders.reversed_depth", &["far-behave"]),
 ];
 
 #[cfg(test)]
