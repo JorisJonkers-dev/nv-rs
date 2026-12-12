@@ -38,7 +38,7 @@
 //! game loaded inside a handler cannot invalidate the walk (xNVSE's iterators would be left
 //! dangling by a load's flush there).
 
-use crate::expr::Eval;
+use crate::expr::{Eval, Tok};
 use crate::functions::{self, Caller};
 use crate::vars::{self, Data, Key, Value};
 use crate::{lambda, Nvse};
@@ -319,12 +319,25 @@ static DEFS: [Def; 61] = [
     plain("oncellrefsloaded", ONE_FORM),
 ];
 
+/// A plugin's handler (`NativeEventHandlerInfo`): its function in guest memory, the name of the
+/// plugin that set it and the handler's own name (both empty when set without them). Two are
+/// the same handler when their functions are.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Native {
+    pub func: u32,
+    pub plugin: Vec<u8>,
+    pub handler: Vec<u8>,
+}
+
 /// A handler (`EventCallback`): its function script (`Maybe_Lambda`, `saved` once its lambda's
-/// variables are kept), the old filters (form addresses, 0 for none), the new ones by index
-/// (`SelfOwningArrayElement`s: an array filter keeps a reference to its array).
+/// variables are kept) or a plugin's function ([`Native`]), the old filters (form addresses, 0
+/// for none), the new ones by index (`SelfOwningArrayElement`s: an array filter keeps a
+/// reference to its array).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Callback {
     pub script: u32,
+    /// A plugin's function instead of a script (`script` is 0 then).
+    pub native: Option<Native>,
     pub saved: bool,
     pub source: u32,
     pub object: u32,
@@ -341,6 +354,85 @@ impl Callback {
             ..Callback::default()
         }
     }
+    /// A plugin's handler.
+    pub fn native(func: u32, plugin: &[u8], handler: &[u8]) -> Callback {
+        Callback {
+            native: Some(Native {
+                func,
+                plugin: plugin.to_vec(),
+                handler: handler.to_vec(),
+            }),
+            ..Callback::default()
+        }
+    }
+    /// `HasCallbackFunc`: a script, or a plugin's function.
+    pub fn has_func(&self) -> bool {
+        match &self.native {
+            Some(n) => n.func != 0,
+            None => self.script != 0,
+        }
+    }
+    /// `toCall == other.toCall`: the same script, or the same plugin function.
+    pub fn same_func(&self, other: &Callback) -> bool {
+        match (&self.native, &other.native) {
+            (Some(a), Some(b)) => a.func == b.func,
+            (None, None) => self.script == other.script,
+            _ => false,
+        }
+    }
+}
+
+/// What a plugin passed with a dispatch: its result callback (`DispatchCallback`), the data
+/// given back to it and its post-dispatch callback (`PostDispatchCallback`), guest functions,
+/// 0 for none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PluginDispatch {
+    pub result: u32,
+    pub any: u32,
+    pub post: u32,
+}
+
+/// A handler's result handed to a plugin's result callback.
+#[derive(Debug)]
+pub enum Handled {
+    /// A plugin handler's: the element it gave with `SetNativeHandlerFunctionValue`, or none
+    /// (an invalid element).
+    Element(Option<u32>),
+    /// A script handler's result (`BasicTokenToPluginElem`), and the script to report a missing
+    /// or unusable result against (0: pass an invalid element without a report).
+    Token { tok: Option<Tok>, report: u32 },
+}
+
+/// The plugin host's calls into plugin code (the `nvse` crate runs none itself).
+#[derive(Clone, Copy)]
+pub struct PluginCalls {
+    /// Runs a plugin handler `func(thisObj, params)` (`params`: the arguments' words in guest
+    /// memory); the element it set with `SetNativeHandlerFunctionValue`, if any.
+    pub native: fn(&mut Engine, func: u32, this_obj: u32, params: u32) -> Option<u32>,
+    /// Hands a result to `callback(element, any)`: its answer, `None` when the result could
+    /// not be given (`kRetn_GenericError`).
+    pub result: fn(&mut Engine, callback: u32, any: u32, Handled) -> Option<bool>,
+    /// `postCallback(any, retn)`.
+    pub post: fn(&mut Engine, callback: u32, any: u32, Dispatch),
+}
+
+/// The plugin host gives its calls into plugin code (once, when it builds its interfaces).
+pub fn set_plugin_calls(e: &mut Engine, calls: PluginCalls) {
+    state(e).plugin_calls = Some(calls);
+}
+
+/// Runs a plugin handler with `args` (their words in guest memory, as `args->data()`): the
+/// element it set, `None` when it set none or no plugin host runs plugin code.
+fn call_native(e: &mut Engine, n: &Native, this_obj: u32, args: &[u32]) -> Option<u32> {
+    let calls = state(e).plugin_calls?;
+    let size = (4 * args.len() as u32).max(4);
+    e.with_stack(size, |e, at| {
+        let at = at.addr();
+        for (i, &w) in args.iter().enumerate() {
+            e.mem.set_u32(at + 4 * i as u32, w);
+        }
+        (calls.native)(e, n.func, this_obj, at)
+    })
 }
 
 /// A handler in its event's list: its priority and the serial that keeps the order within one.
@@ -406,6 +498,8 @@ struct Classic {
 struct Deferred {
     info: usize,
     this_obj: u32,
+    /// A plugin's callbacks (`DispatchEventAltThreadSafe`).
+    plugin: PluginDispatch,
     args: Vec<u32>,
     types: Vec<u8>,
     /// As [`Classic::texts`].
@@ -447,6 +541,8 @@ pub struct State {
     pub imod_form_check: bool,
     /// `NV_NVSE_EVENT_LOG`: every handler call, one line each (a test variable).
     log: Option<std::fs::File>,
+    /// The plugin host's calls into plugin code ([`set_plugin_calls`]).
+    plugin_calls: Option<PluginCalls>,
 }
 
 /// The fixes preset's row (docs/FIXES.md, "The script extender"): an error raised while a
@@ -680,6 +776,43 @@ fn register(e: &mut Engine, def: &Def) -> bool {
     true
 }
 
+// Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), EventManager.cpp: RegisterEventEx (for
+// `RegisterEvent` and `RegisterEventWithAlias` of the plugin interface: no mask, no hook).
+/// A plugin's event: false when it has more than 15 parameters or its name is taken. The alias
+/// is added when free.
+pub fn register_plugin_event(
+    e: &mut Engine,
+    name: &[u8],
+    alias: Option<&[u8]>,
+    params: &[u8],
+    flags: u32,
+) -> bool {
+    if params.len() as u32 > MAX_FILTERS {
+        return false;
+    }
+    let s = state(e);
+    let hash = hash_name(name);
+    if s.names.contains_key(&hash) {
+        return false;
+    }
+    let at = s.infos.len();
+    s.infos.push(EventInfo {
+        name: name.to_vec(),
+        alias: alias.map(<[u8]>::to_vec),
+        params: params.to_vec(),
+        mask: 0,
+        hook: Hook::None,
+        flags,
+        callbacks: Vec::new(),
+        has_ptr_arg: params.iter().any(|&t| is_ptr(t)),
+    });
+    s.names.insert(hash, at);
+    if let Some(alias) = alias {
+        s.names.entry(hash_name(alias)).or_insert(at);
+    }
+    true
+}
+
 /// `EventManager::Init`: the internal events, once.
 pub fn init(e: &mut Engine) {
     if !state(e).infos.is_empty() {
@@ -805,7 +938,7 @@ fn data_eq(e: &mut Engine, a: &Data, b: &Data) -> bool {
 
 /// `EventCallback::operator==`.
 fn callback_eq(e: &mut Engine, a: &Callback, b: &Callback) -> bool {
-    if a.script != b.script || a.object != b.object || a.source != b.source {
+    if !a.same_func(b) || a.object != b.object || a.source != b.source {
         return false;
     }
     if a.filters.len() != b.filters.len() {
@@ -1279,7 +1412,7 @@ fn should_remove(
     info: &EventInfo,
     mut ev: Option<&mut Eval>,
 ) -> bool {
-    if remove.script != existing.script {
+    if !remove.same_func(existing) {
         return false;
     }
     if remove.source != 0 && remove.source != existing.source {
@@ -1591,7 +1724,7 @@ pub fn set_handler(
     priority: i32,
     ev: Option<&mut Eval>,
 ) -> bool {
-    if cb.script == 0 {
+    if !cb.has_func() {
         release(e, &cb);
         return false;
     }
@@ -1619,6 +1752,51 @@ pub fn set_handler(
     if let Err(text) = validate_filters(e, &cb, &snapshot) {
         script_error(e, cb.script, ev, text);
         release(e, &cb);
+        return false;
+    }
+    let (ok, back) = do_set(e, at, cb, priority);
+    if let Some(back) = back {
+        release(e, &back);
+    }
+    ok
+}
+
+// Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), EventManager.h: SetHandler<true>.
+/// A plugin's handler (`SetNativeEventHandler`, `SetNativeEventHandlerWithPriority`): only for
+/// an event already defined, never one made up by its name.
+pub fn set_internal_handler(e: &mut Engine, name: &[u8], cb: Callback, priority: i32) -> bool {
+    if !cb.has_func() {
+        return false;
+    }
+    let range_error = if priority == PRIORITY_INVALID {
+        Some(format!("Can't set event handler with invalid priority 0 (below 0 is allowed). Default priority = {PRIORITY_DEFAULT}."))
+    } else if priority > PRIORITY_MAX {
+        Some(format!(
+            "Can't set event handler with priority above {PRIORITY_MAX}."
+        ))
+    } else if priority < PRIORITY_MIN {
+        Some(format!(
+            "Can't set event handler with priority below {}.",
+            PRIORITY_MIN as u32
+        ))
+    } else {
+        None
+    };
+    if let Some(text) = range_error {
+        script_error(e, 0, None, text);
+        return false;
+    }
+    let Some(at) = find(e, name) else {
+        let text = format!(
+            "Trying to set an internal handler for unknown event {}. It must be defined before setting handlers.",
+            String::from_utf8_lossy(name)
+        );
+        script_error(e, 0, None, text);
+        return false;
+    };
+    let snapshot = info(e, at).clone();
+    if let Err(text) = validate_filters(e, &cb, &snapshot) {
+        script_error(e, 0, None, text);
         return false;
     }
     let (ok, back) = do_set(e, at, cb, priority);
@@ -1694,7 +1872,7 @@ pub fn remove_handler(
     priority: i32,
     ev: Option<&mut Eval>,
 ) -> bool {
-    if remove.script == 0 {
+    if !remove.has_func() {
         return false;
     }
     if priority > PRIORITY_MAX {
@@ -1899,7 +2077,13 @@ fn log_line(e: &mut Engine, at: usize, what: &str, script: u32, args: &[u32]) {
 
 // Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), EventManager.cpp: EventCallback::Invoke
 // (a script's), ClassicEventHandlerCaller.
-fn invoke_classic(e: &mut Engine, at: usize, script: u32, types: &[u8], arg0: u32, arg1: u32) {
+fn invoke_classic(e: &mut Engine, at: usize, cb: &Callback, types: &[u8], arg0: u32, arg1: u32) {
+    if let Some(n) = &cb.native {
+        // A plugin's handler: `m_func(nullptr, {arg0, arg1})`.
+        call_native(e, n, 0, &[arg0, arg1]);
+        return;
+    }
+    let script = cb.script;
     let count = if arg0 == 0 {
         0
     } else if arg1 == 0 {
@@ -1993,7 +2177,7 @@ fn handle_classic(
                 texts,
             });
         } else {
-            invoke_classic(e, at, cb.script, types, arg0, arg1);
+            invoke_classic(e, at, &cb, types, arg0, arg1);
             if let Some(f) = cleanup {
                 f(e);
             }
@@ -2075,13 +2259,43 @@ pub fn dispatch_raw(
     types: &[u8],
     defer: bool,
     alt: bool,
+    ev: Option<&mut Eval>,
+) -> Dispatch {
+    dispatch_plugin(
+        e,
+        at,
+        this_obj,
+        args,
+        types,
+        defer,
+        alt,
+        ev,
+        PluginDispatch::default(),
+    )
+}
+
+// Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), EventManager.h: DispatchEventRaw (the
+// result and post-dispatch callbacks a plugin passes).
+/// [`dispatch_raw`] with a plugin's callbacks: each handler's result to the result callback (a
+/// false answer stops the dispatch: `kRetn_EarlyBreak`), then the post callback with the outcome.
+#[allow(clippy::too_many_arguments)]
+pub fn dispatch_plugin(
+    e: &mut Engine,
+    at: usize,
+    this_obj: u32,
+    args: &[u32],
+    types: &[u8],
+    defer: bool,
+    alt: bool,
     mut ev: Option<&mut Eval>,
+    plugin: PluginDispatch,
 ) -> Dispatch {
     if defer && !on_main_thread(e) {
         log_kept(e, at, 0, args);
         let d = Deferred {
             info: at,
             this_obj,
+            plugin,
             args: args.to_vec(),
             types: types.to_vec(),
             texts: copy_texts(e, args, types),
@@ -2097,6 +2311,9 @@ pub fn dispatch_raw(
     let name = info(e, at).name.clone();
     let unknown = info(e, at).unknown_arg_types();
     let (has_ptr_arg, params) = (info(e, at).has_ptr_arg, info(e, at).params.clone());
+    let report = info(e, at).flags & FLAG_REPORT_ERROR_IF_NO_RESULT != 0;
+    let calls = state(e).plugin_calls;
+    let mut result = Dispatch::Normal;
     push_event(e, at);
     let mut cursor = None;
     while let Some(key) = next_after(e, at, cursor) {
@@ -2126,21 +2343,58 @@ pub fn dispatch_raw(
             continue;
         }
         log_call(e, at, cb.script, &args);
-        functions::call(
-            e,
-            Caller::Internal {
-                script: cb.script,
-                this_obj,
-                containing: 0,
-                args,
-                alt,
-                allow_surplus: true,
-                event_types: None,
-            },
-        );
+        let handled = if let Some(n) = &cb.native {
+            let elem = call_native(e, n, this_obj, &args);
+            if plugin.result == 0 {
+                None
+            } else if elem.is_none() && report {
+                let text = format!(
+                    "Internal (native) handler ({}) called from plugin {} failed to return a value when one was expected.",
+                    String::from_utf8_lossy(&n.handler),
+                    String::from_utf8_lossy(&n.plugin)
+                );
+                crate::errors::show(e, 0, &text);
+                result = Dispatch::GenericError;
+                break;
+            } else {
+                Some(Handled::Element(elem))
+            }
+        } else {
+            let tok = functions::call(
+                e,
+                Caller::Internal {
+                    script: cb.script,
+                    this_obj,
+                    containing: 0,
+                    args,
+                    alt,
+                    allow_surplus: true,
+                    event_types: None,
+                },
+            );
+            (plugin.result != 0).then_some(Handled::Token {
+                tok,
+                report: if report { cb.script } else { 0 },
+            })
+        };
+        if let (Some(handled), Some(calls)) = (handled, calls) {
+            result = match (calls.result)(e, plugin.result, plugin.any, handled) {
+                Some(true) => Dispatch::Normal,
+                Some(false) => Dispatch::EarlyBreak,
+                None => Dispatch::GenericError,
+            };
+            if result != Dispatch::Normal {
+                break;
+            }
+        }
+    }
+    if plugin.post != 0 {
+        if let Some(calls) = calls {
+            (calls.post)(e, plugin.post, plugin.any, result);
+        }
     }
     pop_event(e);
-    Dispatch::Normal
+    result
 }
 
 // Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), EventManager.cpp: DispatchEvent,
@@ -2159,14 +2413,30 @@ pub fn dispatch_thread_safe(e: &mut Engine, name: &[u8], this_obj: u32, args: &[
 }
 
 fn dispatch_named(e: &mut Engine, name: &[u8], this_obj: u32, args: &[u32], defer: bool) -> bool {
+    dispatch_named_plugin(e, name, this_obj, args, defer, PluginDispatch::default())
+        > Dispatch::GenericError
+}
+
+// Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), EventManager.cpp: vDispatchEvent.
+/// A plugin's dispatch by name (`DispatchEvent`, `DispatchEventAlt` and their `ThreadSafe`
+/// forms): the event's own number of arguments read, its own types; `UnknownEvent` for a name
+/// not defined.
+pub fn dispatch_named_plugin(
+    e: &mut Engine,
+    name: &[u8],
+    this_obj: u32,
+    args: &[u32],
+    defer: bool,
+    plugin: PluginDispatch,
+) -> Dispatch {
     let Some(at) = find(e, name) else {
-        return false;
+        return Dispatch::UnknownEvent;
     };
     let n = info(e, at).params.len();
     let mut words = args.to_vec();
     words.resize(n, 0);
     let types = info(e, at).arg_types();
-    dispatch_raw(e, at, this_obj, &words, &types, defer, false, None) > Dispatch::GenericError
+    dispatch_plugin(e, at, this_obj, &words, &types, defer, false, None, plugin)
 }
 
 // Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), EventManager.cpp:
@@ -2270,12 +2540,12 @@ pub fn dispatch_user_defined(
 /// removed handlers erased, the duplicate guards cleared.
 pub fn tick(e: &mut Engine) {
     while let Some(c) = state(e).classic.pop() {
-        let script = match entry(e, c.info, c.serial) {
-            Some(x) if !x.callback.removed => x.callback.script,
+        let cb = match entry(e, c.info, c.serial) {
+            Some(x) if !x.callback.removed => x.callback.clone(),
             _ => continue,
         };
         with_texts(e, &[c.arg0, c.arg1], &c.texts, |e, w| {
-            invoke_classic(e, c.info, script, &c.types, w[0], w[1]);
+            invoke_classic(e, c.info, &cb, &c.types, w[0], w[1]);
         });
         if let Some(f) = c.cleanup {
             f(e);
@@ -2283,12 +2553,16 @@ pub fn tick(e: &mut Engine) {
     }
     while let Some(d) = state(e).deferred.pop() {
         with_texts(e, &d.args, &d.texts, |e, w| {
-            dispatch_raw(e, d.info, d.this_obj, &w, &d.types, false, false, None);
+            dispatch_plugin(
+                e, d.info, d.this_obj, &w, &d.types, false, false, None, d.plugin,
+            );
         });
     }
     while let Some(d) = state(e).deferred_alt.pop() {
         with_texts(e, &d.args, &d.texts, |e, w| {
-            dispatch_raw(e, d.info, d.this_obj, &w, &d.types, false, true, None);
+            dispatch_plugin(
+                e, d.info, d.this_obj, &w, &d.types, false, true, None, d.plugin,
+            );
         });
     }
     clear_removals(e);

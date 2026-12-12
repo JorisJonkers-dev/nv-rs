@@ -50,7 +50,7 @@ status = "implemented"
 id = "nvse_interfaces"
 title = "QueryInterface answers every NVSE interface (command table, variables, script, data, events, logging)"
 status = "partial"
-notes = "every id 0 to 9 has its table; not built yet (a call stops and names itself): GetSavePath, GetRequiredNVSEVersion, ExtractFormatStringArgs, DecompileToBuffer, every event-manager function but DispatchEvent; GetSingleton and most of GetFunc answer 0 and are reported"
+notes = "every id 0 to 9 has its table and every slot its function (plugin events, native handlers with priorities, result and post-dispatch callbacks); GetSingleton and most of GetFunc answer 0 and are reported"
 
 [[item]]
 id = "fs_segment"
@@ -72,12 +72,20 @@ status = "missing"
 [[item]]
 id = "x87"
 title = "x87 in the x86 core (#803)"
-status = "missing"
+status = "implemented"
+notes = "on engine-core's x87 model (80-bit registers, the game thread's control word); fxtract, fbld and fbstp stop the call"
 
 [[item]]
 id = "locked_ops"
 title = "lock-prefixed instructions and cmpxchg (#804)"
-status = "missing"
+status = "implemented"
+notes = "lock, cmpxchg, cmpxchg8b and xadd; an instruction runs whole before any other code, so a locked one is atomic"
+
+[[item]]
+id = "integer_extras"
+title = "The other integer instructions: byte and word multiply and divide, rcl and rcr, bit tests and scans, shld and shrd, flag moves, cpuid (#806)"
+status = "implemented"
+notes = "cpuid offers the FPU but no MMX, SSE or SSE2 bit while SSE is not built; rdtsc counts the instructions run"
 
 [[item]]
 id = "entry_points"
@@ -92,7 +100,8 @@ status = "missing"
 [[item]]
 id = "math_runtime"
 title = "The floating-point math runtime subset plugins import (#809)"
-status = "missing"
+status = "implemented"
+notes = "api-ms-win-crt-math's double functions, the _CI helpers on the x87 stack and _ftol/_ftol2/_ftol2_sse; results in ST(0), EDOM and ERANGE; an import not in the set stops only that plugin's call"
 
 [[item]]
 id = "preflight"
