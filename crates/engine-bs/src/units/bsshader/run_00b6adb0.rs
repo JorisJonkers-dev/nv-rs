@@ -3,6 +3,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::own_view::{own_read, own_write};
 
 /// `NiRenderedCubeMap::ms_RTTI` (`012708e4`: its static initializer `00fc7950` gives it the
 /// name `"NiRenderedCubeMap"`), the renderer (`011f9508`) and the render target maker
@@ -183,21 +184,21 @@ const POINTER_STACK_011FA024: u32 = 0x011f_a024;
 /// gets it as an `NiPointer` assignment (unless it already holds it: the old one let go, the
 /// new one counted when not null); the count goes up either way.
 pub fn fn_00b6b050(e: &mut Engine, object: u32) {
-    let count = e.mem.u32(POINTER_STACK_COUNT_011FA020);
+    let count = own_read(e, POINTER_STACK_COUNT_011FA020, 4);
     if count >= 10 {
         return;
     }
     let slot = POINTER_STACK_011FA024.wrapping_add(count.wrapping_mul(4));
-    let held = e.mem.u32(slot);
+    let held = own_read(e, slot, 4);
     if held != object {
         release_reference(e, held);
-        e.mem.set_u32(slot, object);
+        own_write(e, slot, 4, object);
         if object != 0 {
             e.call(IMPORT_INTERLOCKED_INCREMENT, &args![object.wrapping_add(4)]);
         }
     }
-    let count = e.mem.u32(POINTER_STACK_COUNT_011FA020).wrapping_add(1);
-    e.mem.set_u32(POINTER_STACK_COUNT_011FA020, count);
+    let count = own_read(e, POINTER_STACK_COUNT_011FA020, 4).wrapping_add(1);
+    own_write(e, POINTER_STACK_COUNT_011FA020, 4, count);
 }
 
 // Translated from 00b6b100 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -208,10 +209,10 @@ pub fn fn_00b6b050(e: &mut Engine, object: u32) {
 /// null, so it never runs (Ghidra drops it as unreachable); it is translated as the code has
 /// it.
 pub fn fn_00b6b100(e: &mut Engine) -> u32 {
-    let count = e.mem.u32(POINTER_STACK_COUNT_011FA020);
+    let count = own_read(e, POINTER_STACK_COUNT_011FA020, 4);
     let (top, made_temporary, temporary) = if count != 0 {
         let at = POINTER_STACK_COUNT_011FA020.wrapping_add(count.wrapping_mul(4));
-        (e.mem.u32(at), false, 0u32)
+        (own_read(e, at, 4), false, 0u32)
     } else {
         (0, true, 0u32)
     };
@@ -280,17 +281,17 @@ pub fn fn_00b6ae60(e: &mut Engine) -> u32 {
 /// `fn_00b6b050`. When the count (`011fa020`) is not 0 it goes down by one and the slot at the
 /// new count, when it holds an object, is let go (count down, deleted at zero) and cleared.
 pub fn fn_00b6b0b0(e: &mut Engine) {
-    let count = e.mem.u32(POINTER_STACK_COUNT_011FA020);
+    let count = own_read(e, POINTER_STACK_COUNT_011FA020, 4);
     if count == 0 {
         return;
     }
     let count = count.wrapping_sub(1);
     let slot = POINTER_STACK_011FA024.wrapping_add(count.wrapping_mul(4));
-    let object = e.mem.u32(slot);
-    e.mem.set_u32(POINTER_STACK_COUNT_011FA020, count);
+    let object = own_read(e, slot, 4);
+    own_write(e, POINTER_STACK_COUNT_011FA020, 4, count);
     if object != 0 {
         release_reference(e, object);
-        e.mem.set_u32(slot, 0);
+        own_write(e, slot, 4, 0);
     }
 }
 

@@ -324,10 +324,10 @@ pub fn set_camera_data(
         capture::own_image(e, t.wrapping_add(PROJECTION), 0x40, |e, proj| {
             e.vcall(device, SET_TRANSFORM, &args![3u32, proj]);
         });
-        let group = e.global::<u32>(t.wrapping_add(TARGET_GROUP));
+        let group = capture::own_at::<u32>(e, t.wrapping_add(TARGET_GROUP));
         let target_width = e.vcall(group, 0x8c, &args![0u32]).u32();
         let wf = x87_load32(unsigned_to_float(e, target_width));
-        let group = e.global::<u32>(t.wrapping_add(TARGET_GROUP));
+        let group = capture::own_at::<u32>(e, t.wrapping_add(TARGET_GROUP));
         let target_height = e.vcall(group, 0x90, &args![0u32]).u32();
         let hf = x87_load32(unsigned_to_float(e, target_height));
         // NiRect<float>: left, right, top, bottom.

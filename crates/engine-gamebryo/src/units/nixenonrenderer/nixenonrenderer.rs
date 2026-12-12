@@ -3410,7 +3410,7 @@ pub fn fn_00e757d0(e: &mut Engine, this: Ptr<NiDX9Renderer>) -> u32 {
 // Translated from 00e75810 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Unnamed in the engine map (renderer vtable +0xCC): the word at +0x888.
 pub fn fn_00e75810(e: &mut Engine, this: Ptr<NiDX9Renderer>) -> u32 {
-    e.get(this, NiDX9Renderer::target_group)
+    engine_core::own_view::own_read(e, this.addr() + 0x888, 4)
 }
 
 /// `255.0` (`double`) and `1/255` (`double`, a float's value).
@@ -4384,12 +4384,12 @@ pub fn fn_00e6f310(e: &mut Engine, this: Ptr<NiDX9Renderer>, rect: u32, buffers:
     if buffers == 0 || e.mem.u8(t + SKIP_END_SCENE) != 0 {
         return;
     }
-    let group = e.get(this, NiDX9Renderer::target_group);
+    let group = engine_core::own_view::own_read(e, this.addr() + 0x888, 4);
     if group == 0 {
         return;
     }
     let width = e.vcall(group, 0x8c, &args![0u32]).u32();
-    let group = e.get(this, NiDX9Renderer::target_group);
+    let group = engine_core::own_view::own_read(e, this.addr() + 0x888, 4);
     let height = e.vcall(group, 0x90, &args![0u32]).u32();
     let corners: [u32; 4] = if rect != 0 {
         let w = x87_load32(unsigned_to_float(e, width));
@@ -4407,7 +4407,7 @@ pub fn fn_00e6f310(e: &mut Engine, this: Ptr<NiDX9Renderer>, rect: u32, buffers:
         [0, 0, width, height]
     };
     let mut flags = buffers & 1;
-    let group = e.get(this, NiDX9Renderer::target_group);
+    let group = engine_core::own_view::own_read(e, this.addr() + 0x888, 4);
     let depth = e.vcall(group, 0xcc, &args![]).u32();
     if depth != 0 {
         let buffer = fn_00e69b00(e, Ptr::new(depth), DEPTH_BUFFER_RTTI_0126F5AC);
@@ -4420,10 +4420,10 @@ pub fn fn_00e6f310(e: &mut Engine, this: Ptr<NiDX9Renderer>, rect: u32, buffers:
             }
         }
     }
-    let group = e.get(this, NiDX9Renderer::target_group);
+    let group = engine_core::own_view::own_read(e, this.addr() + 0x888, 4);
     let viewport_width = e.vcall(group, 0x8c, &args![0u32]).u32();
     e.mem.set_u32(t + 0x6d4, viewport_width);
-    let group = e.get(this, NiDX9Renderer::target_group);
+    let group = engine_core::own_view::own_read(e, this.addr() + 0x888, 4);
     let viewport_height = e.vcall(group, 0x90, &args![0u32]).u32();
     e.mem.set_u32(t + 0x6d8, viewport_height);
     let device = e.get(this, NiDX9Renderer::device);
@@ -4650,9 +4650,9 @@ pub fn fn_00e6eea0(e: &mut Engine, this: Ptr<NiDX9Renderer>, group: u32, clear: 
     }
     let first = e.vcall(group, 0xc8, &args![0u32]).u32();
     let default = kind_of(e, first, SHADER_RTTI_0126F5D8);
-    e.set(this, NiDX9Renderer::target_group, group);
+    engine_core::own_view::own_write(e, t + 0x888, 4, group);
     if default != 0 {
-        e.mem.set_u32(t + 0x88c, group);
+        engine_core::own_view::own_write(e, t + 0x88c, 4, group);
     }
     e.vcall(t, 0x188, &args![0u32, clear]);
     true
@@ -7809,9 +7809,9 @@ pub fn fn_00e6cf40(e: &mut Engine, this: Ptr<NiDX9Renderer>, port: Ptr) {
     if e.mem.u8(t + SKIP_END_SCENE) != 0 {
         return;
     }
-    let group = e.get(this, NiDX9Renderer::target_group);
+    let group = engine_core::own_view::own_read(e, this.addr() + 0x888, 4);
     let target_width = e.vcall(group, 0x8c, &args![0u32]).u32();
-    let group = e.get(this, NiDX9Renderer::target_group);
+    let group = engine_core::own_view::own_read(e, this.addr() + 0x888, 4);
     let target_height = e.vcall(group, 0x90, &args![0u32]).u32();
     let wf = unsigned_to_float(e, target_width);
     let hf = unsigned_to_float(e, target_height);
@@ -7826,7 +7826,7 @@ pub fn fn_00e6cf40(e: &mut Engine, this: Ptr<NiDX9Renderer>, port: Ptr) {
         ONE_BITS,
     ];
     for (i, v) in view_values.iter().enumerate() {
-        e.mem.set_u32(view + 4 * i as u32, *v);
+        engine_core::own_view::own_write(e, view + 4 * i as u32, 4, *v);
     }
     let inverse = t + INVERSE_VIEW_MATRIX;
     let inverse_values = [
@@ -7834,21 +7834,27 @@ pub fn fn_00e6cf40(e: &mut Engine, this: Ptr<NiDX9Renderer>, port: Ptr) {
         ONE_BITS,
     ];
     for (i, v) in inverse_values.iter().enumerate() {
-        e.mem.set_u32(inverse + 4 * i as u32, *v);
+        engine_core::own_view::own_write(e, inverse + 4 * i as u32, 4, *v);
     }
     let device = e.get(this, NiDX9Renderer::device);
-    e.vcall(device, DEVICE_SET_TRANSFORM, &args![2u32, view]);
+    // The device is handed the matrix as an image: the renderer's own copy is the drawing side's, not guest memory's.
+    e.with_stack(0x40, |e, image| {
+        for (i, v) in view_values.iter().enumerate() {
+            e.mem.set_u32(image.addr() + 4 * i as u32, *v);
+        }
+        e.vcall(device, DEVICE_SET_TRANSFORM, &args![2u32, image.addr()]);
+    });
     for (i, v) in [ONE_BITS, 0, 0].iter().enumerate() {
-        e.mem.set_u32(t + QUAD_RIGHT + 4 * i as u32, *v);
-        e.mem.set_u32(t + 0x634 + 4 * i as u32, *v);
+        engine_core::own_view::own_write(e, t + QUAD_RIGHT + 4 * i as u32, 4, *v);
+        engine_core::own_view::own_write(e, t + 0x634 + 4 * i as u32, 4, *v);
     }
     for (i, v) in [0, minus_one, 0].iter().enumerate() {
-        e.mem.set_u32(t + QUAD_UP + 4 * i as u32, *v);
-        e.mem.set_u32(t + 0x640 + 4 * i as u32, *v);
+        engine_core::own_view::own_write(e, t + QUAD_UP + 4 * i as u32, 4, *v);
+        engine_core::own_view::own_write(e, t + 0x640 + 4 * i as u32, 4, *v);
     }
-    e.mem.set_u32(t + 0x684, ONE_BITS);
+    engine_core::own_view::own_write(e, t + 0x684, 4, ONE_BITS);
     let range = constant(e, SCREEN_RANGE_010ED968);
-    e.mem.set_u32(t + 0x688, range);
+    engine_core::own_view::own_write(e, t + 0x688, 4, range);
     let proj = t + PROJECTION_MATRIX;
     let scale = constant(e, SCREEN_SCALE_010162C0);
     let x_offset = x87_div(
@@ -7877,10 +7883,15 @@ pub fn fn_00e6cf40(e: &mut Engine, this: Ptr<NiDX9Renderer>, port: Ptr) {
         ONE_BITS,
     ];
     for (i, v) in proj_values.iter().enumerate() {
-        e.mem.set_u32(proj + 4 * i as u32, *v);
+        engine_core::own_view::own_write(e, proj + 4 * i as u32, 4, *v);
     }
     let device = e.get(this, NiDX9Renderer::device);
-    e.vcall(device, DEVICE_SET_TRANSFORM, &args![3u32, proj]);
+    e.with_stack(0x40, |e, image| {
+        for (i, v) in proj_values.iter().enumerate() {
+            e.mem.set_u32(image.addr() + 4 * i as u32, *v);
+        }
+        e.vcall(device, DEVICE_SET_TRANSFORM, &args![3u32, image.addr()]);
+    });
     let p = port.addr();
     e.with_stack(0x18, |e, viewport| {
         let v = viewport.addr();
@@ -12114,9 +12125,9 @@ pub fn fn_00e723a0(e: &mut Engine, this: Ptr<NiDX9Renderer>, texture: Ptr, flags
             }
         }
     }
-    let group = e.get(this, NiDX9Renderer::target_group);
+    let group = engine_core::own_view::own_read(e, this.addr() + 0x888, 4);
     let width = e.vcall(group, 0x8c, &args![0u32]).u32();
-    let group = e.get(this, NiDX9Renderer::target_group);
+    let group = engine_core::own_view::own_read(e, this.addr() + 0x888, 4);
     let height = e.vcall(group, 0x90, &args![0u32]).u32();
     let first_texture = |e: &Engine| {
         let holder = e.mem.u32(a.wrapping_add(0x14));

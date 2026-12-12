@@ -67,8 +67,14 @@ pub(crate) const CAMERA_EYE: (u32, u32) = (0x011f_474c, 0x011f_4758);
 /// side draws: each side keeps its own (the drawing thread's first-post stop, 2026-11-16: main's finish cleared +0xc
 /// between the particles' `00a80610` and `00e70140` on the drawing side, a read of address 0).
 pub(crate) const RENDERER_GLOBALS: [u32; 2] = [0x011f_4748, 0x011f_9508];
-pub(crate) const RENDERER_BLOCKS: [(u32, u32); 4] =
-    [(0xc, 0x14), (0x634, 0x674), (0x684, 0x68c), (0x940, 0xa80)];
+pub(crate) const RENDERER_BLOCKS: [(u32, u32); 6] = [
+    (0xc, 0x14),
+    (0x200, 0x20c),
+    (0x888, 0x890),
+    (0x634, 0x674),
+    (0x684, 0x68c),
+    (0x940, 0xa80),
+];
 
 /// The camera the draw last started with (`011f917c`): the world draw's first half and the secondary scenes' draw
 /// (`00b6c0d0`, the extra passes, which run beside a posted draw since nv-rs#992) each write it as they start

@@ -3,6 +3,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::own_view::{own_read, own_write};
 
 use crate::units::bsshader::geometrydecalshader::shader_inline::{
     construct_pointer_array, ni_pointer_assign, ni_pointer_clear, release_reference,
@@ -103,13 +104,13 @@ const IMPORT_LEAVE_CRITICAL_SECTION: u32 = 0x00fd_f100;
 /// set).
 pub fn fn_00b6b330(e: &mut Engine, this: Ptr) -> bool {
     let base = this.addr();
-    let mode = e.mem.u32(base + 0x200);
+    let mode = own_read(e, base + 0x200, 4);
     if (mode == 1 || mode == 2)
-        && e.mem.u8(base + 0x208) == 1
+        && own_read(e, base + 0x208, 1) == 1
         && e.vcall(base, 0x198, &args![]).bool()
     {
         e.call(IMPORT_LEAVE_CRITICAL_SECTION, &args![base + 0x80]);
-        e.mem.set_u8(base + 0x208, 0);
+        own_write(e, base + 0x208, 1, 0);
         return true;
     }
     false
@@ -175,20 +176,20 @@ const TARGETS_011FA024: u32 = 0x011f_a024;
 /// release. Then, with the renderer's (`011f4748`) byte +0x208 set, `00b6b330` on it (a tail
 /// call).
 pub fn fn_00b6b6c0(e: &mut Engine) {
-    let mut count = e.global::<u32>(TARGET_COUNT_011FA020);
+    let mut count = own_read(e, TARGET_COUNT_011FA020, 4);
     while count != 0 {
         count = count.wrapping_sub(1);
         let slot = TARGETS_011FA024.wrapping_add(count.wrapping_mul(4));
-        let target = e.mem.u32(slot);
-        e.set_global(TARGET_COUNT_011FA020, count);
+        let target = own_read(e, slot, 4);
+        own_write(e, TARGET_COUNT_011FA020, 4, count);
         if target != 0 {
             release_reference(e, target);
-            count = e.global::<u32>(TARGET_COUNT_011FA020);
-            e.mem.set_u32(slot, 0);
+            count = own_read(e, TARGET_COUNT_011FA020, 4);
+            own_write(e, slot, 4, 0);
         }
     }
     let renderer = e.global::<u32>(GLOBAL_011F4748);
-    if e.mem.u8(renderer + 0x208) != 0 {
+    if own_read(e, renderer + 0x208, 1) != 0 {
         fn_00b6b330(e, Ptr::new(renderer));
     }
 }
@@ -201,13 +202,13 @@ pub fn fn_00b6b6c0(e: &mut Engine) {
 pub fn fn_00b6b730(e: &mut Engine) {
     let renderer = e.global::<u32>(GLOBAL_011F4748);
     fn_00b6b6c0(e);
-    if e.mem.u32(renderer + 0x200) == 1 && e.vcall(renderer, 0x180, &args![]).bool() {
-        e.mem.set_u32(renderer + 0x200, 3);
+    if own_read(e, renderer + 0x200, 4) == 1 && e.vcall(renderer, 0x180, &args![]).bool() {
+        own_write(e, renderer + 0x200, 4, 3);
     }
-    if e.mem.u32(renderer + 0x200) == 3 && e.vcall(renderer, 0x184, &args![]).bool() {
-        let frames = e.mem.u32(renderer + 0x204).wrapping_add(1);
-        e.mem.set_u32(renderer + 0x204, frames);
-        e.mem.set_u32(renderer + 0x200, 0);
+    if own_read(e, renderer + 0x200, 4) == 3 && e.vcall(renderer, 0x184, &args![]).bool() {
+        let frames = own_read(e, renderer + 0x204, 4).wrapping_add(1);
+        own_write(e, renderer + 0x204, 4, frames);
+        own_write(e, renderer + 0x200, 4, 0);
     }
 }
 
@@ -218,8 +219,8 @@ pub fn fn_00b6b730(e: &mut Engine) {
 pub fn fn_00b6b790(e: &mut Engine) {
     let renderer = e.global::<u32>(GLOBAL_011F4748);
     fn_00b6b6c0(e);
-    if e.mem.u32(renderer + 0x200) == 2 && e.vcall(renderer, 0x180, &args![]).bool() {
-        e.mem.set_u32(renderer + 0x200, 0);
+    if own_read(e, renderer + 0x200, 4) == 2 && e.vcall(renderer, 0x180, &args![]).bool() {
+        own_write(e, renderer + 0x200, 4, 0);
     }
 }
 
@@ -241,7 +242,7 @@ pub fn fn_00b6b7d0(e: &mut Engine, group: u32, flags: u32) {
     } else {
         e.vcall(renderer, 0xc8, &args![]).u32()
     };
-    if e.mem.u8(renderer + 0x208) != 0 {
+    if own_read(e, renderer + 0x208, 1) != 0 {
         fn_00b6b330(e, Ptr::new(renderer));
     }
     let begun = if group != 0 {
@@ -259,8 +260,8 @@ pub fn fn_00b6b7d0(e: &mut Engine, group: u32, flags: u32) {
 /// answering true, the mode becomes `mode`; then `00b6b7d0(group, flags)`.
 fn begin_targets(e: &mut Engine, mode: u32, flags: u32, group: u32) {
     let renderer = e.global::<u32>(GLOBAL_011F4748);
-    if e.mem.u32(renderer + 0x200) == 0 && e.vcall(renderer, 0x17c, &args![]).bool() {
-        e.mem.set_u32(renderer + 0x200, mode);
+    if own_read(e, renderer + 0x200, 4) == 0 && e.vcall(renderer, 0x17c, &args![]).bool() {
+        own_write(e, renderer + 0x200, 4, mode);
     }
     fn_00b6b7d0(e, group, flags);
 }
@@ -292,7 +293,7 @@ const HELD_GROUP_00B6B100: u32 = 0x00b6_b100;
 /// `00b6b100` answers (the renderer's slot +0xc8 when null) with flags 0
 /// (`BeginUsingRenderTargetGroup`).
 pub fn fn_00b6b840(e: &mut Engine) {
-    if e.global::<u32>(TARGET_COUNT_011FA020) == 0 {
+    if own_read(e, TARGET_COUNT_011FA020, 4) == 0 {
         return;
     }
     let renderer = e.global::<u32>(GLOBAL_011F4748);

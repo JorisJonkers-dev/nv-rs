@@ -19,7 +19,7 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::{MAIN_THREAD, OTHER_THREADS};
 use engine_core::{entry, Engine};
-use engine_typed::draw::group_c;
+use engine_typed::draw::{group_c, imagespace};
 use engine_typed::shader::{
     self, accumulator as acc, batch, constants, geometry, lighting, state, textures,
 };
@@ -18027,4 +18027,46 @@ fn set_defined_constant() {
     })
     .run()
     .assert_same();
+}
+
+/// An image-space shader's constant maps (`00c043f0`, the draw family's `imagespace`): the pass being rendered's
+/// geometry (its +0x20 null or not), the current pass's two shaders (set or not) and the two maps (set or not); each
+/// map's slot 0x78 is a mark of its words.
+#[test]
+fn image_space_constant_maps() {
+    Diff::new(entry!(0x00c0_43f0, imagespace::constant_maps(Ptr<_>, u32)))
+        .common()
+        .inputs(&[
+            Input::Of(TWO_WAYS),
+            Input::Of(TWO_WAYS),
+            Input::Of(TWO_WAYS),
+            Input::Of(TWO_WAYS),
+            Input::Of(TWO_WAYS),
+            Input::Of(&[0, 0x1234_5678]),
+        ])
+        .setup(|e, c| {
+            let _ = world(e);
+            e.register(VT_FN + 0x78, marked);
+            let vt = vtable(e, &[]);
+            let geometry = e.mem.alloc(0x100);
+            let inner_holder = e.mem.alloc(0x40);
+            set(e, inner_holder + 0x34, 0x0c0f_fee1);
+            set(e, geometry + 0xb8, inner_holder);
+            set(e, geometry + 0x20, c.word(0) * 0x0200_0001);
+            let pass = e.mem.alloc(0x80);
+            set(e, pass, geometry);
+            set(e, 0x011f_91e0, pass);
+            let current = e.mem.alloc(0x80);
+            set(e, current + 0x44, c.word(1) * 0x0aaa_0001);
+            set(e, current + 0x5c, c.word(2) * 0x0bbb_0001);
+            set(e, 0x0126_f74c, current);
+            let this = e.mem.alloc(0x40);
+            let first = obj(e, 0x10, vt);
+            let second = obj(e, 0x10, vt);
+            set(e, this + 0x30, if c.word(3) != 0 { first } else { 0 });
+            set(e, this + 0x34, if c.word(4) != 0 { second } else { 0 });
+            vec![this, c.word(5)]
+        })
+        .run()
+        .assert_same();
 }

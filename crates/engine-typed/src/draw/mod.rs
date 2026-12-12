@@ -79,6 +79,7 @@ pub mod defined;
 pub mod detach;
 pub mod drivers;
 pub mod group_c;
+pub mod imagespace;
 pub mod keep;
 pub mod layout;
 pub mod lighting30;
@@ -236,6 +237,8 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00b7_c230, setups::stage_slot_texture(Ptr<_>, u32, u32, bool)),
         entry!(0x00c0_2c30, setups::land_toggles(Ptr<_>, u32, u32, u32, u32)),
         entry!(0x00b6_6b80, setups::property_fade(Ptr<_>) -> f32),
+        // The image-space effect's constant maps (the water reflection copy).
+        entry!(0x00c0_43f0, imagespace::constant_maps(Ptr<_>, u32)),
         // The vertex shader's constant setters (group B).
         entry!(0x00e8_9ba0, constants::set_constant(Ptr<_>, Ptr<_>, u32, u32) -> bool),
         entry!(0x00e8_9c70, constants::set_constant_array(Ptr<_>, Ptr<_>, u32, u32, u32, u32) -> bool),
