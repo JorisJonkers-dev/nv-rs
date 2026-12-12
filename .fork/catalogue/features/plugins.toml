@@ -72,7 +72,8 @@ status = "missing"
 [[item]]
 id = "x87"
 title = "x87 in the x86 core (#803)"
-status = "missing"
+status = "implemented"
+notes = "on engine-core's x87 model (80-bit registers, the game thread's control word); fxtract, fbld and fbstp stop the call"
 
 [[item]]
 id = "locked_ops"
@@ -84,7 +85,7 @@ notes = "lock, cmpxchg, cmpxchg8b and xadd; an instruction runs whole before any
 id = "integer_extras"
 title = "The other integer instructions: byte and word multiply and divide, rcl and rcr, bit tests and scans, shld and shrd, flag moves, cpuid (#806)"
 status = "implemented"
-notes = "cpuid offers no FPU, MMX, SSE or SSE2 bit while x87 and SSE are not built; rdtsc counts the instructions run"
+notes = "cpuid offers the FPU but no MMX, SSE or SSE2 bit while SSE is not built; rdtsc counts the instructions run"
 
 [[item]]
 id = "entry_points"
@@ -99,7 +100,8 @@ status = "missing"
 [[item]]
 id = "math_runtime"
 title = "The floating-point math runtime subset plugins import (#809)"
-status = "missing"
+status = "implemented"
+notes = "api-ms-win-crt-math's double functions, the _CI helpers on the x87 stack and _ftol/_ftol2/_ftol2_sse; results in ST(0), EDOM and ERANGE; an import not in the set stops only that plugin's call"
 
 [[item]]
 id = "preflight"

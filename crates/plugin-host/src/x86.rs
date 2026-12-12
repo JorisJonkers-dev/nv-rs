@@ -5,10 +5,10 @@
 //! 80386 opcodes plus `movzx`, `movsx`, `imul`, `setcc`, `cmovcc`, `bswap`, string moves) with exact
 //! flags, and ([`ext`]) `lock`, `cmpxchg`, `cmpxchg8b`, `xadd`, the bit tests and scans, `shld`,
 //! `shrd`, `rcl`, `rcr`, byte and word multiply and divide, the flag-register moves, `cpuid` and
-//! `rdtsc`. Not built yet, each answering [`Stop::BadOpcode`] with the bytes at the instruction:
-//! SSE and SSE2 (the profile's heavy plugins use `movss`, `movsd`, `movups`, `xorps`, `cvtdq2pd`
-//! and about thirty more) and x87 (`fld`, `fstp`, `fmul`, `fadd`: engine-core's x87 model is to be
-//! reused); `cpuid` says neither is there. Nothing here is taken from a plugin's code or from an
+//! `rdtsc`, and ([`fpu`]) the x87 on engine-core's x87 model. Not built yet, each answering
+//! [`Stop::BadOpcode`] with the bytes at the instruction: SSE and SSE2 (the profile's heavy
+//! plugins use `movss`, `movsd`, `movups`, `xorps`, `cvtdq2pd` and about thirty more), which
+//! `cpuid` says are not there. Nothing here is taken from a plugin's code or from an
 //! emulator; it is written from the Intel manual's instruction semantics.
 
 use engine_core::prelude::*;
@@ -115,6 +115,8 @@ pub struct Cpu {
     pub(crate) limit: u64,
     /// The `eflags` ID bit (21), which a program toggles to learn that `cpuid` is there.
     pub id: bool,
+    /// The x87 registers and status ([`fpu`]).
+    pub fpu: fpu::Fpu,
 }
 
 #[derive(Clone, Copy)]
@@ -843,6 +845,9 @@ impl Cpu {
                 self.r[EBP] = self.pop(e)?;
             }
             0xcc => return Err(self.bad(e, start)),
+            0xd8..=0xdf => self.step_fpu(e, op, start)?,
+            // fwait: no exception is ever pending (they are masked).
+            0x9b => {}
             0xe8 => {
                 let d = self.f32(e)?;
                 let ret = self.eip;
@@ -1055,6 +1060,8 @@ impl Cpu {
 
 #[path = "x86_ext.rs"]
 mod ext;
+#[path = "x86_fpu.rs"]
+pub mod fpu;
 
 #[cfg(test)]
 #[path = "x86_string_tests.rs"]

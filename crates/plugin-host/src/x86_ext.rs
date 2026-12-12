@@ -9,9 +9,9 @@
 
 use super::*;
 
-/// `cpuid` leaf 1's feature bits (`edx`): `cmpxchg8b` (8) and `cmov` (15). No FPU, MMX, SSE or
-/// SSE2 bit: a C runtime that asks takes its plain integer paths.
-pub(crate) const CPUID_FEATURES: u32 = (1 << 8) | (1 << 15);
+/// `cpuid` leaf 1's feature bits (`edx`): the FPU (0), `cmpxchg8b` (8) and `cmov` with `fcmov`
+/// (15). No MMX, SSE or SSE2 bit: a C runtime that asks keeps to its x87 and integer paths.
+pub(crate) const CPUID_FEATURES: u32 = 1 | (1 << 8) | (1 << 15);
 
 /// The `eflags` bits the core keeps: CF 0, PF 2, ZF 6, SF 7, DF 10, OF 11, ID 21; bit 1 is
 /// always set.

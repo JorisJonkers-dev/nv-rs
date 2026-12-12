@@ -269,8 +269,8 @@ fn flag_moves_and_the_cpuid_check() {
     assert!(c.cf, "sahf put back the carry lahf saved");
 }
 
-/// `cpuid` names the vendor and offers no FPU, MMX, SSE or SSE2, so a C runtime takes its plain
-/// paths; `rdtsc` counts up.
+/// `cpuid` names the vendor and offers the FPU but no MMX, SSE or SSE2, so a C runtime keeps to
+/// its x87 paths; `rdtsc` counts up.
 #[test]
 fn cpuid_and_rdtsc() {
     let code = [0x31, 0xc0, 0x0f, 0xa2]; // xor eax, eax ; cpuid
@@ -286,7 +286,8 @@ fn cpuid_and_rdtsc() {
     let (_, c, r, _) = run(&code, &[], |_, _| {});
     assert!(r.is_ok(), "{r:?}");
     assert_eq!(c.r[EDX], ext::CPUID_FEATURES);
-    for bit in [0, 23, 25, 26] {
+    assert_eq!(c.r[EDX] & 1, 1, "the FPU");
+    for bit in [23, 25, 26] {
         assert_eq!(c.r[EDX] & (1 << bit), 0, "feature bit {bit}");
     }
     let code = [0x0f, 0x31, 0x89, 0xc1, 0x0f, 0x31]; // rdtsc ; mov ecx, eax ; rdtsc

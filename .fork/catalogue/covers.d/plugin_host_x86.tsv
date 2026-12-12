@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# The x86 core's further integer instructions (features/plugins.toml), proven by tests in crates/plugin-host/src/x86_ext_tests.rs.
+# The x86 core's further integer instructions (features/plugins.toml), proven by tests in crates/plugin-host/src/x86_ext_tests.rs and x86_fpu_tests.rs, and the math runtime by crt_math_tests.rs.
 # A row names an item only when the test runs it and asserts its result.
 test	covers
 crates/plugin-host/src/x86_ext_tests.rs::lock_cmpxchg_succeeds_and_fails	features.plugins.locked_ops
@@ -13,3 +13,15 @@ crates/plugin-host/src/x86_ext_tests.rs::byte_and_word_multiply_and_divide	featu
 crates/plugin-host/src/x86_ext_tests.rs::word_cwd_and_xchg	features.plugins.integer_extras
 crates/plugin-host/src/x86_ext_tests.rs::flag_moves_and_the_cpuid_check	features.plugins.integer_extras
 crates/plugin-host/src/x86_ext_tests.rs::cpuid_and_rdtsc	features.plugins.integer_extras
+crates/plugin-host/src/x86_fpu_tests.rs::loads_adds_and_stores_floats_and_doubles	features.plugins.x87
+crates/plugin-host/src/x86_fpu_tests.rs::integer_loads_and_stores	features.plugins.x87
+crates/plugin-host/src/x86_fpu_tests.rs::compares_set_the_condition_codes_and_flags	features.plugins.x87
+crates/plugin-host/src/x86_fpu_tests.rs::register_forms_and_constants	features.plugins.x87
+crates/plugin-host/src/x86_fpu_tests.rs::conditional_moves_signs_and_examine	features.plugins.x87
+crates/plugin-host/src/x86_fpu_tests.rs::transcendentals_match_the_model	features.plugins.x87
+crates/plugin-host/src/x86_fpu_tests.rs::save_and_restore	features.plugins.x87
+crates/plugin-host/src/x86_fpu_tests.rs::fwait_and_an_instruction_not_built	features.plugins.x87
+crates/plugin-host/src/crt_math_tests.rs::known_values_land_in_st0	features.plugins.math_runtime
+crates/plugin-host/src/crt_math_tests.rs::boundary_cases_set_errno	features.plugins.math_runtime
+crates/plugin-host/src/crt_math_tests.rs::frexp_and_modf_store_their_second_part	features.plugins.math_runtime
+crates/plugin-host/src/crt_math_tests.rs::the_x87_stack_helpers	features.plugins.math_runtime

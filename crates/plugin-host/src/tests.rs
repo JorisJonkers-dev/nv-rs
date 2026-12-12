@@ -1289,22 +1289,6 @@ mod interpreter {
     fn shifts_and_rotates() {
         // mov eax,0x80000001; shl eax,1 | shr eax,1 | (mov ebx,0x80000000) sar ebx,4 | rol/ror ecx
         let code = [
-            0xb8, 1, 0, 0, 0x80, 0xd1, 0xe0, 0x9c, 0xc1, 0xe8, 1, 0xbb, 0, 0, 0, 0x80, 0xc1, 0xfb,
-            4, 0xb9, 1, 0, 0, 0x80, 0xd1, 0xc1,
-        ];
-        // `pushfd` (0x9c) is not built: this also pins the report for it.
-        let (_, r) = run(&code, |_| {});
-        assert!(
-            matches!(
-                r,
-                Err(Stop::BadOpcode {
-                    bytes: [0x9c, ..],
-                    ..
-                })
-            ),
-            "{r:?}"
-        );
-        let code = [
             0xb8, 1, 0, 0, 0x80, 0xd1, 0xe0, 0xc1, 0xe8, 1, 0xbb, 0, 0, 0, 0x80, 0xc1, 0xfb, 4,
             0xb9, 1, 0, 0, 0x80, 0xd1, 0xc1, 0x89, 0xca, 0xd1, 0xca,
         ];
