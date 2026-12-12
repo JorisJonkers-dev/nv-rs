@@ -63,7 +63,11 @@ LAB_NO_CASES = 4
 LAB_TIMED_OUT = 124
 LAB_BUILD_TIMED_OUT = 125  # family_lab.py: the lab crate's build passed its own limit; no case ran
 FN_SIZE_LIMIT = 150
-FAMILY_LIMIT = 64
+# Family numbers (engine_core::typed::FamilyId, a u8): upstream's below FORK_FAMILIES_FROM, the fork's
+# from it to FORK_FAMILIES_TO (the bytes a moved field's poison word can name), so the two sides never
+# take the same number when one side's families are replayed onto the other.
+FORK_FAMILIES_FROM = 200
+FORK_FAMILIES_TO = 231
 TYPED_SOURCE = Path("crates") / "engine-typed" / "src"
 DEFINITION = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:(?:const|async|unsafe|extern\s+\"[^\"]*\")\s+)*"
                         r"(?:fn|struct|enum|const|static(?:\s+mut)?|mod|trait|type|union)\s+([A-Za-z_]\w*)"
@@ -172,9 +176,34 @@ def scan_typed_calls(root):
     return out
 
 
+def overlay_paths(root):
+    """The fork-only paths: the lines of .fork/overlay-paths and .fork/overlay-paths.d/* (a line
+    ending in / names a folder)."""
+    files = [root / ".fork" / "overlay-paths"]
+    folder = root / ".fork" / "overlay-paths.d"
+    if folder.is_dir():
+        files += sorted(p for p in folder.iterdir() if p.is_file())
+    out = []
+    for path in files:
+        if not path.is_file():
+            continue
+        for line in path.read_text(encoding="utf-8").splitlines():
+            line = line.split("#", 1)[0].strip()
+            if line:
+                out.append(line)
+    return out
+
+
+def is_fork_owned(rel, overlay):
+    """Whether `rel` is a fork-only path."""
+    return any(rel == p or (p.endswith("/") and rel.startswith(p)) for p in overlay)
+
+
 def scan_family_ids(root):
-    """Family ids that are 64 or more, and ids used by two families."""
+    """Family ids used by two families, a fork family (a fork-only file) outside 200-231 and an
+    upstream family at 200 or above."""
     seen, out = {}, []
+    overlay = overlay_paths(root)
     for path in sorted((root / "crates").glob("*/src/**/*.rs")):
         rel = path.relative_to(root).as_posix()
         for number, text in code_lines(path):
@@ -182,10 +211,15 @@ def scan_family_ids(root):
             if not declared:
                 continue
             value = int(declared.group(1))
-            if value >= FAMILY_LIMIT:
+            if is_fork_owned(rel, overlay):
+                if not FORK_FAMILIES_FROM <= value <= FORK_FAMILIES_TO:
+                    out.append(finding("family-id-fork", rel, number,
+                                       f"fork family id {value} is outside {FORK_FAMILIES_FROM}-{FORK_FAMILIES_TO}",
+                                       f"take an unused id from {FORK_FAMILIES_FROM} to {FORK_FAMILIES_TO}"))
+            elif value >= FORK_FAMILIES_FROM:
                 out.append(finding("family-id-cap", rel, number,
-                                   f"FamilyId {value} does not fit the 64-bit flag word",
-                                   f"use an unused id below {FAMILY_LIMIT}"))
+                                   f"upstream family id {value} is in the fork's range ({FORK_FAMILIES_FROM} and up)",
+                                   f"upstream's families stay below {FORK_FAMILIES_FROM}"))
             if value in seen:
                 out.append(finding("family-id-unique", rel, number,
                                    f"FamilyId {value} is already used at {seen[value]}",
