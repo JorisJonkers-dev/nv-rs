@@ -3,3 +3,5 @@ crates/engine-fallout-misc/src/units/fallout_misc/main_p2.rs  # the water pass's
 crates/engine-bs/src/units/bsshader/bsshadermanager.rs  # GetDepthTexture (00b54090) answers depth resolve's INTZ texture while it is on (nv-rs#520)
 crates/engine-bs/src/units/bsshader/run_00bd5d70.rs  # the depth of field's constant 2 and its depth texture's holder under depth resolve (010bc410 slots +0x14, +0x1c; nv-rs#520)
 crates/nvse/src/tick.rs  # depth resolve makes its INTZ texture at the deferred start (nv-rs#520)
+crates/engine-bs/src/units/bsshader/bsshaderaccumulator.rs  # the accumulator's finish is depth resolve's and 00b65ae0 leaves its alpha group while it is on (00b6657d, 00b665ac, 00b65c43/4c; nv-rs#520)
+crates/engine-typed/src/draw/drivers.rs  # the typed draw's first_half and second_half make depth resolve's accumulator change (nv-rs#520)

@@ -20,13 +20,14 @@
 //!   texture's holder emptied before the textures are returned (`engine-bs`, `run_00bd5d70.rs`);
 //! - the water pass's first-person block of the world draw (`00870bd0`): the `jne` at `00870eb3`
 //!   becomes `jmp 00870ee8`, so the block (`00874b50` and `008746d0`) does not run and the stage flag
-//!   stays clear (`main_p2.rs`).
+//!   stays clear (`main_p2.rs`);
+//! - the accumulator's order: the calls of `00b65c60` at `00b6657d` and `00b665ac` go to the plugin's
+//!   `FinishAccumulating_Standard_PostResolveDepth` ([`finish`]), which copies the depth into the
+//!   texture through RESZ ([`resolve_depth`]) before the alpha geometry, and the alpha render at the
+//!   end of `00b65ae0` (`00b65c43`, `00b65c4c`, seven `nop`s each) goes (`engine-bs`,
+//!   `bsshaderaccumulator.rs`, and the typed draw family's `first_half` and `second_half`).
 //!
-//! Not made yet: the accumulator's order (`00b664f0`'s calls at `00b6657d` and `00b665ac` go to the
-//! plugin's `FinishAccumulating_Standard_PostResolveDepth`, which copies the depth into the texture
-//! through RESZ, `ResolveDepth`, and runs its post-depth effect list; the final alpha render at
-//! `00b65c43` and `00b65c4c` is removed). Until it is made nothing copies the scene's depth into the
-//! texture, so the capability stays partial (`docs/fork/graphics/shaders.md`).
+//! The plugin's post-depth effect list (`kPostDepthEffects`) is empty in the port: nothing adds to it.
 //!
 //! The plugin also refuses to start without RESZ or NVAPI (`CheckDeviceFormat` with `RESZ`); the
 //! port's Direct3D 9 layer answers RESZ always (`crates/d3d9-wgpu/src/resz.rs`), so that check is not
@@ -375,6 +376,169 @@ fn reset(e: &mut Engine, a: &[u32]) -> Ret {
     true.into_ret()
 }
 
+// ---- the copy into the texture and the accumulator's finish ----
+
+/// `IDirect3DDevice9`'s `SetRenderState` (slot 57), `GetRenderState` (58), `SetTexture` (65) and
+/// `DrawPrimitiveUP` (83); `D3DRS_POINTSIZE`, `D3DPT_POINTLIST` and the RESZ request.
+const SET_RENDER_STATE: u32 = 0xe4;
+const GET_RENDER_STATE: u32 = 0xe8;
+const SET_TEXTURE: u32 = 0x104;
+const DRAW_PRIMITIVE_UP: u32 = 0x14c;
+const POINT_SIZE: u32 = 0x9a;
+const POINT_LIST: u32 = 1;
+const RESZ: u32 = 0x7fa0_5000;
+/// The texture data's slot +0x9c: its Direct3D texture.
+const DATA_DIRECT3D_TEXTURE: u32 = 0x9c;
+/// The render state calls the plugin makes around its point (cdecl, two words each; `00b97e30` is
+/// the one it reaches as `00b97de0 + 0x50`) and after it (`004eced0`, `00714a60`; cdecl, one word).
+const STATE_00B97DE0: u32 = 0x00b9_7de0;
+const STATE_00B97E30: u32 = 0x00b9_7e30;
+const STATE_00B98380: u32 = 0x00b9_8380;
+const STATE_004ECED0: u32 = 0x004e_ced0;
+const STATE_00714A60: u32 = 0x0071_4a60;
+
+// Translated from Depth Resolve 1.3.0: BSShaderAccumulatorEx::ResolveDepth, its RESZ path (the
+// port's layer answers RESZ; the NVAPI path is not taken).
+/// Copies the bound depth into the `INTZ` texture: the texture at sampler 0, the render states
+/// `00b97de0`, `00b97e30` and `00b98380` with (0, 0), the point size kept, one point drawn
+/// (`DrawPrimitiveUP`, a point list of one zero vertex, stride 12), `004eced0(0)`, `00714a60(0)`,
+/// `00b97de0(1, 0)`, then the point size set to the RESZ request and back to the kept value: the
+/// layer copies the depth at that request (`crates/d3d9-wgpu/src/resz.rs`).
+pub fn resolve_depth(e: &mut Engine) {
+    let device = e.mem.u32(e.mem.u32(RENDERER) + RENDERER_DEVICE);
+    let texture = intz_texture(e, 0, 0);
+    let data = e.mem.u32(texture + 0x24);
+    let direct3d = e.vcall(data, DATA_DIRECT3D_TEXTURE, &crate::args![]).u32();
+    e.vcall(device, SET_TEXTURE, &crate::args![0u32, direct3d]);
+    e.call(STATE_00B97DE0, &crate::args![0u32, 0u32]);
+    e.call(STATE_00B97E30, &crate::args![0u32, 0u32]);
+    e.call(STATE_00B98380, &crate::args![0u32, 0u32]);
+    e.with_stack(0x10, |e, frame| {
+        let saved = frame.addr();
+        let vertex = saved + 4;
+        e.vcall(device, GET_RENDER_STATE, &crate::args![POINT_SIZE, saved]);
+        for word in 0..3 {
+            e.mem.set_u32(vertex + 4 * word, 0);
+        }
+        e.vcall(
+            device,
+            DRAW_PRIMITIVE_UP,
+            &crate::args![POINT_LIST, 1u32, vertex, 12u32],
+        );
+        e.call(STATE_004ECED0, &crate::args![0u32]);
+        e.call(STATE_00714A60, &crate::args![0u32]);
+        e.call(STATE_00B97DE0, &crate::args![1u32, 0u32]);
+        e.vcall(device, SET_RENDER_STATE, &crate::args![POINT_SIZE, RESZ]);
+        let kept = e.mem.u32(saved);
+        e.vcall(device, SET_RENDER_STATE, &crate::args![POINT_SIZE, kept]);
+    });
+}
+
+/// What the accumulator's finish uses: the water reflection's source target and its borrowed copy
+/// (`011f9438`, `011f943c`), the texture manager and the image-space manager (`011f91a8`,
+/// `011f91ac`), and the exe's functions `00b65c60` calls (thiscall on the accumulator: `00b650c0`
+/// the alpha group, `00b63120` a listed pass type, `00b63770` the pass types, `00b639e0` a register
+/// group; `00b6b790` the targets' end, `00b6e110` the borrow, `00b97550` the image-space effect,
+/// `00b6b260` a target's render target, `00b6b8d0` the target switch, `004e9bb0` the camera to the
+/// renderer, `00b6da10` the return, `00b97fa0` alpha blending).
+const REFLECTION_SOURCE: u32 = 0x011f_9438;
+const REFLECTION_COPY: u32 = 0x011f_943c;
+const TEXTURE_MANAGER: u32 = 0x011f_91a8;
+const IMAGE_SPACE_MANAGER: u32 = 0x011f_91ac;
+const ALPHA_GROUP: u32 = 0x00b6_50c0;
+const LISTED_PASS: u32 = 0x00b6_3120;
+const PASS_TYPES: u32 = 0x00b6_3770;
+const REGISTER_GROUP: u32 = 0x00b6_39e0;
+const END_TARGETS: u32 = 0x00b6_b790;
+const BORROW: u32 = 0x00b6_e110;
+const IMAGE_SPACE_EFFECT: u32 = 0x00b9_7550;
+const RENDER_TARGET_OF: u32 = 0x00b6_b260;
+const SET_RENDER_TARGET: u32 = 0x00b6_b8d0;
+const CAMERA_TO_RENDERER: u32 = 0x004e_9bb0;
+const GIVE_BACK: u32 = 0x00b6_da10;
+const ALPHA_BLEND: u32 = 0x00b9_7fa0;
+
+fn pass_types(e: &mut Engine, accumulator: u32, low: u32, high: u32) {
+    e.call(
+        PASS_TYPES,
+        &crate::args![accumulator, low, high, 0u32, 0xffff_ffffu32],
+    );
+}
+
+// Translated from Depth Resolve 1.3.0: BSShaderAccumulatorEx::FinishAccumulating_Standard_PostResolveDepth.
+/// Render mode 0's finish while Depth Resolve is on (the plugin's calls at `00b6657d` and `00b665ac`
+/// go here instead of `00b65c60`): with +0x38 set and a water reflection source, the depth is copied
+/// into the texture ([`resolve_depth`]; the plugin's post-depth effect list is empty, as nothing in
+/// the port adds to it). Then the alpha group `00b65ae0` no longer draws (`+0x167 == 0`), and
+/// `00b65c60`'s own steps: with +0x38 and a pass of 0x288..0x2ce listed the reflection copied (the
+/// targets ended, the copy borrowed once, effect 0x22, the source's target made current) and the
+/// camera handed to the renderer (`011c73b4`, as the plugin reads it); the pass types 0x288..0x289,
+/// 0x28a..0x2ab, 0x2ac..0x2ce; with +0x38 the depth copied again (with a source) and the copy given
+/// back; register group 9 (flag 1), the other alpha group, alpha blending off twice, the types
+/// 0x2cf..0x2d7 and register group 1.
+pub fn finish(e: &mut Engine, accumulator: u32) {
+    let renderer = e.mem.u32(RENDERER);
+    let source = e.mem.u32(REFLECTION_SOURCE);
+    let copies = |e: &Engine| e.mem.u8(accumulator + 0x38) != 0;
+    if copies(e) && source != 0 {
+        resolve_depth(e);
+    }
+    let late = e.mem.u8(accumulator + 0x167);
+    e.call(
+        ALPHA_GROUP,
+        &crate::args![accumulator, u32::from(late == 0)],
+    );
+    if copies(e)
+        && e.call(LISTED_PASS, &crate::args![accumulator, 0x288u32, 0x2ceu32])
+            .bool()
+    {
+        if source != 0 {
+            e.call(END_TARGETS, &crate::args![]);
+            let mut copy = e.mem.u32(REFLECTION_COPY);
+            if copy == 0 {
+                let manager = e.mem.u32(TEXTURE_MANAGER);
+                copy = e
+                    .call(
+                        BORROW,
+                        &crate::args![manager, renderer, 5u32, 0u32, 0u32, 0u32],
+                    )
+                    .u32();
+                e.mem.set_u32(REFLECTION_COPY, copy);
+            }
+            let image_space = e.mem.u32(IMAGE_SPACE_MANAGER);
+            e.call(
+                IMAGE_SPACE_EFFECT,
+                &crate::args![image_space, 0x22u32, renderer, source, copy, 0u32, 1u32],
+            );
+            let target = e.call(RENDER_TARGET_OF, &crate::args![source]).u32();
+            e.call(SET_RENDER_TARGET, &crate::args![0u32, target]);
+        }
+        let camera = e.mem.u32(accumulator + 8);
+        e.call(CAMERA_TO_RENDERER, &crate::args![renderer, camera]);
+    }
+    pass_types(e, accumulator, 0x288, 0x289);
+    pass_types(e, accumulator, 0x28a, 0x2ab);
+    pass_types(e, accumulator, 0x2ac, 0x2ce);
+    if copies(e) {
+        if source != 0 {
+            resolve_depth(e);
+        }
+        if copies(e) {
+            let manager = e.mem.u32(TEXTURE_MANAGER);
+            let copy = e.mem.u32(REFLECTION_COPY);
+            e.call(GIVE_BACK, &crate::args![manager, copy]);
+            e.mem.set_u32(REFLECTION_COPY, 0);
+        }
+    }
+    e.call(REGISTER_GROUP, &crate::args![accumulator, 9u32, 1u32]);
+    let late = e.mem.u8(accumulator + 0x167);
+    e.call(ALPHA_GROUP, &crate::args![accumulator, u32::from(late)]);
+    e.call(ALPHA_BLEND, &crate::args![0u32, 0u32]);
+    e.call(ALPHA_BLEND, &crate::args![0u32, 0u32]);
+    pass_types(e, accumulator, 0x2cf, 0x2d7);
+    e.call(REGISTER_GROUP, &crate::args![accumulator, 1u32, 0u32]);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -576,6 +740,201 @@ mod tests {
         assert!(e.call(CODE_RESET, &crate::args![1u32, 0u32]).bool());
         assert!(!e.call(CODE_RESET, &crate::args![0u32, 0u32]).bool());
         assert_eq!(held(&e), 0);
+    }
+
+    /// The device's slots the copy uses, as doubles.
+    fn device_doubles(e: &mut Engine, device: u32) {
+        let vtable = e.mem.u32(device);
+        for (slot, double) in [
+            (SET_TEXTURE, 0x0e00_0104u32),
+            (GET_RENDER_STATE, 0x0e00_00e8),
+            (SET_RENDER_STATE, 0x0e00_00e4),
+            (DRAW_PRIMITIVE_UP, 0x0e00_014c),
+        ] {
+            e.mem.set_u32(vtable + slot, double);
+        }
+        e.register(0x0e00_0104, |_, _| 0u32.into_ret());
+        e.register(0x0e00_00e4, |_, _| 0u32.into_ret());
+        e.register(0x0e00_014c, |e, a| {
+            assert_eq!(
+                [e.mem.u32(a[3]), e.mem.u32(a[3] + 4), e.mem.u32(a[3] + 8)],
+                [0, 0, 0],
+                "one zero vertex"
+            );
+            0u32.into_ret()
+        });
+        e.register(0x0e00_00e8, |e, a| {
+            e.mem.set_u32(a[2], 0x3f80_0000);
+            0u32.into_ret()
+        });
+        e.register(SET_TEXTURE_DOUBLE + 0x100, |_, _| MADE.into_ret());
+        e.mem.set_u32(
+            DATA_VTABLE + DATA_DIRECT3D_TEXTURE,
+            SET_TEXTURE_DOUBLE + 0x100,
+        );
+        for state in [
+            STATE_00B97DE0,
+            STATE_00B97E30,
+            STATE_00B98380,
+            STATE_004ECED0,
+            STATE_00714A60,
+        ] {
+            e.register(state, |_, _| Ret::default());
+        }
+    }
+
+    /// The plugin's `ResolveDepth` (its RESZ path): the texture at sampler 0, the states, the point
+    /// size kept, one point drawn, then the RESZ request and the kept size, in that order.
+    #[test]
+    fn the_depth_is_copied_through_a_resz_request() {
+        let (mut e, renderer) = rig();
+        let device = e.mem.u32(renderer + RENDERER_DEVICE);
+        intz_texture(&mut e, 1600, 900);
+        device_doubles(&mut e, device);
+        e.call_log = Some(vec![]);
+        resolve_depth(&mut e);
+        let log: Vec<(u32, Vec<u32>)> = e.call_log.take().unwrap();
+        let order: Vec<u32> = log.iter().map(|c| c.0).collect();
+        assert_eq!(
+            order,
+            [
+                SET_TEXTURE_DOUBLE + 0x100,
+                0x0e00_0104,
+                STATE_00B97DE0,
+                STATE_00B97E30,
+                STATE_00B98380,
+                0x0e00_00e8,
+                0x0e00_014c,
+                STATE_004ECED0,
+                STATE_00714A60,
+                STATE_00B97DE0,
+                0x0e00_00e4,
+                0x0e00_00e4,
+            ]
+        );
+        assert_eq!(log[1].1, [device, 0, MADE]);
+        assert_eq!(log[2].1, [0, 0]);
+        assert_eq!(log[5].1[..2], [device, POINT_SIZE]);
+        assert_eq!(log[6].1[..3], [device, POINT_LIST, 1]);
+        assert_eq!(log[6].1[4], 12);
+        assert_eq!(log[7].1, [0]);
+        assert_eq!(log[9].1, [1, 0]);
+        assert_eq!(log[10].1, [device, POINT_SIZE, RESZ]);
+        assert_eq!(
+            log[11].1,
+            [device, POINT_SIZE, 0x3f80_0000],
+            "the kept size"
+        );
+    }
+
+    /// The plugin's finish: with +0x38 and a reflection source the depth is copied first, then the
+    /// alpha group 00b65ae0 no longer draws, then 00b65c60's steps with a second copy before the
+    /// borrowed target goes back.
+    #[test]
+    fn the_finish_copies_the_depth_before_the_alpha_geometry() {
+        let (mut e, renderer) = rig();
+        let device = e.mem.u32(renderer + RENDERER_DEVICE);
+        intz_texture(&mut e, 1600, 900);
+        device_doubles(&mut e, device);
+        let accumulator = e.mem.alloc(0x200);
+        e.mem.set_u8(accumulator + 0x38, 1);
+        e.mem.set_u8(accumulator + 0x167, 0);
+        e.mem.set_u32(accumulator + 8, 0xca3e_0000);
+        e.mem.set_u32(REFLECTION_SOURCE, 0x5005_0000);
+        e.mem.set_u32(TEXTURE_MANAGER, 0x7a0a_0000);
+        e.mem.set_u32(IMAGE_SPACE_MANAGER, 0x15a0_0000);
+        for f in [
+            ALPHA_GROUP,
+            PASS_TYPES,
+            REGISTER_GROUP,
+            END_TARGETS,
+            IMAGE_SPACE_EFFECT,
+            SET_RENDER_TARGET,
+            CAMERA_TO_RENDERER,
+            GIVE_BACK,
+            ALPHA_BLEND,
+        ] {
+            e.register(f, |_, _| Ret::default());
+        }
+        e.register(LISTED_PASS, |_, _| true.into_ret());
+        e.register(BORROW, |_, _| 0xc0b1_0000u32.into_ret());
+        e.register(RENDER_TARGET_OF, |_, _| 0x7a76_0000u32.into_ret());
+        e.call_log = Some(vec![]);
+        finish(&mut e, accumulator);
+        let log: Vec<(u32, Vec<u32>)> = e.call_log.take().unwrap();
+        let wanted = [
+            0x0e00_00e4,
+            ALPHA_GROUP,
+            LISTED_PASS,
+            END_TARGETS,
+            BORROW,
+            IMAGE_SPACE_EFFECT,
+            RENDER_TARGET_OF,
+            SET_RENDER_TARGET,
+            CAMERA_TO_RENDERER,
+            PASS_TYPES,
+            GIVE_BACK,
+            REGISTER_GROUP,
+            ALPHA_BLEND,
+            PASS_TYPES,
+        ];
+        let seen: Vec<(u32, Vec<u32>)> =
+            log.into_iter().filter(|c| wanted.contains(&c.0)).collect();
+        let order: Vec<u32> = seen.iter().map(|c| c.0).collect();
+        let resz = 0x0e00_00e4;
+        assert_eq!(
+            order,
+            [
+                resz,
+                resz,
+                ALPHA_GROUP,
+                LISTED_PASS,
+                END_TARGETS,
+                BORROW,
+                IMAGE_SPACE_EFFECT,
+                RENDER_TARGET_OF,
+                SET_RENDER_TARGET,
+                CAMERA_TO_RENDERER,
+                PASS_TYPES,
+                PASS_TYPES,
+                PASS_TYPES,
+                resz,
+                resz,
+                GIVE_BACK,
+                REGISTER_GROUP,
+                ALPHA_GROUP,
+                ALPHA_BLEND,
+                ALPHA_BLEND,
+                PASS_TYPES,
+                REGISTER_GROUP,
+            ]
+        );
+        let renderer = e.mem.u32(RENDERER);
+        assert_eq!(seen[2].1, [accumulator, 1], "the alpha group 00b65ae0 left");
+        assert_eq!(seen[3].1, [accumulator, 0x288, 0x2ce]);
+        assert_eq!(seen[5].1, [0x7a0a_0000, renderer, 5, 0, 0, 0]);
+        assert_eq!(
+            seen[6].1,
+            [0x15a0_0000, 0x22, renderer, 0x5005_0000, 0xc0b1_0000, 0, 1]
+        );
+        assert_eq!(seen[8].1, [0, 0x7a76_0000]);
+        assert_eq!(seen[9].1, [renderer, 0xca3e_0000]);
+        assert_eq!(seen[10].1, [accumulator, 0x288, 0x289, 0, 0xffff_ffff]);
+        assert_eq!(seen[15].1, [0x7a0a_0000, 0xc0b1_0000]);
+        assert_eq!(e.mem.u32(REFLECTION_COPY), 0);
+        assert_eq!(seen[16].1, [accumulator, 9, 1]);
+        assert_eq!(seen[17].1, [accumulator, 0]);
+        assert_eq!(seen[20].1, [accumulator, 0x2cf, 0x2d7, 0, 0xffff_ffff]);
+        assert_eq!(seen[21].1, [accumulator, 1, 0]);
+
+        // Without +0x38 nothing is copied and no reflection step runs.
+        e.mem.set_u8(accumulator + 0x38, 0);
+        e.call_log = Some(vec![]);
+        finish(&mut e, accumulator);
+        let log = e.call_log.take().unwrap();
+        assert!(!log
+            .iter()
+            .any(|c| c.0 == resz || c.0 == LISTED_PASS || c.0 == GIVE_BACK));
     }
 
     #[test]
