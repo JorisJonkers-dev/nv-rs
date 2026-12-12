@@ -512,7 +512,9 @@ jobs:
           fi
           "${tally[@]}" check "${args[@]}" "${ratchet[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
           "${tally[@]}" report "${args[@]}" --depth 2 --format md >>"$GITHUB_STEP_SUMMARY"
-          [ "$GITHUB_EVENT_NAME" = push ] || exit 0
+          # The reports are rendered in every run of this job (the schedule and a manual run, the events it runs on);
+          # the `reports` job commits them only on fork. A gate on `push` here left them unrendered since the job
+          # stopped running on pushes (#1051), so the ratchet's base went stale and failed every night.
           # Rendered in a clean worktree of the tested commit, so nothing the earlier steps left behind is picked up.
           git worktree add --quiet --detach "$RUNNER_TEMP/render" HEAD
           mkdir -p "$RUNNER_TEMP/render/target/catalogue"
