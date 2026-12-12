@@ -171,8 +171,11 @@ runs a job only when a changed file is one of them.
 - **Fallbacks, all of which run by crate or everything:** no map or an unreadable one, a map of another format version, a map
   older than 3 days, a map whose commit this commit does not descend from; a new file (not in `known`), a deleted or renamed
   one, a file no job executed (types and constants only, a `cfg` the Linux build leaves out), a build script, a file with a
-  macro or a `cfg` on `windows`, `unix`, `macos` or `target_os`; a Cargo or toolchain change (everything); the label
-  `ci:all-tests` (everything). The plan summary says whether the map was used and why not.
+  macro; a Cargo or toolchain change (everything); the label `ci:all-tests` (everything). The plan summary says whether
+  the map was used and why not.
+- **A file with a `cfg` on `windows`, `unix`, `macos` or `target_*`** selects the Linux jobs by the map and the Windows and
+  macOS jobs by crate. The map is measured on Linux: it holds what the Linux build compiles and runs of the file, and what
+  the `cfg` leaves out of that build cannot change a Linux test.
 - **Test files** keep selecting their own job by name; a changed non-Rust file selects by crate.
 - **Replay:** `python3 scripts/fork/test_impact.py replay --map test-impact.json --prs 25` runs the last merged pull
   requests through both selections and prints jobs, peak concurrency and modelled wall time and runner minutes of each.
