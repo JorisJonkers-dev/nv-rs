@@ -13,3 +13,15 @@ id = "setactoranimationpath"
 title = "SetActorAnimationPath"
 status = "implemented"
 ref = ["knvse:setactoranimationpath"]
+
+[[item]]
+id = "setweaponanimationpath"
+title = "SetWeaponAnimationPath"
+status = "implemented"
+ref = ["knvse:setweaponanimationpath"]
+
+[[item]]
+id = "knvsereset"
+title = "kNVSEReset"
+status = "implemented"
+ref = ["knvse:knvsereset"]

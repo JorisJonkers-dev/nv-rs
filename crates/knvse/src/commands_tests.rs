@@ -1,340 +1,187 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! `SetActorAnimationPath` through its record: what it puts in the store and takes off, for an
-//! actor and for every actor, with and without a condition, and what it answers.
+//! The path commands through their records: what they register and disable, for whom, and what
+//! they answer.
 
 use super::*;
-use crate::test_support::{
-    call, engine, kf_file, n, r, refs, s, set_script_mod, set_script_ref, WORLD,
-};
+use crate::registry::Ident;
+use crate::test_support::{call, engine, kf_file, n, r, s, set_script_ref, WORLD};
 use fork_catalogue::{covers, ids};
 
 const ACTOR: u32 = 0x0303_9000;
 const ACTOR_ID: u32 = 0x0010_0abc;
+const WEAPON: u32 = 0x0303_9800;
+const WEAPON_ID: u32 = 0x0010_0f00;
 const LAMBDA: u32 = 0x0303_c000;
+const FORWARD: u16 = 0x0003;
 const SPRINT: u16 = 0x0213;
-const RUN: u16 = 0x0214;
 
 fn setup() -> Engine {
-    let mut e = engine();
+    let e = engine();
     e.mem.set_u32(ACTOR + FORM_ID, ACTOR_ID);
-    set_script_mod(&mut e, 7);
+    e.mem.set_u8(ACTOR + FORM_TYPE, 0x3b);
+    e.mem.set_u32(WEAPON + FORM_ID, WEAPON_ID);
+    e.mem.set_u8(WEAPON + FORM_TYPE, FORM_TYPE_WEAPON);
+    e.mem.set_u8(LAMBDA + FORM_TYPE, FORM_TYPE_SCRIPT);
     e
 }
 
-fn set(e: &mut Engine, this: u32, args: &[Vec<u8>]) -> f64 {
-    call(e, SET_ACTOR_ANIMATION_PATH, this, args).1
+fn stack(e: &mut Engine, first_person: bool, ident: Ident, group: u16) -> Vec<Vec<Vec<u8>>> {
+    let r = &e.ext::<crate::State>().registry;
+    r.stack(first_person, ident, group)
+        .iter()
+        .filter(|&&id| r.set(id).is_enabled())
+        .map(|&id| r.set(id).anims.iter().map(|a| a.path.clone()).collect())
+        .collect()
 }
 
-fn state(e: &mut Engine) -> &crate::State {
-    e.ext::<crate::State>()
-}
-
-/// The record: the plugin's name at its opcode, its six parameters (three optional), no calling
-/// reference needed.
+/// The records: the plugin's names at its opcodes with their parameter lists.
 #[test]
-fn the_command_is_registered_at_its_opcode_with_its_parameters() {
+fn the_commands_are_registered_at_the_plugins_opcodes() {
     let e = engine();
-    let record = nvse::table::record_of(&e, SET_ACTOR_ANIMATION_PATH);
-    assert_ne!(record, 0);
-    assert_eq!(e.mem.cstr(e.mem.u32(record)), b"SetActorAnimationPath");
-    let params = e.mem.u32(record + 0x14);
-    let kinds: Vec<(u32, u32)> = (0..6)
-        .map(|i| {
-            (
-                e.mem.u32(params + 12 * i + 4),
-                e.mem.u32(params + 12 * i + 8),
-            )
-        })
-        .collect();
-    assert_eq!(
-        kinds,
-        [
-            (INT, 0),
-            (INT, 0),
-            (STRING, 0),
-            (INT, 1),
-            (ANY_FORM, 1),
-            (INT, 1)
-        ]
-    );
-    assert_eq!(COMMAND_NAMES, ["SetActorAnimationPath"]);
-}
-
-/// On an actor, enabled: the file is loaded and its model put on that actor's stack for the
-/// group the file names, owned by the calling script's mod; it answers 1. Without a reference it
-/// is for every actor; with first person 1 for the player's first-person animation.
-#[test]
-fn enabling_puts_the_files_model_on_the_stack_of_its_group() {
-    covers(&[ids::extenders::knvse::SETACTORANIMATIONPATH]);
-    let mut e = setup();
-    let sprint = kf_file(&mut e, 1, "characters\\_male\\sprint.kf", SPRINT);
-    let run = kf_file(&mut e, 2, "characters\\_male\\run.kf", RUN);
-    assert_eq!(
-        set(
-            &mut e,
-            ACTOR,
-            &[n(0), n(1), s("Characters/_Male/Sprint.KF")]
-        ),
-        1.0
-    );
-    let o = state(&mut e)
-        .store
-        .lookup(ACTOR_ID, false, SPRINT)
-        .unwrap()
-        .clone();
-    assert_eq!((o.owner, o.kf, o.condition, o.poll), (7, sprint, 0, false));
-    assert_eq!(o.path, b"characters\\_male\\sprint.kf");
-    assert_eq!(refs(&e, sprint), 1, "the load's reference");
-    assert_eq!(
-        set(&mut e, 0, &[n(1), n(1), s("characters\\_male\\run.kf")]),
-        1.0
-    );
-    let every = state(&mut e).store.lookup(0x14, true, RUN).map(|o| o.kf);
-    assert_eq!(every, Some(run));
-    assert_eq!(
-        state(&mut e).store.lookup(ACTOR_ID, false, RUN),
-        None,
-        "third person"
-    );
-    assert_eq!(e.ext_free::<crate::Active>().count(), 2);
-}
-
-/// Disabled: the calling mod's override of that path comes off (its reference given back) and it
-/// answers 1; nothing to take off answers 0.
-#[test]
-fn disabling_takes_the_override_off_again() {
-    covers(&[ids::extenders::knvse::SETACTORANIMATIONPATH]);
-    let mut e = setup();
-    let sprint = kf_file(&mut e, 1, "a\\sprint.kf", SPRINT);
-    set(&mut e, ACTOR, &[n(0), n(1), s("a\\sprint.kf")]);
-    assert_eq!(
-        set(&mut e, 0, &[n(0), n(0), s("a\\sprint.kf")]),
-        0.0,
-        "not every actor's"
-    );
-    assert_eq!(
-        set(&mut e, ACTOR, &[n(1), n(0), s("a\\sprint.kf")]),
-        0.0,
-        "not first person"
-    );
-    assert_eq!(set(&mut e, ACTOR, &[n(0), n(0), s("A/Sprint.kf")]), 1.0);
-    assert!(state(&mut e).store.is_empty());
-    assert_eq!(refs(&e, sprint), 0);
-    assert_eq!(set(&mut e, ACTOR, &[n(0), n(0), s("a\\sprint.kf")]), 0.0);
-}
-
-/// Enabling the same path again keeps one entry (the old reference given back); a second mod's
-/// override of the same group stacks on top and its removal brings the first back.
-#[test]
-fn the_same_path_again_replaces_and_another_mod_stacks() {
-    covers(&[ids::extenders::knvse::SETACTORANIMATIONPATH]);
-    let mut e = setup();
-    let one = kf_file(&mut e, 1, "one\\sprint.kf", SPRINT);
-    let two = kf_file(&mut e, 2, "two\\sprint.kf", SPRINT);
-    set(&mut e, ACTOR, &[n(0), n(1), s("one\\sprint.kf")]);
-    set(&mut e, ACTOR, &[n(0), n(1), s("one\\sprint.kf")]);
-    assert_eq!(state(&mut e).store.len(), 1);
-    assert_eq!(refs(&e, one), 1);
-    set_script_mod(&mut e, 8);
-    set(&mut e, ACTOR, &[n(0), n(1), s("two\\sprint.kf")]);
-    assert_eq!(
-        state(&mut e)
-            .store
-            .lookup(ACTOR_ID, false, SPRINT)
-            .map(|o| o.kf),
-        Some(two)
-    );
-    set(&mut e, ACTOR, &[n(0), n(0), s("two\\sprint.kf")]);
-    assert_eq!(
-        state(&mut e)
-            .store
-            .lookup(ACTOR_ID, false, SPRINT)
-            .map(|o| o.kf),
-        Some(one)
-    );
-}
-
-/// The poll flag and the condition function are kept with the override, and the condition's
-/// variables are saved while the store holds it and given back when it comes off.
-#[test]
-fn a_condition_and_its_poll_flag_are_kept_with_the_override() {
-    covers(&[ids::extenders::knvse::SETACTORANIMATIONPATH]);
-    let mut e = setup();
-    kf_file(&mut e, 1, "a\\sprint.kf", SPRINT);
-    set_script_ref(&mut e, 1, LAMBDA);
-    assert_eq!(
-        set(&mut e, 0, &[n(0), n(1), s("a\\sprint.kf"), n(1), r(1)]),
-        1.0
-    );
-    let o = state(&mut e)
-        .store
-        .lookup(ACTOR_ID, false, SPRINT)
-        .unwrap()
-        .clone();
-    assert_eq!((o.condition, o.poll), (LAMBDA, true));
-    assert_eq!(crate::SAVED.with(|s| s.take()), [(LAMBDA, true)]);
-    set(&mut e, 0, &[n(0), n(0), s("a\\sprint.kf")]);
-    assert_eq!(crate::SAVED.with(|s| s.take()), [(LAMBDA, false)]);
-}
-
-/// A file the loader does not find, a model without a group, a folder with no `.kf` file in it
-/// and a path too long for the game's buffers set nothing and answer 0; no reference is left
-/// behind.
-#[test]
-fn what_cannot_be_loaded_sets_nothing() {
-    covers(&[ids::extenders::knvse::SETACTORANIMATIONPATH]);
-    let mut e = setup();
-    let groupless = kf_file(&mut e, 1, "a\\nogroup.kf", 0);
-    e.mem.set_u32(groupless + 8, 0);
-    let long = format!("{}.kf", "x".repeat(0x110));
-    for path in [
-        "a\\missing.kf",
-        "a\\nogroup.kf",
-        "characters\\_male\\attacking",
-        &long,
+    for (opcode, name, count) in [
+        (SET_WEAPON_ANIMATION_PATH, "SetWeaponAnimationPath", 4),
+        (SET_ACTOR_ANIMATION_PATH, "SetActorAnimationPath", 6),
+        (KNVSE_RESET, "kNVSEReset", 0),
     ] {
-        assert_eq!(set(&mut e, ACTOR, &[n(0), n(1), s(path)]), 0.0, "{path}");
+        let record = nvse::table::record_of(&e, opcode);
+        assert_eq!(e.mem.cstr(e.mem.u32(record)), name.as_bytes());
+        assert_eq!(e.mem.u16(record + 0x12), count, "{name}");
     }
-    assert!(state(&mut e).store.is_empty());
-    assert_eq!(refs(&e, groupless), 0);
 }
 
-/// Through the command and the seam together: the override set by the script is the sequence
-/// `Animation::StartGroup` gets for that actor's group.
+/// On an actor the file goes on that actor's stack (its group from its name, or from the loaded
+/// file); without a reference on every actor's; with first person and no reference on the
+/// player's first-person stack. Disabling answers 1 and the set no longer plays.
 #[test]
-fn an_override_set_by_the_command_answers_at_the_seam() {
+fn set_actor_animation_path_registers_for_the_actor_or_everyone() {
     covers(&[ids::extenders::knvse::SETACTORANIMATIONPATH]);
     let mut e = setup();
-    let kf = kf_file(&mut e, 1, "a\\sprint.kf", SPRINT);
-    let animation = 0x0303_a000;
-    e.mem.set_u32(animation + 4, ACTOR);
-    e.mem.set_u32(animation + 0xd8, 0x0303_b000);
-    assert_eq!(
-        e.site(0x0049_48c0, &[animation, u32::from(SPRINT), 4]),
-        None
+    e.set_global(crate::seam::PLAYER_SINGLETON, ACTOR);
+    kf_file(&mut e, 1, "a\\_male\\sprint.kf", SPRINT);
+    let (_, done) = call(
+        &mut e,
+        SET_ACTOR_ANIMATION_PATH,
+        ACTOR,
+        &[n(0), n(1), s("A\\_male\\Forward.kf")],
     );
-    assert_eq!(set(&mut e, ACTOR, &[n(0), n(1), s("a\\sprint.kf")]), 1.0);
-    let sequence = e.site(0x0049_48c0, &[animation, u32::from(SPRINT), 4]);
-    assert!(sequence.is_some());
-    assert_eq!(refs(&e, kf), 2, "the store's and the kept sequence's");
+    assert_eq!(done, 1.0);
+    assert_eq!(
+        stack(&mut e, false, Ident::form(ACTOR_ID), FORWARD),
+        [[b"a\\_male\\forward.kf".to_vec()]]
+    );
+    call(
+        &mut e,
+        SET_ACTOR_ANIMATION_PATH,
+        0,
+        &[n(0), n(1), s("a\\_male\\sprint.kf")],
+    );
+    assert_eq!(
+        stack(&mut e, false, Ident::EVERYONE, SPRINT).len(),
+        1,
+        "from the file"
+    );
+    call(
+        &mut e,
+        SET_ACTOR_ANIMATION_PATH,
+        0,
+        &[n(1), n(1), s("a\\_male\\forward.kf")],
+    );
+    assert_eq!(
+        stack(&mut e, true, Ident::form(ACTOR_ID), FORWARD).len(),
+        1,
+        "the player"
+    );
+    let (_, off) = call(
+        &mut e,
+        SET_ACTOR_ANIMATION_PATH,
+        ACTOR,
+        &[n(0), n(0), s("a\\_male\\forward.kf")],
+    );
+    assert_eq!(off, 1.0);
+    assert!(stack(&mut e, false, Ident::form(ACTOR_ID), FORWARD).is_empty());
+    let (_, none) = call(
+        &mut e,
+        SET_ACTOR_ANIMATION_PATH,
+        ACTOR,
+        &[n(0), n(1), s("a\\_male\\missing.kf")],
+    );
+    assert_eq!(none, 0.0, "no group: nothing applied");
 }
 
-/// A folder: every `.kf` file directly in it (loose or archived, any case, listed once) is set
-/// for the group it names, under the folder's path; the first file in name order takes a group
-/// two files name (the other's load given back). The finder is asked as `BuildKFFileList` asks
-/// it, without the idle manager, and its list is given back name by name.
+/// A folder is one batch (its files of one group the variants of one set); the condition script
+/// and the poll flag go with the set and the script's variables are saved.
 #[test]
-fn a_folder_sets_each_of_its_files_for_its_group() {
+fn set_actor_animation_path_takes_a_folder_and_a_condition() {
     covers(&[ids::extenders::knvse::SETACTORANIMATIONPATH]);
     let mut e = setup();
-    let a_sprint = kf_file(&mut e, 1, "em\\move\\a_sprint.kf", SPRINT);
-    let b_sprint = kf_file(&mut e, 2, "em\\move\\b_sprint.kf", SPRINT);
-    let run = kf_file(&mut e, 3, "em\\move\\run.kf", RUN);
-    let deeper = kf_file(&mut e, 4, "em\\move\\more\\walk.kf", 0x0215);
     WORLD.with(|w| {
-        let mut w = w.borrow_mut();
-        w.listed.push(b"EM\\Move\\Run.KF".to_vec());
-        w.listed.push(b"em\\move\\readme.txt".to_vec());
+        w.borrow_mut().listed = vec![b"em\\forward_1.kf".to_vec(), b"em\\forward_2.kf".to_vec()]
     });
-    assert_eq!(set(&mut e, ACTOR, &[n(0), n(1), s("EM/Move/")]), 1.0);
-    let searched = WORLD.with(|w| w.borrow().searched.clone());
-    assert_eq!(
-        searched,
-        [(
-            b"Data\\Meshes\\em\\move\\*.kf".to_vec(),
-            b"em\\move\\*.kf".to_vec()
-        )]
-    );
-    let top = |e: &mut Engine, group| {
-        state(e)
-            .store
-            .lookup(ACTOR_ID, false, group)
-            .map(|o| (o.kf, o.path.clone()))
-    };
-    assert_eq!(top(&mut e, SPRINT), Some((a_sprint, b"em\\move".to_vec())));
-    assert_eq!(top(&mut e, RUN), Some((run, b"em\\move".to_vec())));
-    assert_eq!(top(&mut e, 0x0215), None, "not in a folder below");
-    assert_eq!(state(&mut e).store.len(), 2);
-    assert_eq!(
-        (
-            refs(&e, a_sprint),
-            refs(&e, b_sprint),
-            refs(&e, run),
-            refs(&e, deeper)
-        ),
-        (1, 0, 1, 0)
-    );
-    let (freed, deleted) = WORLD.with(|w| (w.borrow().freed.len(), w.borrow().deleted.len()));
-    assert_eq!(
-        (freed, deleted),
-        (5, 1),
-        "each listed name freed, the list deleted"
-    );
-    // The same folder written another way is the same override: it comes off whole.
-    assert_eq!(set(&mut e, ACTOR, &[n(0), n(0), s("em\\move")]), 1.0);
-    assert!(state(&mut e).store.is_empty());
-    assert_eq!((refs(&e, a_sprint), refs(&e, run)), (0, 0));
-}
-
-/// A folder with a condition: each file's entry holds it, and its variables are saved once per
-/// entry and given back once per entry.
-#[test]
-fn a_folders_condition_is_kept_with_each_file() {
-    covers(&[ids::extenders::knvse::SETACTORANIMATIONPATH]);
-    let mut e = setup();
-    kf_file(&mut e, 1, "em\\stop\\sprint.kf", SPRINT);
-    kf_file(&mut e, 2, "em\\stop\\run.kf", RUN);
     set_script_ref(&mut e, 1, LAMBDA);
-    assert_eq!(
-        set(&mut e, 0, &[n(1), n(1), s("em\\stop"), n(1), r(1)]),
-        1.0
+    let (_, done) = call(
+        &mut e,
+        SET_ACTOR_ANIMATION_PATH,
+        ACTOR,
+        &[n(0), n(1), s("em"), n(1), r(1)],
     );
-    for group in [SPRINT, RUN] {
-        let o = state(&mut e)
-            .store
-            .lookup(0x14, true, group)
-            .unwrap()
-            .clone();
-        assert_eq!((o.condition, o.poll), (LAMBDA, true));
-    }
+    assert_eq!(done, 1.0);
     assert_eq!(
-        crate::SAVED.with(|s| s.take()),
-        [(LAMBDA, true), (LAMBDA, true)]
+        stack(&mut e, false, Ident::form(ACTOR_ID), FORWARD)[0].len(),
+        2
     );
-    set(&mut e, 0, &[n(1), n(0), s("em\\stop")]);
+    let r = &e.ext::<crate::State>().registry;
+    let set = r.set(r.stack(false, Ident::form(ACTOR_ID), FORWARD)[0]);
+    assert_eq!((set.condition, set.poll), (LAMBDA, true));
+    assert_eq!(crate::SAVED.with(|s| s.take()), [(LAMBDA, true)]);
     assert_eq!(
-        crate::SAVED.with(|s| s.take()),
-        [(LAMBDA, false), (LAMBDA, false)]
+        WORLD.with(|w| w.borrow().searched[0].clone()),
+        (b"data\\meshes\\em\\*.kf".to_vec(), b"em\\*.kf".to_vec())
     );
 }
 
-/// Through the command, the seam and the frame together: an override set with a polled condition
-/// takes over the playing group when the condition starts to hold, and gives it back when it
-/// stops.
+/// On a weapon form: the weapon's stack; not a weapon: nothing.
 #[test]
-fn a_polled_override_set_by_the_command_switches_while_the_group_plays() {
-    covers(&[ids::extenders::knvse::SETACTORANIMATIONPATH]);
-    use crate::test_support::{play, playing, started, GAME_SEQUENCE};
+fn set_weapon_animation_path_registers_for_the_weapon() {
+    covers(&[ids::extenders::knvse::SETWEAPONANIMATIONPATH]);
     let mut e = setup();
-    kf_file(&mut e, 1, "a\\sprint.kf", SPRINT);
-    set_script_ref(&mut e, 1, LAMBDA);
-    let animation = 0x0303_a000;
-    e.mem.set_u32(animation + 4, ACTOR);
-    e.mem.set_u32(animation + 0xd8, 0x0303_b000);
-    let holds = |on: bool| {
-        crate::seam::CONDITIONS.with(|c| c.borrow_mut().1 = if on { vec![LAMBDA] } else { vec![] })
-    };
-    assert_eq!(
-        set(&mut e, ACTOR, &[n(0), n(1), s("a\\sprint.kf"), n(1), r(1)]),
-        1.0
+    set_script_ref(&mut e, 1, WEAPON);
+    let (_, done) = call(
+        &mut e,
+        SET_WEAPON_ANIMATION_PATH,
+        0,
+        &[r(1), n(1), n(1), s("w\\_1stperson\\forward.kf")],
     );
-    holds(false);
-    assert_eq!(play(&mut e, animation, SPRINT, 0), GAME_SEQUENCE);
-    holds(true);
-    nvse::plugins::dispatch(&mut e, nvse::plugins::msg::MAIN_GAME_LOOP, 0, 0);
-    assert_eq!(started(), [[animation, u32::from(SPRINT), 0]]);
-    assert_ne!(playing(&e, animation, 0), GAME_SEQUENCE);
-    holds(false);
-    nvse::plugins::dispatch(&mut e, nvse::plugins::msg::MAIN_GAME_LOOP, 0, 0);
-    assert_eq!(playing(&e, animation, 0), GAME_SEQUENCE);
+    assert_eq!(done, 1.0);
+    assert_eq!(
+        stack(&mut e, true, Ident::form(WEAPON_ID), FORWARD).len(),
+        1
+    );
+    set_script_ref(&mut e, 1, ACTOR);
+    let (_, not) = call(
+        &mut e,
+        SET_WEAPON_ANIMATION_PATH,
+        0,
+        &[r(1), n(1), n(1), s("w\\_1stperson\\forward.kf")],
+    );
+    assert_eq!(not, 0.0);
+}
+
+/// kNVSEReset drops every set, gives the conditions' variables back and reads the folders again.
+#[test]
+fn knvse_reset_drops_every_set() {
+    covers(&[ids::extenders::knvse::KNVSERESET]);
+    let mut e = setup();
+    set_script_ref(&mut e, 1, LAMBDA);
+    call(
+        &mut e,
+        SET_ACTOR_ANIMATION_PATH,
+        0,
+        &[n(0), n(1), s("a\\_male\\forward.kf"), n(0), r(1)],
+    );
+    crate::SAVED.with(|s| s.take());
+    call(&mut e, KNVSE_RESET, 0, &[]);
+    assert!(e.ext::<crate::State>().registry.is_empty());
+    assert_eq!(e.ext_free::<crate::Active>().count(), 0);
+    assert_eq!(crate::SAVED.with(|s| s.take()), [(LAMBDA, false)]);
+    assert!(e.ext::<crate::State>().files_loaded);
 }

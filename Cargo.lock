@@ -1634,6 +1634,7 @@ dependencies = [
  "engine-core",
  "fork-catalogue",
  "nvse",
+ "serde_json",
 ]
 
 [[package]]
