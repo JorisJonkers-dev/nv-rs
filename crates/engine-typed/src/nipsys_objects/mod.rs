@@ -6,6 +6,8 @@
 //!
 //! - [`controllers`]: the six emitter float controllers (declination and its variance, initial
 //!   radius, life span, planar angle and its variance).
+//! - [`emitters`]: `NiPSysEmitter`, the volume emitter's object setter and `NiPSysCylinderEmitter`.
+//! - [`ctlr_data`]: `NiPSysEmitterCtlrData`, the emitter controller's old key data.
 //!
 //! **Why a family of its own.** These are `NiParticle` classes, not the `NiMain` classes of
 //! [`crate::nimain_data`], and the update half of the particle systems is upstream's `particles`
@@ -30,9 +32,12 @@
 use crate::{crt, nimain_data, process};
 use engine_core::ptr::Ptr;
 use engine_core::typed::{Family, FamilyId, Threads};
+use engine_core::x87::x87_quiet_bits;
 use engine_core::{args, entry, typed_call, AbiFn, Engine};
 
 pub mod controllers;
+pub mod ctlr_data;
+pub mod emitters;
 
 /// This family's bit: what each `typed_call!` of it names. Id 208, a fork number
 /// (`engine_core::typed::FORK_FAMILIES_FROM` and up), which upstream's families never take.
@@ -54,6 +59,52 @@ const STRINGS_SET_SIZE: u32 = 0x0096_ad30;
 /// `NiNew`'s allocator (`00aa13e0`, typed in `crt`).
 pub(crate) fn allocate(e: &mut Engine, size: u32) -> u32 {
     typed_call!(crt::FAMILY, 0x00aa_13e0, crt::ni_file::allocate(e, size))
+}
+
+/// The sized release (`00aa1460`, typed in `crt`).
+pub(crate) fn free_sized(e: &mut Engine, block: u32, size: u32) {
+    typed_call!(
+        crt::FAMILY,
+        0x00aa_1460,
+        crt::ni_file::free_sized(e, block, size)
+    );
+}
+
+/// `NiGetViewerString` of `label` and the float at `at` (`00a7d550`, typed in `nimain_data`;
+/// the float pushed as the x87 moves it), added at the array's end.
+pub(crate) fn viewer_float(e: &mut Engine, strings: u32, label: u32, at: u32) {
+    let value = f32::from_bits(x87_quiet_bits(e.mem.u32(at)));
+    let text = typed_call!(
+        nimain_data::FAMILY,
+        0x00a7_d550,
+        nimain_data::viewer_strings::of_float(e, Ptr::new(label), value)
+    )
+    .addr();
+    add_text(e, strings, text);
+}
+
+/// `NiGetViewerString` of `label` and the word `value` (`00a7d510`, typed in `nimain_data`),
+/// added at the array's end.
+pub(crate) fn viewer_word(e: &mut Engine, strings: u32, label: u32, value: u32) {
+    let text = typed_call!(
+        nimain_data::FAMILY,
+        0x00a7_d510,
+        nimain_data::viewer_strings::of_unsigned(e, Ptr::new(label), value)
+    )
+    .addr();
+    add_text(e, strings, text);
+}
+
+/// `NiGetViewerString` of `label` and the text at `text` (`00a7d5e0`, typed in `nimain_data`),
+/// added at the array's end.
+pub(crate) fn viewer_text(e: &mut Engine, strings: u32, label: u32, text: u32) {
+    let text = typed_call!(
+        nimain_data::FAMILY,
+        0x00a7_d5e0,
+        nimain_data::viewer_strings::of_text(e, Ptr::new(label), Ptr::new(text))
+    )
+    .addr();
+    add_text(e, strings, text);
 }
 
 /// The class name of the `NiRTTI` record at `rtti` (its first word) added to the viewer-string
@@ -125,5 +176,30 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00c2_b470, controllers::planar_angle_var_set_value(Ptr, f32)),
         entry!(0x00c2_b480, controllers::planar_angle_var_create_clone(Ptr, Ptr) -> Ptr),
         entry!(0x00c2_b4d0, controllers::planar_angle_var_viewer_strings(Ptr, Ptr)),
+        entry!(0x00c2_1fd0, emitters::emitter_rtti() -> Ptr),
+        entry!(0x00c2_1fe0, emitters::emitter_new(Ptr, u32, u32, f32, f32, f32, f32, f32, f32, u32, u32, u32, u32, f32, f32, f32, f32) -> Ptr),
+        entry!(0x00c2_20a0, emitters::emitter_delete(Ptr, u32) -> Ptr),
+        entry!(0x00c2_23b0, emitters::emitter_load_binary(Ptr, Ptr)),
+        entry!(0x00c2_2530, emitters::emitter_save_binary(Ptr, Ptr)),
+        entry!(0x00c2_26a0, emitters::emitter_is_equal(Ptr, Ptr) -> bool),
+        entry!(0x00c2_2780, emitters::emitter_viewer_strings(Ptr, Ptr)),
+        entry!(0x00c1_fa30, emitters::volume_set_emitter_object(Ptr, u32)),
+        entry!(0x00c1_fa40, emitters::cylinder_rtti() -> Ptr),
+        entry!(0x00c1_fba0, emitters::cylinder_create_clone(Ptr, Ptr) -> Ptr),
+        entry!(0x00c1_fbf0, emitters::cylinder_create() -> Ptr),
+        entry!(0x00c1_fc20, emitters::cylinder_delete(Ptr, u32) -> Ptr),
+        entry!(0x00c1_fc40, emitters::cylinder_load_binary(Ptr, Ptr)),
+        entry!(0x00c1_f9e0, emitters::cylinder_is_equal(Ptr, Ptr) -> bool),
+        entry!(0x00c1_fca0, emitters::cylinder_save_binary(Ptr, Ptr)),
+        entry!(0x00c1_fd00, emitters::cylinder_viewer_strings(Ptr, Ptr)),
+        entry!(0x00a7_24d0, ctlr_data::link_object(Ptr, Ptr)),
+        entry!(0x00c2_baa0, ctlr_data::rtti() -> Ptr),
+        entry!(0x00c2_bab0, ctlr_data::is_equal(Ptr, Ptr) -> bool),
+        entry!(0x00c2_bb70, ctlr_data::replace_birth_keys(Ptr, u32, u32, u32)),
+        entry!(0x00c2_bbd0, ctlr_data::replace_active_keys(Ptr, u32, u32, u32)),
+        entry!(0x00c2_bc30, ctlr_data::delete(Ptr, u32) -> Ptr),
+        entry!(0x00c2_bc90, ctlr_data::load_binary(Ptr, Ptr)),
+        entry!(0x00c2_bdf0, ctlr_data::save_binary(Ptr, Ptr)),
+        entry!(0x00c2_bf00, ctlr_data::viewer_strings(Ptr, Ptr)),
     ]
 }

@@ -8,3 +8,7 @@ use engine as _;
 
 #[path = "typed_nipsys_objects/controllers.rs"]
 mod controllers;
+#[path = "typed_nipsys_objects/ctlr_data.rs"]
+mod ctlr_data;
+#[path = "typed_nipsys_objects/emitters.rs"]
+mod emitters;
