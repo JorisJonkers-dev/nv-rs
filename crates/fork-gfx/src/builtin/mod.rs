@@ -199,4 +199,52 @@ mod tests {
             );
         }
     }
+
+    /// `docs/fork/GRAPHICS.md` lists every module's page (`docs/fork/graphics/<module>.md`, in the
+    /// order of [`specs`], titled by the page's first line), and every page there is a module's.
+    /// `NV_BLESS=1 cargo test -p fork-gfx the_graphics_doc_index` writes the list.
+    #[test]
+    fn the_graphics_doc_index_lists_every_module_s_page() {
+        let docs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/fork");
+        let (open, close) = ("<!-- graphics-index -->", "<!-- end graphics-index -->");
+        let mut want = format!("{open}\n");
+        for m in specs() {
+            let text = std::fs::read_to_string(docs.join(format!("graphics/{}.md", m.id)))
+                .unwrap_or_else(|_| {
+                    panic!("docs/fork/graphics/{}.md: every module has a page", m.id)
+                });
+            let title = text
+                .lines()
+                .next()
+                .and_then(|l| l.strip_prefix("# "))
+                .unwrap_or_else(|| panic!("graphics/{}.md starts with its title", m.id));
+            want.push_str(&format!("- [{title}](graphics/{}.md)\n", m.id));
+        }
+        want.push_str(close);
+        let ids: Vec<&str> = specs().iter().map(|m| m.id).collect();
+        for e in std::fs::read_dir(docs.join("graphics")).unwrap() {
+            let name = e.unwrap().file_name().to_string_lossy().to_string();
+            let id = name.strip_suffix(".md").unwrap_or(&name).to_string();
+            assert!(
+                ids.contains(&id.as_str()),
+                "graphics/{name} is no module's page"
+            );
+        }
+        let path = docs.join("GRAPHICS.md");
+        let doc = std::fs::read_to_string(&path).unwrap();
+        let a = doc
+            .find(open)
+            .expect("GRAPHICS.md holds the index's markers");
+        let b = doc
+            .find(close)
+            .expect("GRAPHICS.md holds the index's markers")
+            + close.len();
+        if doc[a..b] != want {
+            if std::env::var_os("NV_BLESS").is_some() {
+                std::fs::write(&path, format!("{}{want}{}", &doc[..a], &doc[b..])).unwrap();
+            } else {
+                panic!("GRAPHICS.md's list of module pages is stale: NV_BLESS=1 cargo test -p fork-gfx the_graphics_doc_index");
+            }
+        }
+    }
 }
