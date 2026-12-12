@@ -1480,7 +1480,6 @@ dependencies = [
  "fork-log",
  "game-folders",
  "game-profile",
- "jg",
  "jip",
  "johnnyguitar",
  "knvse",

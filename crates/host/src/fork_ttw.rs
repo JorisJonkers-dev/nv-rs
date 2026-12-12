@@ -32,8 +32,8 @@ pub struct Plugin {
 /// The plugins switched on, in xNVSE's order of blocks.
 pub const PLUGINS: &[Plugin] = &[
     Plugin {
-        name: jg::identity::NAME,
-        switch: jg::set_answers_installed,
+        name: johnnyguitar::NAME,
+        switch: johnnyguitar::set_answers_installed,
     },
     Plugin {
         name: showoff::identity::NAME,
@@ -88,7 +88,7 @@ pub fn apply(e: &mut Engine, var: Option<&str>, master: bool) -> Option<String> 
 }
 
 /// The versions TTW 3.4's check accepts (501, 180 and 941 or later), held at compile time.
-const _: () = assert!(jg::identity::VERSION_INT >= 501);
+const _: () = assert!(johnnyguitar::VERSION >= 501);
 const _: () = assert!(showoff::identity::VERSION_INT >= 180);
 const _: () = assert!(stewie::VERSION >= 941);
 
@@ -118,7 +118,7 @@ mod tests {
         assert_eq!(apply(&mut e, None, false), None);
         assert_eq!(apply(&mut e, Some("0"), true), None);
         assert_eq!(e.ext::<showoff::State>().answers, None);
-        assert_eq!(e.ext::<jg::State>().answers_installed, None);
+        assert!(!e.ext::<johnnyguitar::JohnnyGuitar>().row_installed);
         assert!(!e.ext::<stewie::Stewie>().answers_installed);
         assert!(!e.ext::<ttw_nvse::State>().on);
     }
@@ -128,7 +128,7 @@ mod tests {
         let mut e = Engine::new();
         let line = apply(&mut e, None, true).expect("a line to log");
         assert_eq!(e.ext::<showoff::State>().answers, Some(true));
-        assert_eq!(e.ext::<jg::State>().answers_installed, Some(true));
+        assert!(e.ext::<johnnyguitar::JohnnyGuitar>().row_installed);
         assert!(e.ext::<stewie::Stewie>().answers_installed);
         assert!(e.ext::<ttw_nvse::State>().on);
         for plugin in PLUGINS {
@@ -150,7 +150,7 @@ mod tests {
     /// `GetPluginVersion "JohnnyGuitarNVSE"`.
     #[test]
     fn johnny_guitar_is_the_name_ttw_reads() {
-        assert_eq!(jg::identity::NAME, "JohnnyGuitarNVSE");
+        assert_eq!(johnnyguitar::NAME, "JohnnyGuitarNVSE");
     }
 
     /// `IsPluginInstalled ttw_nvse`.

@@ -35,7 +35,6 @@ jip = { path = "../jip" }
 # JohnnyGuitar NVSE built in, its editor ids when their row is on: after JIP, before MCM
 # (crates/johnnyguitar).
 johnnyguitar = { path = "../johnnyguitar" }
-jg = { path = "../jg" }
 showoff = { path = "../showoff" }
 knvse = { path = "../knvse" }
 # The plugin Tale of Two Wastelands ships for its scripts (fork-only crate), when `fork_ttw` asks.
