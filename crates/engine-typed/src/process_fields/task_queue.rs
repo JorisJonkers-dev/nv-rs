@@ -2,12 +2,13 @@
 //! The AI task manager's queues and threads from the Xbox PDB source unit `aitaskmanager`: one
 //! tasklet's message loop (`Process`, `RunToCompletion` and the dispatch of one message), the
 //! ten-entry task ring, the worker threads' constructor, destructor, start-up, shut-down and
-//! semaphores, and the `MobileObjectMessage` queue with its free-list pool of 0x1000 nodes.
+//! semaphores, the `MobileObjectMessage` queue with its free-list pool of 0x1000 nodes, and
+//! `AITaskManager` itself: its constructor, destructor and the two scheduling passes.
 
-use super::ai_task_manager::{delete_if, end_message, enter, leave};
+use super::ai_task_manager::{self, delete_if, end_message, enter, leave};
 use super::high_process;
 use super::FAMILY;
-use crate::{crt, dispatch, facegen, pathing};
+use crate::{crt, dispatch, facegen, game_update, interface, multibound, pathing, process};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::{typed_call, Engine};
@@ -802,4 +803,375 @@ pub fn construct_copy(e: &mut Engine, this: Ptr, message: Ptr) -> Ptr {
         return Ptr::NULL;
     }
     e.call(MESSAGE_COPY, &[place, message.addr()]).ptr()
+}
+
+/// The tasklets embedded in `AITaskManager`: detection (+0), animation (+0x40), package update
+/// (+0x78), actor update (+0xbc), actors script (+0xf8) and movement (+0x138), and the message
+/// pool they share (+0x174).
+const ANIMATION: u32 = 0x40;
+const PACKAGE: u32 = 0x78;
+const ACTOR_UPDATE: u32 = 0xbc;
+const SCRIPT: u32 = 0xf8;
+const MOVEMENT: u32 = 0x138;
+const POOL: u32 = 0x174;
+
+// Typed from 008c9330
+/// `AITaskManager::AITaskManager`: the six tasklets constructed over the shared pool (+0x174), the
+/// pool, and the parallel pass byte cleared. Returns `this`.
+pub fn manager_new(e: &mut Engine, this: Ptr) -> Ptr {
+    let pool = word_addr(this, POOL);
+    typed_call!(
+        FAMILY,
+        0x008c_82a0,
+        ai_task_manager::detection_task_data_new(e, this, pool)
+    );
+    typed_call!(
+        FAMILY,
+        0x008c_8830,
+        ai_task_manager::animation_task_data_new(e, at(this, ANIMATION), pool)
+    );
+    typed_call!(
+        FAMILY,
+        0x008c_8ae0,
+        ai_task_manager::package_update_task_data_new(e, at(this, PACKAGE), pool)
+    );
+    typed_call!(
+        FAMILY,
+        0x008c_89a0,
+        ai_task_manager::actor_update_task_data_new(e, at(this, ACTOR_UPDATE), pool)
+    );
+    typed_call!(
+        FAMILY,
+        0x008c_9020,
+        ai_task_manager::actors_script_task_data_new(e, at(this, SCRIPT), pool)
+    );
+    typed_call!(
+        FAMILY,
+        0x008c_9170,
+        ai_task_manager::movement_task_data_new(e, at(this, MOVEMENT), pool)
+    );
+    typed_call!(FAMILY, 0x008c_a680, pool_new(e, Ptr::new(pool)));
+    e.mem.set_u8(word_addr(this, PARALLEL), 0);
+    this
+}
+
+// Typed from 008c9430
+/// `AITaskManager`'s destructor: the pool, then the six tasklets in the reverse order.
+pub fn manager_drop(e: &mut Engine, this: Ptr) {
+    typed_call!(FAMILY, 0x008c_a350, pool_drop(e, at(this, POOL)));
+    typed_call!(
+        FAMILY,
+        0x008c_91d0,
+        ai_task_manager::drop_movement_task_data(e, at(this, MOVEMENT))
+    );
+    typed_call!(
+        FAMILY,
+        0x008c_9080,
+        ai_task_manager::drop_actors_script_task_data(e, at(this, SCRIPT))
+    );
+    typed_call!(
+        FAMILY,
+        0x008c_8a00,
+        ai_task_manager::drop_actor_update_task_data(e, at(this, ACTOR_UPDATE))
+    );
+    typed_call!(
+        FAMILY,
+        0x008c_8b50,
+        ai_task_manager::drop_package_update_task_data(e, at(this, PACKAGE))
+    );
+    typed_call!(
+        FAMILY,
+        0x008c_8890,
+        ai_task_manager::drop_animation_task_data(e, at(this, ANIMATION))
+    );
+    typed_call!(
+        FAMILY,
+        0x008c_8430,
+        ai_task_manager::drop_detection_task_data(e, this)
+    );
+}
+
+/// The scheduling's settings: worker threads on (`011dfb68`), the detection and movement tasklets
+/// off (`011dfc70`, `011dfb88`) (bytes), and the split update (`011c3ea4`, a word: 1 when the
+/// animation and actor update tasklets run), the interface's setting (`011d10d4`); the byte that
+/// says the threads are still to be made (`011a34e7`), the actor packages' byte (`011f1220`) and
+/// the process lists (`011e0e80`).
+const SETTING_THREADED: u32 = 0x011d_fb68;
+const SETTING_NO_DETECTION: u32 = 0x011d_fc70;
+const SETTING_NO_MOVEMENT: u32 = 0x011d_fb88;
+const SETTING_SPLIT_UPDATE: u32 = 0x011c_3ea4;
+const SETTING_INTERFACE: u32 = 0x011d_10d4;
+const THREADS_TO_MAKE: u32 = 0x011a_34e7;
+const ACTOR_PACKAGES_ACTIVE: u32 = 0x011f_1220;
+const PROCESS_LISTS: u32 = 0x011e_0e80;
+/// The process lists' actor list (`00717e50`).
+const ACTOR_LIST: u32 = 0x0071_7e50;
+
+/// A byte setting's value (`00408d60`, then the byte it points at).
+fn setting_byte(e: &mut Engine, setting: u32) -> u8 {
+    let data = typed_call!(
+        game_update::FAMILY,
+        0x0040_8d60,
+        game_update::readers::setting_byte(e, setting)
+    );
+    e.mem.u8(data)
+}
+
+/// A word setting's value (`0043d4d0`, then the word it points at).
+fn setting_value(e: &mut Engine, setting: u32) -> i32 {
+    let data = typed_call!(
+        multibound::FAMILY,
+        0x0043_d4d0,
+        multibound::getters::setting_value(e, Ptr::new(setting))
+    );
+    e.mem.u32(data).cast_signed()
+}
+
+/// The process lists' actor list.
+fn actor_list(e: &mut Engine) -> u32 {
+    e.call(ACTOR_LIST, &[PROCESS_LISTS]).u32()
+}
+
+/// The actor list's count (`005be5c0`, level 0).
+fn actor_count(e: &mut Engine) -> u32 {
+    let list = actor_list(e);
+    typed_call!(
+        process::FAMILY,
+        0x005b_e5c0,
+        process::array::level_tail(e, Ptr::new(list), 0)
+    )
+}
+
+/// The actor list's entry `index` (`00968670`).
+fn actor_at(e: &mut Engine, index: u32) -> u32 {
+    let list = actor_list(e);
+    typed_call!(
+        dispatch::FAMILY,
+        0x0096_8670,
+        dispatch::refs::array_item(e, Ptr::new(list), index)
+    )
+}
+
+/// A count message built on the stack and pushed on `tasklet`.
+fn push_count(e: &mut Engine, tasklet: Ptr, count: u32) {
+    e.with_stack(12, |e, message| {
+        typed_call!(FAMILY, 0x008c_9a20, count_message(e, message, count));
+        typed_call!(FAMILY, 0x008c_a010, push_message(e, tasklet, message));
+    });
+}
+
+/// A mob message for the actor at `index` built on the stack and pushed on `tasklet`.
+fn push_mob(e: &mut Engine, tasklet: Ptr, index: u32) {
+    let actor = actor_at(e, index);
+    e.with_stack(12, |e, message| {
+        typed_call!(FAMILY, 0x008c_9a50, mob_message(e, message, actor));
+        typed_call!(FAMILY, 0x008c_a010, push_message(e, tasklet, message));
+    });
+}
+
+/// An end message pushed on `tasklet`.
+fn push_end(e: &mut Engine, tasklet: Ptr) {
+    typed_call!(FAMILY, 0x008c_a040, push_end_message(e, tasklet));
+}
+
+/// `tasklet` put on the workers' ring.
+fn ring_add(e: &mut Engine, tasklet: Ptr) {
+    typed_call!(
+        FAMILY,
+        0x008c_9a80,
+        enqueue(e, Ptr::new(TASK_RING), tasklet.addr())
+    );
+}
+
+/// `tasklet` run here to its end.
+fn run_here(e: &mut Engine, tasklet: Ptr) {
+    typed_call!(FAMILY, 0x008c_8240, run_to_completion(e, tasklet, 0));
+}
+
+// Typed from 008c94e0
+/// `AITaskManager::Process`: the worker threads made once (processors 1, 3 and 5, with threads on);
+/// with the actor packages on and actors in the list, a count message, one mob message per actor
+/// and an end message to each tasklet that takes part (detection and movement unless their
+/// settings turn them off, animation and actor update only for split update 1), then either the
+/// tasklets on the workers' ring and the workers released and signalled, or each run here. With
+/// split update 1, the interface's setting handed to `007034c0` and `00703490` called.
+pub fn manager_process(e: &mut Engine, this: Ptr) {
+    if e.mem.u8(THREADS_TO_MAKE) != 0 {
+        if setting_byte(e, SETTING_THREADED) != 0 {
+            for processor in [1, 3, 5] {
+                typed_call!(
+                    FAMILY,
+                    0x008c_9ae0,
+                    add_thread(e, Ptr::new(THREAD_MANAGER), processor)
+                );
+            }
+        }
+        e.mem.set_u8(THREADS_TO_MAKE, 0);
+    }
+    if e.mem.u8(ACTOR_PACKAGES_ACTIVE) != 0 && actor_count(e) > 0 {
+        let count = actor_count(e);
+        let detection = this;
+        let animation = at(this, ANIMATION);
+        let package = at(this, PACKAGE);
+        let actor_update = at(this, ACTOR_UPDATE);
+        let script = at(this, SCRIPT);
+        let movement = at(this, MOVEMENT);
+
+        if setting_byte(e, SETTING_NO_DETECTION) == 0 {
+            push_count(e, detection, count);
+        }
+        push_count(e, package, count);
+        if setting_value(e, SETTING_SPLIT_UPDATE) == 1 {
+            push_count(e, actor_update, count);
+            push_count(e, animation, count);
+        }
+        push_count(e, script, count);
+        if setting_byte(e, SETTING_NO_MOVEMENT) == 0 {
+            push_count(e, movement, count);
+        }
+
+        let mut index = 0u32;
+        loop {
+            if setting_byte(e, SETTING_NO_DETECTION) == 0 {
+                push_mob(e, detection, index);
+            }
+            push_mob(e, package, index);
+            if setting_value(e, SETTING_SPLIT_UPDATE) == 1 {
+                push_mob(e, actor_update, index);
+                push_mob(e, animation, index);
+            }
+            push_mob(e, script, index);
+            if setting_byte(e, SETTING_NO_MOVEMENT) == 0 {
+                push_mob(e, movement, index);
+            }
+            index = index.wrapping_add(1);
+            if index >= actor_count(e) {
+                break;
+            }
+        }
+
+        if setting_byte(e, SETTING_NO_DETECTION) == 0 {
+            push_end(e, detection);
+        }
+        push_end(e, package);
+        if setting_value(e, SETTING_SPLIT_UPDATE) == 1 {
+            push_end(e, animation);
+            push_end(e, actor_update);
+        }
+        push_end(e, script);
+        if setting_byte(e, SETTING_NO_MOVEMENT) == 0 {
+            push_end(e, movement);
+        }
+
+        if setting_byte(e, SETTING_THREADED) != 0 {
+            if setting_value(e, SETTING_SPLIT_UPDATE) == 1 {
+                ring_add(e, actor_update);
+            }
+            ring_add(e, package);
+            ring_add(e, script);
+            if setting_byte(e, SETTING_NO_DETECTION) == 0 {
+                ring_add(e, detection);
+            }
+            if setting_byte(e, SETTING_NO_MOVEMENT) == 0 {
+                ring_add(e, movement);
+                ring_add(e, animation);
+            }
+            typed_call!(
+                FAMILY,
+                0x008c_9f70,
+                release_all(e, Ptr::new(THREAD_MANAGER))
+            );
+            typed_call!(FAMILY, 0x008c_9fd0, signal_all(e, Ptr::new(THREAD_MANAGER)));
+        } else {
+            if setting_byte(e, SETTING_NO_DETECTION) == 0 {
+                run_here(e, detection);
+            }
+            run_here(e, package);
+            run_here(e, script);
+            if setting_value(e, SETTING_SPLIT_UPDATE) == 1 {
+                run_here(e, animation);
+                run_here(e, actor_update);
+            }
+            if setting_byte(e, SETTING_NO_MOVEMENT) == 0 {
+                run_here(e, movement);
+            }
+        }
+    }
+    if setting_value(e, SETTING_SPLIT_UPDATE) == 1 {
+        let value = setting_value(e, SETTING_INTERFACE).cast_unsigned();
+        typed_call!(
+            interface::FAMILY,
+            0x0070_34c0,
+            interface::interface_cpp::fn_007034c0(e, value)
+        );
+        typed_call!(
+            interface::FAMILY,
+            0x0070_3490,
+            interface::interface_cpp::fn_00703490(e)
+        );
+    }
+}
+
+// Typed from 008ca070
+/// The second, parallel pass for the detection and movement tasklets (unnamed in the engine map):
+/// only with split update 1, at least one of their settings on, the actor packages on and actors
+/// in the list; a count message, one mob message per actor (the count read once) and an end
+/// message to each that is on, then either both on the workers' ring, thread 2 released and the
+/// manager's parallel pass byte set (threads on), or each run here.
+pub fn manager_process_parallel(e: &mut Engine, this: Ptr) {
+    if setting_value(e, SETTING_SPLIT_UPDATE) != 1 {
+        return;
+    }
+    if setting_byte(e, SETTING_NO_DETECTION) == 0 && setting_byte(e, SETTING_NO_MOVEMENT) == 0 {
+        return;
+    }
+    if e.mem.u8(ACTOR_PACKAGES_ACTIVE) == 0 || actor_count(e) == 0 {
+        return;
+    }
+    let count = actor_count(e);
+    let detection = this;
+    let movement = at(this, MOVEMENT);
+    if setting_byte(e, SETTING_NO_DETECTION) != 0 {
+        push_count(e, detection, count);
+    }
+    if setting_byte(e, SETTING_NO_MOVEMENT) != 0 {
+        push_count(e, movement, count);
+    }
+    let mut index = 0u32;
+    while index < count {
+        if setting_byte(e, SETTING_NO_DETECTION) != 0 {
+            push_mob(e, detection, index);
+        }
+        if setting_byte(e, SETTING_NO_MOVEMENT) != 0 {
+            push_mob(e, movement, index);
+        }
+        index += 1;
+    }
+    if setting_byte(e, SETTING_NO_DETECTION) != 0 {
+        push_end(e, detection);
+    }
+    if setting_byte(e, SETTING_NO_MOVEMENT) != 0 {
+        push_end(e, movement);
+    }
+    if setting_byte(e, SETTING_THREADED) != 0 {
+        if setting_byte(e, SETTING_NO_DETECTION) != 0 {
+            ring_add(e, detection);
+        }
+        if setting_byte(e, SETTING_NO_MOVEMENT) != 0 {
+            ring_add(e, movement);
+        }
+        typed_call!(
+            FAMILY,
+            0x008c_a2e0,
+            release_thread(e, Ptr::new(THREAD_MANAGER), 2)
+        );
+        e.mem.set_u8(word_addr(this, PARALLEL), 1);
+    } else {
+        if setting_byte(e, SETTING_NO_DETECTION) != 0 {
+            run_here(e, detection);
+        }
+        if setting_byte(e, SETTING_NO_MOVEMENT) != 0 {
+            run_here(e, movement);
+        }
+    }
 }

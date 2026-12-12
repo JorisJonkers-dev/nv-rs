@@ -521,3 +521,32 @@ pub fn movement_task_data_end(e: &mut Engine, _this: Ptr, _end_type: u32) {
     leave(e, LOCK_FBE8);
     leave(e, LOCK_FC04);
 }
+
+/// The player's sleeping or resting test (`0094df60`), the movement updates of a mob that is no
+/// actor: the one for vtable +0x224 (`009bec10`) and for +0x220 (`009ae580`).
+const MOB_MOVE_A: u32 = 0x009b_ec10;
+const MOB_MOVE_B: u32 = 0x009a_e580;
+
+// Typed from 008c9220
+/// `MovementTaskData::HandleMobMessage`: for an actor flagged `bProcessMe`, its movement update
+/// (vtable +0x348, with 0.0 and whether the player sleeps or rests); for a mob that is no actor,
+/// the update its vtable +0x224 or else +0x220 asks for (with 0.0). `iUpdated` (+0x38) counted
+/// either way; a null mob is no actor and its virtual call stops.
+pub fn movement_task_data_mob(e: &mut Engine, this: Ptr, mob: Ptr) {
+    if !is_actor(e, mob) {
+        if e.vcall(mob.addr(), 0x224, &[]).bool() {
+            e.call(MOB_MOVE_A, &[mob.addr(), 0]);
+        } else if e.vcall(mob.addr(), 0x220, &[]).bool() {
+            e.call(MOB_MOVE_B, &[mob.addr(), 0]);
+        }
+    } else if process_me(e, mob) {
+        let player = Ptr::new(e.mem.u32(PLAYER_CHARACTER));
+        let sleeping = typed_call!(
+            ai::FAMILY,
+            0x0094_df60,
+            ai::movement::is_sleeping_or_resting(e, player)
+        );
+        e.vcall(mob.addr(), 0x348, &[0, u32::from(sleeping)]);
+    }
+    count_up(e, this, 0x38);
+}

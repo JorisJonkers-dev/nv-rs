@@ -2183,6 +2183,13 @@ const QUEUE_DOUBLES: &[u32] = &[
     0x0048_3710,
     0x0044_edb0,
     0x0040_1000,
+    0x0094_df60,
+    0x0040_8d60,
+    0x0043_d4d0,
+    0x005b_e5c0,
+    0x0096_8670,
+    0x0070_34c0,
+    0x0070_3490,
 ];
 
 /// The word holding the next entry of the queue double's script (four words each: whether there
@@ -2198,6 +2205,8 @@ const HANDLE_END: u32 = 0x00ff_020c;
 const QUEUE_PUSH: u32 = 0x00ff_0210;
 const MEMORY_CALL: u32 = 0x00ff_0214;
 const ALLOCATE: u32 = 0x00ff_0218;
+/// The actor list the double of `00717e50` answers (its first word the count).
+const ACTORS: u32 = 0x011e_0f40;
 /// The memory system object the double of `hkMemorySystem::getInstance` answers.
 const MEMORY_SYSTEM: u32 = 0x011e_0f00;
 
@@ -2241,8 +2250,40 @@ fn queue_world(e: &mut Engine, scripts_on: u32) {
         0x00ec_782f,
         0x008c_7490,
         MEMORY_CALL,
+        0x009b_ec10,
+        0x009a_e580,
+        0x0070_34c0,
+        0x0070_3490,
     ] {
         e.register(callee, nothing);
+    }
+    // The player sleeps or rests by bit 0 of its byte at +0x10.
+    e.register(0x0094_df60, |e, words| Ret {
+        eax: u32::from(e.mem.u8(words[0] + 0x10) & 1),
+        ..Ret::default()
+    });
+    // A setting's reader answers the setting's own address; the actor list is `ACTORS`, its
+    // count the list's first word and its entries made-up mob addresses.
+    for reader in [0x0040_8d60, 0x0043_d4d0] {
+        e.register(reader, |_, words| Ret {
+            eax: words[0],
+            ..Ret::default()
+        });
+    }
+    e.register(0x0071_7e50, |_, _| Ret {
+        eax: ACTORS,
+        ..Ret::default()
+    });
+    e.register(0x005b_e5c0, |e, words| Ret {
+        eax: e.mem.u32(words[0]),
+        ..Ret::default()
+    });
+    e.register(0x0096_8670, |_, words| Ret {
+        eax: 0x0050_0000 + 0x10 * words[1],
+        ..Ret::default()
+    });
+    for page in [0x011a_3000, 0x011f_1000, 0x011d_1000] {
+        e.mem.map(page, 0x1000);
     }
     for callee in [
         0x00aa_6360,
@@ -2964,4 +3005,155 @@ queue_test!(
     &[Input::Of(&[0, 1, 2])],
     &[],
     |e, case| vec![e.mem.alloc(0x10), message(e, case.word(0))]
+);
+
+queue_test!(
+    movement_task_data_mob,
+    entry!(
+        0x008c_9220,
+        ai_task_manager::movement_task_data_mob(Ptr<_>, Ptr<_>)
+    ),
+    &[Input::Of(&[1, 2, 3, 4, 5]), Input::Of(&[0, 1])],
+    &[],
+    |e, case| {
+        // Kinds 1 and 2 are actors; 3, 4 and 5 are not, and ask for the update of +0x224, of
+        // +0x220 and of neither.
+        let mob = mob(e, case.word(0).min(4));
+        let vtable = e.mem.u32(mob);
+        e.mem.set_u32(vtable + 0x224, MOB_IS_ACTOR + 0x10);
+        e.mem.set_u32(vtable + 0x220, MOB_IS_ACTOR + 0x14);
+        e.mem.set_u32(vtable + 0x348, MOB_STEP);
+        e.register(MOB_IS_ACTOR + 0x10, |e, words| Ret {
+            eax: u32::from(e.mem.u8(words[0] + 0xc) == 3),
+            ..Ret::default()
+        });
+        e.register(MOB_IS_ACTOR + 0x14, |e, words| Ret {
+            eax: u32::from(e.mem.u8(words[0] + 0xc) == 4),
+            ..Ret::default()
+        });
+        e.mem.set_u8(mob + 0xc, case.word(0) as u8);
+        let player = e.mem.u32(0x011d_ea3c);
+        e.mem.set_u8(player + 0x10, case.word(1) as u8);
+        vec![object(e, 1), mob]
+    }
+);
+
+/// The offsets of the six tasklets in `AITaskManager`.
+const TASKLETS: [u32; 6] = [0, 0x40, 0x78, 0xbc, 0xf8, 0x138];
+
+/// An `AITaskManager` of zeros (0x10200 bytes) with its six tasklets set up as [`tasklet`] sets
+/// one up, their queues unlocked and empty.
+fn task_manager(e: &mut Engine) -> u32 {
+    let this = e.mem.alloc(0x1_0200);
+    for i in 0..0x1_0200 / 4 {
+        e.mem.set_u32(this + 4 * i, 0);
+    }
+    let model = tasklet(e, 1);
+    for offset in TASKLETS {
+        e.mem.set_u32(this + offset, e.mem.u32(model));
+        e.mem.set_u32(this + offset + 0x1c, e.mem.u32(model + 0x1c));
+    }
+    this
+}
+
+/// The scheduling world: the settings from the case's words (threads on, detection off, movement
+/// off, split update, threads still to make), the actor count, the global thread manager holding
+/// three threads (or none to make) and an empty ring.
+fn scheduling(e: &mut Engine, case: &Case) -> Vec<u32> {
+    e.mem.set_u8(0x011d_fb68, case.word(0) as u8);
+    e.mem.set_u8(0x011d_fc70, case.word(1) as u8);
+    e.mem.set_u8(0x011d_fb88, case.word(2) as u8);
+    e.mem.set_u32(0x011c_3ea4, case.word(3));
+    e.mem.set_u8(0x011a_34e7, case.word(4) as u8);
+    e.mem.set_u32(0x011d_10d4, 0x77);
+    e.mem.set_u8(0x011f_1220, 1);
+    e.mem.set_u32(ACTORS, case.word(5));
+    script(e, 1);
+    let threads = manager(e, 3);
+    for i in 0..4 {
+        let value = if case.word(4) != 0 && i == 3 {
+            0
+        } else {
+            e.mem.u32(threads + 4 * i)
+        };
+        e.mem.set_u32(0x011d_fc24 + 4 * i, value);
+    }
+    for i in 0..0x48 {
+        e.mem.set_u8(0x011d_fb98 + i, 0);
+    }
+    vec![task_manager(e)]
+}
+
+/// The scheduling's plain calls: making a thread, the messages built and pushed, the ring, the
+/// threads' release and signal and a run here.
+const SCHEDULING_PLAIN: &[u32] = &[
+    0x008c_9ae0,
+    0x008c_9a20,
+    0x008c_9a50,
+    0x008c_a010,
+    0x008c_a040,
+    0x008c_9a80,
+    0x008c_9f70,
+    0x008c_9fd0,
+    0x008c_8240,
+    0x008c_a2e0,
+];
+
+queue_test!(
+    manager_process,
+    entry!(0x008c_94e0, task_queue::manager_process(Ptr<_>)),
+    &[
+        Input::Of(&[0, 1]),
+        Input::Of(&[0, 1]),
+        Input::Of(&[0, 1]),
+        Input::Of(&[0, 1]),
+        Input::Of(&[0, 1]),
+        Input::Of(&[0, 2]),
+    ],
+    SCHEDULING_PLAIN,
+    scheduling
+);
+queue_test!(
+    manager_process_parallel,
+    entry!(0x008c_a070, task_queue::manager_process_parallel(Ptr<_>)),
+    &[
+        Input::Of(&[0, 1]),
+        Input::Of(&[0, 1]),
+        Input::Of(&[0, 1]),
+        Input::Of(&[0, 1, 2]),
+        Input::Of(&[0]),
+        Input::Of(&[0, 2]),
+    ],
+    SCHEDULING_PLAIN,
+    scheduling
+);
+queue_test!(
+    manager_new,
+    entry!(0x008c_9330, task_queue::manager_new(Ptr<_>) -> Ptr<_>),
+    &[Input::Of(&[0])],
+    &[
+        0x008c_82a0,
+        0x008c_82e0,
+        0x008c_8830,
+        0x008c_8ae0,
+        0x008c_89a0,
+        0x008c_9020,
+        0x008c_9170,
+    ],
+    |e, _| vec![e.mem.alloc(0x1_0200)]
+);
+queue_test!(
+    manager_drop,
+    entry!(0x008c_9430, task_queue::manager_drop(Ptr<_>)),
+    &[Input::Of(&[0])],
+    &[
+        0x008c_91d0,
+        0x008c_9080,
+        0x008c_8a00,
+        0x008c_8b50,
+        0x008c_8890,
+        0x008c_8430,
+        0x008c_83a0,
+    ],
+    |e, _| vec![task_manager(e)]
 );
