@@ -7,7 +7,7 @@ efficient runtime, mod support and an architecture that supports VR.
 Read `docs/MILESTONES.md` first. Read only relevant source and reference
 sections. For research work, `docs/METHODOLOGY.md` describes the method and
 `research/*/README.md` the tools. `README.md` is the short front page (one line per system), `docs/STATUS.md` the detail behind each line, `docs/README.md` indexes the docs.
-The earlier instructions (`docs/ENGINE_REFERENCE.md`) were removed with the hand-written
+The earlier instructions (ENGINE_REFERENCE.md, now only in git history) were removed with the hand-written
 layer on 2026-11-03 (ADR-0011; `docs/history/README.md`).
 
 ## Working rules
@@ -46,7 +46,7 @@ layer on 2026-11-03 (ADR-0011; `docs/history/README.md`).
   decompiled code into the project". Raw decompiler exports, databases and
   executable bytes are still never committed.
 - Since 2026-11-02: the community's matching
-  decompilation `momusdigital/fnv_decomp` may be used for names, types,
+  decompilation fnv_decomp (https://github.com/momusdigital/fnv_decomp) may be used for names, types,
   layouts and logic translated into Rust (ADR-0009). Read it alongside FNV's
   Ghidra decompilation, not instead of it: the exe stays the reference.
   Settle every difference in the disassembly; mark what came from it
