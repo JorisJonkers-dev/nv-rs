@@ -1,5 +1,64 @@
 # Changelog
 
+## [0.31.0](https://github.com/JorisJonkers-dev/nv-rs/compare/v0.30.0...v0.31.0) (2026-12-12)
+
+
+### Features
+
+* **anh-nvse:** AnhNVSE's 46 commands from its source, and the plugin listed as version 130 ([#1279](https://github.com/JorisJonkers-dev/nv-rs/issues/1279)) ([6993c0e](https://github.com/JorisJonkers-dev/nv-rs/commit/6993c0eb4bcd331ace0a57128e29500844baff64))
+* **assets:** an asset services pool, with texture levels and sounds decoded on it ([#1293](https://github.com/JorisJonkers-dev/nv-rs/issues/1293)) ([61ec13f](https://github.com/JorisJonkers-dev/nv-rs/commit/61ec13f32029293004937de668e45753fd779d08))
+* **catalogue:** tag xNVSE, JIP LN and MCM commands, pin AnhNVSE, list MCM and UIO ([#1317](https://github.com/JorisJonkers-dev/nv-rs/issues/1317)) ([e3c4c71](https://github.com/JorisJonkers-dev/nv-rs/commit/e3c4c71a4d3a299c3337e231ee9782e5396c4655))
+* **engine-typed:** type 27 more process functions: combat timer, run-once package, char controller, message queue (ai-036, part 3) ([#1322](https://github.com/JorisJonkers-dev/nv-rs/issues/1322)) ([c70a83b](https://github.com/JorisJonkers-dev/nv-rs/commit/c70a83b4abf29e993fd968df14236af53637e905))
+* **engine-typed:** type 30 more process accessors: LowProcess flags, MiddleHighProcess magic and weapon fields (ai-036, part 2) ([#1311](https://github.com/JorisJonkers-dev/nv-rs/issues/1311)) ([3e4ccc6](https://github.com/JorisJonkers-dev/nv-rs/commit/3e4ccc65db538db6916b56ee78ee147c2523f650))
+* **engine-typed:** type 30 process accessors in a fork family (ai-036, part 1) ([#1306](https://github.com/JorisJonkers-dev/nv-rs/issues/1306)) ([9500d7e](https://github.com/JorisJonkers-dev/nv-rs/commit/9500d7e2a735b05a44b1c346bd04cb9ec04e6722))
+* **engine-typed:** type 49 process functions: detection save and load, HighProcess's constructor and the AI task manager's tasklet data (ai-036, ai-015) ([#1323](https://github.com/JorisJonkers-dev/nv-rs/issues/1323)) ([4da1772](https://github.com/JorisJonkers-dev/nv-rs/commit/4da1772d9f9f318b9828a206bca25d96212ba181))
+* **fork:** GetAvailableTextureMem from the budget, and the mip-streaming decision ([#700](https://github.com/JorisJonkers-dev/nv-rs/issues/700), [#250](https://github.com/JorisJonkers-dev/nv-rs/issues/250)) ([#1304](https://github.com/JorisJonkers-dev/nv-rs/issues/1304)) ([15de58f](https://github.com/JorisJonkers-dev/nv-rs/commit/15de58ff4aedb73544876d15337f84ffd5f4b999))
+* **fork:** load-order checks, mod texts, plugin host data and messages, kNVSE commands, queued reads and typed draw set-ups ([#1327](https://github.com/JorisJonkers-dev/nv-rs/issues/1327)) ([00232d7](https://github.com/JorisJonkers-dev/nv-rs/commit/00232d7bb3ec4b31a25893e8f3b1f4f3333422e2))
+* **fork:** preflight, the cheap CI checks before a push ([#1307](https://github.com/JorisJonkers-dev/nv-rs/issues/1307)) ([abd4770](https://github.com/JorisJonkers-dev/nv-rs/commit/abd4770ce5cb098a1eaafcd312920090a29a9df6))
+* **gfx:** lens fringe, fog distance, SMAA and a pass slot before the interface ([#1315](https://github.com/JorisJonkers-dev/nv-rs/issues/1315)) ([b610f43](https://github.com/JorisJonkers-dev/nv-rs/commit/b610f43696769cf96f4191e15807da5d4259058e))
+* **gfx:** picture steps (sharpen, colour grade, film), precise depth and display settings ([#1301](https://github.com/JorisJonkers-dev/nv-rs/issues/1301)) ([eb83151](https://github.com/JorisJonkers-dev/nv-rs/commit/eb83151415204da7c8c7af571e38e7dd3832a7bc))
+* **gfx:** reversed depth, the effect chain, the RESZ depth copy and the HDR seam with a tone curve and bloom strength ([#1328](https://github.com/JorisJonkers-dev/nv-rs/issues/1328)) ([0052a1b](https://github.com/JorisJonkers-dev/nv-rs/commit/0052a1b2d36e924492628fd0b082b73b3b1a9282))
+* **gfx:** shaders.loose makes the game's shaders from a pack's loose files first, as Shader Loader does ([#1300](https://github.com/JorisJonkers-dev/nv-rs/issues/1300)) ([859a0a6](https://github.com/JorisJonkers-dev/nv-rs/commit/859a0a6affc18beff9a38395f10763a7ebc4f56b))
+* **gfx:** the graphics atlas counts light.land_lights as more lights per surface ([#1267](https://github.com/JorisJonkers-dev/nv-rs/issues/1267)) ([8aeacc4](https://github.com/JorisJonkers-dev/nv-rs/commit/8aeacc41b19d319877eafd99c07bccf1c521eaa2))
+* **gfx:** the graphics settings' layers by place follow the player while playing ([#1270](https://github.com/JorisJonkers-dev/nv-rs/issues/1270)) ([b4ce7fc](https://github.com/JorisJonkers-dev/nv-rs/commit/b4ce7fc83b65145806603b5e1ac7d74745213af4))
+* **jg:** translate the book, region, terminal and note commands from the plugin's source ([#1276](https://github.com/JorisJonkers-dev/nv-rs/issues/1276)) ([6f1884f](https://github.com/JorisJonkers-dev/nv-rs/commit/6f1884f63c021207c5fac8e0d2a0f5990482f8aa))
+* **knvse:** AnimGroupOverride folders, override sets and five kNVSE commands ([#1302](https://github.com/JorisJonkers-dev/nv-rs/issues/1302)) ([d090a09](https://github.com/JorisJonkers-dev/nv-rs/commit/d090a095a551021f09aed5388b7947e576e3b951))
+* **knvse:** the commands that read and set the playing animations ([#1314](https://github.com/JorisJonkers-dev/nv-rs/issues/1314)) ([751af11](https://github.com/JorisJonkers-dev/nv-rs/commit/751af11beed9c86c73188ee98ad1948b73f42936))
+* **knvse:** the kNVSE.ini settings, scene-root sequences, interpolator priorities and EraseCurrentAnimAction ([#1320](https://github.com/JorisJonkers-dev/nv-rs/issues/1320)) ([b0d7906](https://github.com/JorisJonkers-dev/nv-rs/commit/b0d79060b5a028480274cd5533defefeadb602b9))
+* **plugin-host:** every xNVSE interface slot answers; x87, math runtime and the remaining integer instructions in the x86 core ([#1295](https://github.com/JorisJonkers-dev/nv-rs/issues/1295)) ([fdeaf40](https://github.com/JorisJonkers-dev/nv-rs/commit/fdeaf40122b68f267ff68c09432de52d06a7645a))
+* **plugin-host:** SSE/SSE2, DllMain, C++ exceptions, the last x87 instructions and more of the data and messaging interfaces ([#1319](https://github.com/JorisJonkers-dev/nv-rs/issues/1319)) ([a51b364](https://github.com/JorisJonkers-dev/nv-rs/commit/a51b364c24f01fa2f122e881630733f0077b35c6))
+* **plugin-host:** the kernel32 calls a plugin's C runtime start-up makes ([#1269](https://github.com/JorisJonkers-dev/nv-rs/issues/1269)) ([0d311bd](https://github.com/JorisJonkers-dev/nv-rs/commit/0d311bda0822636d3e680a4c3bc87c8818206bb0))
+
+
+### Bug Fixes
+
+* **ci:** the component plan finds test_impact when run with python3 -I ([#1321](https://github.com/JorisJonkers-dev/nv-rs/issues/1321)) ([6186af3](https://github.com/JorisJonkers-dev/nv-rs/commit/6186af312a6675c4879c8b9c6e71a839427a6456))
+* **d3d9-replay:** turn on ash's debug feature so the crate builds on macOS ([#1266](https://github.com/JorisJonkers-dev/nv-rs/issues/1266)) ([b37062c](https://github.com/JorisJonkers-dev/nv-rs/commit/b37062c6f6d9afa0cc4f2c9b207cc4db03cfcd8f))
+* **d3d9-wgpu:** the cache writers are joined, queued lighting jobs are not started, the worker is dropped with the device's handles ([f0de60b](https://github.com/JorisJonkers-dev/nv-rs/commit/f0de60be583985ce93732a9aca2e18ddb4f76b70))
+* **d3d9-wgpu:** the device's teardown waits for the lighting thread and drops the device's last reference itself ([3af02a1](https://github.com/JorisJonkers-dev/nv-rs/commit/3af02a16a0412432c82dc1ab2600ab3c971ed8c2))
+* **d3d9-wgpu:** the device's teardown waits for the sun shadow pipeline threads ([98bb4db](https://github.com/JorisJonkers-dev/nv-rs/commit/98bb4db9dfb0e9ebf838ebcee70cc7c992daa0d5))
+* **draw:** the light rows read the drawing thread's own pass and write its own rows ([#1298](https://github.com/JorisJonkers-dev/nv-rs/issues/1298)) ([c36b48e](https://github.com/JorisJonkers-dev/nv-rs/commit/c36b48e3f03c9731ef7f4462d27241588af9de90))
+* **engine-platform:** name an empty plugin or archive the game opens ([#1310](https://github.com/JorisJonkers-dev/nv-rs/issues/1310)) ([881faf4](https://github.com/JorisJonkers-dev/nv-rs/commit/881faf4625de1f5655fcb8e18853a9fe761a66d7))
+* **engine-platform:** read a texture file no further than its DDS header says ([8036da5](https://github.com/JorisJonkers-dev/nv-rs/commit/8036da506345fb41c4cfd21cccc1bf83843b761b))
+* **engine-platform:** the texture translated ahead reads the bytes the create call reads ([b678de7](https://github.com/JorisJonkers-dev/nv-rs/commit/b678de776db63af3f3eaa850916efca9929f43d0))
+* **engine-typed:** the typed far-object walk goes over the child array's used length too ([c868a2d](https://github.com/JorisJonkers-dev/nv-rs/commit/c868a2d0179691654efb86a43a5d560a632d941e))
+* **engine:** float NaNs of invalid operations on aarch64 match x86 ([#1284](https://github.com/JorisJonkers-dev/nv-rs/issues/1284)) ([c0be758](https://github.com/JorisJonkers-dev/nv-rs/commit/c0be758670f208e6f1e0fdc0ef647510f37dbf71))
+* **env:** a far-object block's later shapes are reached past an empty child slot ([6ee9937](https://github.com/JorisJonkers-dev/nv-rs/commit/6ee9937efa5a89e7fdc956fd2da9a5343889d8ef))
+* **facegen:** the face-gen section's comment names the fork's thread-race row again ([19557ef](https://github.com/JorisJonkers-dev/nv-rs/commit/19557ef9915f5663b9d15e6456634525ac51e32e))
+* **facegen:** with the part lock row, a built face-gen model is looked up again before it goes in ([6ad897d](https://github.com/JorisJonkers-dev/nv-rs/commit/6ad897df1a947a50cfc243a951fcb7ce51b9e2f6))
+* **facegen:** with the part lock row, a missing face-gen model map is made under the face-gen lock ([69276fc](https://github.com/JorisJonkers-dev/nv-rs/commit/69276fc03195ea105732c45bbded009e4bfcdc14))
+* **fixes:** the frame's scripts wait for the AI threads, so a script moving physics bodies no longer races the Havok step ([c1698be](https://github.com/JorisJonkers-dev/nv-rs/commit/c1698be2e03920bbac6eae0ff0b414057c65fe2f))
+* **fixes:** the part lock is left before face-gen loads, so a save load no longer hangs three threads ([caab0ec](https://github.com/JorisJonkers-dev/nv-rs/commit/caab0ecd259f6ee74f00a6a6d7f4bdcec956e439))
+* **fork-scene:** refuse an installation with empty plugins or archives ([#1297](https://github.com/JorisJonkers-dev/nv-rs/issues/1297)) ([db0545b](https://github.com/JorisJonkers-dev/nv-rs/commit/db0545b843e26007c46e894cc25fd51a4a92978d))
+* **fork:** remaining aarch64 float NaN differences in typed and translated code ([#1312](https://github.com/JorisJonkers-dev/nv-rs/issues/1312)) ([19fc99a](https://github.com/JorisJonkers-dev/nv-rs/commit/19fc99ae9cc3baa2a784581fa6a808e4daacf37e))
+* **fork:** the nightly pipeline's Windows host tests and catalogue ratchet ([#1294](https://github.com/JorisJonkers-dev/nv-rs/issues/1294)) ([72a9056](https://github.com/JorisJonkers-dev/nv-rs/commit/72a90569f18082e43101f44d03c56a15c03dda35))
+* **fork:** the pre-push hook splits the ref line and checks only the lines a push adds ([#1272](https://github.com/JorisJonkers-dev/nv-rs/issues/1272)) ([b597329](https://github.com/JorisJonkers-dev/nv-rs/commit/b5973296314d8740837646e83deadc19ac63e530))
+* **game-folders:** read Lutris game paths with trailing YAML comments ([3081c06](https://github.com/JorisJonkers-dev/nv-rs/commit/3081c064d6d9a20cd7649b2ae7927045e20964dc))
+* **johnnyguitar:** the sleep/wait click runs the exe's handler off the kernel lock, as JIP's menu click does ([2dc7e0b](https://github.com/JorisJonkers-dev/nv-rs/commit/2dc7e0b0993a7b3623dd33286d5771aa7d871dca))
+* **nv-launcher:** the plain-language settings table holds the part lock row's line ([ca95af9](https://github.com/JorisJonkers-dev/nv-rs/commit/ca95af9e74a819d7e8a7274423f3d93d40c4ecf0))
+* **typed:** flaky and arm64-only failures: a NaN's low word is not a stack address; a clear catalogue error for a missing macOS runner ([#1325](https://github.com/JorisJonkers-dev/nv-rs/issues/1325)) ([d55bd72](https://github.com/JorisJonkers-dev/nv-rs/commit/d55bd7215e63259fb93158e5f9d8094ccc884415))
+* **typed:** two flaky or platform-skipped tests: face skip runs, multisampled counts ([#1299](https://github.com/JorisJonkers-dev/nv-rs/issues/1299)) ([dcdf723](https://github.com/JorisJonkers-dev/nv-rs/commit/dcdf72380e259dfbf4efa8356fec97119e9ff255))
+
 ## [0.30.0](https://github.com/JorisJonkers-dev/nv-rs/compare/v0.29.0...v0.30.0) (2026-12-10)
 
 
