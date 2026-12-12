@@ -2365,6 +2365,10 @@
      "name": "nvse"
     },
     {
+     "kind": null,
+     "name": "serde_json"
+    },
+    {
      "features": [],
      "kind": "dev",
      "name": "fork-catalogue"
