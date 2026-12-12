@@ -1,0 +1,2 @@
+# Deletes superseded rust-cache entries of fork after each Pipeline run.
+.github/workflows/fork-cache-prune.yml

@@ -1,0 +1,52 @@
+# Fork-only. Keeps one rust-cache entry per cache name on `fork` (docs/fork/CI-SPEED.md "Repository cache").
+# Swatinem/rust-cache ends its key with a hash of Cargo.lock and the manifests, so every merge that changes a manifest
+# saves a whole new set of entries (about 5 GB) next to the old one, and the old set stays until GitHub evicts by
+# least recent use over the 10 GB limit, taking other entries with it. A later run never restores an older set: its
+# exact key misses and the prefix fallback takes the newest entry; after a toolchain change (the part before the hash)
+# the older set is not even a fallback. So after each Pipeline run on `fork` this deletes, per name (the key without
+# its last two parts: toolchain and manifests), every entry but the newest. It checks out nothing and runs no code of the
+# repository; it only lists and deletes cache entries of refs/heads/fork.
+name: Cache prune
+
+on:
+  workflow_run:
+    workflows: [Pipeline]
+    types: [completed]
+    branches: [fork]
+  workflow_dispatch:
+
+concurrency:
+  group: cache-prune
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  prune:
+    name: Prune superseded rust-cache entries
+    # Only the repository's own `fork` runs (a push, the nightly, a manual run), never a pull request's.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.head_repository.full_name == github.repository &&
+       github.event.workflow_run.event != 'pull_request')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Delete every entry but the newest per cache name
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh cache list --ref refs/heads/fork --key v0-rust- --limit 1000 --json id,key,createdAt,sizeInBytes >"$RUNNER_TEMP/caches.json"
+          jq -r 'group_by(.key | sub("-[^-]+-[^-]+$"; "")) | map(sort_by(.createdAt) | .[:-1][]) | .[] | "\(.id)\t\(.sizeInBytes)\t\(.key)"' \
+            "$RUNNER_TEMP/caches.json" >"$RUNNER_TEMP/stale.tsv"
+          freed=0
+          while IFS=$'\t' read -r id size key; do
+            echo "delete $key ($((size / 1048576)) MB)"
+            gh cache delete "$id"
+            freed=$((freed + size))
+          done <"$RUNNER_TEMP/stale.tsv"
+          echo "Deleted $(wc -l <"$RUNNER_TEMP/stale.tsv") superseded rust-cache entries, $((freed / 1048576)) MB." | tee -a "$GITHUB_STEP_SUMMARY"
