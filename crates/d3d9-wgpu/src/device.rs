@@ -1633,6 +1633,9 @@ pub struct Device {
     /// reasons a request was not done, each said once.
     resz: crate::resz::Copy,
     resz_said: Vec<crate::resz::Skipped>,
+    /// The view of the depth copy made in this frame ([`Device::resz`]): the effect chain's depth
+    /// input ([`Device::chain_frame`]) until the frame's present has run the chain.
+    depth_copy: Option<wgpu::TextureView>,
     /// The frame (`presents`) whose SMAA and picture steps ran before the interface
     /// ([`crate::pass_slots`]): that frame's present leaves them out.
     before_interface_ran: Option<u64>,
@@ -2588,6 +2591,7 @@ impl Device {
             chain: crate::effect_chain::built_in(),
             resz: crate::resz::Copy::default(),
             resz_said: Vec::new(),
+            depth_copy: None,
             before_interface_ran: None,
             before_interface_said: false,
             hdr_armed: None,
@@ -12709,6 +12713,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         let mut copy = std::mem::take(&mut self.resz);
         copy.copy(&device, self.encoder(), &from.texture, &to.texture);
         self.resz = copy;
+        self.depth_copy = Some(to.view.clone());
     }
 
     /// The back buffer `b` (or `from`, the frame of an earlier slot's passes) through the effect
@@ -12729,6 +12734,9 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         let size = (tex.texture.width(), tex.texture.height());
         let format = tex.texture.format();
         let mut chain = std::mem::take(&mut self.chain);
+        // The frame's depth copy, when one was made in this frame ([`crate::resz`]): a pass that
+        // reads depth runs here, else it is skipped and said.
+        let depth = self.depth_copy.clone();
         // Each pass is timed by its own name ([`crate::gpu_times`]): the card's times are taken out
         // of the device while the frame's encoder is borrowed.
         let mut times = self.gpu_times.take();
@@ -12744,7 +12752,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                 size,
                 format,
                 number,
-                depth: None,
+                depth: depth.as_ref(),
                 timer: times
                     .as_mut()
                     .map(|t| t as &mut dyn crate::effect_chain::PassTimer),
@@ -13032,6 +13040,8 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             )
         });
         let fx = late.or(early);
+        // The depth copy is the frame's until its present has run the chain.
+        self.depth_copy = None;
         let dithered = back
             .as_ref()
             .and_then(|b| self.dithered_frame(b, fx.as_ref().map(|(_, v)| v.clone())));

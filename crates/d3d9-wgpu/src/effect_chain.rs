@@ -714,6 +714,61 @@ mod tests {
         }
     }
 
+    /// A pass that reads the depth is skipped (said once) in a frame without a depth copy, and runs
+    /// in one that has it (the copy is the frame's depth at the slot, [`Frame::depth`]).
+    #[test]
+    fn a_pass_reading_depth_runs_only_where_the_frame_has_a_depth_copy() {
+        let Some((device, queue)) = device() else {
+            eprintln!("no GPU adapter: skipped");
+            return;
+        };
+        static DEPTH: Spec = Spec {
+            name: "reads depth",
+            slot: Slot::BeforeInterface,
+            reads: &[Input::Colour, Input::Depth],
+            after: &[],
+            before: &[],
+            exclusive: false,
+            wanted: yes,
+        };
+        let ran = Arc::new(Mutex::new(Vec::new()));
+        let mut chain = Chain::new(vec![Box::new(Fill {
+            spec: &DEPTH,
+            colour: wgpu::Color::GREEN,
+            ran: ran.clone(),
+            released: Arc::default(),
+            frame: None,
+        })])
+        .expect("one pass");
+        let (game, _) = game_frame(&device, &queue);
+        let view = game.create_view(&Default::default());
+        let run = |chain: &mut Chain, depth: Option<&wgpu::TextureView>| {
+            let mut encoder = device.create_command_encoder(&Default::default());
+            let mut f = Frame {
+                device: &device,
+                queue: &queue,
+                encoder: &mut encoder,
+                size: (W, H),
+                format: FORMAT,
+                number: 1,
+                depth,
+                timer: None,
+            };
+            chain.run(Slot::BeforeInterface, &mut f, Inputs::COLOUR, &view);
+            queue.submit([encoder.finish()]);
+        };
+
+        run(&mut chain, None);
+        assert!(ran.lock().unwrap().is_empty(), "no copy: skipped");
+        let said = chain.take_said();
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].contains("depth") && said[0].contains("reads depth"));
+
+        run(&mut chain, Some(&view));
+        assert_eq!(*ran.lock().unwrap(), ["reads depth"], "with the copy: runs");
+        assert!(chain.take_said().is_empty(), "nothing said");
+    }
+
     #[test]
     fn each_pass_of_a_run_is_timed_under_its_own_name() {
         let Some((device, queue)) = device() else {
