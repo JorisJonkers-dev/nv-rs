@@ -1,4 +1,4 @@
-//! The replay-bench (docs/fork/REPLAY.md): a recorded Direct3D 9 command stream
+//! The replay-bench (docs/fork/REPLAY.md; trial #1359): a recorded Direct3D 9 command stream
 //! (`d3d9_stream::wire`) replayed into a backend, timed.
 //!
 //! - [`container`]: the on-disk form of a stream kept for benchmarking: versioned, compressed,
