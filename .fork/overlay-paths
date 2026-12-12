@@ -218,3 +218,4 @@ crates/nvse/src/form_extra_data_tests.rs
 crates/nvse/src/lambda_tests.rs
 crates/nvse/src/handover.rs
 crates/nvse/src/handover_tests.rs
+crates/engine-platform/src/fork_read_ahead.rs
