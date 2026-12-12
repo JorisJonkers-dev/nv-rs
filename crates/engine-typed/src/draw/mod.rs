@@ -378,6 +378,7 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00c0_bbd0, lighting30::pair_stages(Ptr<()>, u32)),
         entry!(0x00bb_c5c0, lighting30::blending(Ptr<()>, Ptr<()>) -> u32),
         entry!(0x00bb_eef0, lighting30::geometry_done(Ptr<()>, Ptr<()>)),
+        entry!(0x00bb_de20, lighting30::land_lights(Ptr<()>, u32, u32, u32)),
         entry!(0x00bb_d000, lighting30::bone_setup(Ptr<()>, u32, u32, u32, u32, u32, u32, u32, u32) -> u32),
         entry!(0x00bd_02e0, lighting30::setup_stage_textures(Ptr<()>, Ptr<()>)),
         entry!(0x00bb_95e0, group_c::set_light_entry(u32, u32, u32, u32, u32, u32, u32, u32, u32)),

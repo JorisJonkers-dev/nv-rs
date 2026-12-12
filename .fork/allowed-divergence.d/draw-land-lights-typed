@@ -1,0 +1,2 @@
+crates/engine-typed/src/draw/lighting30.rs  # lighting 3.0's land values 00bbde20 typed through the draw packet (nv-rs#811)
+crates/engine-typed/src/draw/mod.rs  # registers the lighting 3.0 land values in the draw family (nv-rs#811)
