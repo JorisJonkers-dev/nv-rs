@@ -1,0 +1,2 @@
+# The fork's own rows of FIXES, out of upstream's fixes.rs (docs/fork/divergence.d/fork-rows-of-upstream-tables.md).
+crates/host/src/fork_fix_rows.rs

@@ -10,6 +10,10 @@
 
 use super::*;
 
+/// The fork's own rows, each a fix and its install (`fixes.rs` re-exports them).
+#[path = "fork_fix_rows.rs"]
+pub mod rows;
+
 /// The fork's fixes: (the name of the fix each follows, the fix).
 pub const PLACED: &[(&str, Fix)] = &[
     (ACTOR_CAUSE_WITNESSES.name, RADIO_LENGTHS),
