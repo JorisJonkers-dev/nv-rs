@@ -435,9 +435,23 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/fork
+      # The failing job carries the error annotation; this job names it in its log without a second annotation, and
+      # "Pipeline Complete" gives the one annotation of the run that names it (flaky census: each failure showed 3 times).
       - env:
           NEEDS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -uo pipefail
           bad="$(jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "\(.key): \(.value.result)"' <<<"$NEEDS")"
-          if [ -n "$bad" ]; then echo "::error title=Build::$bad"; exit 1; fi
+          [ -z "$bad" ] && exit 0
+          cause="$(python3 -I scripts/fork/pipeline_summary.py --run "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --causes)"
+          echo "Build failed: ${cause:-$bad}"
+          exit 1

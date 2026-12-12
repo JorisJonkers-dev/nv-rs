@@ -9,6 +9,10 @@ changes the result. Durations are measured: a job's `started_at` to `completed_a
 
   python3 -I scripts/fork/pipeline_summary.py --run "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --exclude "Pipeline Complete"
   python3 -I scripts/fork/pipeline_summary.py --input jobs.json            # a saved API answer (the tests)
+  python3 -I scripts/fork/pipeline_summary.py --run ... --repo ... --causes  # one line: the jobs that failed
+
+`--causes` is what "Build result" and "Pipeline Complete" say when they fail: the names of the jobs that failed (with
+their failed steps), not the summary jobs that only pass the failure on, so a failure reads as one cause.
 """
 import argparse
 import json
@@ -94,12 +98,26 @@ def render(jobs, exclude=()):
     return "\n".join(out) + "\n"
 
 
+# Jobs that only pass on another job's result.
+SUMMARY_JOBS = re.compile(r"^(?:.* / )?(Build result|Pipeline Complete)$")
+
+
+def causes(jobs, exclude=()):
+    """The failed jobs as `name (failed steps)`, leaving out the summary jobs and informational Linux twins."""
+    out = []
+    for r in rows_of(jobs, exclude):
+        if r["result"] in ("failure", "timed_out") and not SUMMARY_JOBS.match(r["name"]) and "informational" not in r["name"]:
+            out.append(f"{r['name']} ({', '.join(r['failed_steps']) or r['result']})")
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--run")
     ap.add_argument("--repo")
     ap.add_argument("--input")
     ap.add_argument("--exclude", action="append", default=[])
+    ap.add_argument("--causes", action="store_true", help="print only the failed jobs, on one line (empty when none)")
     a = ap.parse_args()
     if a.input:
         with open(a.input, encoding="utf-8") as fh:
@@ -112,6 +130,9 @@ def main() -> int:
             print(f"::warning title=Summary::cannot list the jobs: {out.stderr.strip()[:200]}", file=sys.stderr)
             return 0
         jobs = [j for page in json.loads(out.stdout) for j in page["jobs"]]
+    if a.causes:
+        print("; ".join(causes(jobs, a.exclude)))
+        return 0
     sys.stdout.write(render(jobs, a.exclude))
     return 0
 

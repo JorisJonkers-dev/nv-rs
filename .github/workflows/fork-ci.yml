@@ -618,10 +618,15 @@ jobs:
       - name: Every job passed
         env:
           NEEDS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           failed="$(jq -r --arg ev "$GITHUB_EVENT_NAME" '. as $n | to_entries[] | select(.value.result != "success") | select(.value.result != "skipped" or ((.key | IN("hygiene", "commit-messages", "coverage", "progress")) or ((.key == "catalogue") and ($ev != "schedule" and $ev != "workflow_dispatch")) or ((.key == "build") and $n.changes.outputs.code == "false") or ((.key == "macos") and $n.changes.outputs.macos == "false") | not)) | "\(.key): \(.value.result)"' <<<"$NEEDS")"
-          if [ -n "$failed" ]; then echo "::error title=Pipeline::$failed"; exit 1; fi
+          [ -z "$failed" ] && exit 0
+          # One annotation that names the job that failed (not "build: failure"), so a person sees one cause.
+          cause="$(python3 -I scripts/fork/pipeline_summary.py --run "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --causes || true)"
+          echo "::error title=Pipeline::${cause:-$failed}"
+          exit 1
 
       # Read-only; shown whether the pipeline passed or not: every component's result and duration.
       - name: Summary of the run

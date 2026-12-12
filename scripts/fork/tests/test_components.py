@@ -782,6 +782,21 @@ test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
         self.assertIn("- Build / Clippy (whole workspace): Run clippy", out)
         self.assertNotIn("Pipeline Complete", out)
 
+    def test_the_summary_jobs_name_the_job_that_failed_once(self):
+        def job(name, conclusion="success", steps=()):
+            return {"name": name, "conclusion": conclusion, "steps": [{"name": s, "conclusion": "failure"} for s in steps]}
+        jobs = [
+            job("Build / Component: core (Linux)", "failure", ["Test core"]),
+            job("Build / Component: gfx (Linux, informational)", "failure", ["Test gfx"]),
+            job("Build / Build result", "failure", ["Run jq"]),
+            job("Repository checks", "failure", ["Dependencies"]),
+            job("Pipeline Complete", "failure", ["Every job passed"]),
+            job("Build / Component: formats (Linux)"),
+        ]
+        self.assertEqual(pipeline_summary.causes(jobs),
+                         ["Build / Component: core (Linux) (Test core)", "Repository checks (Dependencies)"])
+        self.assertEqual(pipeline_summary.causes(jobs[-1:]), [])
+
 
 @unittest.skipUnless(shutil.which("bash"), "needs bash")
 class RunComponent(unittest.TestCase):
