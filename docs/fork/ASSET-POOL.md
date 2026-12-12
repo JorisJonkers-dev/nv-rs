@@ -41,7 +41,7 @@ One pull request each, each with a byte-comparison test in the crate that owns t
 | Consumer | Today | With the pool | State |
 | --- | --- | --- | --- |
 | Texture levels (`d3dx-tex`, the mip filter's and the resampler's bands) | a `std::thread::scope` per level, a thread started per band | `Pool::bands`, at most as many helpers as the pool has workers (`d3dx-tex` `fork_bands.rs`) | done |
-| Sound decode ahead (`engine-platform` `vorbisfile.rs`) | a host thread started per opened sound (`nv-vorbis-ahead`) | a pool job per batch, parked when far enough ahead | planned |
+| Sound decode ahead (`engine-platform` `vorbisfile.rs`, `fork_vorbis_pool.rs`) | a host thread started per opened sound (`nv-vorbis-ahead`) | pool jobs of 256 KB of samples, one per sound at a time; parked (no job, no worker) 16 MB ahead, as the thread waited | done |
 | Archive reads (`engine-platform` `files.rs`) | the game's `ReadFile` on the archive, on the calling game thread | read-ahead of the next archive bytes as an `Ahead` job, taken when the game's read matches | planned |
 
 ## Measured
@@ -82,3 +82,11 @@ loading threads no longer start threads of their own and share a bounded set of 
 Before the helpers were capped at the pool's workers, a level of 16 bands on 13 runners took two rounds of bands and
 was slower than scoped threads; the cap removes that. A measurement in play (stutter frames on the streaming save,
 nv-rs#254) needs the Linux bench (docs/fork/BENCH.md: its guard, scope and nested window are Linux-only).
+
+### Sounds
+
+Identity: `vorbisfile::fork_pool::tests` compare every `ov_read` answer of the pool against the thread worker (a short
+sound, one far past the 16 MB limit that parks and resumes, odd read lengths); vorbisfile's own decode-ahead tests run
+on the pool, the default. Not measured here: the game's own `.ogg` files are in its archives, and the test that decodes
+them ahead against the decoder (`the_games_files_decode_ahead_to_the_same_bytes`) needs a folder of them
+(`NV_VORBIS_TEST_DIR`); the gain in play needs the game running on the Linux bench.

@@ -1,2 +1,4 @@
 Cargo.toml  # workspace member fork-assets, the asset services pool (nv-rs#254, docs/fork/ASSET-POOL.md)
 Cargo.lock  # the fork-assets package
+crates/engine-platform/Cargo.toml  # fork-assets: sounds decoded ahead on the asset services pool
+crates/engine-platform/src/vorbisfile.rs  # `mod fork_pool` (fork_vorbis_pool.rs), the pool path in `Ahead::start`, the parked decoder resumed in `Ahead::read`, dropped in `Drop for Ahead`
