@@ -1,0 +1,6 @@
+crates/engine-core/src/world_drawn.rs  # the port-added point before the interface (interface_starts), the pass slot of nv-rs#609
+crates/engine-fallout-misc/src/units/fallout_misc/main.rs  # the frame (0086ff70) calls the point before the interface right before Interface::Click at 00870417 (nv-rs#609)
+crates/engine-platform/src/d3d9real.rs  # want_interface_slot: records the slot's word while a step of it is wanted on wgpu (nv-rs#609)
+crates/host/src/lib.rs  # installs the slot before the interface on wgpu runs (nv-rs#609)
+crates/d3d9-wgpu/src/lib.rs  # the fork module pass_slots (nv-rs#609)
+crates/d3d9-wgpu/src/device.rs  # SMAA and the picture steps run at the slot before the interface on the back buffer, else at Present (nv-rs#609)

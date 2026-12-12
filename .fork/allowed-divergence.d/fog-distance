@@ -1,0 +1,2 @@
+crates/engine-fallout-env/src/units/fallout_shared_sky/sky.rs  # the fog distances Sky works out (0063bce0) take the setting world.fog; the same values at 1 (nv-rs#544)
+crates/engine/src/lib.rs  # re-exports the fog distance scale for the host's graphics settings (nv-rs#544)

@@ -58,6 +58,11 @@ title = "Film effects"
 status = "implemented"
 
 [[item]]
+id = "lens"
+title = "Lens effects"
+status = "implemented"
+
+[[item]]
 id = "present_mode"
 title = "Presentation and V-Sync"
 status = "implemented"
@@ -70,4 +75,14 @@ status = "implemented"
 [[item]]
 id = "shader_path"
 title = "Replacement-shader path"
+status = "implemented"
+
+[[item]]
+id = "fog"
+title = "Fog control"
+status = "implemented"
+
+[[item]]
+id = "aa"
+title = "Anti-aliasing"
 status = "implemented"

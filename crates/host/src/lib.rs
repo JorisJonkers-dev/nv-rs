@@ -1240,6 +1240,8 @@ fn want_new_lighting(
             ambient_occlusion: choice.ambient_occlusion,
             sun_shadows: choice.sun_shadows,
         };
+        // The pass slot before the interface (nv-rs#609): SMAA and the picture steps under the HUD.
+        real::want_interface_slot();
         real::want_lighting_switch(
             scene_light::read_now,
             start,

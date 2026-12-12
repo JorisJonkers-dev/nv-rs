@@ -103,6 +103,10 @@ pub enum Insertion {
     /// Right after the world is drawn, inside the game's HDR chain (where ambient occlusion and the
     /// sun shadows hook in today: the marker `SetTransform` after `world_drawn`).
     AfterWorld,
+    /// After the game's image space (its HDR step), before its HUD and menus (nv-rs#609: the
+    /// frame's point before `Interface::Click`); a frame that does not reach it with the back buffer
+    /// bound runs the pass at the present instead.
+    BeforeInterface,
     /// At the present, on the finished frame, before the interface overlays.
     AtPresent,
 }
@@ -111,6 +115,7 @@ impl Insertion {
     pub fn name(self) -> &'static str {
         match self {
             Insertion::AfterWorld => "after_world",
+            Insertion::BeforeInterface => "before_interface",
             Insertion::AtPresent => "at_present",
         }
     }

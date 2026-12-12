@@ -992,6 +992,37 @@ pub fn want_lighting_switch(
     engine_core::world_drawn::install_depth_clear_skipped(depth_clear_skipped);
 }
 
+/// The pass slot before the interface (nv-rs#609, `d3d9_wgpu::pass_slots`): installs the frame's
+/// point before the HUD and menus (`engine_core::world_drawn::interface_starts`). Each frame that
+/// wgpu draws and a step of the slot is wanted (SMAA, a picture step), the point records the slot's
+/// word on the game's device; otherwise it records nothing, so the stream is what it was.
+pub fn want_interface_slot() {
+    engine_core::world_drawn::install_interface_starts(interface_starts);
+}
+
+/// [`want_interface_slot`]'s point: the slot's word, under the device lock, as the new lighting's.
+fn interface_starts(e: &mut Engine) {
+    if !wgpu_draws() || !d3d9_wgpu::pass_slots::wanted() {
+        return;
+    }
+    let _device = engine_core::real_threads::device_guard(e);
+    let this = {
+        let held = crate::device_held(e);
+        let r = &mut crate::device_raw(&mut e.device, held).real;
+        let Some(this) = r.devices.first().map(|(d, _)| *d) else {
+            return;
+        };
+        if stream_of(r, this).is_none() {
+            return;
+        }
+        this
+    };
+    let words = [(d3d9_wgpu::pass_slots::BEFORE_INTERFACE_STATE, [0u32; 16])];
+    if !super::d3d9device::native::words(e, this, &words) {
+        record_words(e, this, &words);
+    }
+}
+
 /// Whether the sun shadows draw this frame: wgpu draws ([`wgpu_draws`]) and the frame has them on
 /// ([`d3d9_wgpu::sun_shadow::enabled`]: the run's choice, or the player's switch since). What
 /// the sun light from the sky asks each frame (`engine::sky_sun::want_light_from_sky`): the game's

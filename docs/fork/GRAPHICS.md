@@ -288,13 +288,34 @@ Lake Mead on the plain game (`nv-rs-scene bench`, 1280x720 offscreen, five passe
 and `high` gave 203 and 139 against 230 and 191 average fps: the spread between runs of one setting is larger than any
 difference, so the cost is not resolved by that bench.
 
+### World (`world`)
+
+Values of the world the game works out each frame, scaled; no pass is added.
+
+| Setting | Values | Original | Applies |
+| --- | --- | --- | --- |
+| `fog` | how far off the fog lies, 0.25 to 8 times the game's distances | 1 (every preset) | live |
+
+`fog` (nv-rs#544, atlas `fog`; Simple Fog Remover's role in the NVR stack): each frame the sky works out the fog's near and
+far distances (`Sky` at `0063bce0`: the hour's mix of the weather's fog table outdoors, the cell's fog indoors, else the
+default) and pulls the far distance to the camera's far plane; the atmosphere hands them to the shaders' fog property.
+The setting multiplies both final distances (`engine::fog_distance`, the port-added last step of that function), so a
+surface at a distance `d` gets the fog the game gives at `d / fog`: at 2 far hills keep their colour twice as far, below 1
+the fog comes closer. The fog's colour and power are the game's. Under water the water volume's fog is kept (that branch
+returns before the scale). At 1 nothing is written: the distances are the exe's, bit for bit. Every renderer: the
+distances are the game's own values, not a pass. Tests: `the_fog_scale_moves_the_fog_off_and_one_keeps_the_game_s` (the
+scale's maths, its range, and the weather's distances scaled through `0063bce0`),
+`the_fog_scale_leaves_the_water_fog_and_scales_after_the_far_plane`, `the_fog_is_the_game_s_unless_chosen` (fork-gfx and
+host). Not seen in the game yet (the pull request says why); cost: two multiplies a frame.
+
 ### Picture (`post`)
 
-Steps on the finished frame at the present (`crates/d3d9-wgpu/src/present_fx.rs`), before the dithered last step
+Steps on the finished frame (`crates/d3d9-wgpu/src/present_fx.rs`), before the dithered last step
 (`textures.dither`) and before the port's own overlays (F10, F11). Not in the original game. With every value at 0 the
-step is left out and the frame is the game's, byte for byte; nothing is drawn. The game draws its HUD and menus into the
-same frame, so the steps reach them too: there is no point yet between the game's image-space passes and its interface
-(nv-rs#609). What the game reads back of its back buffer is its own frame; the window, `NV_SHOT` and the scene tool's
+step is left out and the frame is the game's, byte for byte; nothing is drawn. They run in the pass slot before the
+interface (see "Pass slots" below): after the game's image space and before its HUD and menus, written back into the back
+buffer the interface is then drawn into. A frame that does not reach that slot with the back buffer bound (a loading
+screen; any frame, if the game's image space ends in another target) runs them at the present instead, over its HUD. What the game reads back of its back buffer after the slot holds the steps; the window, `NV_SHOT` and the scene tool's
 pictures take the stepped one. Every wgpu backend (Vulkan, Direct3D 12, Metal).
 
 | Setting | Values | Original | Applies |
@@ -306,6 +327,8 @@ pictures take the stepped one. Every wgpu backend (Vulkan, Direct3D 12, Metal).
 | `contrast` | 0.5 to 1.5 | 1 (every preset) | live |
 | `vignette` | 0 to 1 | 0 (every preset) | live |
 | `grain` | 0 to 1 | 0 (every preset) | live |
+| `chromatic` | 0 to 1 | 0 (every preset) | live |
+| `smaa` | `off`, `low`, `medium`, `high`, `ultra` | `off` (every preset) | live |
 
 `sharpen` (nv-rs#643): contrast-adaptive sharpening adapted from AMD FidelityFX CAS 1.0 (`ffx_cas.h`, the path without
 scaling; MIT, AMD's notice in the source file). Per colour channel, the pixel is pushed away from its four direct
@@ -331,6 +354,27 @@ averages to nothing, spares black and white (the HUD's white text, black bars) a
 changes every frame, and the same frame number gives the same grain in every run. Tests: the vignette's gains (the middle
 1, the corners 0.5 at 1, in linear light), the grain's mean, range and clean ends, and the shader against the maths
 alone and after sharpening and grading.
+
+The lens fringe (`chromatic`, atlas `lens`) comes first, on the pixel itself: red is read from the point `1 + 0.006 c`
+times as far from the frame's middle, blue from `1 - 0.006 c` times as far, each filtered from the four nearest pixels;
+green stays. The middle has no fringe; at 1 a corner of a 2560-wide frame shows about 8 pixels of colour fringe.
+Sharpening's neighbours stay the game's pixels. Tests: the sample points and the four-pixel filter in Rust, and the
+shader against them alone and with sharpening and saturation, within one 8-bit step. The atlas's other lens effects
+(flares, dirt) are not built.
+
+`smaa` (nv-rs#615, atlas `aa`; `crates/d3d9-wgpu/src/smaa.rs`) comes before every other step, on the game's own pixels:
+SMAA 1x ported to WGSL from iryoku/smaa (`SMAA.hlsl`, MIT; the notice is in the source file), its three passes as written
+there: luma edge detection with local contrast adaptation, the blending weights from the orthogonal searches and the area
+texture, and the neighbourhood blending. The levels are SMAA's presets: `low` threshold 0.15 and 4 search steps, `medium`
+0.1 and 8, `high` 0.1 and 16 with corner rounding 25%, `ultra` 0.05 and 32 with corner rounding. SMAA's diagonal search is
+not ported, so `high` and `ultra` smooth diagonal steps as orthogonal ones (as its `low` and `medium` do). The two lookup
+textures are made at the first use by the rules of iryoku's generator scripts and checked byte for byte against iryoku's
+textures in the tests. Like every step here it runs before the interface where the frame allows it (see "Pass slots"
+below), so the HUD's text keeps its edges. Off, nothing is drawn.
+Tests: the lookup textures against iryoku's, the area of a split pixel, the edge rule in Rust; on the GPU, the edges pass
+against that rule texel for texel at `low` and `ultra`, a shallow staircase blended only along its edge and within its two
+sides at every level, and a picture without edges left byte for byte. Cost: three full-screen passes (edges, weights with up
+to 2 x 32 search reads where edges are, blend) while on; not measured with `nv-rs-scene bench` (the pull request says why).
 
 Tests (`present_fx.rs`): the maths in Rust (a flat patch stays flat, a soft step gets steeper and stays in 0..1, a
 neighbourhood spanning black to white is unchanged, 0 is the game's pixel), and the shader on the machine's GPU against
@@ -380,6 +424,52 @@ turn it on for a mod that needs Shader Loader.
 | Setting | Values | Original | Applies |
 | --- | --- | --- | --- |
 | `loose` | `false`, `true` | `false` | next start |
+
+## Pass slots: where the game's image space and interface meet (nv-rs#610)
+
+Where a step on the picture can go, read from the translated frame (`crates/engine-fallout-misc/src/units/fallout_misc/`)
+with the call sites checked in the exe's instructions. Addresses are FalloutNV.exe 1.4.0.525; names are the Xbox PDB's or the repo's.
+
+The frame (`0086ff70`) picks the world or the menu frame (`008706b0`). The world frame (`00870bd0`, its variant `00870a00`)
+borrows the scene target (`00872f50`), draws the world (`00873200`; the port's `engine_core::world_drawn` point follows,
+where the ambient occlusion and the sun shadows run: `Insertion::AfterWorld`), then the water groups, the first-person arms
+(`00875110`) and the water pass (`00875e40`). When the scene's image space is on (the gate `008709f0`), the main scene
+image space (`00875fd0`, call site `008710e4`) runs the effect chain (`00b55ac0`, its only caller at `00876136`):
+`00b97900` walks the image-space manager's effects in index order, each one that is active drawn by `00b97550` from the
+chain's source into its target, source and target swapped after each. The menu frame (`008707c0`) and the variant reach the
+same chain (`00870994`, `00870b89`). The frame then winds down (`00876850`: borrowed targets returned).
+
+The HDR step is effect 1, `ImageSpaceEffectHDR` (`crates/engine-bs/src/units/bsshader/imagespaceeffecthdr.rs`,
+`Render` at `00badb90`, active only with the byte at `011f941e` set and its data present). It takes the scene (its texture
+1), steps it down into half-float targets (`D3DFMT_A16B16G16R16F`), works out the adapted light from the luminance, blurs
+the bright part (the bloom) and, last, combines the scene, the bloom and the adapted light into the chain's target in one
+pass (sub-effect 3 or 4, by the flag at `012005a2`): the tone curve and the bloom's strength are in that last pass. So a
+tone curve or a bloom strength of the port's belongs before that combine, on the scene and bloom textures it binds, not at
+the present, where the frame already holds display values.
+
+The interface starts after the frame: back in `0086ff70`, after the HUD's update (`00709b40`), `Interface::Click`
+(`007028b0`, call site `00870417`) draws the HUD and the menus through `InterfaceManager::Render` (`00713fb0`). The frame
+ends and is presented at `00b6b730` (call site `0087055e`). Between the end of the effect chain and `00870417` only the
+wind-down, the debug shader's set-up (`00b55a10`) and the HUD's update run, none of which draws into the picture in the
+translation, so `00870417` is the one point where the whole 3D picture, after the game's image space, is finished and
+the interface is not yet in it.
+
+Not settled from the code alone (owed to a recording): which target is bound at `00870417` (the chain's last target is the
+one the frame passes down, 0 on the main path, so by reading the back buffer); the scene target's own format; whether the
+byte at `011f941e` is the INI's `bDoHighDynamicRange` alone (other code reads it too). The slot below therefore checks the
+bound target where it runs.
+
+The slot (nv-rs#609, `crates/d3d9-wgpu/src/pass_slots.rs`): the frame calls a port-added point right before `00870417`
+(`engine_core::world_drawn::interface_starts`); on wgpu runs, while SMAA or a picture step is wanted, the platform records the
+slot's word there (`engine_platform::d3d9real::want_interface_slot`), and otherwise nothing, so a run without them is the run
+it was. The device then runs SMAA and the picture steps on the bound target if it is the back buffer (one colour target,
+one sample), copies the result back into it and leaves them out at that frame's present; with any other target bound it
+says so once in the log and the present runs them. The schema names the slot `before_interface` (`Insertion::BeforeInterface`).
+Tests: `the_interface_starts_point_comes_right_before_the_interface` (the frame calls the point after the HUD's update, right
+before `Interface::Click`, before the present), `the_steps_run_before_the_interface_only_on_the_back_buffer`,
+`a_frame_runs_the_steps_once`, `the_word_is_no_direct3d_transform_and_no_other_port_word`. Owed: a frame recording that
+shows the back buffer bound at `00870417` (the install here is damaged, see the pull request). Tone mapping and bloom
+strength need the second seam, inside the HDR step before its combine pass; not built yet.
 
 ## Scripted runs
 

@@ -1,0 +1,3 @@
+crates/engine-platform/src/d3d9device.rs  # device slot 4, GetAvailableTextureMem, registered to fork_texture_mem (nv-rs#250); register_code pub(crate) for its test
+crates/engine-platform/src/lib.rs  # `pub mod fork_texture_mem;` (nv-rs#250)
+crates/d3d9-wgpu/src/lib.rs  # `pub use budget::layer_memory;` for GetAvailableTextureMem (nv-rs#250)

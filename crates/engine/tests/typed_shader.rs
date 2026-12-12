@@ -293,6 +293,10 @@ fn stand_ins_all(e: &mut Engine, render: bool, dispatch: bool, draw: bool) {
         ] {
             e.register(addr, |_, _| ret(0));
         }
+        // The light rows the set-ups call by address (the draw family's): marked, as they were before they were typed.
+        for addr in [0x00b7_c850, 0x00b7_cb00] {
+            e.register(addr, marked);
+        }
     } else {
         for addr in SETUP_CALLEES {
             e.register(*addr, marked);
@@ -7609,10 +7613,11 @@ fn fog_property() {
         .assert_same();
 }
 
-/// The shader's own set-ups the pass set-ups call by address and the D3DX imports behind the thunks they
-/// call (`D3DXVec3TransformCoord`, `D3DXMatrixTranspose`), stood in. (The fog upload, the pixel entries, the
-/// ambient and the light colour, `00b7c3a0` to `00b7c600`, are typed: they run on both sides.)
-const SETUP_CALLEES: &[u32] = &[0x00b7_c850, 0x00b7_cb00, 0x00fd_f414, 0x00fd_f42c];
+/// The D3DX imports behind the thunks the pass set-ups call (`D3DXVec3TransformCoord`, `D3DXMatrixTranspose`), stood
+/// in. (The fog upload, the pixel entries, the ambient, the light colour and the light rows, `00b7c3a0` to `00b7c600`,
+/// `00b7c850` and `00b7cb00`, are typed: they run on both sides; a test that does not name the draw family stands the
+/// light rows in with its other members, [`stand_ins_all`].)
+const SETUP_CALLEES: &[u32] = &[0x00fd_f414, 0x00fd_f42c];
 
 /// A geometry's state block whose shader property (+0xc) is the world's, with a texture word at its
 /// +0xac and its slot 0xf4 answering `fourth` (stage 3's texture).
@@ -7626,7 +7631,10 @@ fn setup_state(e: &mut Engine, p: &PassW, fourth: u32) -> u32 {
     set(e, w.property + 0xac, source);
     set(e, RETS + 0xf4, fourth);
     let state = e.mem.alloc(0x20);
-    set(e, state + 8, 0x0517_0008);
+    // Its property 2: the object whose float +0x38 the type 0xd1 light rows (`00b7cb00`) read.
+    let second = e.mem.alloc(0x40);
+    set(e, second + 0x38, 0x4500_0000);
+    set(e, state + 8, second);
     set(e, state + 0xc, w.property);
     state
 }
@@ -8028,10 +8036,45 @@ fn setup_type_play(e: &mut Engine, c: &Case) -> Vec<u32> {
     setup_type_words(e, c, play)
 }
 
+/// What the light rows (`00b7c850`, `00b7cb00`, run by the set-ups of the types 0xca and 0xd1) read beside the world:
+/// the exe's 9.0 and 99.0, the first scene node (`011f91c8`) with a camera position, and a light array of 256 words
+/// for the rendered pass (every light the world's one light, its scale, position and radius set), so that any light
+/// count byte stays inside it. Answers the scene node.
+fn light_rows_world(e: &mut Engine) -> u32 {
+    for page in [0x0105_0000u32, 0x010a_f000] {
+        if !e.mem.is_mapped(page) {
+            e.map(page, 0x1000);
+        }
+    }
+    set(e, 0x0105_0c98, 0x4110_0000);
+    set(e, 0x010a_f450, 0x42c6_0000);
+    let node = e.mem.alloc(0x200);
+    for (i, w) in [0xc47a_0000u32, HALF, 0x4120_0000].iter().enumerate() {
+        set(e, node + 0x1e4 + 4 * i as u32, *w);
+    }
+    set(e, 0x011f_91c8, node);
+    let rendering = e.mem.u32(0x011f_91e0);
+    let light = e.mem.u32(e.mem.u32(rendering + 0xc));
+    set(e, light + 0xd0, TWO);
+    let data = e.mem.u32(light + 0xf8);
+    for (i, w) in [0x4248_0000u32, 0xc120_0000, ONE].iter().enumerate() {
+        set(e, data + 0x8c + 4 * i as u32, *w);
+    }
+    set(e, data + 0xc4, HALF);
+    set(e, data + 0xe0, 0x4400_0000);
+    let lights = e.mem.alloc(0x400);
+    for k in 0..0x100u32 {
+        set(e, lights + 4 * k, light);
+    }
+    set(e, rendering + 0xc, lights);
+    node
+}
+
 /// A pass set-up's words, the geometry's scale from the case folded by `fold`.
 fn setup_type_words(e: &mut Engine, c: &Case, fold: fn(u32) -> u32) -> Vec<u32> {
     let p = pass_world(e, &[], 0, 0);
     let state = setup_state(e, &p, c.word(0));
+    light_rows_world(e);
     let rendering = e.mem.u32(0x011f_91e0);
     e.mem.set_u8(rendering + 9, c.word(1) as u8);
     let geometry = e.mem.u32(rendering);
@@ -11096,22 +11139,23 @@ fn pass_setups_read_the_packet() {
             |e, c| {
                 let p = pass_world(e, &[], 0, 0);
                 let state = setup_state(e, &p, c.word(0));
+                let node = light_rows_world(e);
                 let rendering = e.mem.u32(0x011f_91e0);
                 e.mem.set_u8(rendering + 9, c.word(1) as u8);
                 let geometry = e.mem.u32(rendering);
                 set(e, geometry + 0x98, c.word(2));
                 set(e, 0x011f_951c, 0x7e00_951c);
-                (vec![p.d.w.shader, state], vec![rendering, geometry])
+                (vec![p.d.w.shader, state], vec![rendering, geometry, node])
             },
             |e, w| {
-                // The pass's light count and array, the array's first two words and its first light (the light direction
-                // reads it whatever the count, 0xff included): not the whole counted array, which runs past its block here.
-                capture::take(e, w[0], 9, 0xa);
-                capture::take(e, w[0], 0xc, 0x10);
+                // The pass's lights as the cut takes them (the light direction reads the first whatever the count, 0
+                // included) and the scene node's camera position, which the light rows add to each light's.
+                cut::take_pass_lights(e, w[0]);
                 let lights = e.mem.u32(w[0] + 0xc);
                 capture::take(e, lights, 0, 8);
                 cut::take_one_light(e, e.mem.u32(lights));
                 cut::take_geometry_values(e, w[1]);
+                capture::take(e, w[2], 0x1e4, 0x1f0);
             },
         );
     }

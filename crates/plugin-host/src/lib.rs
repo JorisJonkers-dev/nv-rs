@@ -31,6 +31,7 @@ pub mod x86;
 
 mod crt;
 mod crt_math;
+mod cxx_eh;
 mod interfaces;
 mod printf;
 pub mod thread;
@@ -40,7 +41,7 @@ use engine_core::prelude::*;
 use nvse::plugins::{self, BuiltIn, Listener, Message};
 use nvse::table::{self, PluginRecord, Returns};
 use std::collections::HashMap;
-use x86::{Bridge, Cpu, Stop, EAX, EDX, ESP};
+use x86::{Bridge, Cpu, Stop, EAX, EBP, ECX, EDX, ESP};
 
 /// Thunk addresses: 16 bytes a thunk, never mapped (the interpreter asks the host at an address
 /// before it fetches), in the extender range's unused middle (`EXTENDER_CODE` is
@@ -64,11 +65,16 @@ pub fn wanted(var: Option<&str>) -> bool {
 }
 
 type HostFn = fn(&mut Engine, &[u32]) -> Result<u32, Stop>;
+/// A host function that also sees the calling thread's registers ([`cxx_eh`]): `Some` returns
+/// that word as a [`HostFn`] does, `None` says the function moved the thread on itself.
+type CpuFn = fn(&mut Engine, &mut Cpu, &[u32]) -> Result<Option<u32>, Stop>;
 
 #[derive(Clone)]
 struct Thunk {
     name: String,
     f: Option<HostFn>,
+    /// Set for a [`CpuFn`] (then `f` is `None`).
+    fc: Option<CpuFn>,
     argc: u32,
     stdcall: bool,
     /// Words a variadic function may get past its `argc`: read while they are mapped, 0 past
@@ -123,8 +129,9 @@ pub struct State {
     /// Host-side counters the tests read.
     pub reports: Vec<String>,
     pub(crate) rt: crt::Rt,
-    /// Whether a plugin's entry point runs (`DllMain`) before its `NVSEPlugin_Query`.
-    entry_points: bool,
+    /// A plugin's entry point (`DllMain`) is not run before its `NVSEPlugin_Query` (it runs
+    /// unless [`set_entry_points`] turned it off).
+    no_entry_points: bool,
     /// Writes into the game's code, kept ([`patches`]).
     shadow: patches::Shared,
     /// Exports of the runtime DLLs the user supplied: (DLL file name lower case, name) -> address.
@@ -133,6 +140,8 @@ pub struct State {
     pub(crate) thread: thread::Thread,
     /// The interfaces other than messaging ([`interfaces`]).
     ifaces: interfaces::Ifaces,
+    /// C++ exceptions in flight ([`cxx_eh`]).
+    eh: cxx_eh::Eh,
 }
 
 fn state(e: &mut Engine) -> &mut State {
@@ -148,10 +157,13 @@ pub fn set_budget(e: &mut Engine, n: u64) {
     state(e).budget = n;
 }
 
-/// Runs each plugin's entry point (`DllMain`, which makes its C++ globals) before its query.
-/// Off until the interpreter has the instructions the C runtime's start-up code uses.
+/// Whether each plugin's entry point (`DllMain`, which makes its C++ globals) runs before its
+/// query, as the Windows loader runs it in `LoadLibrary`: on unless turned off here (#807). It
+/// gets `DLL_PROCESS_ATTACH` (1) with a null reserved word, as for a library loaded at run time;
+/// thread attach and detach are not sent (plugin code runs on the game's one thread) and process
+/// detach is not either (the plugins stay until the process ends).
 pub fn set_entry_points(e: &mut Engine, on: bool) {
-    state(e).entry_points = on;
+    state(e).no_entry_points = !on;
 }
 
 pub fn enabled(e: &mut Engine) -> bool {
@@ -260,6 +272,7 @@ fn thunk(e: &mut Engine, key: &str, f: Option<HostFn>, argc: u32, stdcall: bool)
         st.thunks.push(Thunk {
             name: "return".into(),
             f: None,
+            fc: None,
             argc: 0,
             stdcall: false,
             extra: 0,
@@ -270,11 +283,20 @@ fn thunk(e: &mut Engine, key: &str, f: Option<HostFn>, argc: u32, stdcall: bool)
     st.thunks.push(Thunk {
         name: key.to_string(),
         f,
+        fc: None,
         argc,
         stdcall,
         extra: 0,
     });
     st.by_name.insert(key.to_string(), addr);
+    addr
+}
+
+/// A thunk for a [`CpuFn`].
+fn thunk_cpu(e: &mut Engine, key: &str, fc: CpuFn, argc: u32, stdcall: bool) -> u32 {
+    let addr = thunk(e, key, None, argc, stdcall);
+    let idx = ((addr - THUNK_BASE) / 16) as usize;
+    state(e).thunks[idx].fc = Some(fc);
     addr
 }
 
@@ -300,9 +322,9 @@ impl Bridge for Host {
         }
         let idx = ((eip - THUNK_BASE) / 16) as usize;
         let t = state(e).thunks.get(idx)?.clone();
-        let Some(f) = t.f else {
+        if t.f.is_none() && t.fc.is_none() {
             return Some(Err(Stop::Missing(t.name)));
-        };
+        }
         let sp = cpu.r[ESP];
         let mut args = Vec::with_capacity((t.argc + t.extra) as usize);
         for i in 0..t.argc + t.extra {
@@ -328,13 +350,36 @@ impl Bridge for Host {
                 }))
             }
         };
-        // The host function sees and changes the plugin's x87 registers (a math function's result
-        // goes to ST(0)).
-        state(e).rt.fpu = std::mem::take(&mut cpu.fpu);
-        let result = f(e, &args);
-        cpu.fpu = std::mem::take(&mut state(e).rt.fpu);
+        // A plugin function the host calls from here goes on the stack below the caller's live
+        // frames.
+        let outer_sp = state(e).sp;
+        state(e).sp = sp.wrapping_sub(256);
+        let result = match (t.f, t.fc) {
+            (_, Some(fc)) => fc(e, cpu, &args),
+            (Some(f), None) => {
+                // The host function sees and changes the plugin's x87 registers (a math
+                // function's result goes to ST(0)).
+                state(e).rt.fpu = std::mem::take(&mut cpu.fpu);
+                let r = f(e, &args).map(Some);
+                cpu.fpu = std::mem::take(&mut state(e).rt.fpu);
+                // A C++ exception out of a plugin function the host called goes on from this
+                // call's site, as it would through the host function's frame.
+                match r {
+                    Err(Stop::Thrown {
+                        object,
+                        info,
+                        from: 0,
+                        ..
+                    }) => cxx_eh::dispatch(e, cpu, object, info, 0).map(|()| None),
+                    r => r,
+                }
+            }
+            (None, None) => unreachable!("checked above"),
+        };
+        state(e).sp = outer_sp;
         match result {
-            Ok(v) => {
+            Ok(None) => Some(Ok(())),
+            Ok(Some(v)) => {
                 cpu.r[EAX] = v;
                 if let Some(hi) = state(e).rt.hi.take() {
                     cpu.r[EDX] = hi;
@@ -364,6 +409,17 @@ pub(crate) fn call_guest(
     addr: u32,
     args: &[u32],
 ) -> Result<u32, Stop> {
+    call_guest_regs(e, plugin, addr, args, (0, 0))
+}
+
+/// [`call_guest`] with `ecx` (a `thiscall`'s object) and `ebp` (a funclet's frame) set.
+pub(crate) fn call_guest_regs(
+    e: &mut Engine,
+    plugin: usize,
+    addr: u32,
+    args: &[u32],
+    regs: (u32, u32),
+) -> Result<u32, Stop> {
     let teb = thread::thread_block(e);
     // The SEH chain as the call found it: a frame the plugin pushed and never popped (it stopped
     // between the two) is not left in the chain.
@@ -374,6 +430,8 @@ pub(crate) fn call_guest(
         fs_base: teb,
         ..Cpu::default()
     };
+    cpu.r[ECX] = regs.0;
+    cpu.r[EBP] = regs.1;
     cpu.r[ESP] = saved;
     for &a in args.iter().rev() {
         cpu.push(e, a)?;
@@ -385,6 +443,8 @@ pub(crate) fn call_guest(
     let prior = std::mem::replace(&mut st.shadow.borrow_mut().who, plugin);
     st.sp = cpu.r[ESP].wrapping_sub(256);
     st.running.push(plugin);
+    // A C++ exception thrown in this call looks for its handler no further than this.
+    st.eh.floors.push(chain);
     let budget = match state(e).budget {
         0 => CALL_BUDGET,
         n => n,
@@ -393,6 +453,7 @@ pub(crate) fn call_guest(
     let st = state(e);
     st.shadow.borrow_mut().who = prior;
     st.running.pop();
+    st.eh.floors.pop();
     st.sp = saved;
     e.mem.set_u32(teb + thread::EXCEPTION_LIST, chain);
     r.map(|()| cpu.r[EAX])
@@ -459,6 +520,12 @@ fn k32_zero(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
 }
 fn k32_one(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
     Ok(1)
+}
+/// `IsProcessorFeaturePresent(feature)`, as `cpuid` answers ([`x86`]): `cmpxchg8b` (2), SSE (6),
+/// `rdtsc` (8) and SSE2 (10) are there; MMX (3), 3DNow (7), the later SSE levels, `int 0x29`
+/// fast fail (23) and the rest are not, so a C runtime keeps to what the x86 core runs.
+fn k32_feature(_: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    Ok(u32::from(matches!(a[0], 2 | 6 | 8 | 10)))
 }
 fn k32_pid(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
     Ok(1)
@@ -530,7 +597,7 @@ const SHIMS: &[(&str, &str, HostFn, u32, bool)] = &[
     (
         "kernel32.dll",
         "IsProcessorFeaturePresent",
-        k32_zero,
+        k32_feature,
         1,
         true,
     ),
@@ -561,6 +628,9 @@ fn bind_import(e: &mut Engine, dll: &str, name: &str) -> (u32, bool) {
         .get(&(dll.to_ascii_lowercase(), name.to_string()))
     {
         return (addr, true);
+    }
+    if let Some((fc, argc, stdcall)) = cxx_eh::lookup(dll, name) {
+        return (thunk_cpu(e, &key, fc, argc, stdcall), true);
     }
     match SHIMS.iter().find(|s| s.0 == dll && s.1 == name) {
         Some(&(_, _, f, argc, stdcall)) => (thunk(e, &key, Some(f), argc, stdcall), true),
@@ -957,6 +1027,7 @@ pub fn load_many(e: &mut Engine, files: &[(String, Vec<u8>)]) -> Vec<Result<usiz
             }
         }
     }
+    post_query_plugins(e);
     let mut queried: Vec<Option<usize>> = mapped.iter().map(|r| r.as_ref().ok().copied()).collect();
     for (r, q) in mapped.iter_mut().zip(queried.iter_mut()) {
         if let Some(idx) = *q {
@@ -971,6 +1042,26 @@ pub fn load_many(e: &mut Engine, files: &[(String, Vec<u8>)]) -> Vec<Result<usiz
         report_patches(e, p);
     }
     mapped
+}
+
+// Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), PluginManager.cpp: InstallPlugins
+// (`Dispatch_Message(0, kMessage_PostQueryPlugins, NULL, 0, NULL)` between the two passes).
+/// `kMessage_PostQueryPlugins` (no data) to every listener registered for xNVSE's messages so far:
+/// those a plugin set in its query (a plugin whose query failed has none: xNVSE unregisters
+/// them) and those of plugins loaded before.
+fn post_query_plugins(e: &mut Engine) {
+    for i in 0..state(e).plugins.len() {
+        let p = &state(e).plugins[i];
+        if p.failed.is_some() || !(p.queried || p.loaded) {
+            continue;
+        }
+        let m = Message {
+            kind: plugins::msg::POST_QUERY_PLUGINS,
+            data: 0,
+            len: 0,
+        };
+        forward(e, i, &m);
+    }
 }
 
 fn report_patches(e: &mut Engine, idx: usize) {
@@ -1048,7 +1139,7 @@ fn map_one(e: &mut Engine, file: &str, bytes: &[u8]) -> Result<usize, LoadError>
         return Err(LoadError::NoQuery);
     }
     // The DLL's entry point, as the loader runs it: C++ globals are made here.
-    if image.entry != 0 && state(e).entry_points {
+    if image.entry != 0 && !state(e).no_entry_points {
         let r = guarded(e, idx, "DllMain", base + image.entry, &[base, 1, 0]);
         if r.is_some_and(|v| v & 0xff == 0) {
             let p = &mut state(e).plugins[idx];

@@ -331,6 +331,19 @@ fn whole_script_decompiles_as_the_rules_write_it() {
     assert!(parses(&mut e, SCRIPT));
 }
 
+/// One analyzer line's text as a plugin's `DecompileScript` asks for it: no indent, no newline;
+/// past the last line, nothing.
+#[test]
+fn one_analyzer_line_without_its_indent() {
+    let mut e = engine();
+    set_script(&mut e, &sample_lines());
+    let line = |e: &mut Engine, n| analyzer_line(e, SCRIPT, n).map(text);
+    assert_eq!(line(&mut e, 0).as_deref(), Some("ScriptName Test"));
+    assert_eq!(line(&mut e, 2).as_deref(), Some("Set x To 1 + 2 * 3"));
+    assert_eq!(line(&mut e, 12).as_deref(), Some("End"));
+    assert_eq!(line(&mut e, 13), None);
+}
+
 /// The game's precedence in a `set` expression: a composite operand is parenthesised only when a
 /// stronger operator takes it; `~` is the unary minus, written `-`; a block type's parameter after
 /// `Begin`.

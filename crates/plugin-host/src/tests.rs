@@ -104,6 +104,28 @@ fn the_plugin_is_in_xnvses_list_and_answers_a_message() {
     assert_eq!(plugins::listed(&e, b"TestPlugin"), Some(("TestPlugin", 7)));
 }
 
+/// `kMessage_PostQueryPlugins` goes, between the query and the load passes, to the listeners
+/// registered so far: none for a plugin that registers in its `Load` (loading one sends nothing);
+/// a loaded plugin's listener gets it when plugins are queried again.
+#[test]
+fn post_query_plugins_reaches_the_listeners_set_before_the_load_pass() {
+    let mut e = engine();
+    set_enabled(&mut e, true);
+    let i = load(&mut e, "test.dll", &build(None, false)).expect("loads");
+    let base = plugins_loaded(&mut e)[i].base + 0x1000;
+    assert_eq!(e.mem.u32(base + dll::G_COUNT), 0);
+    crate::post_query_plugins(&mut e);
+    assert_eq!(e.mem.u32(base + dll::G_COUNT), 1);
+    assert_eq!(
+        e.mem.u32(base + dll::G_LAST),
+        plugins::msg::POST_QUERY_PLUGINS
+    );
+    // A plugin whose load failed hears nothing.
+    state(&mut e).plugins[i].failed = Some("stopped".into());
+    crate::post_query_plugins(&mut e);
+    assert_eq!(e.mem.u32(base + dll::G_COUNT), 1);
+}
+
 #[test]
 fn an_import_the_host_lacks_is_reported_and_stops_the_plugin_not_the_engine() {
     let mut e = engine();
@@ -163,6 +185,82 @@ fn a_supplied_runtime_dll_is_mapped_and_answers_the_plugins_import_of_it() {
     assert!(p.unresolved.is_empty(), "{:?}", p.unresolved);
     assert_eq!(e.mem.u32(p.base + 0x1000 + dll::G_EXTRA), 42);
     assert!(reports(&mut e).is_empty(), "{:?}", reports(&mut e));
+}
+
+/// A plugin's `DllMain` runs as the loader runs it, before its query, with
+/// `DLL_PROCESS_ATTACH`; its start-up code may use SSE (#807).
+#[test]
+fn a_plugins_entry_point_runs_before_its_query() {
+    let main = [
+        0x8b, 0x44, 0x24, 0x04, // mov eax,[esp+4] (hinst: the image base)
+        0x8b, 0x4c, 0x24, 0x08, // mov ecx,[esp+8] (reason)
+        0x89, 0x88, 0x4c, 0x10, 0, 0, // mov [eax+0x1000+G_EXTRA],ecx
+        0x8b, 0x4c, 0x24, 0x0c, // mov ecx,[esp+12] (reserved)
+        0x89, 0x88, 0xe0, 0x17, 0, 0, // mov [eax+0x17e0],ecx
+        0xb9, 3, 0, 0, 0, // mov ecx,3
+        0xf3, 0x0f, 0x2a, 0xc1, // cvtsi2ss xmm0,ecx
+        0xf3, 0x0f, 0x59, 0xc0, // mulss xmm0,xmm0
+        0xf3, 0x0f, 0x11, 0x80, 0xe4, 0x17, 0, 0, // movss [eax+0x17e4],xmm0
+        0xb8, 1, 0, 0, 0, 0xc2, 12, 0, // mov eax,1; ret 12
+    ];
+    let mut e = engine();
+    set_enabled(&mut e, true);
+    let f = dll::build_with_entry(&main);
+    let i = load(&mut e, "test.dll", &f).expect("loads");
+    let p = plugins_loaded(&mut e)[i].clone();
+    assert!(p.queried && p.loaded);
+    let sec = p.base + 0x1000;
+    assert_eq!(e.mem.u32(sec + dll::G_EXTRA), 1, "DLL_PROCESS_ATTACH");
+    assert_eq!(
+        e.mem.u32(sec + 0x7e0),
+        0,
+        "loaded at run time: reserved is null"
+    );
+    assert_eq!(e.mem.u32(sec + 0x7e4), 9.0f32.to_bits());
+    assert!(reports(&mut e).is_empty(), "{:?}", reports(&mut e));
+
+    // Turned off, the entry point does not run.
+    let mut e = engine();
+    set_enabled(&mut e, true);
+    set_entry_points(&mut e, false);
+    let i = load(&mut e, "test.dll", &f).expect("loads");
+    let base = plugins_loaded(&mut e)[i].base;
+    assert_eq!(e.mem.u32(base + 0x1000 + dll::G_EXTRA), 0);
+}
+
+/// A `DllMain` that answers false refuses the plugin (`LoadLibrary` fails); one that stops on an
+/// instruction not built stops only that plugin, and the next one loads.
+#[test]
+fn a_failing_entry_point_stops_only_its_plugin() {
+    let mut e = engine();
+    set_enabled(&mut e, true);
+    let no = dll::build_with_entry(&[0x31, 0xc0, 0xc2, 12, 0]); // xor eax,eax; ret 12
+    let r = load(&mut e, "no.dll", &no);
+    assert_eq!(r, Err(LoadError::Refused("DllMain answered no".into())));
+    assert!(!plugins_loaded(&mut e)[0].queried);
+
+    let mut e = engine();
+    set_enabled(&mut e, true);
+    let ud2 = dll::build_with_entry(&[0x0f, 0x0b]);
+    let r = load_many(
+        &mut e,
+        &[
+            ("bad.dll".to_string(), ud2),
+            ("test.dll".to_string(), build(None, false)),
+        ],
+    );
+    assert!(
+        matches!(&r[0], Err(LoadError::Refused(why)) if why.contains("DllMain") && why.contains("not built")),
+        "{r:?}"
+    );
+    let good = *r[1].as_ref().expect("the other plugin loads");
+    assert!(plugins_loaded(&mut e)[good].loaded);
+    let lines = reports(&mut e);
+    assert!(
+        lines.iter().any(|l| l.starts_with("bad.dll: DllMain")),
+        "{lines:?}"
+    );
+    assert_eq!(run_command(&mut e, dll::OPCODE_BASE), (1, 42.0));
 }
 
 fn build_from_test(extra: (&str, &str)) -> Vec<u8> {
@@ -1253,12 +1351,13 @@ mod interpreter {
 
     #[test]
     fn an_instruction_not_built_names_its_address_and_bytes() {
-        let (_, r) = run(&[0xf3, 0x0f, 0x10, 0x00], |_| {});
+        // rcpss: its approximation differs between processors, so it is not built.
+        let (_, r) = run(&[0xf3, 0x0f, 0x53, 0xc0], |_| {});
         assert!(
             matches!(
                 r,
                 Err(Stop::BadOpcode {
-                    bytes: [0xf3, 0x0f, 0x10, 0x00],
+                    bytes: [0xf3, 0x0f, 0x53, 0xc0],
                     ..
                 })
             ),
@@ -1420,6 +1519,7 @@ mod interpreter {
             (Stop::Missing("x".into()), "wanted x"),
             (Stop::Exit, "end"),
             (Stop::Divide { eip: 9 }, "divide"),
+            (Stop::Misaligned { addr: 8, eip: 9 }, "not aligned"),
             (
                 Stop::HostFault {
                     func: "memcpy".into(),
@@ -1431,5 +1531,18 @@ mod interpreter {
         ] {
             assert!(stop.to_string().contains(word), "{stop}");
         }
+    }
+}
+
+/// `IsProcessorFeaturePresent` answers as `cpuid` does: SSE and SSE2 there, MMX not.
+#[test]
+fn processor_features_follow_cpuid() {
+    let mut e = engine();
+    for (feature, there) in [(2, 1), (3, 0), (6, 1), (8, 1), (10, 1), (13, 0), (23, 0)] {
+        assert_eq!(
+            k32_feature(&mut e, &[feature]),
+            Ok(there),
+            "feature {feature}"
+        );
     }
 }

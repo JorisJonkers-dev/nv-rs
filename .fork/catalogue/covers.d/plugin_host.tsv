@@ -31,3 +31,12 @@ crates/plugin-host/src/interfaces_tests.rs::native_handlers_run_and_give_results
 crates/plugin-host/src/interfaces_tests.rs::native_handlers_need_a_defined_event_and_a_plugin	features.plugins.nvse_interfaces
 crates/plugin-host/src/interfaces_tests.rs::the_priority_queries_see_plugin_handlers	features.plugins.nvse_interfaces
 crates/nvse/src/events_tests.rs::native_handlers_sit_among_the_scripts	features.plugins.nvse_interfaces
+crates/plugin-host/src/tests.rs::a_plugins_entry_point_runs_before_its_query	features.plugins.entry_points
+crates/plugin-host/src/tests.rs::a_failing_entry_point_stops_only_its_plugin	features.plugins.entry_points
+crates/plugin-host/src/cxx_eh_tests.rs::a_throw_is_caught_two_frames_up_and_the_frame_between_unwound	features.plugins.cxx_exceptions
+crates/plugin-host/src/cxx_eh_tests.rs::a_throw_nothing_catches_stops_the_call_with_its_type	features.plugins.cxx_exceptions
+crates/plugin-host/src/cxx_eh_tests.rs::a_rethrow_goes_on_to_the_outer_catch	features.plugins.cxx_exceptions
+crates/plugin-host/src/cxx_eh_tests.rs::a_rethrow_outside_a_catch_stops_the_call	features.plugins.cxx_exceptions
+crates/plugin-host/src/interfaces_tests.rs::the_data_interface_functions_work_on_the_built_in_state	features.plugins.nvse_interfaces
+crates/plugin-host/src/tests.rs::post_query_plugins_reaches_the_listeners_set_before_the_load_pass	features.plugins.nvse_interfaces
+crates/nvse/src/vars.rs::a_destroyed_event_list_is_told_to_the_plugins	features.plugins.nvse_interfaces

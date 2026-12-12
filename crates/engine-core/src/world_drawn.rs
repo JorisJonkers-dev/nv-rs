@@ -54,6 +54,31 @@ pub fn depth_clear_skipped(e: &mut Engine) {
     }
 }
 
+static INTERFACE_STARTS: OnceLock<fn(&mut Engine)> = OnceLock::new();
+
+/// Runs `f` at [`interface_starts`] from now on, in every engine of the run (the first call wins).
+pub fn install_interface_starts(f: fn(&mut Engine)) {
+    let _ = INTERFACE_STARTS.set(f);
+}
+
+/// A third port-added point (nv-rs#609, the pass slot before the interface): the frame
+/// (`0086ff70`) has drawn its world or menu frame and the game's image space (the effect chain,
+/// `00b55ac0`, its HDR step with it) and is about to draw the HUD and the menus
+/// (`Interface::Click`, `007028b0`, call site `00870417`). The picture there is the finished 3D
+/// frame without the interface (docs/fork/GRAPHICS.md, "Pass slots"). Not installed: one load and
+/// a branch.
+#[inline]
+pub fn interface_starts(e: &mut Engine) {
+    if let Some(f) = INTERFACE_STARTS.get() {
+        f(e);
+    }
+}
+
+/// Whether a function is installed at [`interface_starts`].
+pub fn interface_starts_installed() -> bool {
+    INTERFACE_STARTS.get().is_some()
+}
+
 /// Whether a function is installed at [`world_drawn`] (the platform's tests of what installs it).
 pub fn world_drawn_installed() -> bool {
     HOOK.get().is_some()

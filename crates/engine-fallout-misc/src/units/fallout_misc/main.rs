@@ -3812,6 +3812,9 @@ pub fn fn_0086ff70(e: &mut Engine, this: Ptr) {
         0x0055_9450,
         leaf::word_at_0(e, 0x011d_ec64u32)
     );
+    // Port-added: the interface starts (`engine_core::world_drawn::interface_starts`, the pass
+    // slot before the interface, nv-rs#609): the call site `00870417` follows.
+    engine_core::world_drawn::interface_starts(e);
     e.call(0x0070_28b0, &args![pending_target, holder_value]);
     let threads = e.call(0x004e_a970, &args![]).u32();
     e.call(0x00ba_2fa0, &args![threads]);
@@ -9338,6 +9341,43 @@ mod tests {
                 };
                 assert_eq!(JG_RENDER.with(|s| s.borrow().clone()), want);
             }
+        }
+
+        thread_local! {
+            /// Where in the call log the interface-starts point ran (this thread's frames only).
+            static INTERFACE_AT: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+        }
+
+        /// The pass slot before the interface (nv-rs#609): the frame reaches the port's point after
+        /// the frame's draw and the image space, right before `Interface::Click` (`00870417`).
+        #[test]
+        fn the_interface_starts_point_comes_right_before_the_interface() {
+            engine_core::world_drawn::install_interface_starts(|e| {
+                let at = e.call_log.as_ref().map(Vec::len);
+                INTERFACE_AT.with(|c| c.set(at));
+            });
+            let mut e = idle_engine();
+            let main = main_object(&mut e);
+            set_processors(&mut e, 2);
+            e.register(GET_RENDERER, |_, _| 0x1400u32.into_ret());
+            e.register(0x004e_9530, |_, _| 1u32.into_ret());
+            e.register(0x005d_4a40, |_, _| 1u32.into_ret());
+            e.set_global(0x011c_6fb8, 1u8);
+            e.call_log = Some(vec![]);
+            e.call(0x0086_ff70, &args![main]);
+            let log = take_log(&mut e);
+            let at = INTERFACE_AT.with(|c| c.get()).expect("the point ran");
+            let interface = log
+                .iter()
+                .position(|(a, _)| *a == 0x0070_28b0)
+                .expect("the interface");
+            assert_eq!(at, interface, "right before Interface::Click");
+            let hud = log
+                .iter()
+                .rposition(|(a, _)| *a == 0x0070_9b40)
+                .expect("the HUD update");
+            assert!(hud < at);
+            assert!(log.iter().position(|(a, _)| *a == 0x00b6_b730).unwrap() > at);
         }
 
         #[test]

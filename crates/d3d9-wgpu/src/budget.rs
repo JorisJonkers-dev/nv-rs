@@ -11,7 +11,18 @@
 //! (Linux, `mem_info_vram_total`) up to 8 GiB, else none; a texture side over [`MAX_SIDE`] is always refused.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, Weak};
+
+/// The device's budget ([`Budget::from_environment`]), for [`layer_memory`]: the last one made.
+static DEVICE_BUDGET: Mutex<Weak<Budget>> = Mutex::new(Weak::new());
+
+/// The video memory the layer's device has made and may make: `(limit, live)` in bytes (`limit` 0:
+/// no budget), or `None` while no device has one. Read by the platform's
+/// `IDirect3DDevice9::GetAvailableTextureMem` (docs/fork/MIP-STREAMING.md).
+pub fn layer_memory() -> Option<(u64, u64)> {
+    let b = DEVICE_BUDGET.lock().ok()?.upgrade()?;
+    Some((b.limit, b.live()))
+}
 
 /// The largest side of a texture the layer makes: Direct3D 9 hardware stops at 16384.
 pub(crate) const MAX_SIDE: u32 = 16384;
@@ -189,7 +200,11 @@ impl Budget {
     /// The budget this machine and environment ask for.
     pub(crate) fn from_environment() -> Arc<Self> {
         let env = std::env::var("NV_GPU_BUDGET_MB").ok();
-        Self::new(limit_for(env.as_deref(), sysfs_vram_total()))
+        let budget = Self::new(limit_for(env.as_deref(), sysfs_vram_total()));
+        if let Ok(mut d) = DEVICE_BUDGET.lock() {
+            *d = Arc::downgrade(&budget);
+        }
+        budget
     }
 
     /// Takes `bytes` for an object of `kind`, `width` by `height`, or says why not.
@@ -351,5 +366,17 @@ mod tests {
         }
         assert!(b.live() <= b.limit);
         assert!(kept.len() > 1000);
+    }
+
+    #[test]
+    fn the_device_budget_is_published_while_it_lives() {
+        let b = Budget::new(64 << 20);
+        *DEVICE_BUDGET.lock().unwrap() = Arc::downgrade(&b);
+        let c = b.take(Kind::Plain, 4, 4, 1 << 20).unwrap();
+        assert_eq!(layer_memory(), Some((64 << 20, 1 << 20)));
+        drop(c);
+        assert_eq!(layer_memory(), Some((64 << 20, 0)));
+        drop(b);
+        assert_eq!(layer_memory(), None);
     }
 }

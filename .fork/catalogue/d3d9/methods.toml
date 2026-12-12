@@ -37,6 +37,13 @@ label = "answered, not carried to wgpu"
 ref = ["d3d9-methods:testcooperativelevel"]
 
 [[item]]
+id = "getavailabletexturemem"
+title = "GetAvailableTextureMem"
+status = "implemented"
+label = "the wgpu layer's budget less what it has made (docs/fork/MIP-STREAMING.md)"
+ref = ["d3d9-methods:getavailabletexturemem"]
+
+[[item]]
 id = "getdirect3d"
 title = "GetDirect3D"
 status = "partial"

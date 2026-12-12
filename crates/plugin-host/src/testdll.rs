@@ -108,6 +108,20 @@ pub fn build_no_relocs() -> Vec<u8> {
     f
 }
 
+/// Where [`build_with_entry`] puts its entry point's code in the section.
+pub const ENTRY: u32 = 0x740;
+
+/// [`build`] with an entry point (`DllMain(hinst, reason, reserved)`, stdcall) of `code`, which
+/// reaches the section through `hinst` (the image base): no relocation of its own.
+pub fn build_with_entry(code: &[u8]) -> Vec<u8> {
+    assert!(ENTRY as usize + code.len() <= 0x800);
+    let mut f = build(None, false);
+    let at = 0x200 + ENTRY as usize;
+    f[at..at + code.len()].copy_from_slice(code);
+    put32(&mut f, 0x58 + 16, SECTION_RVA + ENTRY);
+    f
+}
+
 fn assemble(extra_import: Option<(&str, &str)>, spin: bool, patch: bool, ifaces: bool) -> Vec<u8> {
     let mut s = vec![0u8; 0x800];
     let mut relocs: Vec<u32> = Vec::new();

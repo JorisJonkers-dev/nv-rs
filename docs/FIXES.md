@@ -2168,9 +2168,12 @@ or 1, like every row): the thread with the value packet's POISON check, for test
   family so its writes go through the own accessors.
 - **Off**, the world pass's two calls and each join point cost one load and a branch; nothing is registered.
 - **Not working yet**: the draw family's packet hand-off is in, and since 2026-11-16 the geometry family, which the
-  draw runs in, is on by default too, so with this row on a frame would be posted; the first posted frame still stops
-  the run (a read of address 0 in the accumulator's finish, `00b66570`, on the drawing helper). Until that is fixed
-  the host refuses the row ("not working yet: the first posted frame stops the run": a `Fallout.ini`
+  draw runs in, is on by default too, so with this row on a frame would be posted. The first posted frame stopped the
+  run twice: in the accumulator's finish `00b66570` (fixed by the renderer's own per-draw words, above) and, in
+  interiors, in the light rows `00b7cb00` (nv-rs#812: the type 0xca and 0xd1 set-ups called the translations of
+  `00b7c850` and `00b7cb00`, which read main's rendered pass `011f91e0` on the drawing helper; both are typed in the
+  draw family since, reading the packet, `crates/engine/tests/draw_light_rows.rs`). The interior picture still has to
+  match the serial one (nv-rs#811, not yet run with the game after the fix). Until it does the host refuses the row ("not working yet: the first posted frame stops the run": a `Fallout.ini`
   `bWorldDrawThread=1` included) and the world is drawn on main, unless `NV_DRAW_THREAD_CHECK=1` (a test's variable)
   names the drawing thread's own check work. The host's choice
   decides the draw family's value packet (`capture::set_mode`): a refused row turns it off, the `Fallout.ini` line

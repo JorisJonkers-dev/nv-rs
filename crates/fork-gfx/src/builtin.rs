@@ -320,7 +320,7 @@ pub static WATER: ModuleSpec = ModuleSpec {
 pub static POST: ModuleSpec = ModuleSpec {
     id: "post",
     label: "Picture",
-    help: "Steps on the finished frame before it is shown. Not in the original game; every one at 0 shows the game's frame exactly. They reach the HUD and the menus too.",
+    help: "Steps on the finished frame before it is shown. Not in the original game; every one at 0 shows the game's frame exactly. They run after the game's own image space and before its HUD and menus; where a frame does not allow that (a loading screen), on the frame with them.",
     settings: &[Setting {
         key: "sharpen",
         label: "Sharpening",
@@ -363,14 +363,69 @@ pub static POST: ModuleSpec = ModuleSpec {
         help: "A fine grain that changes every frame, strongest in the middle tones; black and white stay clean. 0 is the game's.",
         applies: Applies::Live,
         kind: Kind::Slider { min: 0.0, max: 1.0, step: 0.05, default: 0.0 },
+    }, Setting {
+        key: "chromatic",
+        label: "Lens fringe",
+        help: "Colour fringes toward the edges, as a cheap camera lens shows: red spreads outward, blue inward; the middle stays sharp. At 1 a corner shows about 8 pixels of fringe at 2560 wide. 0 is the game's.",
+        applies: Applies::Live,
+        kind: Kind::Slider { min: 0.0, max: 1.0, step: 0.05, default: 0.0 },
+    }, Setting {
+        key: "smaa",
+        label: "SMAA anti-aliasing",
+        help: "Smooths the stair steps along edges the game's anti-aliasing leaves (SMAA 1x, without its diagonal search): low and medium find strong edges over short runs, high and ultra fainter ones over longer runs and keep sharp corners. Off is the game's frame.",
+        applies: Applies::Live,
+        kind: Kind::Choice { options: &SMAA, default: "off" },
     }],
     owns: &[
-        Owns::Pass { name: "sharpening", at: Insertion::AtPresent },
-        Owns::Pass { name: "colour grading", at: Insertion::AtPresent },
-        Owns::Pass { name: "film effects", at: Insertion::AtPresent },
+        Owns::Pass { name: "smaa", at: Insertion::BeforeInterface },
+        Owns::Pass { name: "sharpening", at: Insertion::BeforeInterface },
+        Owns::Pass { name: "colour grading", at: Insertion::BeforeInterface },
+        Owns::Pass { name: "film effects", at: Insertion::BeforeInterface },
+        Owns::Pass { name: "lens fringe", at: Insertion::BeforeInterface },
     ],
     cost: "docs/fork/GRAPHICS.md, picture",
 };
+
+/// The world's look as the game works it out (nv-rs#544): game values, no pass.
+pub static WORLD: ModuleSpec = ModuleSpec {
+    id: "world",
+    label: "World",
+    help: "Values of the world the game works out each frame, scaled. The original's at 1.",
+    settings: &[Setting {
+        key: "fog",
+        label: "Fog distance",
+        help: "How far off the fog lies, as a multiple of the distances the weather (outdoors) or the cell (indoors) gives: 2 puts the fog twice as far, so far hills and buildings keep their colour; below 1 the fog comes closer. Water fog under water is the game's. 1 is the game's.",
+        applies: Applies::Live,
+        kind: Kind::Slider { min: 0.25, max: 8.0, step: 0.25, default: 1.0 },
+    }],
+    owns: &[Owns::GameValue(
+        "the fog's near and far distances the sky works out each frame (not the water's)",
+    )],
+    cost: "docs/fork/GRAPHICS.md, world",
+};
+
+static SMAA: [Choice; 5] = [
+    Choice {
+        id: "off",
+        label: "Off",
+    },
+    Choice {
+        id: "low",
+        label: "Low",
+    },
+    Choice {
+        id: "medium",
+        label: "Medium",
+    },
+    Choice {
+        id: "high",
+        label: "High",
+    },
+    Choice {
+        id: "ultra",
+        label: "Ultra",
+    },
+];
 
 static VSYNC: [Choice; 4] = [
     Choice {
@@ -438,7 +493,7 @@ pub static SHADERS: ModuleSpec = ModuleSpec {
 /// The engine's modules, in the order the overlay shows them.
 pub fn specs() -> Vec<&'static ModuleSpec> {
     vec![
-        &AO, &SHADOWS, &LIGHT, &WATER, &TEXTURES, &POST, &DISPLAY, &SHADERS,
+        &AO, &SHADOWS, &LIGHT, &WATER, &WORLD, &TEXTURES, &POST, &DISPLAY, &SHADERS,
     ]
 }
 
@@ -701,6 +756,34 @@ mod tests {
         assert_eq!(at("modern", Some(&set)), [0.3, 0.2]);
     }
 
+    /// The lens fringe: every preset keeps the game's picture; a value set is taken.
+    #[test]
+    fn the_lens_fringe_is_the_game_s_unless_chosen() {
+        fork_catalogue::covers(&[fork_catalogue::ids::gfx::features::LENS]);
+        let specs = specs();
+        let presets = presets();
+        let at = |id: &str, overrides: Option<&SettingsFile>| {
+            resolve(
+                &Inputs {
+                    specs: &specs,
+                    presets: &presets,
+                    file: None,
+                    override_preset: Some(id),
+                    overrides,
+                },
+                &Place::default(),
+            )
+            .module("post")
+            .unwrap()
+            .slider("chromatic")
+        };
+        for id in ["original", "modern", "performance"] {
+            assert_eq!(at(id, None), 0.0, "{id}");
+        }
+        let set = SettingsFile::parse_overrides("post.chromatic=0.4").unwrap();
+        assert_eq!(at("modern", Some(&set)), 0.4);
+    }
+
     /// `display.vsync` and `display.frame_limit` (nv-rs#833): every preset keeps the game's present
     /// mode and the run's own frame limit; values set are taken.
     #[test]
@@ -731,6 +814,63 @@ mod tests {
         let set =
             SettingsFile::parse_overrides("display.vsync=fast,display.frame_limit=141").unwrap();
         assert_eq!(at("modern", Some(&set)), ("fast".to_string(), 141.0));
+    }
+
+    /// `post.smaa` (nv-rs#615): every preset keeps the game's frame; a level set is taken.
+    #[test]
+    fn smaa_is_the_game_s_frame_unless_chosen() {
+        fork_catalogue::covers(&[fork_catalogue::ids::gfx::features::AA]);
+        let specs = specs();
+        let presets = presets();
+        let at = |id: &str, overrides: Option<&SettingsFile>| {
+            resolve(
+                &Inputs {
+                    specs: &specs,
+                    presets: &presets,
+                    file: None,
+                    override_preset: Some(id),
+                    overrides,
+                },
+                &Place::default(),
+            )
+            .module("post")
+            .unwrap()
+            .choice("smaa")
+            .to_string()
+        };
+        for id in ["original", "modern", "performance"] {
+            assert_eq!(at(id, None), "off", "{id}");
+        }
+        let set = SettingsFile::parse_overrides("post.smaa=high").unwrap();
+        assert_eq!(at("modern", Some(&set)), "high");
+    }
+
+    /// `world.fog` (nv-rs#544): every preset keeps the game's fog distances; a value set is taken.
+    #[test]
+    fn the_fog_is_the_game_s_unless_chosen() {
+        fork_catalogue::covers(&[fork_catalogue::ids::gfx::features::FOG]);
+        let specs = specs();
+        let presets = presets();
+        let at = |id: &str, overrides: Option<&SettingsFile>| {
+            resolve(
+                &Inputs {
+                    specs: &specs,
+                    presets: &presets,
+                    file: None,
+                    override_preset: Some(id),
+                    overrides,
+                },
+                &Place::default(),
+            )
+            .module("world")
+            .unwrap()
+            .slider("fog")
+        };
+        for id in ["original", "modern", "performance"] {
+            assert_eq!(at(id, None), 1.0, "{id}");
+        }
+        let set = SettingsFile::parse_overrides("world.fog=2.5").unwrap();
+        assert_eq!(at("modern", Some(&set)), 2.5);
     }
 
     /// nv-rs#524: the loose shaders stay off under every preset (the original takes the package's);
