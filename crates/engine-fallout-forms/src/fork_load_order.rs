@@ -88,7 +88,10 @@ mod tests {
     #[test]
     fn the_texts_name_the_plugin_the_master_and_the_count() {
         let text = missing_master_text("Mod.esp", Some("Needed.esm"));
-        assert!(text.contains("Mod.esp needs the master file Needed.esm"), "{text}");
+        assert!(
+            text.contains("Mod.esp needs the master file Needed.esm"),
+            "{text}"
+        );
         assert!(missing_master_text("Mod.esp", None).contains("<unknown>"));
         let text = too_many_text(258);
         assert!(text.contains("258 plugins"), "{text}");

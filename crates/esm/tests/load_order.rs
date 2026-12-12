@@ -405,7 +405,9 @@ fn a_light_flagged_active_plugin_is_refused_by_name() {
         matches!(&err, Error::LightPlugin { plugin } if plugin == "Light.esp"),
         "{err}"
     );
-    assert!(err.to_string().contains("Light.esp carries the light-plugin flag"));
+    assert!(err
+        .to_string()
+        .contains("Light.esp carries the light-plugin flag"));
     // Not active: no refusal.
     assert!(esm::load_order::game_load_order(dir.path(), &listed(&["AMod.esp"])).is_ok());
     let header = esm::plugin::read_header(dir.path().join("Light.esp")).unwrap();
@@ -433,7 +435,11 @@ fn up_to_255_active_plugins_load_and_the_256th_is_refused_with_the_count() {
 #[test]
 fn a_plugin_of_a_higher_version_is_skipped_and_a_master_of_one_is_missing() {
     let dir = data_folder("version");
-    dir.write("Newer.esp", &plugin_of_version(0, &["FalloutNV.esm"], 1.7), 60);
+    dir.write(
+        "Newer.esp",
+        &plugin_of_version(0, &["FalloutNV.esm"], 1.7),
+        60,
+    );
     let (order, warnings) =
         esm::load_order::game_load_order(dir.path(), &listed(&["Newer.esp", "AMod.esp"])).unwrap();
     assert!(!order.iter().any(|n| n == "Newer.esp"), "{order:?}");
@@ -445,13 +451,26 @@ fn a_plugin_of_a_higher_version_is_skipped_and_a_master_of_one_is_missing() {
         "{warnings:?}"
     );
     // 1.34 itself, as every New Vegas file has, loads.
-    dir.write("Same.esp", &plugin_of_version(0, &["FalloutNV.esm"], 1.34), 61);
+    dir.write(
+        "Same.esp",
+        &plugin_of_version(0, &["FalloutNV.esm"], 1.34),
+        61,
+    );
     let (order, _) = esm::load_order::game_load_order(dir.path(), &listed(&["Same.esp"])).unwrap();
     assert!(order.iter().any(|n| n == "Same.esp"));
     // A master of a higher version is as missing as one not there.
-    dir.write("NewerMaster.esm", &plugin_of_version(flags::MASTER, &[], 1.7), 62);
-    dir.write("NeedsNewer.esp", &plain_plugin_with(&["NewerMaster.esm"]), 63);
-    let err = esm::load_order::game_load_order(dir.path(), &listed(&["NeedsNewer.esp"])).unwrap_err();
+    dir.write(
+        "NewerMaster.esm",
+        &plugin_of_version(flags::MASTER, &[], 1.7),
+        62,
+    );
+    dir.write(
+        "NeedsNewer.esp",
+        &plain_plugin_with(&["NewerMaster.esm"]),
+        63,
+    );
+    let err =
+        esm::load_order::game_load_order(dir.path(), &listed(&["NeedsNewer.esp"])).unwrap_err();
     assert!(
         matches!(&err, Error::MissingMaster { plugin, master }
             if plugin == "NeedsNewer.esp" && master == "NewerMaster.esm"),

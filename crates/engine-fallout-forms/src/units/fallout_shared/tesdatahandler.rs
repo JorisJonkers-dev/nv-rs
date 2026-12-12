@@ -3601,7 +3601,10 @@ pub fn fn_00463070(e: &mut Engine, this: Ptr<TESDataHandler>, flag: u8) -> bool 
                             let master = (named != 0)
                                 .then(|| String::from_utf8_lossy(&e.mem.cstr(named)).into_owned());
                             crate::fork_load_order::stop(
-                                &crate::fork_load_order::missing_master_text(&plugin, master.as_deref()),
+                                &crate::fork_load_order::missing_master_text(
+                                    &plugin,
+                                    master.as_deref(),
+                                ),
                             );
                         }
                         e.set(this, TESDataHandler::bSaveLoad, false);
@@ -14889,7 +14892,9 @@ mod tests {
         l.e.register(FILE_GET_MASTER_NAME, |_, _| ret(0x7000));
         start_log(&mut l.e);
         // The shipped behaviour: the fork's stop switched off.
-        assert!(!crate::fork_load_order::with_checks(false, || load(&mut l, 0)));
+        assert!(!crate::fork_load_order::with_checks(false, || load(
+            &mut l, 0
+        )));
         let this = l.this;
         let e = &mut l.e;
         assert!(!e.get(this, TESDataHandler::bSaveLoad));
