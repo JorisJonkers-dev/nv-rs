@@ -210,7 +210,7 @@ python3 -I scripts/fork/port_check.py facegen --base origin/fork  # the verifier
 | private-integrity | `private_integrity.py --check` | `private-integrity` |
 | public-text | `public_text.py` | `public-text` |
 | typed-calls | a qualified plain call of a function registered with `// Typed from` (outside `entry!`, `typed_call!` and `.call(`) and a `typed_call!` whose address is not a hexadecimal literal | `typed-call-plain`, `typed-call-address` |
-| family-ids | `pub const FAMILY: FamilyId = FamilyId::new(N)` ids are unique and below 64 | `family-id-unique`, `family-id-cap` |
+| family-ids | `pub const FAMILY: FamilyId = FamilyId::new(N)` ids are unique; upstream's families (files not in `.fork/overlay-paths` or `.fork/overlay-paths.d/`) stay below 200, the fork's take 200 to 231 | `family-id-unique`, `family-id-cap`, `family-id-fork` |
 | scope | from `git diff` against the merge base (working tree included): a deleted file, an item (`fn`, `struct`, `enum`, `const`, `static`, `mod`, `trait`, `type`, `macro_rules!`) of the base that is gone, or a file that loses more than 40 lines or more than half of them; the functions marked `// Typed from ADDR` for an address given with `--address` (repeatable) or `NV_PORT_ADDRESSES` are exempt | `scope-deletion` |
 | untracked | an untracked, not ignored file other than a `.rs` file under `crates/engine-typed/src` or `crates/engine/tests` (a `*.partial`, `*.orig`, a note) | `untracked-junk` |
 | fmt | `rustfmt --check` on the changed Rust files | `fmt` |

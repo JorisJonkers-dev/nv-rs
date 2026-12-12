@@ -47,11 +47,105 @@ pub mod form_map;
 pub mod leaf;
 pub mod moved;
 
-/// One per-engine flag word: a bit for each family ([`FamilyId`]).
-pub(crate) type FamilyBits = u64;
+/// The per-engine flag words: a bit for each family ([`FamilyId`]), four 64-bit words so that every
+/// `u8` is a family number. Upstream's families take the numbers below 200 and the fork's 200 and
+/// up, so the two never meet when one side's families come to the other. Testing one family reads
+/// the one word its number names ([`FamilyBits::has`]), a load and a test as with a single word.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) struct FamilyBits([u64; 4]);
 
-/// How many families there can be: the bits of a flag word.
-pub const MAX_FAMILIES: usize = std::mem::size_of::<FamilyBits>() * 8;
+impl FamilyBits {
+    /// No family.
+    pub(crate) const EMPTY: FamilyBits = FamilyBits([0; 4]);
+    /// Every family (the differential test's direct run).
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) const MAX: FamilyBits = FamilyBits([u64::MAX; 4]);
+
+    /// Whether `family`'s bit is set.
+    #[inline(always)]
+    pub(crate) const fn has(self, family: FamilyId) -> bool {
+        self.0[(family.0 >> 6) as usize] & (1 << (family.0 & 63)) != 0
+    }
+
+    /// Whether no bit is set.
+    #[inline(always)]
+    pub(crate) fn is_empty(self) -> bool {
+        self.0 == [0; 4]
+    }
+
+    /// Whether a bit is set in both.
+    #[inline(always)]
+    pub(crate) fn intersects(self, other: FamilyBits) -> bool {
+        !(self & other).is_empty()
+    }
+}
+
+/// The 256-bit number, as one hexadecimal number (`{:#x}` with its `0x`).
+impl std::fmt::LowerHex for FamilyBits {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if f.alternate() {
+            f.write_str("0x")?;
+        }
+        let mut started = false;
+        for word in self.0.iter().rev() {
+            if started {
+                write!(f, "{word:016x}")?;
+            } else if *word != 0 {
+                write!(f, "{word:x}")?;
+                started = true;
+            }
+        }
+        if !started {
+            f.write_str("0")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::ops::BitAnd for FamilyBits {
+    type Output = FamilyBits;
+    #[inline(always)]
+    fn bitand(self, other: FamilyBits) -> FamilyBits {
+        FamilyBits(std::array::from_fn(|i| self.0[i] & other.0[i]))
+    }
+}
+
+impl std::ops::BitOr for FamilyBits {
+    type Output = FamilyBits;
+    #[inline(always)]
+    fn bitor(self, other: FamilyBits) -> FamilyBits {
+        FamilyBits(std::array::from_fn(|i| self.0[i] | other.0[i]))
+    }
+}
+
+impl std::ops::Not for FamilyBits {
+    type Output = FamilyBits;
+    #[inline(always)]
+    fn not(self) -> FamilyBits {
+        FamilyBits(self.0.map(|w| !w))
+    }
+}
+
+impl std::ops::BitAndAssign for FamilyBits {
+    #[inline(always)]
+    fn bitand_assign(&mut self, other: FamilyBits) {
+        *self = *self & other;
+    }
+}
+
+impl std::ops::BitOrAssign for FamilyBits {
+    #[inline(always)]
+    fn bitor_assign(&mut self, other: FamilyBits) {
+        *self = *self | other;
+    }
+}
+
+/// How many families there can be: the bits of the flag words, one for each `u8`.
+pub const MAX_FAMILIES: usize = 256;
+
+/// The first number of a fork family. Upstream's families stay below it (`port_check.py` checks
+/// both), so neither side's numbers collide when one side's families are replayed onto the other.
+pub const FORK_FAMILIES_FROM: u8 = 200;
 
 /// A family's bit in the per-engine flag words. Every family has its own, for good: it is written
 /// in code at each [`typed_call!`](crate::typed_call) of the family.
@@ -59,34 +153,26 @@ pub const MAX_FAMILIES: usize = std::mem::size_of::<FamilyBits>() * 8;
 pub struct FamilyId(u8);
 
 impl FamilyId {
-    /// The family numbered `n` (below 64, [`MAX_FAMILIES`]). In a `const`, a number past that stops
-    /// the build:
-    ///
-    /// ```compile_fail
-    /// use engine_core::typed::FamilyId;
-    /// engine_core::assemble!();
-    /// const PAST: FamilyId = FamilyId::new(64);
-    /// fn main() {
-    ///     let _ = PAST;
-    /// }
-    /// ```
+    /// The family numbered `n`: below [`FORK_FAMILIES_FROM`] for upstream's families, from it up
+    /// for the fork's. Every `u8` has its bit ([`MAX_FAMILIES`]):
     ///
     /// ```
     /// use engine_core::typed::FamilyId;
     /// engine_core::assemble!();
-    /// const LAST: FamilyId = FamilyId::new(63);
+    /// const LAST: FamilyId = FamilyId::new(255);
     /// fn main() {
-    ///     assert_eq!(LAST.number(), 63);
+    ///     assert_eq!(LAST.number(), 255);
     /// }
     /// ```
     pub const fn new(n: u8) -> FamilyId {
-        assert!((n as usize) < MAX_FAMILIES, "the flag words have 64 bits");
         FamilyId(n)
     }
 
     #[inline(always)]
     pub(crate) const fn bit(self) -> FamilyBits {
-        1 << self.0
+        let mut words = [0; 4];
+        words[(self.0 >> 6) as usize] = 1 << (self.0 & 63);
+        FamilyBits(words)
     }
 
     /// Its number (what the poison of its moved fields names, [`moved::poison`]).
@@ -355,7 +441,7 @@ impl State {
     /// [`Engine::call_full`]: crate::Engine
     #[inline(always)]
     pub(crate) fn any_allowed(&self) -> bool {
-        self.allowed != 0
+        !self.allowed.is_empty()
     }
 
     /// The same families for a real thread's engine (`crate::real_threads`): what is on and
@@ -378,7 +464,7 @@ impl State {
     /// Whether `addr` is a member of a family that may go direct on this engine: registering over
     /// it would send the whole family by address ([`State::replaced`]).
     pub(crate) fn is_member(&self, addr: u32) -> bool {
-        self.allowed != 0 && self.members.contains_key(&addr)
+        !self.allowed.is_empty() && self.members.contains_key(&addr)
     }
 
     /// Something was registered over `addr`. A member's family then goes by address for the rest
@@ -389,7 +475,7 @@ impl State {
         if let Some(log) = &mut self.registered_log {
             log.push(addr);
         }
-        if self.allowed != 0 {
+        if !self.allowed.is_empty() {
             if let Some(&bit) = self.members.get(&addr) {
                 self.allowed &= !bit;
                 self.direct &= !bit;
@@ -411,7 +497,7 @@ impl Engine {
     pub fn typed_direct(&self, family: FamilyId, addr: u32) -> bool {
         #[cfg(any(test, feature = "test-support"))]
         self.typed.asked_direct.set(true);
-        if self.typed.direct & family.bit() == 0 {
+        if !self.typed.direct.has(family) {
             return false;
         }
         !cfg!(debug_assertions) || self.typed_direct_checked(family, addr)
@@ -537,13 +623,13 @@ impl Engine {
     /// Whether `family` runs with both forms live (`NV_TYPED=<family>:dual`).
     #[inline]
     pub fn typed_dual(&self, family: FamilyId) -> bool {
-        self.typed.dual & family.bit() != 0
+        self.typed.dual.has(family)
     }
 
     /// Whether any family runs its dual run: the game's threads then stay stepped, so each paired
     /// access has no other thread between its two halves.
     pub fn typed_any_dual(&self) -> bool {
-        self.typed.dual != 0
+        !self.typed.dual.is_empty()
     }
 
     /// Whether `family`'s typed calls are Rust calls now (its direct bit): false while the switch
@@ -554,19 +640,21 @@ impl Engine {
     pub fn typed_family_direct(&self, family: FamilyId) -> bool {
         #[cfg(any(test, feature = "test-support"))]
         self.typed.asked_direct.set(true);
-        self.typed.direct & family.bit() != 0
+        self.typed.direct.has(family)
     }
 
     /// What the switch says about `family` on this engine.
     pub fn typed_mode(&self, family: FamilyId) -> Mode {
         let bit = family.bit();
-        if self.typed.dual & bit != 0 {
+        if self.typed.dual.intersects(bit) {
             Mode::Dual
-        } else if self.typed.moved & bit != 0 {
+        } else if self.typed.moved.intersects(bit) {
             Mode::Moved
-        } else if self.typed.freed & bit != 0 {
+        } else if self.typed.freed.intersects(bit) {
             Mode::Freed
-        } else if self.typed.allowed & bit != 0 || self.typed.members.values().any(|&b| b == bit) {
+        } else if self.typed.allowed.intersects(bit)
+            || self.typed.members.values().any(|&b| b == bit)
+        {
             Mode::On
         } else {
             Mode::Off
@@ -581,13 +669,13 @@ impl Engine {
         let Some(moved) = self.typed.space else {
             return moved::Store::Guest;
         };
-        if self.typed.dual & bit != 0 {
+        if self.typed.dual.intersects(bit) {
             moved::Store::Dual { moved, family }
-        } else if (self.typed.moved | self.typed.freed) & bit != 0 {
+        } else if (self.typed.moved | self.typed.freed).intersects(bit) {
             moved::Store::Moved {
                 moved,
                 family,
-                shadows: self.typed.moved & bit != 0,
+                shadows: self.typed.moved.intersects(bit),
             }
         } else {
             moved::Store::Guest
@@ -616,7 +704,7 @@ impl Engine {
             return;
         }
         self.typed.direct = if self.diagnosing_direct() {
-            0
+            FamilyBits::EMPTY
         } else {
             self.typed.allowed
         };
@@ -725,7 +813,12 @@ fn add_member(members: &mut AddrMap<u32, FamilyBits>, addr: u32, family: &Family
 
 /// Sets `e`'s flags for the families `on`, their members registered.
 fn switch_on(e: &mut Engine, on: &[(&Family, Mode)]) {
-    let (mut allowed, mut dual, mut moved, mut freed) = (0, 0, 0, 0);
+    let (mut allowed, mut dual, mut moved, mut freed) = (
+        FamilyBits::EMPTY,
+        FamilyBits::EMPTY,
+        FamilyBits::EMPTY,
+        FamilyBits::EMPTY,
+    );
     for (family, mode) in on {
         let bit = family.id.bit();
         allowed |= bit;
@@ -741,7 +834,7 @@ fn switch_on(e: &mut Engine, on: &[(&Family, Mode)]) {
     e.typed.moved = moved;
     e.typed.freed = freed;
     // The slab and the stubs, before any game thread starts (they are shared from then on).
-    if dual | moved | freed != 0 && e.typed.space.is_none() {
+    if !(dual | moved | freed).is_empty() && e.typed.space.is_none() {
         e.typed.space = Some(moved::Moved::leak());
     }
     e.typed_sync();
@@ -792,7 +885,7 @@ impl Engine {
         match changed {
             Some(changed)
                 if self.typed.members.is_empty()
-                    && self.typed.allowed == 0
+                    && self.typed.allowed.is_empty()
                     && self.real.is_none() =>
             {
                 let applied = applied.get_or_init(|| Applied::new(families, spec));
@@ -994,7 +1087,7 @@ mod tests {
         for spec in [Some("off"), Some("stand_in:off"), Some(""), None] {
             let mut off = engine(typed());
             apply_families(&mut off, &[&STAND_IN], spec);
-            assert_eq!(off.typed.allowed, 0);
+            assert_eq!(off.typed.allowed, FamilyBits::EMPTY);
             assert_eq!(observe(&mut off), want, "{spec:?}");
         }
 
@@ -1073,12 +1166,12 @@ mod tests {
         assert_eq!(e.typed_direct(FAMILY, LEAF), !cfg!(debug_assertions));
         assert_eq!(e.typed.direct, FAMILY.bit());
         e.call(OTHER, &[1]);
-        assert_eq!(e.typed.direct, 0);
+        assert_eq!(e.typed.direct, FamilyBits::EMPTY);
 
         e.set_call_hook(None);
         // Stays by address (always right) until the full path runs again: a cache miss.
         e.register(0x0040_1030, |_, _| Ret::default());
-        assert_eq!(e.typed.direct, 0);
+        assert_eq!(e.typed.direct, FamilyBits::EMPTY);
         e.call(0x0040_1030, &[]);
         assert_eq!(e.typed.direct, FAMILY.bit());
 
@@ -1088,7 +1181,7 @@ mod tests {
             apply_families(&mut e, &[&STAND_IN], Some("stand_in"));
             set(&mut e);
             e.call(CALLER, &[1]);
-            assert_eq!(e.typed.direct, 0);
+            assert_eq!(e.typed.direct, FamilyBits::EMPTY);
         };
         count_each(|e| e.call_log = Some(vec![]));
         count_each(|e| e.set_call_budget(Some(u64::MAX)));
@@ -1104,7 +1197,7 @@ mod tests {
         let mut e = engine(typed());
         e.set_trace(Some(Default::default()));
         apply_families(&mut e, &[&STAND_IN], Some("stand_in"));
-        assert_eq!(e.typed.direct, 0);
+        assert_eq!(e.typed.direct, FamilyBits::EMPTY);
     }
 
     /// A double (or a built-in fix) registered over a member stays in the path: the family goes by
@@ -1512,7 +1605,7 @@ mod tests {
     }
 
     const WIDE_ID: FamilyId = FamilyId::new(40);
-    const LAST_ID: FamilyId = FamilyId::new(63);
+    const LAST_ID: FamilyId = FamilyId::new(255);
     const WIDE_LEAF: u32 = 0x0040_1080;
     const LAST_LEAF: u32 = 0x0040_1090;
     const WIDE_CALLER: u32 = 0x0040_10a0;
@@ -1526,7 +1619,7 @@ mod tests {
         funcs: || vec![crate::entry!(0x0040_1080, typed_leaf(u32) -> u32)],
     };
     static LAST: Family = Family {
-        name: "last_63",
+        name: "last_255",
         id: LAST_ID,
         past_gate: false,
         threads: Threads::Both,
@@ -1562,16 +1655,22 @@ mod tests {
     fn families_past_31_go_on_off_and_direct_as_the_others_do() {
         use Mode::*;
         let (wide, last, low) = (WIDE_ID.bit(), LAST_ID.bit(), FAMILY.bit());
-        assert_eq!((wide, last), (1 << 40, 1 << 63));
+        assert_eq!(
+            (wide, last),
+            (
+                FamilyBits([1 << 40, 0, 0, 0]),
+                FamilyBits([0, 0, 0, 1 << 63])
+            )
+        );
         let table: &[&Family] = &[&STAND_IN, &WIDE, &LAST];
         assert_eq!(parse_switch(None, table), Ok(vec![Off, Off, Off]));
         assert_eq!(parse_switch(Some("wide_40"), table), Ok(vec![Off, On, Off]));
         assert_eq!(
-            parse_switch(Some("last_63, wide_40:dual"), table),
+            parse_switch(Some("last_255, wide_40:dual"), table),
             Ok(vec![Off, Dual, On])
         );
         assert_eq!(
-            parse_switch(Some("wide_40,last_63,off,last_63:freed"), table),
+            parse_switch(Some("wide_40,last_255,off,last_255:freed"), table),
             Ok(vec![Off, Off, Freed])
         );
         // Past its gate a number past 31 is on with no switch, as a low one is.
@@ -1585,13 +1684,17 @@ mod tests {
         );
 
         // Off: the translations, no bit.
-        for spec in [None, Some("off"), Some("wide_40:off,last_63:off")] {
+        for spec in [None, Some("off"), Some("wide_40:off,last_255:off")] {
             let mut e = wide_engine(spec);
-            assert_eq!((e.typed.allowed, e.typed.direct), (0, 0), "{spec:?}");
+            assert_eq!(
+                (e.typed.allowed, e.typed.direct),
+                (FamilyBits::EMPTY, FamilyBits::EMPTY),
+                "{spec:?}"
+            );
             assert_eq!(e.call(WIDE_CALLER, &[5]).u32(), 6 * 10_000 + 6, "{spec:?}");
         }
         // One on: that bit alone, and only its leaf typed.
-        let mut e = wide_engine(Some("last_63"));
+        let mut e = wide_engine(Some("last_255"));
         assert_eq!(e.typed.direct, last);
         assert!(e.typed_family_direct(LAST_ID) && !e.typed_family_direct(WIDE_ID));
         assert_eq!(e.call(WIDE_CALLER, &[5]).u32(), 6 * 10_000 + 1005);
@@ -1600,7 +1703,7 @@ mod tests {
         assert_eq!(e.call(WIDE_CALLER, &[5]).u32(), 1005 * 10_000 + 6);
 
         // All three on: three bits, each family direct.
-        let mut e = wide_engine(Some("stand_in,wide_40,last_63"));
+        let mut e = wide_engine(Some("stand_in,wide_40,last_255"));
         assert_eq!(e.typed.direct, low | wide | last);
         assert!(e.typed_direct(WIDE_ID, WIDE_LEAF) && e.typed_direct(LAST_ID, LAST_LEAF));
         assert_eq!(e.typed_mode(WIDE_ID), On);
@@ -1610,7 +1713,7 @@ mod tests {
         fn hook(_: &mut Engine, _: u32, _: bool) {}
         e.set_call_hook(Some(hook));
         e.call(WIDE_CALLER, &[5]);
-        assert_eq!(e.typed.direct, 0);
+        assert_eq!(e.typed.direct, FamilyBits::EMPTY);
         e.set_call_hook(None);
         // Back at the next trip down the full path: a cache miss.
         e.register(0x0040_10b0, |_, _| Ret::default());
@@ -1638,7 +1741,7 @@ mod tests {
         assert_eq!(e.call(WIDE_CALLER, &[5]).u32(), 12 * 10_000 + 14);
 
         // The stage-2 forms keep their own bits too.
-        let e = wide_engine(Some("wide_40:dual,last_63:freed"));
+        let e = wide_engine(Some("wide_40:dual,last_255:freed"));
         assert!(e.typed_dual(WIDE_ID) && !e.typed_dual(LAST_ID));
         assert_eq!(
             (e.typed_mode(WIDE_ID), e.typed_mode(LAST_ID)),
@@ -1646,13 +1749,13 @@ mod tests {
         );
         assert_eq!(
             (e.typed.dual, e.typed.freed, e.typed.moved),
-            (wide, last, 0)
+            (wide, last, FamilyBits::EMPTY)
         );
         assert!(matches!(
             e.typed_store(LAST_ID),
             moved::Store::Moved { shadows: false, .. }
         ));
-        let e = wide_engine(Some("last_63:moved"));
+        let e = wide_engine(Some("last_255:moved"));
         assert_eq!(e.typed_mode(LAST_ID), Moved);
         assert!(matches!(
             e.typed_store(LAST_ID),
@@ -1668,7 +1771,7 @@ mod tests {
         if !cfg!(debug_assertions) {
             return;
         }
-        let e = wide_engine(Some("wide_40,last_63"));
+        let e = wide_engine(Some("wide_40,last_255"));
         let why = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             e.typed_direct(WIDE_ID, LAST_LEAF)
         }))
@@ -1677,10 +1780,10 @@ mod tests {
         assert!(why.contains("with bit 0x8000000000000000"), "{why}");
 
         // The differential test's direct run reaches 63 with a diagnostic on, as it reaches 3.
-        let mut e = wide_engine(Some("stand_in,last_63"));
+        let mut e = wide_engine(Some("stand_in,last_255"));
         e.call_log = Some(vec![]);
         e.call(WIDE_CALLER, &[5]);
-        assert_eq!(e.typed.direct, 0);
+        assert_eq!(e.typed.direct, FamilyBits::EMPTY);
         e.typed_force_direct();
         assert!(e.typed_direct(FAMILY, LEAF) && e.typed_direct(LAST_ID, LAST_LEAF));
     }
@@ -1690,15 +1793,15 @@ mod tests {
     fn the_dual_run_line_shows_families_past_31() {
         provide(&WIDE);
         provide(&LAST);
-        let e = wide_engine(Some("wide_40:dual,last_63:dual"));
+        let e = wide_engine(Some("wide_40:dual,last_255:dual"));
         let dual = &e.moved().expect("a dual run").dual;
         assert!(dual.check(LAST_ID, 4, 1, 1, None));
         let line = dual_line(&e).expect("a dual run");
         assert!(
-            line.contains("wide_40: 0 compared, 0 differed; last_63: 1 compared, 0 differed."),
+            line.contains("wide_40: 0 compared, 0 differed; last_255: 1 compared, 0 differed."),
             "{line}"
         );
-        assert_eq!(dual_line(&wide_engine(Some("wide_40,last_63"))), None);
+        assert_eq!(dual_line(&wide_engine(Some("wide_40,last_255"))), None);
     }
 
     /// Two families with the same high number clash as low ones do.
@@ -1711,16 +1814,24 @@ mod tests {
         assert!(check_table(&[&WIDE, &LAST]).is_ok());
         let why = check_table(&[&WIDE, &LAST, &SAME_HIGH]).unwrap_err();
         assert!(
-            why.contains("same_high (FamilyId(63)) clashes with last_63"),
+            why.contains("same_high (FamilyId(255)) clashes with last_255"),
             "{why}"
         );
     }
 
-    /// 64 is past the flag words: refused at the start too (in a `const`, at build time).
+    /// Every `u8` has its bit: the fork's numbers from 200 sit in the last flag word, each apart.
     #[test]
-    #[should_panic(expected = "the flag words have 64 bits")]
-    fn number_64_is_refused() {
-        let _ = FamilyId::new(std::hint::black_box(64));
+    fn the_fork_numbers_have_bits_of_their_own() {
+        let fork = FamilyId::new(FORK_FAMILIES_FROM);
+        let next = FamilyId::new(FORK_FAMILIES_FROM + 1);
+        assert_eq!(fork.bit(), FamilyBits([0, 0, 0, 1 << 8]));
+        assert!(fork.bit().has(fork) && !fork.bit().has(next) && !fork.bit().has(FamilyId::new(8)));
+        assert!(!fork.bit().intersects(next.bit()));
+        assert_eq!(
+            format!("{:#x}", fork.bit()),
+            format!("0x100{}", "0".repeat(48))
+        );
+        assert_eq!(format!("{:#x}", FamilyBits::EMPTY), "0x0");
     }
 
     #[test]
@@ -1834,7 +1945,10 @@ mod tests {
         e.mem.set_u32(this + 4, 1);
         e.typed.members.insert(addr, FAMILY.bit());
         let e = &mut e;
-        for (name, direct) in [("flag set", FAMILY.bit()), ("flag clear", 0)] {
+        for (name, direct) in [
+            ("flag set", FAMILY.bit()),
+            ("flag clear", FamilyBits::EMPTY),
+        ] {
             e.typed.direct = direct;
             let start = std::time::Instant::now();
             let mut sum = 0u32;
@@ -1903,7 +2017,7 @@ mod tests {
     #[test]
     fn families_applied_over_the_kept_table_are_those_apply_families_leaves() {
         let families: [&'static Family; 3] = [&STAND_IN, &WIDE, &LAST];
-        let spec = Some("stand_in,wide_40:dual,last_63");
+        let spec = Some("stand_in,wide_40:dual,last_255");
         const PLAIN: u32 = 0x0040_1100;
         const DOUBLE: u32 = 0x0040_1110;
         let applied = std::cell::OnceCell::new();
@@ -1996,7 +2110,7 @@ mod tests {
                 if setup == 1 {
                     let (leaf, f) = crate::entry!(0x0040_1000, translated_leaf(u32) -> u32);
                     e.register(leaf, f);
-                    assert_eq!(e.typed.allowed, 0);
+                    assert_eq!(e.typed.allowed, FamilyBits::EMPTY);
                 }
                 let changed = e.typed.registered_log.take();
                 if worked_out {

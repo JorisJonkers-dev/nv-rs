@@ -101,11 +101,18 @@ pub const fn poison(family: FamilyId, offset: u32) -> u32 {
     POISON_BASE | (family.number() as u32) << 8 | (offset & 0xfc)
 }
 
+/// Whether `n` can name a family in a poison word: upstream's numbers (below 64, its flag word)
+/// and the fork's first 32 ([`FORK_FAMILIES_FROM`](super::FORK_FAMILIES_FROM) up to 231). The
+/// bytes above, as -256 has, stay values.
+pub const fn poison_family(n: u8) -> bool {
+    n < 64 || (n >= super::FORK_FAMILIES_FROM && n < super::FORK_FAMILIES_FROM + 32)
+}
+
 /// The family number and offset a poison word names; `None` for any other word (one whose
 /// family byte is no family's number, as -1, -4 or -256 are).
 pub fn poison_parts(word: u32) -> Option<(u8, u8)> {
     let family = byte(word >> 8);
-    (word & 0xffff_0000 == POISON_BASE && word & 3 == 0 && usize::from(family) < FAMILIES)
+    (word & 0xffff_0000 == POISON_BASE && word & 3 == 0 && poison_family(family))
         .then(|| (family, byte(word)))
 }
 
@@ -908,7 +915,7 @@ pub fn difference_line(
         family.number()
     )
 }
-/// Families' numbers are below 64 ([`FamilyId::new`]).
+/// One counter for each family number ([`FamilyId::new`]).
 const FAMILIES: usize = super::MAX_FAMILIES;
 
 /// The dual run's state ([module documentation](self)).
@@ -2084,8 +2091,16 @@ mod tests {
     /// -1, -4, -256 and the like are values: only a family's number makes a poison word.
     #[test]
     fn words_near_the_top_are_poison_only_with_a_family() {
-        // The family byte runs to 63 (the flag words have 64 bits): 64 and up are no family's.
-        for w in [0xffff_ffff, 0xffff_fffc, 0xffff_ff00, 0xffff_4000] {
+        // The family byte runs to 63 for upstream and from 200 to 231 for the fork: the bytes
+        // between and above are no family's.
+        for w in [
+            0xffff_ffff,
+            0xffff_fffc,
+            0xffff_ff00,
+            0xffff_4000,
+            0xffff_c700,
+            0xffff_e800,
+        ] {
             assert_eq!(poison_parts(w), None, "{w:08x}");
         }
         assert_eq!(poison_parts(0xffff_1f00), Some((31, 0)));
@@ -2093,6 +2108,9 @@ mod tests {
         assert_eq!(poison_parts(0xffff_3f00), Some((63, 0)));
         let last = poison(crate::typed::FamilyId::new(63), 0x14);
         assert_eq!((last, poison_parts(last)), (0xffff_3f14, Some((63, 0x14))));
+        assert_eq!(poison_parts(0xffff_c800), Some((200, 0)));
+        let fork = poison(crate::typed::FamilyId::new(231), 0x14);
+        assert_eq!((fork, poison_parts(fork)), (0xffff_e714, Some((231, 0x14))));
     }
 
     /// The store's other operations give the same answers in every form, and the dual run finds

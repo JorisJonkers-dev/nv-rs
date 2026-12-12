@@ -13,7 +13,7 @@ use engine_core::{entry, AbiFn};
 pub mod stub;
 
 /// This family's bit: what each `typed_call!` of it would name (its function calls nothing).
-pub const FAMILY: FamilyId = FamilyId::new(58);
+pub const FAMILY: FamilyId = FamilyId::new(204);
 
 /// `NV_TYPED=f0086a830`.
 pub static F0086A830: Family = Family {
