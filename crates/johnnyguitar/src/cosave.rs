@@ -22,6 +22,9 @@ use nvse::cosave::{Chunk, OutOfRange, Reader};
 use nvse::plugins::Records;
 use std::sync::Mutex;
 
+#[path = "cosave_nvxs.rs"]
+pub mod nvxs;
+
 /// The record types (`RecordIDs`: `'JGMS'`, `'JGLR'`, the bytes `SMGJ`, `RLGJ` in the file).
 pub mod kind {
     use nvse::cosave::tag;
@@ -81,9 +84,18 @@ pub fn save(e: &mut Engine, r: &mut Records) {
 /// ([`misc_stats::deserialize`]) and the remapped lands ([`land_remapping::deserialize`]) read,
 /// every other record (another type, a newer version, which JohnnyGuitar skips) carried.
 pub fn load(e: &mut Engine, r: &mut Reader) -> Result<(), OutOfRange> {
+    // nv-rs's own: the earlier fork crate's misc stats, read after the section when it has no
+    // `JGMS` record ([`nvxs`]).
+    let mut misc_stats_read = false;
+    let mut legacy_stats = None;
     while let Some((kind, version, length)) = r.next_record()? {
         if kind == kind::MISC_STATS && version <= VERSION {
             misc_stats::deserialize(e, r)?;
+            misc_stats_read = true;
+            continue;
+        }
+        if nvxs::is_legacy(kind, version) {
+            legacy_stats = Some(r.read_data(length)?);
             continue;
         }
         if kind == kind::LAND_REMAP && version <= VERSION {
@@ -98,6 +110,9 @@ pub fn load(e: &mut Engine, r: &mut Reader) -> Result<(), OutOfRange> {
                 data,
             });
         }
+    }
+    if let (false, Some(bytes)) = (misc_stats_read, legacy_stats) {
+        nvxs::apply(e, &bytes);
     }
     Ok(())
 }

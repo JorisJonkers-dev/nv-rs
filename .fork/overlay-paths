@@ -240,6 +240,8 @@ crates/johnnyguitar/src/commands/fn_terminal/
 crates/johnnyguitar/src/commands/fn_ui/
 crates/johnnyguitar/src/commands/fn_utility/
 crates/johnnyguitar/src/cosave.rs
+crates/johnnyguitar/src/cosave_nvxs.rs
+crates/johnnyguitar/src/cosave_nvxs_tests.rs
 crates/johnnyguitar/src/cosave_tests.rs
 crates/johnnyguitar/src/systems/barber.rs
 crates/johnnyguitar/src/systems/barber_tests.rs

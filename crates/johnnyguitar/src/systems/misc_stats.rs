@@ -77,6 +77,18 @@ pub fn get(e: &Engine, name: &[u8]) -> i32 {
     state(e).values.get(name).copied().unwrap_or(-1)
 }
 
+/// nv-rs's own: the stat `name` set to `value` when it is made (`SetStat`'s rule), for the
+/// earlier fork crate's record ([`crate::cosave::nvxs`]); false for a stat not made.
+pub fn set_made(e: &Engine, name: &[u8], value: i32) -> bool {
+    match state(e).values.get_mut(name) {
+        Some(v) => {
+            *v = value;
+            true
+        }
+        None => false,
+    }
+}
+
 // Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/internal/JG/ExtraMiscStats.cpp:
 // SerializeData.
 /// The `JGMS` record when a stat is made: the count, then each stat's name length, name and value.
