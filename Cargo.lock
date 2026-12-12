@@ -820,7 +820,6 @@ dependencies = [
  "engine-gamebryo",
  "engine-havok",
  "engine-speedtree",
- "esm",
 ]
 
 [[package]]
@@ -1483,6 +1482,7 @@ dependencies = [
  "d3d9-wgpu",
  "engine",
  "engine-core",
+ "engine-fallout-forms",
  "engine-platform",
  "esm",
  "fork-gfx",

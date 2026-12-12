@@ -14,8 +14,6 @@ engine-havok = { path = "../engine-havok" }
 engine-speedtree = { path = "../engine-speedtree" }
 engine-fallout-cell = { path = "../engine-fallout-cell" }
 engine-fallout-facegen = { path = "../engine-fallout-facegen" }
-# Fork: the official plugins' names, which the archive report labels the add-on packs' archives by.
-esm = { path = "../esm" }
 
 [dev-dependencies]
 # The form-constructor checker of units::crt (ctor_test) for this crate's tests.

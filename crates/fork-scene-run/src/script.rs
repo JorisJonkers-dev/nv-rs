@@ -32,7 +32,8 @@ const SCRIPT_DATA_SIZE: u32 = 0x20;
 const RAN: &str = "ran";
 const NOT_COMPILED: &str = "did not run: it did not compile (the console lines below say why)";
 const NO_CONSOLE: &str = "did not run: there is no console yet";
-const NOT_KNOWN: &str = "handed to the game (whether it compiled is not logged: the compile is wrapped here)";
+const NOT_KNOWN: &str =
+    "handed to the game (whether it compiled is not logged: the compile is wrapped here)";
 
 /// What the taps pass the print and the compile on to, the lines printed while they are in, and per compile whether
 /// it gave a script to run.
@@ -265,7 +266,11 @@ mod tests {
             ..Ret::default()
         });
         e.mem.set_u32(CONSOLE, COMPILER);
-        for at in [MARK_AS_TEMPORARY, SCRIPT_DESTRUCTOR, REFERENCE_SCRIPT_VARIABLES] {
+        for at in [
+            MARK_AS_TEMPORARY,
+            SCRIPT_DESTRUCTOR,
+            REFERENCE_SCRIPT_VARIABLES,
+        ] {
             e.register(at, nothing);
         }
         e.register(SCRIPT_CONSTRUCTOR, construct);
@@ -303,7 +308,10 @@ mod tests {
         );
         assert_eq!(
             COMPILES.with(|c| c.take()),
-            lines.iter().map(|l| (l.clone(), PLAYER)).collect::<Vec<_>>()
+            lines
+                .iter()
+                .map(|l| (l.clone(), PLAYER))
+                .collect::<Vec<_>>()
         );
         assert_eq!(
             EXECUTED.with(|r| r.take()),

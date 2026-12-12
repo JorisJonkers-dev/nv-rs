@@ -26,9 +26,14 @@ fn plugin_ini_line(line: &str) {
 }
 
 /// Runs and forgets every added function (the host, before the game's first frame), after pointing the extenders'
-/// plugin INI lines at the host's log (before the extenders are installed, which read their files).
+/// plugin INI lines at the host's log (before the extenders are installed, which read their files) and giving the
+/// archive report the official plugins' names.
 pub fn run(engine: &mut Engine) {
     nvse::plugin_ini::set_sink(plugin_ini_line);
+    // The archive report names the official add-on packs' archives by their plugin.
+    engine_fallout_forms::fork_archive_report::set_official_plugins(
+        &esm::load_order::OFFICIAL_FILES,
+    );
     let hooks = std::mem::take(&mut *HOOKS.lock().unwrap_or_else(|p| p.into_inner()));
     for hook in hooks {
         hook(engine);

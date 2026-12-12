@@ -15,6 +15,8 @@ fork-hitch = { path = "../fork-hitch" }
 game-profile = { path = "../game-profile" }
 qos = { path = "../qos" }
 engine = { path = "../engine" }
+# The archive report's official plugin names (fork_prestart.rs; fork_archive_report).
+engine-fallout-forms = { path = "../engine-fallout-forms" }
 # The one reader of the game's profile rules (`mod_files::ini_value`) for nv-rs's own keys in
 # Fallout.ini (`game_ini::value`).
 engine-core = { path = "../engine-core" }

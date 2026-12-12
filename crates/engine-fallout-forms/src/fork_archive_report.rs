@@ -84,11 +84,21 @@ pub fn rank(name: &str) -> (u8, &'static str) {
         .map_or((6, "a mod's"), |((_, what), r)| (r, *what))
 }
 
+/// The official plugins' file names (`esm::load_order::OFFICIAL_FILES`), which the host gives at
+/// its start ([`set_official_plugins`]); none until then.
+static OFFICIAL: std::sync::OnceLock<&'static [&'static str]> = std::sync::OnceLock::new();
+
+/// The official plugins' file names the archive lines label the add-on packs by (the first call
+/// wins).
+pub fn set_official_plugins(names: &'static [&'static str]) {
+    let _ = OFFICIAL.set(names);
+}
+
 /// What an archive holds, for its line: the rank's owner ([`rank`]) when the game ranks it, else
 /// the official plugin whose archive it is, when its name is that plugin's (`<plugin> - *.bsa` or
-/// `<plugin>.bsa`, the names the official packs ship; `esm::load_order::OFFICIAL_FILES`, without
-/// case): the Courier's Stash packs and Gun Runners' Arsenal rank as "user created" in the game
-/// but are not a mod's. Else "a mod's".
+/// `<plugin>.bsa`, the names the official packs ship; [`set_official_plugins`], without case):
+/// the Courier's Stash packs and Gun Runners' Arsenal rank as "user created" in the game but are
+/// not a mod's. Else "a mod's".
 pub fn owner(path: &str) -> String {
     let (rank, what) = rank(path);
     if rank != 6 {
@@ -99,7 +109,10 @@ pub fn owner(path: &str) -> String {
         .next()
         .unwrap_or(path)
         .to_ascii_lowercase();
-    esm::load_order::OFFICIAL_FILES
+    OFFICIAL
+        .get()
+        .copied()
+        .unwrap_or_default()
         .iter()
         .find(|plugin| {
             let stem = plugin
@@ -328,6 +341,16 @@ mod tests {
     /// plugin, not "a mod's"; a mod's archive and the base game's keep their labels.
     #[test]
     fn official_add_on_packs_are_named_not_called_a_mods() {
+        // The host's list (`esm::load_order::OFFICIAL_FILES`), as it gives it at its start.
+        set_official_plugins(&[
+            "FalloutNV.esm",
+            "DeadMoney.esm",
+            "GunRunnersArsenal.esm",
+            "ClassicPack.esm",
+            "MercenaryPack.esm",
+            "TribalPack.esm",
+            "CaravanPack.esm",
+        ]);
         assert_eq!(
             owner("Data\\GunRunnersArsenal - Main.bsa"),
             "the official GunRunnersArsenal.esm's"
