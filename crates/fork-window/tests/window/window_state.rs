@@ -52,6 +52,7 @@ fn open(request: WindowRequest) -> (Window, u32) {
 
 #[test]
 fn a_title_set_after_the_window_is_made_reaches_the_x11_property() {
+    in_own_process!();
     let Some(_s) = session() else { return };
     let probe = Probe::connect();
     let (window, x) = open(WindowRequest {
@@ -84,6 +85,7 @@ fn a_title_set_after_the_window_is_made_reaches_the_x11_property() {
 
 #[test]
 fn set_window_pos_moves_and_sizes_the_window_and_the_swap_chain_follows() {
+    in_own_process!();
     let Some(_s) = session() else { return };
     let probe = Probe::connect();
     let (window, x) = open(WindowRequest {
@@ -135,6 +137,7 @@ fn set_window_pos_moves_and_sizes_the_window_and_the_swap_chain_follows() {
 
 #[test]
 fn minimise_and_restore_tell_the_game_it_was_deactivated_and_activated_again() {
+    in_own_process!();
     let Some(_s) = session() else { return };
     let _wm = FakeWm::start();
     let probe = Probe::connect();
@@ -216,6 +219,7 @@ fn display_change_refits_the_full_screen_window() {
 
 #[test]
 fn a_full_screen_window_follows_the_refit_when_the_display_changes() {
+    in_own_process!();
     let Some(_s) = session() else { return };
     let _wm = FakeWm::start();
     display_change_refits_the_full_screen_window();
@@ -224,7 +228,7 @@ fn a_full_screen_window_follows_the_refit_when_the_display_changes() {
 /// The same under a real window manager: bare Xvfb has none, and nothing here refits a full-screen
 /// window itself, so there is nothing to prove the refit with in CI. By hand: start Xvfb, a window
 /// manager that does EWMH full screen and refits on a display change, then
-/// `NV_WINDOW_SMOKE=1 cargo test -p fork-window --test window_state -- --ignored`.
+/// `NV_WINDOW_SMOKE=1 cargo test -p fork-window --test window -- --ignored window_state::`.
 #[test]
 #[ignore = "needs a real window manager that refits full-screen windows on a display change; bare Xvfb has none"]
 fn a_full_screen_window_is_refitted_by_a_real_window_manager_when_the_display_changes() {
@@ -237,6 +241,7 @@ fn a_full_screen_window_is_refitted_by_a_real_window_manager_when_the_display_ch
 /// the next run's settings are seeded from the new mode.
 #[test]
 fn the_display_chosen_at_start_is_kept_when_the_display_changes() {
+    in_own_process!();
     let Some(_s) = session() else { return };
     let mut probe = Probe::connect();
     let before = probe.crtc();

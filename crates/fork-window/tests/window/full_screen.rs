@@ -61,6 +61,7 @@ fn full_screen(width: u32, height: u32) -> WindowRequest {
 
 #[test]
 fn full_screen_is_a_captionless_window_over_exactly_the_monitor_the_choice_names() {
+    in_own_process!();
     let Some(_s) = session() else { return };
     let _wm = FakeWm::start();
     let probe = Probe::connect();
@@ -104,6 +105,7 @@ fn full_screen_is_a_captionless_window_over_exactly_the_monitor_the_choice_names
 
 #[test]
 fn leaving_full_screen_gives_the_framed_window_back_at_its_size() {
+    in_own_process!();
     let Some(_s) = session() else { return };
     let _wm = FakeWm::start();
     let probe = Probe::connect();
