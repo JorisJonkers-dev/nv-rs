@@ -1936,14 +1936,13 @@ pub fn land_lights(e: &mut Engine, _this: Ptr<()>, flag: u32, property: u32, _un
             let word = e.global::<u32>(block.wrapping_add(0xc + 4 * k)); // own: main's object read in place (set at load)
             own::set_constant_word(e, LAND_WORDS + 4 * k, word);
         }
-        for (offset, target) in [
-            (0x4cu32, LAND_FLOATS),
-            (0x50, LAND_FLOATS + 4),
-            (0x54, LAND_THIRD),
-        ] {
-            let word = x87_quiet_bits(e.global::<u32>(block.wrapping_add(offset))); // own: main's object read in place (set at load)
-            own::set_constant_word(e, target, word);
-        }
+        // The three floats through an `FLD` and `FSTP` in the exe (a signalling NaN quieted); the words above plain.
+        let word = x87_quiet_bits(e.global::<u32>(block.wrapping_add(0x4c))); // own: main's object read in place (set at load)
+        own::set_constant_word(e, LAND_FLOATS, word);
+        let word = x87_quiet_bits(e.global::<u32>(block.wrapping_add(0x50))); // own: main's object read in place (set at load)
+        own::set_constant_word(e, LAND_FLOATS + 4, word);
+        let word = x87_quiet_bits(e.global::<u32>(block.wrapping_add(0x54))); // own: main's object read in place (set at load)
+        own::set_constant_word(e, LAND_THIRD, word);
         own::set_constant_word(e, LAND_THIRD + 4, x87_store32(1.0));
     }
     for k in 0..8u32 {
