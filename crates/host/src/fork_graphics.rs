@@ -129,6 +129,8 @@ pub struct Levels {
     pub precise_targets: bool,
     /// `textures.dither` (set at the start only: the game makes its back buffers then).
     pub dither: bool,
+    /// `shaders.loose` (set at the start only: the game makes its shaders then).
+    pub loose_shaders: bool,
 }
 
 /// The light balance's shares as `f32` bits (the original's), read by the sky's sun light once a
@@ -269,6 +271,7 @@ pub fn apply(mut choice: Choice, r: &Resolved) -> (Choice, Levels) {
                 .expect("built in")
                 .toggle("precise_targets"),
             dither: r.module("textures").expect("built in").toggle("dither"),
+            loose_shaders: r.module("shaders").expect("built in").toggle("loose"),
         },
     )
 }
@@ -340,6 +343,7 @@ pub fn start(
     engine::placed_reflections::set(levels.placed_reflections);
     d3d9_wgpu::format::precise_targets::set(levels.precise_targets);
     d3d9_wgpu::format::dither::set(levels.dither);
+    engine::loose_shaders::set(levels.loose_shaders);
     if !r.is_original() {
         lines.push(format!(
             "nv-rs: graphics: ambient occlusion {} ({:?}, strength {}), sun shadows {} (maps {}), fill light outdoors {} indoors {}",
@@ -534,6 +538,7 @@ mod tests {
             placed_reflections: engine::placed_reflections::Level::Game,
             precise_targets: false,
             dither: false,
+            loose_shaders: false,
         }
     }
 
@@ -774,6 +779,17 @@ mod tests {
     }
 
     #[test]
+    fn loose_shaders_are_looked_for_only_when_chosen() {
+        let on = |pairs: &[(&str, &str)]| {
+            let r = resolve_at(&read(env(pairs), None).unwrap(), &Place::default());
+            apply(Choice::vanilla(), &r).1.loose_shaders
+        };
+        assert!(!on(&[]), "the shader package's shaders by default");
+        assert!(!on(&[("NV_GFX_PRESET", "modern")]));
+        assert!(on(&[("NV_GFX", "shaders.loose=true")]));
+    }
+
+    #[test]
     fn the_last_step_is_dithered_only_when_chosen() {
         let on = |pairs: &[(&str, &str)]| {
             let r = resolve_at(&read(env(pairs), None).unwrap(), &Place::default());
@@ -796,7 +812,10 @@ mod tests {
     fn every_built_in_module_is_applied() {
         // A module added to fork_gfx::builtin needs its switches here: this list is the check.
         let ids: Vec<&str> = builtin::specs().iter().map(|s| s.id).collect();
-        assert_eq!(ids, ["ao", "shadows", "light", "water", "textures"]);
+        assert_eq!(
+            ids,
+            ["ao", "shadows", "light", "water", "textures", "shaders"]
+        );
     }
 
     /// The place is read once per cell, and only while it matters: with no layer by place and the

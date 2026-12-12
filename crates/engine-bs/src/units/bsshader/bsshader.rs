@@ -284,6 +284,28 @@ fn report(e: &mut Engine, buffer: u32, format: u32, text: u32) -> u32 {
     0
 }
 
+/// Fork (nv-rs#524): the loose shader `Data\Shaders\Loose\<name>` read whole into a memory
+/// manager block (`engine_core::loose_shaders`), or `None` when the setting is off, the path does
+/// not fit or the file is missing or not good. The file is opened and deleted as the game's own
+/// source and cache files are.
+fn loose_shader(e: &mut Engine, name: u32) -> Option<(u32, u32)> {
+    if !engine_core::loose_shaders::wanted() || name == 0 {
+        return None;
+    }
+    let path = engine_core::loose_shaders::path(&e.mem.cstr(name))?;
+    e.with_stack(engine_core::loose_shaders::MAX_PATH as u32, |e, buffer| {
+        let buffer = buffer.addr();
+        e.mem.write(buffer, &path);
+        let file = get_file(e, buffer);
+        if file == 0 {
+            return None;
+        }
+        let read = (e.mem.u8(file + 0x2c) != 0).then(|| read_file(e, file));
+        e.vcall(file, 0, &args![1u32]);
+        read.filter(|&(data, _)| data != 0)
+    })
+}
+
 /// `CompileVertexShaderHLSL` and `CompilePixelShaderHLSL`, as the exe runs them (see each).
 fn compile_hlsl(
     e: &mut Engine,
@@ -306,11 +328,14 @@ fn compile_hlsl(
         let mut use_cache = true;
         let mut cache_found = false;
         let mut packaged = 0u32;
+        // Fork (nv-rs#524, `shaders.loose`): a pack's loose shader of this name first, as Shader
+        // Loader does; none (or the setting off) leaves the game's steps as they are.
+        let loose = loose_shader(e, name);
         let package = e.global::<u32>(SHADER_PACKAGE_011F9498);
-        if package != 0 {
+        if package != 0 && loose.is_none() {
             packaged = e.call(PACKAGE_FIND_00B7FAC0, &args![package, name]).u32();
         }
-        if e.global::<u8>(CHECK_TIMES_011AE638) != 0 && packaged == 0 {
+        if e.global::<u8>(CHECK_TIMES_011AE638) != 0 && packaged == 0 && loose.is_none() {
             for time in [kind.cache_time, kind.source_time] {
                 e.mem.set_u32(f + time, 0);
                 e.mem.set_u32(f + time + 4, 0);
@@ -365,7 +390,9 @@ fn compile_hlsl(
         let mut allocated = false;
         let mut data;
         let mut size = 0u32;
-        if packaged != 0 {
+        if let Some((bytes, length)) = loose {
+            (data, size, allocated) = (bytes, length, true);
+        } else if packaged != 0 {
             data = packaged.wrapping_add(0x104);
         } else if use_cache {
             let file = get_file(e, cache_path);
@@ -1708,6 +1735,65 @@ mod tests {
         );
         assert_eq!(calls(&e, COMPILED_PATH_00BE0DC0).len(), 2);
         assert_eq!(calls(&e, FILE_TIME_00AFE7D0).len(), 3);
+    }
+
+    /// Fork (nv-rs#524): with `shaders.loose` on, `Data\\Shaders\\Loose\\<name>` makes the
+    /// shader before the package is asked (Shader Loader's order); a missing file, or the setting
+    /// off, leaves the package's shader.
+    #[test]
+    fn a_loose_shader_comes_before_the_package_when_asked() {
+        use std::sync::{Arc, Mutex};
+        let rig = |found: bool| {
+            let (mut e, macros) = compile_rig(true, false, 0, true, false);
+            e.mem.write(NAME, b"SLS2001.vso\0");
+            e.set_global(SHADER_PACKAGE_011F9498, 0x0e61_0000u32);
+            e.register(PACKAGE_FIND_00B7FAC0, |_, _| 0x0e62_0000u32.into_ret());
+            let opened = Arc::new(Mutex::new(Vec::new()));
+            let seen = opened.clone();
+            e.register_double(GET_FILE, move |e, a| {
+                seen.lock().unwrap().push(e.mem.cstr(a[0]));
+                if !found {
+                    return 0u32.into_ret();
+                }
+                let file = e.mem.alloc(0x30);
+                e.mem.set_u32(file, FILE_VTABLE);
+                e.mem.set_u8(file + 0x2c, 1);
+                file.into_ret()
+            });
+            (e, macros, opened)
+        };
+        let packaged = 0x0e62_0104;
+
+        let (mut e, macros, opened) = rig(true);
+        engine_core::loose_shaders::set(true);
+        vertex(&mut e, macros);
+        engine_core::loose_shaders::set(false);
+        assert_eq!(
+            *opened.lock().unwrap(),
+            vec![b"Data\\Shaders\\Loose\\SLS2001.vso".to_vec()]
+        );
+        assert!(calls(&e, PACKAGE_FIND_00B7FAC0).is_empty());
+        assert!(calls(&e, FILE_TIME_00AFE7D0).is_empty());
+        let made_from = calls(&e, CREATE_VERTEX)[0][1];
+        assert_ne!(made_from, packaged);
+        assert_eq!(calls(&e, FILE_READ_00462D80)[0][1], made_from);
+        assert_eq!(calls(&e, FILE_DELETE).len(), 1);
+        assert_eq!(
+            calls(&e, MEMORY_DEALLOCATE),
+            vec![vec![MEMORY_MANAGER, made_from]]
+        );
+
+        let (mut e, macros, opened) = rig(false);
+        engine_core::loose_shaders::set(true);
+        vertex(&mut e, macros);
+        engine_core::loose_shaders::set(false);
+        assert_eq!(opened.lock().unwrap().len(), 1);
+        assert_eq!(calls(&e, CREATE_VERTEX)[0][1], packaged);
+
+        let (mut e, macros, opened) = rig(true);
+        vertex(&mut e, macros);
+        assert!(opened.lock().unwrap().is_empty(), "off: no file looked for");
+        assert_eq!(calls(&e, CREATE_VERTEX)[0][1], packaged);
     }
 
     #[test]
