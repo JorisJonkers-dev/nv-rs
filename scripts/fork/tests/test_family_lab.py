@@ -50,7 +50,7 @@ class FamilyLab(unittest.TestCase):
     def test_a_family_assembles_only_its_translation_crates(self):
         all_parts = [p.name for p in (REPO / "crates").glob("engine-*") if p.is_dir()]
         expected = {
-            "anim_keys": ["engine-gamebryo"],
+            "anim_keys": ["engine-fallout-cell", "engine-fallout-unplaced-a", "engine-fallout-unplaced-b", "engine-gamebryo"],
             "crt": ["engine-fallout-magic", "engine-fallout-unplaced-b"],
             "fade": [
                 "engine-bs",
