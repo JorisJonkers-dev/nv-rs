@@ -1791,7 +1791,11 @@ fn seen_call(e: &Engine, addr: u32, words: &[u32], recording: &mut Recording) ->
     let mut seen_words = Vec::with_capacity(words.len());
     let mut float_words = Vec::new();
     for (i, (canonical, word)) in plain.iter().zip(words).enumerate() {
-        let on_stack = stack.is_some_and(|(lo, hi)| (lo..hi).contains(word));
+        // A word the NaN rule rewrote is part of a NaN (the low word of a double NaN carries its
+        // payload), not an address: with payloads allowed it compares as the canonical NaN even
+        // where the payload happens to fall inside the stack (`0x7ff80000_20000000`, a widened
+        // `0x7f800001`, against a stack at `0x20000000`).
+        let on_stack = canonical == word && stack.is_some_and(|(lo, hi)| (lo..hi).contains(word));
         let local = recording
             .local_words
             .iter()
@@ -5877,6 +5881,50 @@ mod tests {
             panic!("{report}");
         };
         assert_eq!(a, b + 4);
+    }
+
+    /// With NaN payloads allowed, the low word of a double NaN is part of the NaN even when it reads
+    /// as an address on the stack: a widened signalling float `0x7f800001` has the low word
+    /// `0x20000000`, where the stack may start (seen on aarch64, whose two-NaN rule kept that
+    /// payload in `typed_havok`'s `havok_apply_accumulators`).
+    #[test]
+    fn a_double_nans_low_word_on_the_stack_is_still_a_nan() {
+        fn pass(e: &mut Engine, payload_at_stack: bool) {
+            e.with_stack(8, |e, _| {
+                let low = if payload_at_stack {
+                    e.guest_stack_region().expect("a stack").0
+                } else {
+                    0
+                };
+                e.call(CALLEE, &[low, 0x7ff8_0000]);
+            });
+        }
+        fn quiet(e: &mut Engine) {
+            pass(e, false);
+        }
+        fn payload(e: &mut Engine) {
+            pass(e, true);
+        }
+        let run = |typed: (u32, AbiFn), nans: bool| {
+            let diff = Diff::new(typed)
+                .translation(crate::entry!(0x0040_2000, quiet()).1)
+                .control_words(&[OTHER_THREADS])
+                .setup(|e, _| {
+                    e.register(CALLEE, |_, _| Ret::default());
+                    vec![]
+                });
+            if nans {
+                diff.allow_nan_payloads()
+            } else {
+                diff
+            }
+            .run()
+        };
+        run(crate::entry!(0x0040_2000, payload()), true).assert_same();
+        // Without the allowance the payload is compared, and differs.
+        assert!(!run(crate::entry!(0x0040_2000, payload()), false)
+            .first
+            .is_empty());
     }
 
     /// A thrown object's bytes stop at its frame: what lies past it is the frame gap, never zeroed.
