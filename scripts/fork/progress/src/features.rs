@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The graphics plan: its capabilities (`docs/fork/graphics-features.tsv`, the
-//! reference list) against the settings that declare them in code (`crates/fork-gfx/src/atlas.rs`,
+//! reference list) against the settings that declare them in code (each module's `ATLAS` in
+//! `crates/fork-gfx/src/builtin/`, gathered by `crates/fork-gfx/src/atlas.rs`,
 //! whose own test checks every key is a real setting and every id is in the list). A capability
 //! is *done* when a setting declares it and a test names that setting (`module.setting`, or the
 //! setting's name quoted in a test that also names its module), *declared* when only the
@@ -49,16 +50,30 @@ pub fn read_list(tsv: &str) -> Result<Vec<Capability>, String> {
     Ok(out)
 }
 
-/// The declarations of `atlas.rs`: `("module.setting", &["id", ...])`, by setting key.
+/// The declarations of the graphics atlas (`crates/fork-gfx/src/builtin/**`, each module's
+/// `pub const ATLAS`; the reader is given the files' texts joined): `("module.setting", &["id", ...])`,
+/// by setting key.
 pub fn read_declarations(atlas_rs: &str) -> BTreeMap<String, Vec<String>> {
     let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
     // Only the table itself, without comments: a row in a comment or a test declares nothing.
     let code = crate::extenders::strip_comments(crate::d3d9::without_tests(atlas_rs));
-    let Some(start) = code.find("pub static ATLAS") else {
-        return out;
-    };
-    let table = &code[start..];
-    let table = &table[..table.find("];").unwrap_or(table.len())];
+    // Every module's file has its own table (`pub const ATLAS`); the reader is given them all.
+    let mut from = 0;
+    while let Some(k) = code[from..]
+        .find("pub const ATLAS")
+        .or_else(|| code[from..].find("pub static ATLAS"))
+    {
+        let start = from + k;
+        let table = &code[start..];
+        let table = &table[..table.find("];").unwrap_or(table.len())];
+        from = start + table.len();
+        read_table(table, &mut out);
+    }
+    out
+}
+
+/// The rows of one `ATLAS` table into `out`.
+fn read_table(table: &str, out: &mut BTreeMap<String, Vec<String>>) {
     let mut rest = table;
     while let Some(k) = rest.find("(\"") {
         rest = &rest[k + 2..];
@@ -81,7 +96,6 @@ pub fn read_declarations(atlas_rs: &str) -> BTreeMap<String, Vec<String>> {
             out.entry(key).or_default().extend(ids);
         }
     }
-    out
 }
 
 /// A test text names the setting `module.setting`.
@@ -178,6 +192,12 @@ mod tests {
             "a row outside the table declares nothing"
         );
         let bad = read_declarations("pub static ATLAS: X = &[(\"x.y\", &[\"nope\"]),];");
+        // One table per module's file, joined: every table is read.
+        let two = read_declarations(
+            "pub const ATLAS: &[(&str, &[&str])] = &[(\"ao.enabled\", &[\"ao\"])];\npub const ATLAS: &[(&str, &[&str])] = &[(\"post.smaa\", &[\"aa\"])];",
+        );
+        assert_eq!(two.len(), 2, "{two:?}");
+        assert_eq!(two["post.smaa"], vec!["aa".to_string()]);
         assert!(
             classify(&list, &bad, &tests).is_err(),
             "an id not in the list"

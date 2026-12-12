@@ -45,6 +45,8 @@
 
 // Fork-owned: a missing master and more than 255 plugins stop the run (nv-rs#1253, nv-rs#608).
 pub mod fork_load_order;
+// Fork-owned: the archives' order and the loose-file rule said once at start (docs/MODS.md).
+pub mod fork_archive_report;
 pub mod topic_order;
 pub mod topic_search;
 pub mod units;

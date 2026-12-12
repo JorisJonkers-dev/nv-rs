@@ -173,6 +173,12 @@ pub fn note_opened(path: &Path, file: &std::fs::File) -> bool {
     if !plugin_or_archive(path) {
         return false;
     }
+    if !path
+        .extension()
+        .is_some_and(|x| x.eq_ignore_ascii_case("bsa"))
+    {
+        crate::fork_missing_assets::note_plugin(path);
+    }
     let Some(line) = file
         .metadata()
         .ok()

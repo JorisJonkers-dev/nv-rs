@@ -3710,6 +3710,8 @@ pub fn fn_00463070(e: &mut Engine, this: Ptr<TESDataHandler>, flag: u8) -> bool 
         scope_leave(e, scope);
         index += 1;
     }
+    // Fork: the archives' order and the loose-file rule, once a run (fork_archive_report.rs).
+    crate::fork_archive_report::report(e);
 
     // 4. Load the records of every file.
     fn_00464d30(e, this, 1);

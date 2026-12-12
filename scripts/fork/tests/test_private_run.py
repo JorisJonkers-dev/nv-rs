@@ -286,19 +286,23 @@ class WiringTests(unittest.TestCase):
 
     def test_every_typed_family_suite_runs_with_the_backend(self):
         commands = private_run.backend_commands(self.ROOT)
-        self.assertEqual(len(commands), 3, "ordinary, data-gated typed suites and the real gaps")
-        gaps = commands[2]
+        self.assertEqual(len(commands), 4, "ordinary, data-gated typed suites (own binaries, in an aggregate) and the real gaps")
+        gaps = commands[-1]
         self.assertIn("typed::backend_gaps", gaps[1])
         self.assertIn("NV_BACKEND_LIBRARY", gaps[2])
         self.assertEqual(gaps[2]["NV_BACKEND_GAPS"], "1")
         argv = commands[0][1]
         targets = {argv[i + 1] for i, word in enumerate(argv) if word == "--test"}
         components = (self.ROOT / ".fork" / "components.toml").read_text()
-        expected = set(re.findall(r"--test (typed_[a-z_]+)", components))
+        expected = set(re.findall(r"--test ((?:fork_)?typed_[a-z0-9_]+)", components))
         self.assertEqual(targets, expected)
         self.assertIn("NV_BACKEND_LIBRARY", commands[0][2])
         gated = {commands[1][1][i + 1] for i, word in enumerate(commands[1][1]) if word == "--test"}
-        self.assertEqual(gated, {"typed_archives", "typed_script_lines", "typed_scripts"})
+        self.assertEqual(gated, {"typed_archives"})
+        # typed_scripts and typed_script_lines are modules of the runtime aggregate: its ignored tests, by their names only.
+        argv = commands[2][1]
+        self.assertEqual(argv[argv.index("--test") + 1], "fork_typed_runtime")
+        self.assertEqual(argv[argv.index("--ignored") + 2:], ("typed_script_lines::", "typed_scripts::"))
 
     def test_every_private_input_test_is_covered_or_documented(self):
         found = set()

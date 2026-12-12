@@ -24,7 +24,7 @@ use nvse::table::{self, Param, PluginRecord, Returns};
 use nvse::{handled, CommandArgs};
 
 /// The command names the capabilities file lists, in opcode order.
-pub const COMMAND_NAMES: [&str; 41] = [
+pub const COMMAND_NAMES: [&str; 58] = [
     "SetWeaponAnimationPath",
     "SetActorAnimationPath",
     "kNVSEReset",
@@ -66,6 +66,23 @@ pub const COMMAND_NAMES: [&str; 41] = [
     "SetAnimDestFrame",
     "SetAnimCycleType",
     "LoadAnimation",
+    "SetAnimTextKeys",
+    "ForcePlayIdle",
+    "PlayAnimationPath",
+    "PlayGroupAlt",
+    "ActivateAnim",
+    "DeactivateAnim",
+    "CrossFadeAnims",
+    "BlendToAnimFromPose",
+    "BlendToAnim",
+    "QueueNextAnim",
+    "IsAnimQueued",
+    "SetAnimAdditive",
+    "IsAnimAdditive",
+    "SetAnimAdditiveInterpsWeightMult",
+    "RegisterCustomAnimGroup",
+    "ThisAnim",
+    "ThisAnimDir",
 ];
 
 /// The opcodes (the plugin's base `0x3920` plus its registration's place).
@@ -406,6 +423,9 @@ fn commands() -> Vec<Command> {
     all.extend(crate::text_keys::commands());
     all.extend(crate::loading::commands());
     all.extend(crate::settings::commands());
+    all.extend(crate::play::commands());
+    all.extend(crate::additive::commands());
+    all.extend(crate::extra::commands());
     all.sort_by_key(|c| c.opcode);
     all
 }
@@ -430,7 +450,8 @@ pub fn install(e: &mut Engine) {
                 execute,
                 eval: 0,
                 flags: 0,
-                expression: false,
+                // Parsed as expressions (`Cmd_Expression_Plugin_Parse`).
+                expression: c.opcode == crate::text_keys::SET_ANIM_TEXT_KEYS,
                 returns: c.returns,
             },
         );
