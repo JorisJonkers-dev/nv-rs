@@ -490,6 +490,133 @@ mod runtime_functions {
         assert_eq!((e.mem.u32(dst), e.mem.u32(dst + 4)), (0x1234, 0));
     }
 
+    /// A plugin's own path is a full path in the game's folder, so its folder is the text before
+    /// the last backslash (HighResBloom, BetterCaravan and lStewieAl's Tweaks cut it there to
+    /// find their INI; with no backslash they wrote through address 1); the executable's and
+    /// the current directory follow the same folder, and a short buffer gets what Windows gives.
+    #[test]
+    fn module_paths_are_full_paths_in_the_games_folder() {
+        let mut e = eng();
+        let k = |n: &str| {
+            winapi::lookup("KERNEL32.dll", n)
+                .unwrap_or_else(|| panic!("{n}"))
+                .0
+        };
+        e.kernel.current_directory = b"C:\\Games\\FNV\\".to_vec();
+        crate::state(&mut e).plugins.push(crate::Plugin {
+            file: "Bloom.dll".into(),
+            base: 0x2000_0000,
+            ..crate::Plugin::default()
+        });
+        let buf = e.mem.alloc(128);
+        let n = call(&mut e, k("GetModuleFileNameA"), &[0x2000_0000, buf, 128]);
+        let path = e.mem.cstr(buf);
+        assert_eq!(path, b"C:\\Games\\FNV\\Data\\NVSE\\Plugins\\Bloom.dll");
+        assert_eq!(n as usize, path.len());
+        let cut = path.iter().rposition(|&c| c == b'\\').unwrap();
+        assert_eq!(&path[..cut], b"C:\\Games\\FNV\\Data\\NVSE\\Plugins");
+        call(&mut e, k("GetModuleFileNameA"), &[0, buf, 128]);
+        assert_eq!(e.mem.cstr(buf), b"C:\\Games\\FNV\\FalloutNV.exe");
+        assert_eq!(call(&mut e, k("GetCurrentDirectoryA"), &[128, buf]), 12);
+        assert_eq!(e.mem.cstr(buf), b"C:\\Games\\FNV");
+        assert_eq!(
+            call(&mut e, k("GetCurrentDirectoryA"), &[12, buf]),
+            13,
+            "too small"
+        );
+        assert_eq!(
+            call(&mut e, k("GetModuleFileNameA"), &[0, buf, 4]),
+            4,
+            "truncated"
+        );
+        assert_eq!(e.mem.cstr(buf), b"C:\\");
+        e.mem.set_u8(buf, b'x');
+        assert_eq!(call(&mut e, k("GetModuleFileNameA"), &[0, buf, 0]), 0);
+        assert_eq!(e.mem.u8(buf), b'x', "size 0 writes nothing");
+    }
+
+    /// What the C runtime's start-up asks of kernel32 before a plugin's `DllMain` returns:
+    /// `LoadLibraryExW` of an optional set answers none (`ERROR_MOD_NOT_FOUND`) and of a loaded
+    /// plugin its base, a heap is made, a block is resized keeping its bytes and measured, and
+    /// the time is given as a calendar date.
+    #[test]
+    fn the_runtime_start_up_calls_answer() {
+        let mut e = eng();
+        let k = |n: &str| {
+            winapi::lookup("KERNEL32.dll", n)
+                .unwrap_or_else(|| panic!("{n}"))
+                .0
+        };
+        let wide = |e: &mut Engine, s: &str| {
+            let p = e.mem.alloc(2 * s.len() as u32 + 2);
+            for (i, c) in s.encode_utf16().chain([0]).enumerate() {
+                e.mem.set_u16(p + 2 * i as u32, c);
+            }
+            p
+        };
+        let set = wide(&mut e, "api-ms-win-core-synch-l1-2-0");
+        assert_eq!(call(&mut e, k("LoadLibraryExW"), &[set, 0, 0x800]), 0);
+        assert_eq!(call(&mut e, k("GetLastError"), &[]), 126);
+        crate::state(&mut e).plugins.push(crate::Plugin {
+            file: "Mine.dll".into(),
+            base: 0x2000_0000,
+            ..crate::Plugin::default()
+        });
+        let mine = wide(&mut e, "mine.dll");
+        assert_eq!(
+            call(&mut e, k("LoadLibraryExW"), &[mine, 0, 0]),
+            0x2000_0000
+        );
+        let mine_a = put(&mut e, b"MINE.DLL");
+        assert_eq!(
+            call(&mut e, k("LoadLibraryExA"), &[mine_a, 0, 0]),
+            0x2000_0000
+        );
+        assert_eq!(call(&mut e, k("FreeLibrary"), &[0x2000_0000]), 1);
+
+        let h = call(&mut e, k("HeapCreate"), &[0, 0x1000, 0]);
+        assert_ne!(h, 0);
+        let p = call(&mut e, k("HeapAlloc"), &[h, 0, 4]);
+        e.mem.write(p, b"abcd");
+        assert_eq!(call(&mut e, k("HeapSize"), &[h, 0, p]), 4);
+        let q = call(&mut e, k("HeapReAlloc"), &[h, 8, p, 8]);
+        assert_eq!(e.mem.bytes(q, 8), b"abcd\0\0\0\0".to_vec());
+        assert_eq!(call(&mut e, k("HeapSize"), &[h, 0, q]), 8);
+        let small = call(&mut e, k("HeapReAlloc"), &[h, 0, q, 2]);
+        assert_eq!(e.mem.bytes(small, 2), b"ab".to_vec());
+        assert_eq!(
+            call(&mut e, k("HeapReAlloc"), &[h, 0, 0x1234, 8]),
+            0,
+            "not the heap's"
+        );
+        assert_eq!(call(&mut e, k("HeapSize"), &[h, 0, 0x1234]), u32::MAX);
+
+        let st = e.mem.alloc(16);
+        call(&mut e, k("GetLocalTime"), &[st]);
+        let year = e.mem.u16(st);
+        assert!((2026..2200).contains(&year), "{year}");
+        assert!((1..=12).contains(&e.mem.u16(st + 2)));
+        assert!((1..=31).contains(&e.mem.u16(st + 6)));
+    }
+
+    /// The calendar fields of a `SYSTEMTIME`: the epoch (a Thursday) and a leap day.
+    #[test]
+    fn system_time_fields_are_the_civil_date() {
+        let words = |b: [u8; 16]| -> Vec<u16> {
+            b.chunks(2)
+                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .collect()
+        };
+        assert_eq!(
+            words(winapi::system_time_fields(0)),
+            [1970, 1, 4, 1, 0, 0, 0, 0]
+        );
+        assert_eq!(
+            words(winapi::system_time_fields(951_827_696_789)),
+            [2000, 2, 2, 29, 12, 34, 56, 789]
+        );
+    }
+
     #[test]
     fn kernel32_last_error_time_conversion_and_locals() {
         let mut e = eng();
@@ -559,8 +686,8 @@ mod runtime_functions {
         // the directory and the module name
         let buf = e.mem.alloc(64);
         assert_eq!(call(&mut e, k("GetCurrentDirectoryA"), &[64, buf]), 1);
-        assert_eq!(call(&mut e, k("GetModuleFileNameA"), &[0, buf, 64]), 13);
-        assert_eq!(e.mem.cstr(buf), b"FalloutNV.exe");
+        assert_eq!(call(&mut e, k("GetModuleFileNameA"), &[0, buf, 64]), 15);
+        assert_eq!(e.mem.cstr(buf), b".\\FalloutNV.exe");
         assert_eq!(call(&mut e, k("GetPrivateProfileIntA"), &[0, 0, 7, 0]), 7);
         // the list head is cleared; locks and sleeps do nothing
         let l = e.mem.alloc(8);
@@ -650,7 +777,7 @@ mod runtime_functions {
         assert_eq!(call(&mut e, k("GetFileSize"), &[h, 0]), u32::MAX);
         assert_eq!(call(&mut e, k("ReadFile"), &[h, buf, 1, got, 0]), 0);
         let m = call(&mut e, k("GetModuleFileNameA"), &[0x1234, buf, 64]);
-        assert_eq!(m, 13);
+        assert_eq!(m, 15);
     }
 }
 

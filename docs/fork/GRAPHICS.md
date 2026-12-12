@@ -29,8 +29,17 @@ enabled = false
 
 A value is taken, weakest first, from: the original, the preset, the file's `global`, `worldspace`, `interior` and
 `cell` tables, then `NV_GFX`. Keys the engine does not know, comments and lines it cannot read are kept when the file is
-written; what it cannot use is named once in the log (`nv-rs: graphics settings ...`). The world space, interior and
-cell layers take effect while playing in the next slice; until then the start and the overlay use the global layer.
+written; what it cannot use is named once in the log (`nv-rs: graphics settings ...`).
+
+The world space, interior and cell layers follow the player while playing (`host::fork_graphics::note_place`): after
+the player's cell changes, the settings are resolved at the new place and, when a value changed, applied from the next
+frame, with one log line (`nv-rs: graphics settings follow the place: ...`). A cell is named by its editor id or its
+form id in hex, so an exterior cell without an editor id (most of them) is named by form id. What follows the place:
+every setting that applies live, and `ao.enabled` and `shadows.enabled`, which turn the parts as Shift+F11 does where the switch is allowed. The
+settings that apply at the next start (`shadows.quality`, `characters`, `light_from_sky`, `textures.precise_targets`,
+`dither`) take their global value: the game starts before it has a place. Cost: with no layer by place and the overlay
+closed, a frame reads two words of the game's memory and no game code runs, so such a run is the run it was before;
+otherwise the place is read once per cell change.
 
 ## Presets
 
@@ -54,8 +63,8 @@ and, for a setting that takes effect only at the next start, "next start" once i
 - The keyboard works it: Tab and Shift+Tab move between the controls, Space and Enter switch or open one, the arrows
   move a slider or a list. While it is open, keys pressed go to the overlay and not to the game; keys let go still
   reach the game, so nothing you held when you opened it stays held. The mouse is not used yet.
-- "Changes go to" chooses the layer a change is written to: everywhere (the default); once the layers by place are live,
-  also outdoors in the current world space, every interior, or the current cell.
+- "Changes go to" chooses the layer a change is written to: everywhere (the default), outdoors in the current world
+  space, every interior, or the current cell.
 - A change applies in the next frame where the setting is live, and is written to the profile's `nv-rs-graphics.toml`
   at once (keys and comments the engine does not know are kept). A scripted run that reads no file applies the change
   and keeps nothing.
@@ -130,6 +139,8 @@ order); `light.land_lights` (on under `modern`, nv-rs#912) draws the lights past
 the same shader, three to a pass, added to the picture. The land pixel shader adds the ambient colour and fogs its result in every
 pass, so for these passes the ambient, the sun's colour and the fog colour are set to zero: they add only their point lights.
 One limit stays, the game's: a lamp in a cell that is not loaded has no light; only the far view's light points (`far_lights`) show it.
+In the graphics atlas `land_lights` is the capability "More lights per surface" (`point-lights`) for the land only: every
+other surface is lit as the game lights it.
 
 Which light kinds get the longer reach (nv-rs#1040): all of them. The scale is applied in `ShadowSceneLight::TestFrustumCull`
 to every light the culler sees, with no branch on the kind, so the fade distances of street lamps, lit signs and neon, campfires,
