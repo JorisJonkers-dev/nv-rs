@@ -13,7 +13,7 @@
 //! address; the allocator and the sized release (`crt`), the viewer string formatters
 //! (`nimain_data`) and the string array's store (`process`) through `typed_call!`.
 
-use super::{add_class_name, add_text, allocate, free_sized, viewer_float};
+use super::{add_class_name, add_text, psys_allocate, psys_free_sized, viewer_float};
 use crate::nimain_data::{transfer_bytes, READ, WRITE};
 use engine_core::ptr::Ptr;
 use engine_core::x87::{x87_load32, x87_quiet_bits};
@@ -189,7 +189,7 @@ pub fn emitter_new(
 pub fn emitter_delete(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     e.call(MODIFIER_DESTRUCT, &args![this]);
     if flags & 1 != 0 {
-        free_sized(e, this.addr(), EMITTER_SIZE);
+        psys_free_sized(e, this.addr(), EMITTER_SIZE);
     }
     this
 }
@@ -312,7 +312,7 @@ pub fn cylinder_rtti(_e: &mut Engine) -> Ptr {
 /// A new cylinder emitter: 0x60 bytes, the volume emitter's constructor, the radius 0.0, the
 /// vtable, the height 0.0; null when the allocation fails.
 fn cylinder_construct(e: &mut Engine) -> u32 {
-    let block = allocate(e, CYLINDER_SIZE);
+    let block = psys_allocate(e, CYLINDER_SIZE);
     if block == 0 {
         return 0;
     }
@@ -350,7 +350,7 @@ pub fn cylinder_create(e: &mut Engine) -> Ptr {
 pub fn cylinder_delete(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     e.call(MODIFIER_DESTRUCT, &args![this]);
     if flags & 1 != 0 {
-        free_sized(e, this.addr(), CYLINDER_SIZE);
+        psys_free_sized(e, this.addr(), CYLINDER_SIZE);
     }
     this
 }

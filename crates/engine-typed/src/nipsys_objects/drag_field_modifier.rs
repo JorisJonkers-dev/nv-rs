@@ -11,7 +11,7 @@
 //! and the stream's link ids go by address; the allocator and the sized release (`crt`), the viewer
 //! string formatters (`nimain_data`) and the string array's store (`process`) through `typed_call!`.
 
-use super::{add_class_name, add_text, allocate, free_sized};
+use super::{add_class_name, add_text, psys_allocate, psys_free_sized};
 use crate::nimain_data::{self, transfer_bytes, READ, WRITE};
 use engine_core::ptr::Ptr;
 use engine_core::x87::{
@@ -134,7 +134,7 @@ fn field_transform(e: &mut Engine, this: u32, frame: u32, product: u32) {
 pub fn scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     e.call(MODIFIER_DESTRUCTOR, &args![this]);
     if flags & 1 != 0 {
-        free_sized(e, this.addr(), SIZE);
+        psys_free_sized(e, this.addr(), SIZE);
     }
     this
 }
@@ -178,7 +178,7 @@ pub fn update_plain(e: &mut Engine, this: Ptr, time: f32, data: Ptr) {
 /// this class's vtable, no direction use and a direction of `NiPoint3::ZERO`; the field modifier's
 /// member copy into it, then the direction flag and the direction (by `MOV`). Returns the clone.
 pub fn create_clone(e: &mut Engine, this: Ptr, process: Ptr) -> Ptr {
-    let block = allocate(e, SIZE);
+    let block = psys_allocate(e, SIZE);
     let clone = Ptr::new(block);
     if block != 0 {
         e.call(FIELD_MODIFIER_CONSTRUCTOR, &args![block]);

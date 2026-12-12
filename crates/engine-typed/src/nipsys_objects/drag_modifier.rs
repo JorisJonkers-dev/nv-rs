@@ -12,7 +12,7 @@
 //! (`crt`), the viewer string formatters (`nimain_data`) and the string array's store (`process`)
 //! through `typed_call!`.
 
-use super::{add_class_name, add_text, allocate, free_sized, viewer_float, viewer_text};
+use super::{add_class_name, add_text, psys_allocate, psys_free_sized, viewer_float, viewer_text};
 use crate::nimain_data::{transfer_bytes, READ, WRITE};
 use engine_core::ptr::Ptr;
 use engine_core::x87::{
@@ -132,7 +132,7 @@ pub fn construct(e: &mut Engine, this: Ptr) -> Ptr {
 pub fn scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     e.call(MODIFIER_DESTRUCTOR, &args![this]);
     if flags & 1 != 0 {
-        free_sized(e, this.addr(), SIZE);
+        psys_free_sized(e, this.addr(), SIZE);
     }
     this
 }
@@ -154,7 +154,7 @@ pub fn fn_00c2c030(e: &mut Engine, this: Ptr) -> Ptr {
 /// The `NiPSysDragModifier` stream factory (no PDB name; `cdecl`, no arguments): a 0x34-byte object
 /// from the allocator given to the constructor; null when the allocation fails.
 pub fn stream_creator(e: &mut Engine) -> Ptr {
-    let object = Ptr::new(allocate(e, SIZE));
+    let object = Ptr::new(psys_allocate(e, SIZE));
     if object.is_null() {
         return Ptr::NULL;
     }
@@ -183,7 +183,7 @@ pub fn load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
 /// copy into it, then the axis (by `MOV`) and the percentage, range and falloff (through the x87
 /// stack). The drag object is not copied here. Returns the clone.
 pub fn create_clone(e: &mut Engine, this: Ptr, process: Ptr) -> Ptr {
-    let block = allocate(e, SIZE);
+    let block = psys_allocate(e, SIZE);
     let clone = if block == 0 {
         Ptr::NULL
     } else {

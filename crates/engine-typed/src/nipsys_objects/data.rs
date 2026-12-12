@@ -10,7 +10,7 @@
 //! Each is typed from its translation in `engine-gamebryo`'s `units/niparticle`. The member copy's
 //! radius goes through the x87 (`FLD`/`FSTP`), so it is quieted; the other floats move by `MOV`.
 
-use super::{add_class_name, allocate, free_sized, viewer_pointer, viewer_u16, FAMILY};
+use super::{add_class_name, psys_allocate, psys_free_sized, viewer_pointer, viewer_u16, FAMILY};
 use crate::geometry;
 use crate::nimain_data::{transfer_bytes, READ, WRITE};
 use engine_core::ptr::Ptr;
@@ -214,7 +214,7 @@ fn construct_fields(e: &mut Engine, data: Ptr) {
 /// constructor, then the vtable and cleared particle info, rotation speeds and added particles);
 /// null when the allocation fails.
 pub fn stream_creator(e: &mut Engine) -> Ptr {
-    let data = Ptr::new(allocate(e, SIZE));
+    let data = Ptr::new(psys_allocate(e, SIZE));
     if data.is_null() {
         return Ptr::NULL;
     }
@@ -468,7 +468,7 @@ pub fn scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr 
     e.call(ARRAY_FREE, &args![speeds]);
     e.call(PARTICLES_DATA_DESTRUCTOR, &args![this]);
     if flags & 1 != 0 {
-        free_sized(e, this.addr(), SIZE);
+        psys_free_sized(e, this.addr(), SIZE);
     }
     this
 }
@@ -479,7 +479,7 @@ pub fn scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr 
 /// member copy into it; when the allocation fails the member copy still runs, into a null `dest`,
 /// and null comes back.
 pub fn create_clone(e: &mut Engine, this: Ptr, process: Ptr) -> Ptr {
-    let clone = Ptr::new(allocate(e, SIZE));
+    let clone = Ptr::new(psys_allocate(e, SIZE));
     if clone.is_null() {
         copy_members(e, this, Ptr::NULL, process);
         return Ptr::NULL;
@@ -586,7 +586,7 @@ pub fn load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
     });
 }
 
-// Typed from 00c255b0
+// Typed from 00c25560
 /// `NiPSysData::SaveBinary` (Xbox PDB; `thiscall`, the stream): `NiParticlesData::SaveBinary`,
 /// then one byte, whether there are rotation speeds (1 or 0).
 pub fn save_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
@@ -601,7 +601,7 @@ pub fn save_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
     });
 }
 
-// Typed from 00c25560
+// Typed from 00c255b0
 /// `NiPSysData::GetViewerStrings` (Xbox PDB; `thiscall`, the strings array): `NiParticlesData`'s
 /// strings, then the class name, the particle-info and rotation-speed pointers and the added count
 /// and base.

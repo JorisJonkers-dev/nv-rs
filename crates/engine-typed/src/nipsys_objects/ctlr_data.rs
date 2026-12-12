@@ -11,7 +11,7 @@
 //! viewer string formatters (`nimain_data`) and the string array's store (`process`) through
 //! `typed_call!`.
 
-use super::{add_class_name, free_sized, viewer_text, viewer_word};
+use super::{add_class_name, psys_free_sized, viewer_text, viewer_word};
 use crate::nimain_data::{transfer_bytes, READ, WRITE};
 use crate::scene;
 use engine_core::ptr::Ptr;
@@ -215,7 +215,7 @@ pub fn delete(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     }
     e.call(OBJECT_DESTRUCT, &args![this]);
     if flags & 1 != 0 {
-        free_sized(e, this.addr(), SIZE);
+        psys_free_sized(e, this.addr(), SIZE);
     }
     this
 }
@@ -233,7 +233,7 @@ fn load_keys(
     size_word: u32,
     key_type: u32,
     tables: (u32, u32, u32),
-    replace: fn(&mut Engine, Ptr, u32, u32, u32),
+    replace_keys: fn(&mut Engine, Ptr, u32, u32, u32),
 ) {
     let (sizes, loads, fills) = tables;
     let size = e.mem.u8(sizes.wrapping_add(key_type));
@@ -246,7 +246,7 @@ fn load_keys(
     let count = e.mem.u32(count_at);
     e.call(fill, &args![keys, count, word]);
     let count = e.mem.u32(count_at);
-    replace(e, this, keys, count, key_type);
+    replace_keys(e, this, keys, count, key_type);
 }
 
 // Typed from 00c2bc90

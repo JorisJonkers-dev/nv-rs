@@ -11,7 +11,7 @@
 //! constructor, member copy and viewer strings are untyped and go by address; the allocator
 //! (`crt`) and the viewer-string helpers ([`super::add_class_name`]) go through `typed_call!`.
 
-use super::{add_class_name, allocate};
+use super::{add_class_name, psys_allocate};
 use engine_core::ptr::Ptr;
 use engine_core::x87::x87_quiet_bits;
 use engine_core::{args, Engine};
@@ -45,7 +45,7 @@ fn set_value(e: &mut Engine, this: Ptr, offset: u32, value: f32) {
 /// A 0x40-byte controller (the float controller's constructor, then `vtable`; null when the
 /// allocation fails), then the member copy into it, run with a null clone too.
 fn create_clone(e: &mut Engine, this: Ptr, process: Ptr, vtable: u32) -> Ptr {
-    let block = allocate(e, SIZE);
+    let block = psys_allocate(e, SIZE);
     if block != 0 {
         e.call(FLOAT_CTLR_CONSTRUCT, &args![block]);
         e.mem.set_u32(block, vtable);

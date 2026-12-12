@@ -11,7 +11,7 @@
 //! arithmetic: the age over the life span is divided as the exe divides it, the key times compared
 //! as the x87 compares them, and the time handed on quieted.
 
-use super::{add_class_name, allocate, free_sized};
+use super::{add_class_name, psys_allocate, psys_free_sized};
 use crate::animation;
 use engine_core::ptr::Ptr;
 use engine_core::sync_direct::{interlocked_decrement, interlocked_increment};
@@ -212,7 +212,7 @@ pub fn set_color_data(e: &mut Engine, this: Ptr, color_data: u32) {
 /// its class name): a 0x24-byte object from the allocator, constructed as [`construct`] does; null
 /// when the allocation fails.
 pub fn stream_creator(e: &mut Engine) -> Ptr {
-    let block = allocate(e, SIZE);
+    let block = psys_allocate(e, SIZE);
     if block == 0 {
         return Ptr::NULL;
     }
@@ -239,7 +239,7 @@ pub fn scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr 
     }
     e.call(MODIFIER_DESTRUCTOR, &args![this]);
     if flags & 1 != 0 {
-        free_sized(e, this.addr(), SIZE);
+        psys_free_sized(e, this.addr(), SIZE);
     }
     this
 }
@@ -250,7 +250,7 @@ pub fn scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr 
 /// `NiPSysModifier`'s member copy into it, then this one's colour data through
 /// [`set_color_data`]. Returns the clone.
 pub fn create_clone(e: &mut Engine, this: Ptr, process: Ptr) -> Ptr {
-    let block = allocate(e, SIZE);
+    let block = psys_allocate(e, SIZE);
     let clone = if block == 0 {
         Ptr::NULL
     } else {

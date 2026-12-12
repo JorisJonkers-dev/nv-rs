@@ -66,12 +66,12 @@ pub static NIPSYS_OBJECTS: Family = Family {
 const STRINGS_SET_SIZE: u32 = 0x0096_ad30;
 
 /// `NiNew`'s allocator (`00aa13e0`, typed in `crt`).
-pub(crate) fn allocate(e: &mut Engine, size: u32) -> u32 {
+pub(crate) fn psys_allocate(e: &mut Engine, size: u32) -> u32 {
     typed_call!(crt::FAMILY, 0x00aa_13e0, crt::ni_file::allocate(e, size))
 }
 
 /// The sized release (`00aa1460`, typed in `crt`).
-pub(crate) fn free_sized(e: &mut Engine, block: u32, size: u32) {
+pub(crate) fn psys_free_sized(e: &mut Engine, block: u32, size: u32) {
     typed_call!(
         crt::FAMILY,
         0x00aa_1460,
