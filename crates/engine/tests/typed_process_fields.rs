@@ -3157,3 +3157,411 @@ queue_test!(
     ],
     |e, _| vec![task_manager(e)]
 );
+
+/// The words the detection and package update doubles answer from, one per callee (see
+/// [`detection_world`] and [`package_world`]).
+const ANSWERS: u32 = 0x011e_0c00;
+
+/// The answer word `i`.
+fn answer(e: &Engine, i: u32) -> u32 {
+    e.mem.u32(ANSWERS + 4 * i)
+}
+
+/// A double answering the word `ANSWERS + 4 * i` in `eax`.
+macro_rules! answers {
+    ($e:expr, $addr:expr, $i:expr) => {
+        $e.register($addr, |e, _| Ret {
+            eax: answer(e, $i),
+            ..Ret::default()
+        })
+    };
+}
+
+/// The detection step's typed callees outside this family: the float minimum, the extra data
+/// list, the `0047c850` test, `00437bd0`, the sneaking byte, the frame word, the setting reader
+/// and the insertion close to the player.
+const DETECTION_BY_ADDRESS: &[u32] = &[
+    0x0040_ebd0,
+    0x0041_81e0,
+    0x0047_c850,
+    0x0043_7bd0,
+    0x0049_3bb0,
+    0x0082_5c00,
+    0x0040_3e20,
+    0x0096_e3c0,
+];
+
+/// The detection doubles: a mob's vtable slots and process here are fixed addresses.
+const DETECT_VALUE: u32 = 0x00ff_0300;
+const DETECT_SLOT_22C: u32 = 0x00ff_0304;
+const DETECT_HIDDEN: u32 = 0x00ff_0308;
+const DETECT_ACCEPTS: u32 = 0x00ff_030c;
+
+/// The detection world: [`queue_world`], the globals the step reads (the delay cap 10.0, 0.0, the
+/// fader manager, the close setting 100.0 and the detected setting 50.0), and doubles of every
+/// callee, which answer from the case's words in [`ANSWERS`]: 0 hidden, 1 `0047c850`, 2 the value
+/// of vtable +0x2b4 (0 is 1.0, 1 is -1.0, 2 a NaN, 3 is 0.0), 3 `00437bd0`, 4 vtable +0x22c, 5 the fader's
+/// alpha (0 is 0.0, 1 is 0.5, 2 is -0.5, 3 a NaN), 6 the process's acceptance, 7 the level, 8 the flag
+/// bytes the level sets, 9 `008b06d0`, 10 the attack state it sets, 11 `008bc700`, 12 `00705cf0`,
+/// 13 the frame word, 14 the distance, 15 the extra data list.
+fn detection_world(e: &mut Engine, case: &Case) -> Vec<u32> {
+    fn nothing(_: &mut Engine, _: &[u32]) -> Ret {
+        Ret::default()
+    }
+    fn st0(value: f64) -> Ret {
+        Ret {
+            st0: value,
+            ..Ret::default()
+        }
+    }
+    fn pick(kind: u32, values: &[f64]) -> f64 {
+        values[(kind as usize).min(values.len() - 1)]
+    }
+    queue_world(e, 0);
+    interlocked(e);
+    for page in [0x0101_2000, 0x0101_7000, 0x011d_8000, 0x011c_c000] {
+        e.mem.map(page, 0x1000);
+    }
+    e.mem.set_u32(0x0101_2060, 0);
+    e.mem.set_u32(0x0101_2064, 0);
+    e.mem.set_u32(0x0101_712c, 10.0f32.to_bits());
+    e.mem.set_u32(0x011d_8804, 0x0bad_fade);
+    e.mem.set_u32(0x011c_cf94, 100.0f32.to_bits());
+    e.mem.set_u32(0x011d_13c8, 50.0f32.to_bits());
+    e.mem.set_u32(0x011d_e45c, 0x0bad_0b1e);
+    for callee in [0x0096_e3c0, 0x0096_6f20, 0x0096_7350, 0x0040_3e20] {
+        e.register(callee, nothing);
+    }
+    e.register(0x0040_3e20, |_, words| Ret {
+        eax: words[0],
+        ..Ret::default()
+    });
+    e.register(0x0040_ebd0, |_, words| {
+        st0(f64::from(
+            f32::from_bits(words[0]).min(f32::from_bits(words[1])),
+        ))
+    });
+    e.register(0x0047_6b70, |_, words| {
+        st0(f64::from(f32::from_bits(words[1])) * 0.5)
+    });
+    e.register(0x0057_23b0, |e, _| {
+        st0(f64::from(f32::from_bits(answer(e, 14))))
+    });
+    e.register(DETECT_VALUE, |e, _| {
+        st0(pick(answer(e, 2), &[1.0, -1.0, f64::NAN, 0.0]))
+    });
+    e.register(0x0070_14e0, |e, _| {
+        st0(pick(answer(e, 5), &[0.0, 0.5, -0.5, f64::NAN]))
+    });
+    answers!(e, DETECT_HIDDEN, 0);
+    answers!(e, 0x0047_c850, 1);
+    answers!(e, 0x0043_7bd0, 3);
+    answers!(e, DETECT_SLOT_22C, 4);
+    answers!(e, DETECT_ACCEPTS, 6);
+    answers!(e, 0x008b_c700, 11);
+    answers!(e, 0x0070_5cf0, 12);
+    answers!(e, 0x0082_5c00, 13);
+    e.register(0x0049_3bb0, |_, _| Ret {
+        eax: 1,
+        ..Ret::default()
+    });
+    e.register(0x008a_0d10, |e, words| {
+        let flags = answer(e, 8);
+        e.mem.set_u8(words[3], (flags & 1) as u8);
+        e.mem.set_u8(words[7], (flags >> 1 & 1) as u8);
+        Ret {
+            eax: answer(e, 7),
+            ..Ret::default()
+        }
+    });
+    e.register(0x008b_06d0, |e, words| {
+        e.mem.set_u32(words[3], answer(e, 10));
+        Ret {
+            eax: answer(e, 9),
+            ..Ret::default()
+        }
+    });
+    // The extra data list: an object whose embedded object at +0x30 answers hidden (+0x20).
+    let extra = e.mem.alloc(0x100);
+    let vtable = e.mem.alloc(0x40);
+    e.mem.set_u32(vtable + 0x20, DETECT_HIDDEN);
+    e.mem.set_u32(extra + 0x30, vtable);
+    e.mem.set_u32(ANSWERS + 4 * 15, extra);
+    answers!(e, 0x0041_81e0, 15);
+
+    // The case: the mob's kind (5 the player itself), the gate (1 hidden, 2 `0047c850`), the
+    // value, the idle answers (1 `00437bd0`, 2 +0x22c), the alpha, the acceptance, the level
+    // shape, the hostility shape and the distance.
+    let kind = case.word(0);
+    let mob = mob(e, kind.min(4));
+    if mob != 0 {
+        let vtable = e.mem.u32(mob);
+        e.mem.set_u32(vtable + 0x2b4, DETECT_VALUE);
+        e.mem.set_u32(vtable + 0x22c, DETECT_SLOT_22C);
+        e.mem.set_u32(vtable + 0x2b8, MOB_STEP);
+        e.mem.set_u32(vtable + 0x2b0, MOB_STEP);
+        let process = e.mem.alloc(0x10);
+        let process_vtable = e.mem.alloc(0x80);
+        e.mem.set_u32(process_vtable + 0x70, DETECT_ACCEPTS);
+        e.mem.set_u32(process, process_vtable);
+        e.mem.set_u32(mob + 0x68, process);
+        if kind == 5 {
+            e.mem.set_u8(mob + 4, 1);
+            e.mem.set_u8(mob + 0xbc, 1);
+            e.mem.set_u32(0x011d_ea3c, mob);
+        }
+    }
+    let words = [
+        u32::from(case.word(1) == 1),
+        u32::from(case.word(1) == 2),
+        case.word(2),
+        u32::from(case.word(3) == 1),
+        u32::from(case.word(3) == 2),
+        case.word(4),
+        case.word(5),
+    ];
+    for (i, word) in words.iter().enumerate() {
+        e.mem.set_u32(ANSWERS + 4 * i as u32, *word);
+    }
+    // Level, flags: 0 reports (60), 1 forgets (10), 2 and 3 a flag byte, 4 the level at the setting.
+    let (level, flags) = match case.word(6) {
+        0 => (60, 0),
+        1 => (10, 0),
+        2 => (10, 1),
+        3 => (10, 2),
+        _ => (50, 0),
+    };
+    // Hostility: 0 none (state 2), 1 `008b06d0`, 2 `008bc700`, 3 state 0 with the extra data's
+    // check and frame word, 4 state 1 with a zero frame word, 5 state 0 failing the check.
+    let (attack, state, hostile, check, frame) = match case.word(7) {
+        0 => (0, 2, 0, 1, 1),
+        1 => (1, 0, 0, 0, 0),
+        2 => (0, 2, 1, 0, 0),
+        3 => (0, 0, 0, 1, 7),
+        4 => (0, 1, 0, 1, 0),
+        _ => (0, 0, 0, 0, 7),
+    };
+    let distance = if case.word(8) == 0 { 50.0f32 } else { 150.0 };
+    let more = [
+        level,
+        flags,
+        attack,
+        state,
+        hostile,
+        check,
+        frame,
+        distance.to_bits(),
+    ];
+    for (i, word) in more.iter().enumerate() {
+        e.mem.set_u32(ANSWERS + 4 * (7 + i as u32), *word);
+    }
+    let this = object(e, 1);
+    e.mem.set_u32(this + 0x30, 3);
+    vec![this, mob]
+}
+
+#[test]
+fn detection_task_data_mob() {
+    new_diff(entry!(
+        0x008c_84c0,
+        ai_task_manager::detection_task_data_mob(Ptr<_>, Ptr<_>)
+    ))
+    .family(&PROCESS_FIELDS)
+    .family(&LEAVES)
+    .goes_by_address(QUEUE_DOUBLES)
+    .goes_by_address(DETECTION_BY_ADDRESS)
+    .inputs(&[
+        Input::Of(&[1, 0, 2, 3, 5]),
+        Input::Of(&[0, 1, 2]),
+        Input::Of(&[1, 0, 2, 3]),
+        Input::Of(&[0, 1, 2]),
+        Input::Of(&[0, 1, 2, 3]),
+        Input::Of(&[1, 0]),
+        Input::Of(&[0, 1, 2, 3, 4]),
+        Input::Of(&[0, 1, 2, 3, 4, 5]),
+        Input::Of(&[0, 1]),
+    ])
+    .setup(detection_world)
+    .run()
+    .assert_same();
+}
+
+/// The package update's typed callees outside this family: the process type, the due test, the
+/// package step, the two restores, the followers object, a follower's removal, the list clear and
+/// delete, and the followers extra's removal.
+const PACKAGE_BY_ADDRESS: &[u32] = &[
+    0x0093_1850,
+    0x008b_0520,
+    0x008c_8fd0,
+    0x0088_b510,
+    0x0088_b5a0,
+    0x0042_2700,
+    0x0042_2690,
+    0x0047_0470,
+    0x0047_02f0,
+    0x0042_2720,
+];
+
+/// Adds `item` to the 8-byte list at `list` (an item word, then the next node): into the head
+/// when it is empty, else into a new node at the end.
+fn list_add(e: &mut Engine, list: u32, item: u32) {
+    if e.mem.u32(list) == 0 && e.mem.u32(list + 4) == 0 {
+        e.mem.set_u32(list, item);
+        return;
+    }
+    let mut node = list;
+    while e.mem.u32(node + 4) != 0 {
+        node = e.mem.u32(node + 4);
+    }
+    let new = e.mem.alloc(8);
+    e.mem.set_u32(new, item);
+    e.mem.set_u32(new + 4, 0);
+    e.mem.set_u32(node + 4, new);
+}
+
+/// The package update world: [`queue_world`], the restore amount 3.0, and doubles answering from
+/// [`ANSWERS`]: 0 the process type now, 1 the one after the first ask, 2 the due test, 3 the extra
+/// data list, 4 the followers object. The lists are 8-byte item-and-next nodes; removing a follower
+/// empties the followers' first node, so the list reads as empty afterwards.
+fn package_world(e: &mut Engine, case: &Case) -> Vec<u32> {
+    fn nothing(_: &mut Engine, _: &[u32]) -> Ret {
+        Ret::default()
+    }
+    queue_world(e, 0);
+    interlocked(e);
+    e.mem.map(0x0101_6000, 0x1000);
+    e.mem.set_u32(0x0101_62c0, 3.0f32.to_bits());
+    for callee in [
+        0x008c_8fd0,
+        0x0088_b510,
+        0x0088_b5a0,
+        0x0047_0470,
+        0x0042_2720,
+    ] {
+        e.register(callee, nothing);
+    }
+    e.register(0x0093_1850, |e, _| {
+        let now = answer(e, 0);
+        e.mem.set_u32(ANSWERS, answer(e, 1));
+        Ret {
+            eax: now,
+            ..Ret::default()
+        }
+    });
+    answers!(e, 0x008b_0520, 2);
+    answers!(e, 0x005d_43c0, 3);
+    answers!(e, 0x0042_2700, 4);
+    // A mob may follow when its byte at +4 is set.
+    e.register(0x008b_c860, |e, words| Ret {
+        eax: u32::from(e.mem.u8(words[0] + 4)),
+        ..Ret::default()
+    });
+    e.register(0x0096_a2d0, |e, words| {
+        e.mem.set_u32(words[0], 0);
+        e.mem.set_u32(words[0] + 4, 0);
+        Ret {
+            eax: words[0],
+            ..Ret::default()
+        }
+    });
+    for append in [0x0090_5820, 0x005a_e3d0] {
+        e.register(append, |e, words| {
+            let item = e.mem.u32(words[1]);
+            list_add(e, words[0], item);
+            Ret::default()
+        });
+    }
+    e.register(0x0042_2690, |e, _| {
+        let owner = answer(e, 4);
+        let first = e.mem.u32(owner + 0xc);
+        e.mem.set_u32(first, 0);
+        e.mem.set_u32(first + 4, 0);
+        Ret::default()
+    });
+    e.register(0x0047_02f0, |_, words| Ret {
+        eax: words[0],
+        ..Ret::default()
+    });
+
+    // The case: the mob's kind, its form flags (0x200000, 0x20, 0x800), whether it has a process,
+    // the process types (0 both 0, 1 not 0 at once, 2 not 0 afterwards), the due test, the player
+    // resting, and the followers (0 no extra data list, 1 no followers object, 2 a stray, the
+    // player and one that follows, 3 only one that follows).
+    let mob = mob(e, case.word(0));
+    if mob != 0 {
+        let vtable = e.mem.u32(mob);
+        e.mem.set_u32(vtable + 0x25c, MOB_STEP);
+        let flags = [0, 0x0020_0000, 0x20, 0x800][case.word(1) as usize];
+        e.mem.set_u32(mob + 8, flags);
+        let process = if case.word(2) != 0 {
+            let process = e.mem.alloc(0x10);
+            let vtable = e.mem.alloc(0x40);
+            e.mem.set_u32(vtable + 0x24, MOB_STEP);
+            e.mem.set_u32(process, vtable);
+            process
+        } else {
+            0
+        };
+        e.mem.set_u32(mob + 0x68, process);
+    }
+    let (now, after) = match case.word(3) {
+        0 => (0, 0),
+        1 => (1, 1),
+        _ => (0, 1),
+    };
+    let player = e.mem.u32(0x011d_ea3c);
+    e.mem.set_u8(player + 0x10, case.word(5) as u8);
+    let (extra, owner) = match case.word(6) {
+        0 => (0, 0),
+        1 => (0x0bad_e000, 0),
+        kind => {
+            let owner = e.mem.alloc(0x10);
+            let follows = e.mem.alloc(8);
+            e.mem.set_u8(follows + 4, 1);
+            let stray = e.mem.alloc(8);
+            e.mem.set_u8(stray + 4, 0);
+            let head = e.mem.alloc(8);
+            e.mem.set_u32(head, 0);
+            e.mem.set_u32(head + 4, 0);
+            let items: &[u32] = if kind == 2 {
+                &[stray, player, follows]
+            } else {
+                &[follows]
+            };
+            for item in items {
+                list_add(e, head, *item);
+            }
+            e.mem.set_u32(owner + 0xc, head);
+            (0x0bad_e000, owner)
+        }
+    };
+    for (i, word) in [now, after, case.word(4), extra, owner].iter().enumerate() {
+        e.mem.set_u32(ANSWERS + 4 * i as u32, *word);
+    }
+    let this = object(e, 1);
+    vec![this, mob]
+}
+
+#[test]
+fn package_update_task_data_mob() {
+    new_diff(entry!(
+        0x008c_8be0,
+        ai_task_manager::package_update_task_data_mob(Ptr<_>, Ptr<_>)
+    ))
+    .family(&PROCESS_FIELDS)
+    .family(&LEAVES)
+    .goes_by_address(QUEUE_DOUBLES)
+    .goes_by_address(PACKAGE_BY_ADDRESS)
+    .inputs(&[
+        Input::Of(&[1, 2, 3, 0]),
+        Input::Of(&[0, 1, 2, 3]),
+        Input::Of(&[1, 0]),
+        Input::Of(&[0, 1, 2]),
+        Input::Of(&[0, 1]),
+        Input::Of(&[0, 1]),
+        Input::Of(&[2, 0, 1, 3]),
+    ])
+    .setup(package_world)
+    .run()
+    .assert_same();
+}

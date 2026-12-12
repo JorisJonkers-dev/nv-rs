@@ -5,8 +5,13 @@
 //! fields sit 0x20 below the PDB's offsets.
 
 use super::FAMILY;
-use crate::{ai, draw_f, game_update, pathing, scripts};
+use crate::{
+    ai, ai_queries, crt, dispatch, draw, draw_f, extra_data, game_update, native, pathing, scene,
+    scripts,
+};
 use engine_core::ptr::Ptr;
+use engine_core::typed::leaf;
+use engine_core::x87::x87_quiet_bits;
 use engine_core::{typed_call, Engine};
 
 /// The player character's pointer (`011dea3c`).
@@ -202,6 +207,214 @@ pub fn detection_task_data_end(e: &mut Engine, _this: Ptr, _end_type: u32) {
     leave(e, LOCK_FBE8);
 }
 
+/// The detection step's data: the float cap of the random delay (`0101712c`), 0.0 as a double
+/// (`01012060`), the object `0047c850` is asked about (`011de45c`), the fader manager's pointer
+/// (`011d8804`), and the settings for "close to the player" (`011ccf94`) and the detection level
+/// that tells the player (`011d13c8`).
+const DELAY_CAP: u32 = 0x0101_712c;
+const ZERO: u32 = 0x0101_2060;
+const DETECTION_OBJECT: u32 = 0x011d_e45c;
+const FADER_MANAGER: u32 = 0x011d_8804;
+const SETTING_CLOSE: u32 = 0x011c_cf94;
+const SETTING_DETECTED: u32 = 0x011d_13c8;
+
+/// The untyped callees of the detection step: a random float in a range (`00476b70`), the distance
+/// between two references (`005723b0`), the removal from the player's perceived actors
+/// (`00967350`), the fader's alpha (`007014e0`), the detection level (`008a0d10`), the two attack
+/// tests (`008b06d0`, `008bc700`), the extra data's check (`00705cf0`) and the player's report of
+/// a detected actor (`00966f20`).
+const RANDOM_RANGE: u32 = 0x0047_6b70;
+const DISTANCE: u32 = 0x0057_23b0;
+const FORGET_ACTOR: u32 = 0x0096_7350;
+const FADER_ALPHA: u32 = 0x0070_14e0;
+const DETECTION_LEVEL: u32 = 0x008a_0d10;
+const SHOULD_ATTACK: u32 = 0x008b_06d0;
+const IS_HOSTILE: u32 = 0x008b_c700;
+const EXTRA_CHECK: u32 = 0x0070_5cf0;
+const REPORT_DETECTED: u32 = 0x0096_6f20;
+
+/// The extra data list of a reference (`004181e0`) plus `offset`.
+fn extra_data_at(e: &mut Engine, reference: Ptr, offset: u32) -> u32 {
+    let list = typed_call!(
+        extra_data::FAMILY,
+        0x0041_81e0,
+        extra_data::access::save_form(e, reference.addr())
+    );
+    list.wrapping_add(offset)
+}
+
+// Typed from 008c84c0
+/// `DetectionTaskData::HandleMobMessage`: first a random delay in `[0, d]`, with `d` the float at
+/// +0xc of `011f6394` times the high actor count (+0x30) capped at `0101712c`. Then, for an actor
+/// flagged `bProcessMe` that its extra data (+0x30, vtable +0x20) doesn't hide, that isn't the
+/// player and that `0047c850` lets through: when its vtable +0x2b4 isn't below 0.0 (a NaN isn't),
+/// or `00437bd0` or its vtable +0x22c (with 0) answers true, a negative +0x2b4 drops it from the
+/// player's perceived actors and its vtable +0x2b8 runs; else, with the fader's alpha at most 0.0,
+/// [`detect_against_player`]. `iUpdated` (+0x3c) counts every actor; a null mob or one that is no
+/// actor counts nothing.
+pub fn detection_task_data_mob(e: &mut Engine, this: Ptr, mob: Ptr) {
+    let count = e.mem.u32(this.addr().wrapping_add(HIGH_ACTOR_COUNT));
+    let scale = typed_call!(
+        scripts::FAMILY,
+        0x0084_d030,
+        scripts::run::float_at_c(e, Ptr::new(TASK_SCALE))
+    );
+    let delay = native::to_float(native::mul64(scale, f64::from(count)));
+    let cap = f32::from_bits(x87_quiet_bits(e.mem.u32(DELAY_CAP)));
+    let delay = typed_call!(
+        draw_f::FAMILY,
+        0x0040_ebd0,
+        draw_f::helpers::float_min(e, delay, cap)
+    );
+    let delay = e
+        .call(RANDOM_RANGE, &[0.0f32.to_bits(), delay.to_bits()])
+        .f32();
+    if !is_actor(e, mob) {
+        return;
+    }
+    if process_me(e, mob) {
+        let hidden_by = extra_data_at(e, mob, 0x30);
+        if !e.vcall(hidden_by, 0x20, &[]).bool() {
+            let player = Ptr::new(e.mem.u32(PLAYER_CHARACTER));
+            let distance = e.call(DISTANCE, &[mob.addr(), player.addr(), 0, 0]).f32();
+            let object = e.mem.u32(DETECTION_OBJECT);
+            if mob != player
+                && !typed_call!(
+                    draw::FAMILY,
+                    0x0047_c850,
+                    draw::shapes::answers_false(e, object)
+                )
+            {
+                detect(e, mob, player, distance, delay);
+            }
+        }
+    }
+    count_up(e, this, 0x3c);
+}
+
+/// Whether `value` compares below the double at `01012060` (0.0): false for a NaN.
+fn below_zero(e: &Engine, value: f64) -> bool {
+    value < e.global::<f64>(ZERO)
+}
+
+/// The middle of [`detection_task_data_mob`] for an actor it goes on with.
+fn detect(e: &mut Engine, actor: Ptr, player: Ptr, distance: f32, delay: f32) {
+    let value = e.vcall(actor.addr(), 0x2b4, &[]).f64();
+    let idle = !below_zero(e, value)
+        || typed_call!(
+            extra_data::FAMILY,
+            0x0043_7bd0,
+            extra_data::nodes::objects_p2::fn_00437bd0(e, actor)
+        )
+        || e.vcall(actor.addr(), 0x22c, &[0]).bool();
+    if idle {
+        let value = e.vcall(actor.addr(), 0x2b4, &[]).f64();
+        if below_zero(e, value) {
+            e.call(FORGET_ACTOR, &[player.addr(), actor.addr()]);
+        }
+        e.vcall(actor.addr(), 0x2b8, &[]);
+        return;
+    }
+    let fader = e.mem.u32(FADER_MANAGER);
+    let alpha = e.call(FADER_ALPHA, &[fader, 1]).f64();
+    if alpha <= e.global::<f64>(ZERO) {
+        detect_against_player(e, actor, player, distance, delay);
+    }
+}
+
+/// The detection proper: the delay handed to the actor (vtable +0x2b0), then, when the actor's
+/// process (vtable +0x70) takes it, the detection level against the player (`008a0d10`, with two
+/// flag bytes it sets and the actor's sneaking byte), whether the actor is hostile (`008b06d0`,
+/// `008bc700`, else for an attack state of 0 or 1 the extra data's check and its frame word), the
+/// insertion close to the player when nearer than `011ccf94`, and the report to the player: a
+/// level of at least `011d13c8` reports it (0), a set flag byte reports it (1), else the player
+/// forgets it.
+fn detect_against_player(e: &mut Engine, actor: Ptr, player: Ptr, distance: f32, delay: f32) {
+    let delay = x87_quiet_bits(delay.to_bits());
+    e.vcall(actor.addr(), 0x2b0, &[delay]);
+    let process = typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, actor));
+    if !e.vcall(process, 0x70, &[actor.addr()]).bool() {
+        return;
+    }
+    // The exe's locals: two flag bytes the level sets, and the attack state word.
+    e.with_stack(8, |e, locals| {
+        let flag_a = locals.addr();
+        let flag_b = locals.addr().wrapping_add(1);
+        let attack_state = locals.addr().wrapping_add(4);
+        e.mem.set_u8(flag_a, 0);
+        let sneaking = typed_call!(
+            ai_queries::FAMILY,
+            0x0049_3bb0,
+            ai_queries::queries::byte_at_104(e, actor.addr())
+        );
+        e.mem.set_u8(flag_b, 0);
+        let level = e
+            .call(
+                DETECTION_LEVEL,
+                &[
+                    player.addr(),
+                    1,
+                    actor.addr(),
+                    flag_a,
+                    u32::from(sneaking),
+                    0,
+                    0,
+                    flag_b,
+                ],
+            )
+            .i32();
+        e.mem.set_u32(attack_state, 0);
+        let hostile = e
+            .call(
+                SHOULD_ATTACK,
+                &[actor.addr(), player.addr(), 0, attack_state, 0],
+            )
+            .bool()
+            || e.call(IS_HOSTILE, &[actor.addr(), player.addr()]).bool()
+            || (e.mem.u32(attack_state) <= 1 && extra_says_hostile(e, actor));
+        let close = typed_call!(
+            game_update::FAMILY,
+            0x0040_3e20,
+            game_update::readers::setting_float(e, SETTING_CLOSE)
+        );
+        if e.mem.f32(close) > distance {
+            typed_call!(
+                ai::FAMILY,
+                0x0096_e3c0,
+                ai::process_lists::insert_close_to_player(e, Ptr::new(PROCESS_LISTS), actor.addr())
+            );
+        }
+        let detected = typed_call!(
+            game_update::FAMILY,
+            0x0040_3e20,
+            game_update::readers::setting_float(e, SETTING_DETECTED)
+        );
+        let hostile = u32::from(hostile);
+        if f64::from(e.mem.f32(detected)) <= f64::from(level) {
+            e.call(REPORT_DETECTED, &[player.addr(), actor.addr(), hostile, 0]);
+        } else if e.mem.u8(flag_b) != 0 || e.mem.u8(flag_a) != 0 {
+            e.call(REPORT_DETECTED, &[player.addr(), actor.addr(), hostile, 1]);
+        } else {
+            e.call(FORGET_ACTOR, &[player.addr(), actor.addr()]);
+        }
+    });
+}
+
+/// The extra data's say on hostility (+0x90): its check (`00705cf0`), then its frame word
+/// (`00825c00`) not 0.
+fn extra_says_hostile(e: &mut Engine, actor: Ptr) -> bool {
+    let extra = extra_data_at(e, actor, 0x90);
+    if !e.call(EXTRA_CHECK, &[extra]).bool() {
+        return false;
+    }
+    let extra = extra_data_at(e, actor, 0x90);
+    typed_call!(
+        scene::FAMILY,
+        0x0082_5c00,
+        scene::frame::word_at_14(e, Ptr::new(extra))
+    ) != 0
+}
+
 // Typed from 008c8830
 /// `AnimationTaskData`'s constructor (unnamed in the engine map): the tasklet base and the
 /// animation vtable. Returns `this`.
@@ -379,6 +592,205 @@ pub fn package_update_task_data_count(e: &mut Engine, this: Ptr, _count: u32) {
 /// The byte at +0x5f8 (unnamed in the engine map; the player character's, at its callers).
 pub fn set_byte_5f8(e: &mut Engine, this: Ptr, value: u8) {
     e.mem.set_u8(this.addr().wrapping_add(0x5f8), value);
+}
+
+/// The amount a resting player's actors get back (`010162c0`), and the untyped callees of the
+/// package update: a reference's extra data list (`005d43c0`), a list's append (`00905820`), the
+/// follow test (`008bc860`), the list push of a local (`005ae3d0`) and the 8-byte list's
+/// constructor (`0096a2d0`).
+const RESTORE_AMOUNT: u32 = 0x0101_62c0;
+const EXTRA_LIST: u32 = 0x005d_43c0;
+const LIST_APPEND: u32 = 0x0090_5820;
+const MAY_FOLLOW: u32 = 0x008b_c860;
+const LIST_PUSH: u32 = 0x005a_e3d0;
+const LIST_NEW: u32 = 0x0096_a2d0;
+
+/// The current process type of `mob` (`00931850`).
+fn process_type(e: &mut Engine, mob: Ptr) -> i32 {
+    typed_call!(
+        ai::FAMILY,
+        0x0093_1850,
+        ai::mobile_object::current_process_type(e, mob)
+    )
+}
+
+/// The process of `mob` (`008d8520`: its word at +0x68).
+fn process_of(e: &mut Engine, mob: Ptr) -> u32 {
+    typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, mob))
+}
+
+// Typed from 008c8be0
+/// `PackageUpdateTaskData::HandleMobMessage`: nothing for a null mob, one with the form flags
+/// 0x200000, 0x20 or 0x800, one without a process or one whose process type isn't 0, or an actor
+/// not flagged `bProcessMe`. An actor `008b0520` finds due is handed to its process (vtable +0x24)
+/// and counted in `iActorsProcessed` (+0x40), its process's package step set to 1; anything else
+/// gets its package update (vtable +0x25c, with 0.0), counted in `iPackageUpdated` (+0x3c). With
+/// the player sleeping or resting, the actor gets health and fatigue back by `010162c0`. A process
+/// type other than 0 afterwards clears the mob list (+0x18). Then, unless the actor went to its
+/// process, [`drop_strays`].
+pub fn package_update_task_data_mob(e: &mut Engine, this: Ptr, mob: Ptr) {
+    if mob.is_null()
+        || typed_call!(leaf::FAMILY, 0x0057_6d30, leaf::form_flag_200000(e, mob))
+        || typed_call!(leaf::FAMILY, 0x0044_0d80, leaf::form_flag_20(e, mob))
+        || typed_call!(leaf::FAMILY, 0x0044_0da0, leaf::form_flag_800(e, mob))
+        || process_of(e, mob) == 0
+        || process_type(e, mob) != 0
+    {
+        return;
+    }
+    let actor = if is_actor(e, mob) { mob } else { Ptr::NULL };
+    if !actor.is_null() && !process_me(e, actor) {
+        return;
+    }
+    let handed_over = !actor.is_null()
+        && typed_call!(
+            ai::FAMILY,
+            0x008b_0520,
+            ai::process_lists::package_check_due(e, actor)
+        );
+    if handed_over {
+        let process = process_of(e, actor);
+        e.vcall(process, 0x24, &[actor.addr(), 0]);
+        count_up(e, this, 0x40);
+        let process = Ptr::new(process_of(e, actor));
+        typed_call!(
+            ai::FAMILY,
+            0x008c_8fd0,
+            ai::process_lists::set_package_step(e, process, 1)
+        );
+    } else {
+        e.vcall(mob.addr(), 0x25c, &[0.0f32.to_bits()]);
+        count_up(e, this, 0x3c);
+    }
+    if !actor.is_null() {
+        let player = Ptr::new(e.mem.u32(PLAYER_CHARACTER));
+        if typed_call!(
+            ai::FAMILY,
+            0x0094_df60,
+            ai::movement::is_sleeping_or_resting(e, player)
+        ) {
+            let amount = f32::from_bits(x87_quiet_bits(e.mem.u32(RESTORE_AMOUNT)));
+            typed_call!(
+                ai::FAMILY,
+                0x0088_b510,
+                ai::actor_update::restore_health(e, actor, amount)
+            );
+            let amount = f32::from_bits(x87_quiet_bits(e.mem.u32(RESTORE_AMOUNT)));
+            typed_call!(
+                ai::FAMILY,
+                0x0088_b5a0,
+                ai::actor_update::restore_fatigue(e, actor, amount)
+            );
+        }
+    }
+    if process_type(e, mob) != 0 {
+        set_word(e, this, MOB_LIST, 0);
+    }
+    if !handed_over {
+        drop_strays(e, mob, actor);
+    }
+}
+
+/// The list at +0xc of the mob's followers object (`00422700` on its extra data list): the entries
+/// that are neither null, the player nor ones `008bc860` lets follow `actor` are removed from the
+/// mob's followers (`00422690`), over two temporary lists (a copy, then the strays); when the list
+/// is empty afterwards (`008256d0`), the followers extra goes too (`00422720`).
+fn drop_strays(e: &mut Engine, mob: Ptr, actor: Ptr) {
+    let owner = if e.call(EXTRA_LIST, &[mob.addr()]).u32() != 0 {
+        let extra = e.call(EXTRA_LIST, &[mob.addr()]).u32();
+        typed_call!(
+            dispatch::FAMILY,
+            0x0042_2700,
+            dispatch::extra::followers(e, Ptr::new(extra))
+        )
+        .addr()
+    } else {
+        0
+    };
+    if owner == 0 {
+        return;
+    }
+    let strays = new_list(e);
+    let copy = new_list(e);
+    let mut node = e.mem.u32(owner.wrapping_add(0xc));
+    while let Some(slot) = item_slot(e, node) {
+        e.call(LIST_APPEND, &[copy, slot]);
+        node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
+    }
+    let mut node = copy;
+    while let Some(slot) = item_slot(e, node) {
+        let item = e.mem.u32(slot);
+        let player = e.mem.u32(PLAYER_CHARACTER);
+        if item != 0 && item != player && !e.call(MAY_FOLLOW, &[item, actor.addr()]).bool() {
+            e.with_stack(4, |e, local| {
+                e.mem.set_u32(local.addr(), item);
+                e.call(LIST_PUSH, &[strays, local.addr()]);
+            });
+        }
+        node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
+    }
+    let mut node = strays;
+    while let Some(slot) = item_slot(e, node) {
+        let item = e.mem.u32(slot);
+        let extra = e.call(EXTRA_LIST, &[mob.addr()]).u32();
+        typed_call!(
+            extra_data::FAMILY,
+            0x0042_2690,
+            extra_data::followers::remove_follower(e, extra, item)
+        );
+        node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
+    }
+    for list in [strays, copy] {
+        let list = Ptr::new(list);
+        typed_call!(
+            scene::FAMILY,
+            0x0047_0470,
+            scene::containers::list_clear(e, list)
+        );
+        if !list.is_null() {
+            typed_call!(
+                scene::FAMILY,
+                0x0047_02f0,
+                scene::containers::list_delete(e, list, 1)
+            );
+        }
+    }
+    let list = e.mem.u32(owner.wrapping_add(0xc));
+    if typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, list)) {
+        let extra = e.call(EXTRA_LIST, &[mob.addr()]).u32();
+        typed_call!(
+            extra_data::FAMILY,
+            0x0042_2720,
+            extra_data::followers::remove_follower_extra(e, extra)
+        );
+    }
+}
+
+/// A list node's item slot (`006815c0`, asked twice as the exe does), or `None` at a null node or
+/// an empty item.
+fn item_slot(e: &mut Engine, node: u32) -> Option<u32> {
+    if node == 0 {
+        return None;
+    }
+    let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
+    if e.mem.u32(slot) == 0 {
+        return None;
+    }
+    Some(typed_call!(
+        leaf::FAMILY,
+        0x0068_15c0,
+        leaf::same_word(e, node)
+    ))
+}
+
+/// `new` of an 8-byte list (`operator new`, then `0096a2d0`), 0 when `new` fails.
+fn new_list(e: &mut Engine) -> u32 {
+    let list = typed_call!(crt::FAMILY, 0x0040_1000, crt::crt_a::operator_new(e, 8));
+    if list.is_null() {
+        0
+    } else {
+        e.call(LIST_NEW, &[list.addr()]).u32()
+    }
 }
 
 /// The object (`011f6394`) whose float at +0xc times the package update's end.
