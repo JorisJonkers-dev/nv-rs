@@ -12,3 +12,9 @@ id = "pipboy_stats"
 title = "Pip-Boy stats"
 status = "implemented"
 notes = "every function of the stats menu's unit is native typed code since the sync to upstream 7d22c34e (the stats menu's last seven functions)"
+
+[[item]]
+id = "lockpick_menu"
+title = "Lockpicking"
+status = "implemented"
+notes = "every function of the feature's units is native typed code since the import of slaterain/nv-rs#1498 and #1517 (pt3r's ai natives, Bipboop-beep's 24 native batches)"
