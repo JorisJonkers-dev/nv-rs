@@ -12,6 +12,7 @@
 use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input};
+use engine_typed::ai::AI;
 use engine_typed::process_fields::{high_process, PROCESS_FIELDS};
 
 /// The seeds the object's bytes are drawn from.
@@ -34,6 +35,11 @@ const VALUES: &[u32] = &[
     0x7f80_0000,
     0x0000_0001,
     0x3fc0_0000,
+];
+
+/// The flag byte's values (`LowProcess`'s +0x30): none, each bit alone, each bit cleared, all.
+const FLAGS: &[u32] = &[
+    0, 1, 2, 4, 8, 0x10, 0x20, 0x40, 0x80, 0xfe, 0xfd, 0xfb, 0xf7, 0xef, 0xdf, 0xbf, 0x7f, 0xff,
 ];
 
 /// The process object's size.
@@ -63,9 +69,36 @@ trait Shapes {
     fn getter(self, offset: u32, bytes: u32) -> Diff;
     /// A setter: the object from the seed, then the value (a word, or a float for `Input::F32`).
     fn setter(self, value: Input) -> Diff;
+    /// A test of `LowProcess`'s flag byte: the byte from [`FLAGS`].
+    fn flag_getter(self) -> Diff;
+    /// A flag setter or test with an argument: the byte from [`FLAGS`], then the argument.
+    fn flag_setter(self, value: &'static [u32]) -> Diff;
 }
 
 impl Shapes for Diff {
+    fn flag_getter(self) -> Diff {
+        self.family(&PROCESS_FIELDS)
+            .family(&AI)
+            .translation_calls_plainly(&[0x008d_7e60])
+            .inputs(&[Input::Of(SEEDS), Input::Of(FLAGS)])
+            .setup(|e, case: &Case| {
+                let this = object(e, case.word(0));
+                e.mem.set_u8(this + 0x30, case.word(1) as u8);
+                vec![this]
+            })
+    }
+
+    fn flag_setter(self, value: &'static [u32]) -> Diff {
+        self.family(&PROCESS_FIELDS)
+            .family(&AI)
+            .inputs(&[Input::Of(FLAGS), Input::Of(value)])
+            .setup(|e, case: &Case| {
+                let this = object(e, 1);
+                e.mem.set_u8(this + 0x30, case.word(0) as u8);
+                vec![this, case.word(1)]
+            })
+    }
+
     fn getter(self, offset: u32, bytes: u32) -> Diff {
         self.family(&PROCESS_FIELDS)
             .inputs(&[Input::Of(SEEDS), Input::Of(VALUES)])
@@ -418,6 +451,328 @@ fn essential_down_timer() {
         high_process::essential_down_timer(Ptr<_>) -> f32
     ))
     .getter(0xa4, 4)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn has_flag() {
+    Diff::new(entry!(
+        0x008d_7e60,
+        high_process::has_flag(Ptr<_>, u8) -> bool
+    ))
+    .flag_setter(FLAGS)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn set_current_action_complete() {
+    Diff::new(entry!(
+        0x008d_7de0,
+        high_process::set_current_action_complete(Ptr<_>, u8)
+    ))
+    .flag_setter(&[0, 1, 2, 0x100])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn current_action_complete() {
+    Diff::new(entry!(
+        0x008d_7e40,
+        high_process::current_action_complete(Ptr<_>) -> bool
+    ))
+    .flag_getter()
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn is_a_follower() {
+    Diff::new(entry!(
+        0x008d_7e80,
+        high_process::is_a_follower(Ptr<_>) -> bool
+    ))
+    .flag_getter()
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn set_follower() {
+    Diff::new(entry!(0x008d_7ea0, high_process::set_follower(Ptr<_>, u8)))
+        .flag_setter(&[0, 1, 2, 0x100])
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn is_aggressor() {
+    Diff::new(entry!(
+        0x008d_7ec0,
+        high_process::is_aggressor(Ptr<_>) -> bool
+    ))
+    .flag_getter()
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn set_essential_down_timer() {
+    Diff::new(entry!(
+        0x008d_7f00,
+        high_process::set_essential_down_timer(Ptr<_>, f32)
+    ))
+    .setter(Input::F32)
+    .float_sweep(64)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn is_target_activated() {
+    Diff::new(entry!(
+        0x008d_7fc0,
+        high_process::is_target_activated(Ptr<_>) -> bool
+    ))
+    .flag_getter()
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn set_target_activated() {
+    Diff::new(entry!(
+        0x008d_7fe0,
+        high_process::set_target_activated(Ptr<_>, u8)
+    ))
+    .flag_setter(&[0, 1, 2, 0x100])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn is_package_done_once() {
+    Diff::new(entry!(
+        0x008d_8000,
+        high_process::is_package_done_once(Ptr<_>) -> bool
+    ))
+    .flag_getter()
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn set_package_done_once() {
+    Diff::new(entry!(
+        0x008d_8020,
+        high_process::set_package_done_once(Ptr<_>, u8)
+    ))
+    .flag_setter(&[0, 1, 2, 0x100])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn set_generic_location() {
+    Diff::new(entry!(
+        0x008d_8040,
+        high_process::set_generic_location(Ptr<_>, Ptr<_>)
+    ))
+    .flag_setter(&[0, 1, 2, 0x100])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn locked_location() {
+    Diff::new(entry!(
+        0x008d_8060,
+        high_process::locked_location(Ptr<_>) -> bool
+    ))
+    .flag_getter()
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn set_locked_location() {
+    Diff::new(entry!(
+        0x008d_8080,
+        high_process::set_locked_location(Ptr<_>, u8)
+    ))
+    .flag_setter(&[0, 1, 2, 0x100])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn alert() {
+    Diff::new(entry!(0x008d_80a0, high_process::alert(Ptr<_>) -> bool))
+        .flag_getter()
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn set_alert() {
+    Diff::new(entry!(0x008d_80c0, high_process::set_alert(Ptr<_>, u8)))
+        .flag_setter(&[0, 1, 2, 0x100])
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn active_effect_list() {
+    Diff::new(entry!(
+        0x008d_8100,
+        high_process::active_effect_list(Ptr<_>) -> Ptr<_>
+    ))
+    .getter(0x1b8, 4)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn current_spell() {
+    Diff::new(entry!(
+        0x008d_8120,
+        high_process::current_spell(Ptr<_>) -> Ptr<_>
+    ))
+    .getter(0x160, 4)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn set_current_spell() {
+    Diff::new(entry!(
+        0x008d_8140,
+        high_process::set_current_spell(Ptr<_>, Ptr<_>)
+    ))
+    .flag_setter(&[0, 1, 2, 0x100])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn desired_target() {
+    Diff::new(entry!(
+        0x008d_8160,
+        high_process::desired_target(Ptr<_>) -> Ptr<_>
+    ))
+    .getter(0x1bc, 4)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn set_desired_target() {
+    Diff::new(entry!(
+        0x008d_8180,
+        high_process::set_desired_target(Ptr<_>, Ptr<_>)
+    ))
+    .flag_setter(&[0, 1, 2, 0x100])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn should_check_magic_node() {
+    Diff::new(entry!(
+        0x008d_81a0,
+        high_process::should_check_magic_node(Ptr<_>) -> u8
+    ))
+    .getter(0x168, 1)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn set_should_check_magic_node() {
+    Diff::new(entry!(
+        0x008d_81c0,
+        high_process::set_should_check_magic_node(Ptr<_>, u8)
+    ))
+    .flag_setter(&[0, 1, 2, 0x100])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn is_current_weapon_thrown() {
+    Diff::new(entry!(
+        0x008d_8200,
+        high_process::is_current_weapon_thrown(Ptr<_>) -> u8
+    ))
+    .getter(0x126, 1)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn is_current_weapon_grenade() {
+    Diff::new(entry!(
+        0x008d_8220,
+        high_process::is_current_weapon_grenade(Ptr<_>) -> u8
+    ))
+    .getter(0x124, 1)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn is_heavy_body_armor_worn() {
+    Diff::new(entry!(
+        0x008d_8270,
+        high_process::is_heavy_body_armor_worn(Ptr<_>) -> u8
+    ))
+    .getter(0x127, 1)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn is_power_armor_helmet_worn() {
+    Diff::new(entry!(
+        0x008d_82b0,
+        high_process::is_power_armor_helmet_worn(Ptr<_>) -> u8
+    ))
+    .getter(0x129, 1)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn aim_looking() {
+    Diff::new(entry!(
+        0x008d_8330,
+        high_process::aim_looking(Ptr<_>) -> f32
+    ))
+    .getter(0x1d0, 4)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn set_shots_to_fire() {
+    Diff::new(entry!(
+        0x008d_8380,
+        high_process::set_shots_to_fire(Ptr<_>, u8)
+    ))
+    .flag_setter(&[0, 1, 2, 0x100])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn shots_to_fire() {
+    Diff::new(entry!(
+        0x008d_83a0,
+        high_process::shots_to_fire(Ptr<_>) -> u8
+    ))
+    .getter(0x1d8, 1)
     .run()
     .assert_same();
 }

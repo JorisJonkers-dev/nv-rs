@@ -1,0 +1,276 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# xNVSE commands proven by tests in crates/nvse (upstream-owned files, so tagged here; docs/fork/CATALOGUE.md).
+# A row names only the commands the test runs (by opcode, through the command's record) and whose answer or
+# effect it asserts, so the test fails when the command is missing.
+test	covers	table
+crates/nvse/src/commands/algohol.rs::ex_forms_write_their_locals_and_unknown_names_change_nothing	extenders.xnvse.v3crossproductex extenders.xnvse.v3normalize
+crates/nvse/src/commands/algohol.rs::the_results_match_the_real_game_bit_for_bit	extenders.xnvse.v3length
+crates/nvse/src/commands/array_tests.rs::arrays_are_made_as_xnvse_makes_them	extenders.xnvse.ar_construct extenders.xnvse.ar_init extenders.xnvse.ar_list extenders.xnvse.ar_map extenders.xnvse.ar_packed extenders.xnvse.ar_range extenders.xnvse.ar_size
+crates/nvse/src/commands/array_tests.rs::copying_sorting_and_comparing	extenders.xnvse.ar_copy extenders.xnvse.ar_count extenders.xnvse.ar_deepcopy extenders.xnvse.ar_deepequals extenders.xnvse.ar_exists extenders.xnvse.ar_getnth extenders.xnvse.ar_sort extenders.xnvse.ar_sortalpha extenders.xnvse.ar_unique
+crates/nvse/src/commands/array_tests.rs::dumps_list_every_element	extenders.xnvse.ar_dumpf
+crates/nvse/src/commands/array_tests.rs::editing_arrays	extenders.xnvse.ar_append extenders.xnvse.ar_cat extenders.xnvse.ar_erase extenders.xnvse.ar_insert extenders.xnvse.ar_insertrange extenders.xnvse.ar_resize
+crates/nvse/src/commands/array_tests.rs::finding_and_walking_keys	extenders.xnvse.ar_badnumericindex extenders.xnvse.ar_badstringindex extenders.xnvse.ar_find extenders.xnvse.ar_first extenders.xnvse.ar_haskey extenders.xnvse.ar_keys extenders.xnvse.ar_last extenders.xnvse.ar_next extenders.xnvse.ar_prev
+crates/nvse/src/commands/array_tests.rs::function_commands_need_a_function	extenders.xnvse.ar_all extenders.xnvse.ar_any extenders.xnvse.ar_countwhere extenders.xnvse.ar_customsort extenders.xnvse.ar_filter extenders.xnvse.ar_findwhere extenders.xnvse.ar_foreach extenders.xnvse.ar_generate extenders.xnvse.ar_mapto
+crates/nvse/src/commands/array_tests.rs::the_cycle_guard_ends_self_holding_walks	extenders.xnvse.ar_deepcopy extenders.xnvse.ar_deepequals
+crates/nvse/src/commands/console_tests.rs::console_echo_and_output_file	extenders.xnvse.getconsoleecho extenders.xnvse.getconsoleoutputfilename extenders.xnvse.hasconsoleoutputfilename extenders.xnvse.setconsoleecho
+crates/nvse/src/commands/console_tests.rs::debug_mode_is_per_mod	extenders.xnvse.debugprint extenders.xnvse.getdebugmode extenders.xnvse.printdebug extenders.xnvse.setdebugmode
+crates/nvse/src/commands/console_tests.rs::is_form_valid_checks_the_form_or_the_caller	extenders.xnvse.isformvalid
+crates/nvse/src/commands/console_tests.rs::is_reference_takes_only_references	extenders.xnvse.isreference
+crates/nvse/src/commands/console_tests.rs::print_f_appends_to_the_file	extenders.xnvse.printdebugf extenders.xnvse.printf extenders.xnvse.setdebugmode
+crates/nvse/src/commands/console_tests.rs::print_shows_the_string_representation	extenders.xnvse.print
+crates/nvse/src/commands/console_tests.rs::print_to_console_prints_the_formatted_line	extenders.xnvse.printtoconsole
+crates/nvse/src/commands/console_tests.rs::print_var_names_each_variable	extenders.xnvse.debugprintvar extenders.xnvse.printvar extenders.xnvse.setdebugmode
+crates/nvse/src/commands/console_tests.rs::to_string_and_type_of	extenders.xnvse.print extenders.xnvse.tostring extenders.xnvse.typeof_
+crates/nvse/src/commands/console_tests.rs::update_3d_reloads_the_reference	extenders.xnvse.update3d
+crates/nvse/src/commands/controls_tests.rs::a_new_game_resets_them	extenders.xnvse.disableplayercontrolsaltex
+crates/nvse/src/commands/controls_tests.rs::asking_what_is_disabled	extenders.xnvse.disableplayercontrolsaltex extenders.xnvse.getplayercontrolsdisabledalt extenders.xnvse.getplayercontrolsdisabledaltex
+crates/nvse/src/commands/controls_tests.rs::per_mod_sets_and_their_union	extenders.xnvse.disableplayercontrolsalt extenders.xnvse.disableplayercontrolsaltex extenders.xnvse.enableplayercontrolsalt extenders.xnvse.enableplayercontrolsaltex
+crates/nvse/src/commands/decompiler_tests.rs::assert_names_a_reference_variables_form	extenders.xnvse.assert
+crates/nvse/src/commands/decompiler_tests.rs::assert_prints_a_line_that_does_not_evaluate	extenders.xnvse.assert
+crates/nvse/src/commands/decompiler_tests.rs::assert_prints_every_kind_of_variable	extenders.xnvse.assert
+crates/nvse/src/commands/decompiler_tests.rs::assert_prints_the_line_and_its_variables_when_false	extenders.xnvse.assert
+crates/nvse/src/commands/decompiler_tests.rs::assert_writes_a_lambda_back	extenders.xnvse.assert
+crates/nvse/src/commands/decompiler_tests.rs::decompile_script_names_topic_infos_terminals_and_unnamed_forms	extenders.xnvse.decompilescript
+crates/nvse/src/commands/decompiler_tests.rs::decompile_script_tells_the_console	extenders.xnvse.decompilescript
+crates/nvse/src/commands/decompiler_tests.rs::decompile_script_writes_quest_stages_and_package_actions	extenders.xnvse.decompilescript
+crates/nvse/src/commands/decompiler_tests.rs::decompile_script_writes_the_script_to_its_file	extenders.xnvse.decompilescript
+crates/nvse/src/commands/decompiler_tests.rs::has_script_command_answers_through_the_analyzer	extenders.xnvse.hasscriptcommand
+crates/nvse/src/commands/extender_tests.rs::a_long_plugin_name	extenders.xnvse.getpluginversion extenders.xnvse.isplugininstalled
+crates/nvse/src/commands/extender_tests.rs::the_version_commands_answer_6_4_9	extenders.xnvse.getnvsebeta extenders.xnvse.getnvserevision extenders.xnvse.getnvseversion
+crates/nvse/src/commands/factions_tests.rs::a_factions_ranks	extenders.xnvse.getnumranks
+crates/nvse/src/commands/factions_tests.rs::an_actor_bases_factions	extenders.xnvse.getbasenthfaction extenders.xnvse.getbasenthrank extenders.xnvse.getbasenumfactions
+crates/nvse/src/commands/game_tests.rs::a_long_name	extenders.xnvse.getmodindex extenders.xnvse.getnumericgamesetting extenders.xnvse.getnumericinisetting extenders.xnvse.ismodloaded extenders.xnvse.setnumericgamesetting extenders.xnvse.setnumericinisetting
+crates/nvse/src/commands/game_tests.rs::add_spell_ns_without_its_message	extenders.xnvse.addspellns
+crates/nvse/src/commands/game_tests.rs::crosshair_and_selection	extenders.xnvse.getcrosshairref extenders.xnvse.getdebugselection
+crates/nvse/src/commands/game_tests.rs::files_by_name	extenders.xnvse.getmodindex extenders.xnvse.getnumloadedmods extenders.xnvse.ismodloaded
+crates/nvse/src/commands/game_tests.rs::form_ids	extenders.xnvse.buildref extenders.xnvse.getlocalrefindex extenders.xnvse.getsourcemodindex
+crates/nvse/src/commands/game_tests.rs::grids_and_their_override	extenders.xnvse.getgridstoload extenders.xnvse.setoutputlocalmappicturesgrids
+crates/nvse/src/commands/game_tests.rs::loaded_and_restarted_once_per_script	extenders.xnvse.getgameloaded extenders.xnvse.getgamerestarted
+crates/nvse/src/commands/game_tests.rs::local_map_pictures_with_the_override	extenders.xnvse.outputlocalmappicturesoverride extenders.xnvse.setoutputlocalmappicturesgrids
+crates/nvse/src/commands/game_tests.rs::message_box_ex_buttons_and_owner	extenders.xnvse.messageboxex
+crates/nvse/src/commands/game_tests.rs::message_ex_is_marked_as_a_plugins_call	extenders.xnvse.messageex
+crates/nvse/src/commands/game_tests.rs::message_ex_queues_the_text	extenders.xnvse.messageex
+crates/nvse/src/commands/game_tests.rs::numeric_game_settings_read_by_type	extenders.xnvse.getnumericgamesetting
+crates/nvse/src/commands/game_tests.rs::numeric_game_settings_set_as_the_dll_converts	extenders.xnvse.setnumericgamesetting
+crates/nvse/src/commands/game_tests.rs::numeric_ini_settings_prefs_first	extenders.xnvse.getnumericinisetting extenders.xnvse.setnumericinisetting
+crates/nvse/src/commands/input_tests.rs::console_lines_print_as_xnvse_prints	extenders.xnvse.getaltcontrol extenders.xnvse.getcontrol extenders.xnvse.getnumkeyspressed extenders.xnvse.getnummousebuttonspressed
+crates/nvse/src/commands/input_tests.rs::disabling_controls_disables_their_keys	extenders.xnvse.disablecontrol extenders.xnvse.enablecontrol extenders.xnvse.getdisabledkeys extenders.xnvse.iscontroldisabled extenders.xnvse.iskeydisabled
+crates/nvse/src/commands/input_tests.rs::get_control_reads_each_device	extenders.xnvse.getaltcontrol extenders.xnvse.getcontrol
+crates/nvse/src/commands/input_tests.rs::is_control_and_custom_controls	extenders.xnvse.iscontrol extenders.xnvse.setiscontrol
+crates/nvse/src/commands/input_tests.rs::key_commands_set_the_hooks_states	extenders.xnvse.disablekey extenders.xnvse.enablekey extenders.xnvse.holdkey extenders.xnvse.menuholdkey extenders.xnvse.menureleasekey extenders.xnvse.menutapkey extenders.xnvse.releasekey extenders.xnvse.tapcontrol extenders.xnvse.tapkey
+crates/nvse/src/commands/input_tests.rs::menu_keys_respect_the_size_caps_row	extenders.xnvse.menuholdkey extenders.xnvse.menutapkey
+crates/nvse/src/commands/input_tests.rs::readers_count_and_find_the_keys_down	extenders.xnvse.getkeypress extenders.xnvse.getmousebuttonpress extenders.xnvse.getnumkeyspressed extenders.xnvse.getnummousebuttonspressed extenders.xnvse.getpressedkeys extenders.xnvse.iscontrolpressed extenders.xnvse.iskeypressed
+crates/nvse/src/commands/input_tests.rs::set_control_swaps_bindings	extenders.xnvse.setaltcontrol extenders.xnvse.setcontrol
+crates/nvse/src/commands/inventory.rs::a_failed_read_answers_zero	extenders.xnvse.getweight
+crates/nvse/src/commands/inventory.rs::a_non_actor_is_asked_is_actor_and_answers_0	extenders.xnvse.hasammoequipped extenders.xnvse.isequippedammoinlist
+crates/nvse/src/commands/inventory.rs::ammo_getters_and_the_casing	extenders.xnvse.getammocasing extenders.xnvse.getammoconsumedpercent extenders.xnvse.getammospeed extenders.xnvse.setammoconsumedpercent
+crates/nvse/src/commands/inventory.rs::armor_getters_setters_and_power_armor	extenders.xnvse.getarmorar extenders.xnvse.getarmordt extenders.xnvse.ispowerarmor extenders.xnvse.setarmorar extenders.xnvse.setarmordt extenders.xnvse.setispowerarmor
+crates/nvse/src/commands/inventory.rs::equipped_ammo_and_weapons_that_can_use_it	extenders.xnvse.getequippedweaponcanuseammo extenders.xnvse.getweaponcanuseammo extenders.xnvse.hasammoequipped extenders.xnvse.isequippedammoinlist
+crates/nvse/src/commands/inventory.rs::get_equip_type_and_clip_rounds	extenders.xnvse.getattackdamage extenders.xnvse.getequiptype extenders.xnvse.getweaponcliprounds
+crates/nvse/src/commands/inventory.rs::get_health_value_and_type	extenders.xnvse.gethealth extenders.xnvse.gettype extenders.xnvse.getvalue
+crates/nvse/src/commands/inventory.rs::get_weight_reads_the_form_the_reference_or_ammo	extenders.xnvse.getweight
+crates/nvse/src/commands/inventory.rs::quest_items_go_through_the_forms_virtual_functions	extenders.xnvse.isquestitem extenders.xnvse.setquestitem
+crates/nvse/src/commands/inventory_forms_tests.rs::a_cyclic_list_stops_the_game_or_ends_the_walk	extenders.xnvse.getequippedobject
+crates/nvse/src/commands/inventory_forms_tests.rs::compare_names_orders_without_case	extenders.xnvse.comparenames
+crates/nvse/src/commands/inventory_forms_tests.rs::equipped_object_and_health	extenders.xnvse.getequippedcurrenthealth extenders.xnvse.getequippedobject
+crates/nvse/src/commands/inventory_forms_tests.rs::playable_flags	extenders.xnvse.isplayable extenders.xnvse.setisplayable
+crates/nvse/src/commands/inventory_forms_tests.rs::reference_health_worn_and_count	extenders.xnvse.getcurrenthealth extenders.xnvse.getrefcount extenders.xnvse.isequipped
+crates/nvse/src/commands/inventory_forms_tests.rs::set_ref_count_writes_extra_count	extenders.xnvse.getrefcount extenders.xnvse.setrefcount
+crates/nvse/src/commands/inventory_forms_tests.rs::setting_health_makes_changes_and_drops_extra_health	extenders.xnvse.setcurrenthealth extenders.xnvse.setequippedcurrenthealth
+crates/nvse/src/commands/inventory_forms_tests.rs::slot_and_biped_masks	extenders.xnvse.getequipmentbipedmask extenders.xnvse.getequipmentslotsmask extenders.xnvse.setequipmentbipedmask extenders.xnvse.setequipmentslotsmask
+crates/nvse/src/commands/inventory_forms_tests.rs::the_real_games_form_answers	extenders.xnvse.getequipmentbipedmask extenders.xnvse.getequipmentslotsmask extenders.xnvse.isplayable extenders.xnvse.setequipmentbipedmask extenders.xnvse.setequipmentslotsmask extenders.xnvse.setisplayable
+crates/nvse/src/commands/inventory_info_tests.rs::a_base_container_token_answers_with_the_list_guard	extenders.xnvse.getpaired extenders.xnvse.gettokenref extenders.xnvse.gettokenvalue extenders.xnvse.settokenref extenders.xnvse.settokenvalue extenders.xnvse.settokenvalueandref
+crates/nvse/src/commands/inventory_info_tests.rs::a_base_container_token_stops_the_game	extenders.xnvse.getpaired extenders.xnvse.gettokenref extenders.xnvse.gettokenvalue extenders.xnvse.settokenref extenders.xnvse.settokenvalue extenders.xnvse.settokenvalueandref
+crates/nvse/src/commands/inventory_info_tests.rs::a_cyclic_entry_list_stops_the_game_or_ends_the_walk	extenders.xnvse.getinventoryobject extenders.xnvse.getnumitems extenders.xnvse.getpaired extenders.xnvse.gettokenvalue
+crates/nvse/src/commands/inventory_info_tests.rs::a_missing_token_is_added	extenders.xnvse.settokenvalue
+crates/nvse/src/commands/inventory_info_tests.rs::a_scripted_item_is_added_with_its_script	extenders.xnvse.additemhealthpercentowner extenders.xnvse.additemownership
+crates/nvse/src/commands/inventory_info_tests.rs::get_paired_ends_where_the_index_stays	extenders.xnvse.getpaired
+crates/nvse/src/commands/inventory_info_tests.rs::items_are_added_with_health_and_owner	extenders.xnvse.additemhealthpercentowner extenders.xnvse.additemownership
+crates/nvse/src/commands/inventory_info_tests.rs::items_are_counted_base_container_first	extenders.xnvse.getinventoryobject extenders.xnvse.getnumitems
+crates/nvse/src/commands/inventory_info_tests.rs::paired_owners_cross_reference	extenders.xnvse.getpaired
+crates/nvse/src/commands/inventory_info_tests.rs::pick_one_of_an_empty_list_and_an_item_held_twice	extenders.xnvse.pickoneof
+crates/nvse/src/commands/inventory_info_tests.rs::pick_one_of_draws_among_held_forms	extenders.xnvse.pickoneof
+crates/nvse/src/commands/inventory_info_tests.rs::the_real_games_answers	extenders.xnvse.additemhealthpercentowner extenders.xnvse.additemownership extenders.xnvse.getpaired extenders.xnvse.gettokenref extenders.xnvse.gettokenvalue extenders.xnvse.pickoneof extenders.xnvse.settokenref extenders.xnvse.settokenvalue extenders.xnvse.settokenvalueandref
+crates/nvse/src/commands/inventory_info_tests.rs::token_edge_cases	extenders.xnvse.gettokenref extenders.xnvse.gettokenvalue extenders.xnvse.settokenref extenders.xnvse.settokenvalue extenders.xnvse.settokenvalueandref
+crates/nvse/src/commands/inventory_info_tests.rs::token_setters_change_the_first_stack	extenders.xnvse.settokenref extenders.xnvse.settokenvalue extenders.xnvse.settokenvalueandref
+crates/nvse/src/commands/inventory_info_tests.rs::token_values_and_owners	extenders.xnvse.gettokenref extenders.xnvse.gettokenvalue
+crates/nvse/src/commands/inventory_items_tests.rs::a_cyclic_entry_list_stops_the_game_or_ends_the_walk	extenders.xnvse.clearhotkey extenders.xnvse.gethotkeyitem extenders.xnvse.sethotkeyitem
+crates/nvse/src/commands/inventory_items_tests.rs::a_new_hotkey_list_has_the_games_vtable_with_the_list_guard	extenders.xnvse.sethotkeyitem
+crates/nvse/src/commands/inventory_items_tests.rs::ammo_rounds_are_unsigned_and_ammo_is_read_through	extenders.xnvse.getplayercurrentammo extenders.xnvse.getplayercurrentammorounds extenders.xnvse.setplayercurrentammorounds
+crates/nvse/src/commands/inventory_items_tests.rs::clones_and_cloned_forms	extenders.xnvse.isclonedform extenders.xnvse.tempcloneform
+crates/nvse/src/commands/inventory_items_tests.rs::equip_item2_equips_from_the_stack	extenders.xnvse.equipitem2
+crates/nvse/src/commands/inventory_items_tests.rs::equip_item2_weapon_type_9_and_10	extenders.xnvse.equipitem2
+crates/nvse/src/commands/inventory_items_tests.rs::equip_me_and_unequip_me_on_an_inventory_reference	extenders.xnvse.equipme extenders.xnvse.unequipme
+crates/nvse/src/commands/inventory_items_tests.rs::equip_me_and_unequip_me_use_the_owner	extenders.xnvse.equipme extenders.xnvse.unequipme
+crates/nvse/src/commands/inventory_items_tests.rs::equipped_weapon_mod_flags	extenders.xnvse.getequippedweaponmodflags extenders.xnvse.setequippedweaponmodflags
+crates/nvse/src/commands/inventory_items_tests.rs::hotkeys_move_between_the_players_stacks	extenders.xnvse.clearhotkey extenders.xnvse.gethotkeyitem extenders.xnvse.sethotkeyitem
+crates/nvse/src/commands/inventory_items_tests.rs::hotkeys_with_empty_nodes_and_hotkey_0	extenders.xnvse.clearhotkey extenders.xnvse.gethotkeyitem extenders.xnvse.sethotkeyitem
+crates/nvse/src/commands/inventory_items_tests.rs::names_are_set	extenders.xnvse.setname extenders.xnvse.setnameex
+crates/nvse/src/commands/inventory_items_tests.rs::the_players_ammo_info	extenders.xnvse.getplayercurrentammo extenders.xnvse.getplayercurrentammorounds extenders.xnvse.setplayercurrentammorounds
+crates/nvse/src/commands/inventory_items_tests.rs::the_real_games_answers	extenders.xnvse.clearhotkey extenders.xnvse.getequippedweaponmodflags extenders.xnvse.gethotkeyitem extenders.xnvse.getplayercurrentammorounds extenders.xnvse.setequippedweaponmodflags extenders.xnvse.sethotkeyitem extenders.xnvse.setplayercurrentammorounds
+crates/nvse/src/commands/list_tests.rs::a_function_on_each_form	extenders.xnvse.foreachinlist
+crates/nvse/src/commands/list_tests.rs::a_list_that_runs_back_into_itself	extenders.xnvse.listaddform extenders.xnvse.listgetcount extenders.xnvse.listgetformindex
+crates/nvse/src/commands/list_tests.rs::adding_forms	extenders.xnvse.listaddform
+crates/nvse/src/commands/list_tests.rs::adding_the_calling_reference	extenders.xnvse.listaddreference
+crates/nvse/src/commands/list_tests.rs::clearing	extenders.xnvse.listclear
+crates/nvse/src/commands/list_tests.rs::count_nth_and_index	extenders.xnvse.listgetcount extenders.xnvse.listgetformindex extenders.xnvse.listgetnthform
+crates/nvse/src/commands/list_tests.rs::references_in_a_list	extenders.xnvse.isrefinlist extenders.xnvse.listaddform
+crates/nvse/src/commands/list_tests.rs::references_through_their_permanent_base_form	extenders.xnvse.isrefinlist extenders.xnvse.listaddform
+crates/nvse/src/commands/list_tests.rs::removing_and_replacing	extenders.xnvse.listaddform extenders.xnvse.listremoveform extenders.xnvse.listremoventhform extenders.xnvse.listreplaceform extenders.xnvse.listreplacenthform
+crates/nvse/src/commands/list_tests.rs::removing_from_short_lists	extenders.xnvse.listclear extenders.xnvse.listgetcount extenders.xnvse.listremoveform extenders.xnvse.listremoventhform
+crates/nvse/src/commands/list_tests.rs::save_baked_counts	extenders.xnvse.getnumlevsavebakeditems extenders.xnvse.listgetsavebakedobjectcount
+crates/nvse/src/commands/math.rs::nan_and_infinity_cases	extenders.xnvse.dasin extenders.xnvse.fmod extenders.xnvse.log10 extenders.xnvse.pow
+crates/nvse/src/commands/math.rs::rand_draws_from_mt19937_in_the_range	extenders.xnvse.rand
+crates/nvse/src/commands/math.rs::the_results_without_tan_match_the_real_game_bit_for_bit	extenders.xnvse.atan2 extenders.xnvse.ceil extenders.xnvse.clearbit extenders.xnvse.cosh extenders.xnvse.dacos extenders.xnvse.dasin extenders.xnvse.datan extenders.xnvse.datan2 extenders.xnvse.dcos extenders.xnvse.dcosh extenders.xnvse.dsin extenders.xnvse.dsinh extenders.xnvse.exp extenders.xnvse.floor extenders.xnvse.fmod extenders.xnvse.getbit extenders.xnvse.leftshift extenders.xnvse.log10 extenders.xnvse.logicaland extenders.xnvse.logicalnot extenders.xnvse.logicalor extenders.xnvse.logicalxor extenders.xnvse.pow extenders.xnvse.rightshift extenders.xnvse.setbit extenders.xnvse.sinh	runs every recorded case of the real game (real-results/batch1.txt) through its command and compares each bit for bit
+crates/nvse/src/commands/misc_forms_tests.rs::a_creatures_idles_survive_del_animations	extenders.xnvse.addanimation extenders.xnvse.delanimation extenders.xnvse.delanimations extenders.xnvse.getnthanimation
+crates/nvse/src/commands/misc_forms_tests.rs::a_long_idle_name	extenders.xnvse.addanimation extenders.xnvse.delanimation extenders.xnvse.getnthanimation
+crates/nvse/src/commands/misc_forms_tests.rs::a_middle_insert_and_deleting_the_only_node	extenders.xnvse.genericaddform extenders.xnvse.genericdeleteform
+crates/nvse/src/commands/misc_forms_tests.rs::default_objects	extenders.xnvse.getdefaultforms extenders.xnvse.getnthdefaultform extenders.xnvse.setnthdefaultform
+crates/nvse/src/commands/misc_forms_tests.rs::door_sounds	extenders.xnvse.getdoorsound
+crates/nvse/src/commands/misc_forms_tests.rs::fire_challenge_calls_the_game	extenders.xnvse.firechallenge
+crates/nvse/src/commands/misc_forms_tests.rs::fire_challenge_with_a_type_out_of_range_answers_0	extenders.xnvse.firechallenge
+crates/nvse/src/commands/misc_forms_tests.rs::generic_check_over_an_empty_node	extenders.xnvse.genericcheckform
+crates/nvse/src/commands/misc_forms_tests.rs::generic_lists_of_a_race	extenders.xnvse.genericaddform extenders.xnvse.genericcheckform extenders.xnvse.genericdeleteform extenders.xnvse.genericgetform extenders.xnvse.genericreplaceform
+crates/nvse/src/commands/misc_forms_tests.rs::generic_lists_of_form_lists_and_actor_bases	extenders.xnvse.genericaddform extenders.xnvse.genericcheckform
+crates/nvse/src/commands/misc_forms_tests.rs::quest_objective_teleport_links	extenders.xnvse.getcurrentquestobjectiveteleportlinks
+crates/nvse/src/commands/misc_forms_tests.rs::special_idles	extenders.xnvse.addanimation extenders.xnvse.delanimation extenders.xnvse.delanimations extenders.xnvse.getnthanimation
+crates/nvse/src/commands/misc_ref_cells_tests.rs::a_walk_past_the_grid_ends_with_the_list_guard	extenders.xnvse.getfirstref extenders.xnvse.getnextref extenders.xnvse.getnumrefs
+crates/nvse/src/commands/misc_ref_cells_tests.rs::actor_and_item_filters	extenders.xnvse.getfirstref extenders.xnvse.getnumrefs
+crates/nvse/src/commands/misc_ref_cells_tests.rs::an_area_is_walked_row_by_row	extenders.xnvse.getfirstref extenders.xnvse.getfirstrefincell extenders.xnvse.getnextref extenders.xnvse.getnumrefs extenders.xnvse.getnumrefsincell extenders.xnvse.getrefs extenders.xnvse.getrefsincell
+crates/nvse/src/commands/misc_ref_cells_tests.rs::depth_minus_one_is_the_grid_setting	extenders.xnvse.getnumrefs
+crates/nvse/src/commands/misc_ref_cells_tests.rs::distance_angle_and_base_form_filters	extenders.xnvse.getnumrefs
+crates/nvse/src/commands/misc_ref_cells_tests.rs::first_and_next_refs_by_type	extenders.xnvse.getfirstref extenders.xnvse.getnextref
+crates/nvse/src/commands/misc_ref_cells_tests.rs::in_grid_looks_for_one_reference	extenders.xnvse.getingrid extenders.xnvse.getingridincell extenders.xnvse.getnextref
+crates/nvse/src/commands/misc_ref_cells_tests.rs::unbuilt_and_ended_scans_answer_with_the_reference_checks	extenders.xnvse.getfirstref extenders.xnvse.getnextref
+crates/nvse/src/commands/misc_ref_more_tests.rs::direct_ownership	extenders.xnvse.hasownership extenders.xnvse.isowned
+crates/nvse/src/commands/misc_ref_more_tests.rs::editor_ids	extenders.xnvse.seteditorid
+crates/nvse/src/commands/misc_ref_more_tests.rs::effect_shaders	extenders.xnvse.haseffectshader
+crates/nvse/src/commands/misc_ref_more_tests.rs::evaluate_inventory_calls_the_game	extenders.xnvse.evaluateinventory
+crates/nvse/src/commands/misc_ref_more_tests.rs::faction_ownership_and_ranks	extenders.xnvse.hasownership extenders.xnvse.isowned
+crates/nvse/src/commands/misc_ref_more_tests.rs::foot_ik	extenders.xnvse.getactorfikstatus extenders.xnvse.setactorfikstatus
+crates/nvse/src/commands/misc_ref_more_tests.rs::heading_angle_x	extenders.xnvse.getheadinganglex
+crates/nvse/src/commands/misc_ref_more_tests.rs::new_form_lists	extenders.xnvse.createformlist
+crates/nvse/src/commands/misc_ref_more_tests.rs::swimming_and_the_free_camera	extenders.xnvse.gettfc extenders.xnvse.isplayerswimming
+crates/nvse/src/commands/misc_ref_npc_tests.rs::eyes_and_hair_flags	extenders.xnvse.geteyesflags extenders.xnvse.gethairflags extenders.xnvse.seteyesflags extenders.xnvse.sethairflags
+crates/nvse/src/commands/misc_ref_npc_tests.rs::the_real_games_answers_for_the_getters	extenders.xnvse.geteyes extenders.xnvse.gethair extenders.xnvse.gethaircolor extenders.xnvse.gethairlength extenders.xnvse.getnpcheight extenders.xnvse.getnpcweight
+crates/nvse/src/commands/misc_ref_npc_tests.rs::the_real_games_answers_for_the_setters	extenders.xnvse.geteyes extenders.xnvse.gethair extenders.xnvse.gethaircolor extenders.xnvse.gethairlength extenders.xnvse.getnpcheight extenders.xnvse.getnpcweight extenders.xnvse.seteyes extenders.xnvse.sethair extenders.xnvse.sethaircolor extenders.xnvse.sethairlength extenders.xnvse.setnpcheight extenders.xnvse.setnpcweight	each setter of the real game's recorded run, set and read back
+crates/nvse/src/commands/misc_ref_tests.rs::base_forms_cells_and_persistence	extenders.xnvse.getbaseform extenders.xnvse.getbaseobject extenders.xnvse.getparentcell extenders.xnvse.getparentworldspace extenders.xnvse.ispersistent
+crates/nvse/src/commands/misc_ref_tests.rs::door_teleports	extenders.xnvse.getdoorteleportrot extenders.xnvse.getdoorteleportx extenders.xnvse.getdoorteleporty extenders.xnvse.getdoorteleportz extenders.xnvse.getlinkeddoor extenders.xnvse.getteleportcell extenders.xnvse.isloaddoor extenders.xnvse.setdoorteleport
+crates/nvse/src/commands/misc_ref_tests.rs::flag_words	extenders.xnvse.getactorbaseflagshigh extenders.xnvse.getactorbaseflagslow extenders.xnvse.getflagshigh extenders.xnvse.getflagslow extenders.xnvse.setactorbaseflagshigh extenders.xnvse.setactorbaseflagslow extenders.xnvse.setflagshigh extenders.xnvse.setflagslow
+crates/nvse/src/commands/misc_ref_tests.rs::open_keys	extenders.xnvse.clearopenkey extenders.xnvse.getopenkey extenders.xnvse.setopenkey
+crates/nvse/src/commands/misc_ref_tests.rs::owners_and_ranks	extenders.xnvse.getowner extenders.xnvse.getowningfactionrequiredrank extenders.xnvse.getparentcellowner extenders.xnvse.getparentcellowningfactionrequiredrank extenders.xnvse.setowningfactionrequiredrank
+crates/nvse/src/commands/misc_ref_tests.rs::the_real_games_answers	extenders.xnvse.clearopenkey extenders.xnvse.getactorbaseflagshigh extenders.xnvse.getactorbaseflagslow extenders.xnvse.getbaseform extenders.xnvse.getbaseobject extenders.xnvse.getdoorteleportrot extenders.xnvse.getdoorteleportx extenders.xnvse.getdoorteleporty extenders.xnvse.getdoorteleportz extenders.xnvse.getflagshigh extenders.xnvse.getflagslow extenders.xnvse.getlinkeddoor extenders.xnvse.getopenkey extenders.xnvse.getowner extenders.xnvse.getowningfactionrequiredrank extenders.xnvse.getparentcell extenders.xnvse.getparentcellowner extenders.xnvse.getparentcellowningfactionrequiredrank extenders.xnvse.getparentworldspace extenders.xnvse.getteleportcell extenders.xnvse.isloaddoor extenders.xnvse.ispersistent extenders.xnvse.setactorbaseflagshigh extenders.xnvse.setactorbaseflagslow extenders.xnvse.setdoorteleport extenders.xnvse.setflagshigh extenders.xnvse.setflagslow extenders.xnvse.setopenkey extenders.xnvse.setowningfactionrequiredrank	each reference getter and setter against the real game's recorded answers on the player, Doc Mitchell and a load door
+crates/nvse/src/commands/misc_tests.rs::a_long_race_name	extenders.xnvse.getageclass
+crates/nvse/src/commands/misc_tests.rs::age_class_upper_cases_signed_bytes	extenders.xnvse.getageclass
+crates/nvse/src/commands/misc_tests.rs::age_classes	extenders.xnvse.getageclass
+crates/nvse/src/commands/misc_tests.rs::lists_to_arrays	extenders.xnvse.getactivefactions extenders.xnvse.getactiveranks extenders.xnvse.getbasefactions extenders.xnvse.getbasepackages extenders.xnvse.getbaseranks extenders.xnvse.getbasespelllistlevspells extenders.xnvse.getbasespelllistspells extenders.xnvse.getfactionrankfemalenames extenders.xnvse.getfactionranknames extenders.xnvse.getheadparts extenders.xnvse.getlevcharacterrefs extenders.xnvse.getlevcreaturerefs extenders.xnvse.getlistforms extenders.xnvse.getraceeyes extenders.xnvse.getracehairs	each list-to-array command on the same lists, its array checked
+crates/nvse/src/commands/misc_tests.rs::perk_ranks	extenders.xnvse.getaltperkrank extenders.xnvse.getperkrank
+crates/nvse/src/commands/misc_tests.rs::race_and_class	extenders.xnvse.getclass extenders.xnvse.getnameofclass extenders.xnvse.getrace extenders.xnvse.getracename
+crates/nvse/src/commands/misc_tests.rs::respawn_and_permanent_flags	extenders.xnvse.getpermanent extenders.xnvse.getrespawn extenders.xnvse.setpermanent extenders.xnvse.setrespawn
+crates/nvse/src/commands/mod_data_tests.rs::a_set_statement_gets_a_temporary_string	extenders.xnvse.setmodlocaldata
+crates/nvse/src/commands/mod_data_tests.rs::command_opcodes_by_name	extenders.xnvse.getcommandopcode
+crates/nvse/src/commands/mod_data_tests.rs::matches_any_of_by_the_first_kind	extenders.xnvse.matchesanyof
+crates/nvse/src/commands/mod_data_tests.rs::mod_local_data_by_key	extenders.xnvse.getallmodlocaldata extenders.xnvse.modlocaldataexists extenders.xnvse.removemodlocaldata extenders.xnvse.setmodlocaldata
+crates/nvse/src/commands/mod_data_tests.rs::mod_local_data_return_types	extenders.xnvse.setmodlocaldata
+crates/nvse/src/commands/mod_data_tests.rs::plugin_version_warns_once	extenders.xnvse.pluginversion
+crates/nvse/src/commands/mod_data_tests.rs::reload_plugin_config_line_and_a_silent_plugin	extenders.xnvse.reloadpluginconfig
+crates/nvse/src/commands/mod_data_tests.rs::reload_plugin_config_tells_that_plugin	extenders.xnvse.reloadpluginconfig
+crates/nvse/src/commands/mod_data_tests.rs::self_alt_is_the_caller	extenders.xnvse.getselfalt extenders.xnvse.getselfalt_old
+crates/nvse/src/commands/mod_data_tests.rs::user_time_as_a_string_map	extenders.xnvse.getusertime
+crates/nvse/src/commands/packages_tests.rs::a_made_location_starts_at_the_current_location	extenders.xnvse.setpackagelocationreference
+crates/nvse/src/commands/packages_tests.rs::add_package_at	extenders.xnvse.addpackageat
+crates/nvse/src/commands/packages_tests.rs::current_package_of_the_actor	extenders.xnvse.getcurrentpackage
+crates/nvse/src/commands/packages_tests.rs::dialogue_commands_read_the_dialogue_package	extenders.xnvse.getdialoguespeaker extenders.xnvse.getdialoguesubject extenders.xnvse.getdialoguetarget
+crates/nvse/src/commands/packages_tests.rs::location_radius	extenders.xnvse.getpackagelocationradius extenders.xnvse.setpackagelocationradius extenders.xnvse.setpackagelocationreference
+crates/nvse/src/commands/packages_tests.rs::nth_package	extenders.xnvse.getnthpackage
+crates/nvse/src/commands/packages_tests.rs::package_count	extenders.xnvse.getpackagecount
+crates/nvse/src/commands/packages_tests.rs::package_locations	extenders.xnvse.getpackagelocation extenders.xnvse.setpackagelocationreference
+crates/nvse/src/commands/packages_tests.rs::package_targets	extenders.xnvse.getpackagetargetcount extenders.xnvse.setpackagetargetcount extenders.xnvse.setpackagetargetreference
+crates/nvse/src/commands/packages_tests.rs::remove_packages	extenders.xnvse.removeallpackages extenders.xnvse.removepackageat
+crates/nvse/src/commands/packages_tests.rs::set_nth_package	extenders.xnvse.setnthpackage
+crates/nvse/src/commands/quest_tests.rs::a_quests_objectives	extenders.xnvse.getnthquestobjective extenders.xnvse.getquestobjectivecount
+crates/nvse/src/commands/quest_tests.rs::the_players_objective_and_quest	extenders.xnvse.getcurrentobjective extenders.xnvse.setcurrentquest
+crates/nvse/src/commands/script_vars_tests.rs::a_forms_script_is_read	extenders.xnvse.getscript extenders.xnvse.isscripted
+crates/nvse/src/commands/script_vars_tests.rs::compare_scripts_never_reads_a_script	extenders.xnvse.comparescripts
+crates/nvse/src/commands/script_vars_tests.rs::current_script	extenders.xnvse.getcurrentscript
+crates/nvse/src/commands/script_vars_tests.rs::explicit_references	extenders.xnvse.getnthexplicitref extenders.xnvse.getnumexplicitrefs
+crates/nvse/src/commands/script_vars_tests.rs::get_array_variable_needs_an_expression	extenders.xnvse.getarrayvariable
+crates/nvse/src/commands/script_vars_tests.rs::remove_script_stops_the_callers_script	extenders.xnvse.removescript
+crates/nvse/src/commands/script_vars_tests.rs::reset_all_variables_on_the_caller_or_the_script	extenders.xnvse.resetallvariables
+crates/nvse/src/commands/script_vars_tests.rs::run_script_runs_it_once	extenders.xnvse.runscript
+crates/nvse/src/commands/script_vars_tests.rs::set_script_by_kind	extenders.xnvse.setscript
+crates/nvse/src/commands/script_vars_tests.rs::string_variables_are_read_and_set	extenders.xnvse.getstringvariable extenders.xnvse.setstringvariable
+crates/nvse/src/commands/script_vars_tests.rs::ternary_evaluates_only_the_branch_it_picks	extenders.xnvse.ternary
+crates/nvse/src/commands/script_vars_tests.rs::ternary_udf_calls_the_function_it_picks	extenders.xnvse.ternaryudf
+crates/nvse/src/commands/script_vars_tests.rs::variables_are_read_by_name	extenders.xnvse.getrefvariable extenders.xnvse.getvariable extenders.xnvse.hasvariable
+crates/nvse/src/commands/script_vars_tests.rs::variables_are_set_by_name	extenders.xnvse.setrefvariable extenders.xnvse.setvariable
+crates/nvse/src/commands/scripting_tests.rs::a_false_while_jumps_to_its_end	extenders.xnvse.while_
+crates/nvse/src/commands/scripting_tests.rs::a_format_string_takes_its_arguments_from_the_evaluated_ones	extenders.xnvse.sv_construct extenders.xnvse.x_popexecutioncontext extenders.xnvse.x_pushexecutioncontext
+crates/nvse/src/commands/scripting_tests.rs::a_vanilla_opcode_takes_the_override_reader_only_with_a_negative_count	extenders.xnvse.x_pushexecutioncontext
+crates/nvse/src/commands/scripting_tests.rs::an_override_form_argument_is_passed_unconverted	extenders.xnvse.x_pushexecutioncontext
+crates/nvse/src/commands/scripting_tests.rs::an_override_line_converts_each_argument_to_its_parameter	extenders.xnvse.x_pushexecutioncontext
+crates/nvse/src/commands/scripting_tests.rs::arrays_box_subscript_and_assign	extenders.xnvse.eval extenders.xnvse.let_
+crates/nvse/src/commands/scripting_tests.rs::commands_run_inside_expressions	extenders.xnvse.let_
+crates/nvse/src/commands/scripting_tests.rs::conditional_jumps_follow_their_condition	extenders.xnvse.jmp_if_false extenders.xnvse.jmp_if_true
+crates/nvse/src/commands/scripting_tests.rs::execution_contexts_push_and_pop_in_balance	extenders.xnvse.x_popexecutioncontext extenders.xnvse.x_pushexecutioncontext
+crates/nvse/src/commands/scripting_tests.rs::foreach_alt_passes_values_and_zeroes_the_variable_at_the_end	extenders.xnvse.foreachalt extenders.xnvse.loop_
+crates/nvse/src/commands/scripting_tests.rs::inline_expressions_are_arguments	extenders.xnvse.floor
+crates/nvse/src/commands/scripting_tests.rs::jmp_moves_the_runner_to_its_target	extenders.xnvse.jmp
+crates/nvse/src/commands/scripting_tests.rs::let_assigns_numbers_as_xnvse	extenders.xnvse.let_
+crates/nvse/src/commands/scripting_tests.rs::logical_operators_short_circuit	extenders.xnvse.eval extenders.xnvse.testexpr
+crates/nvse/src/commands/scripting_tests.rs::override_names_convert_to_their_codes	extenders.xnvse.x_pushexecutioncontext
+crates/nvse/src/commands/scripting_tests.rs::override_numbers_convert_as_xnvse	extenders.xnvse.x_pushexecutioncontext
+crates/nvse/src/commands/scripting_tests.rs::override_strings_to_numbers_give_string_ids	extenders.xnvse.x_pushexecutioncontext
+crates/nvse/src/commands/scripting_tests.rs::string_times_number_counts_in_int	extenders.xnvse.let_
+crates/nvse/src/commands/scripting_tests.rs::strings_concatenate_compare_and_convert	extenders.xnvse.eval extenders.xnvse.let_
+crates/nvse/src/commands/scripting_tests.rs::the_context_stack_is_kept_per_thread	extenders.xnvse.x_pushexecutioncontext
+crates/nvse/src/commands/scripting_tests.rs::the_contexts_reference_and_container_reach_the_argument_commands	extenders.xnvse.x_pushexecutioncontext
+crates/nvse/src/commands/scripting_tests.rs::the_format_string_reader_splits_its_arguments	extenders.xnvse.x_pushexecutioncontext
+crates/nvse/src/commands/scripting_tests.rs::while_loop_and_break	extenders.xnvse.loop_ extenders.xnvse.while_
+crates/nvse/src/commands/string_tests.rs::character_and_number_commands	extenders.xnvse.asciitochar extenders.xnvse.chartoascii extenders.xnvse.inttobin extenders.xnvse.isdigit extenders.xnvse.isletter extenders.xnvse.isprintable extenders.xnvse.ispunctuation extenders.xnvse.isuppercase extenders.xnvse.numtohex extenders.xnvse.numtohex_old extenders.xnvse.tolower extenders.xnvse.toupper	each character and number string command, its answer checked
+crates/nvse/src/commands/string_tests.rs::expression_string_commands	extenders.xnvse.getrawformidstring extenders.xnvse.sv_destruct extenders.xnvse.sv_percentify extenders.xnvse.sv_split extenders.xnvse.sv_tolower extenders.xnvse.sv_toupper extenders.xnvse.sv_trim extenders.xnvse.tonumber
+crates/nvse/src/commands/string_tests.rs::form_paths_and_rank_names	extenders.xnvse.getbipediconpath extenders.xnvse.getbipedmodelpath extenders.xnvse.geticonpath extenders.xnvse.getmodelpath extenders.xnvse.getnthfactionrankname extenders.xnvse.getscopemodelpath extenders.xnvse.gettexturepath extenders.xnvse.setbipedmodelpathex extenders.xnvse.setmodelpath extenders.xnvse.setmodelpathex extenders.xnvse.setnthfactionranknameex extenders.xnvse.setscopemodelpath extenders.xnvse.settexturepath	each path and rank name getter and setter on one form, read back
+crates/nvse/src/commands/string_tests.rs::format_strings_expand_xnvses_specifiers	extenders.xnvse.sv_construct
+crates/nvse/src/commands/string_tests.rs::format_strings_match_the_real_game	extenders.xnvse.sv_construct
+crates/nvse/src/commands/string_tests.rs::name_and_id_getters	extenders.xnvse.actorvaluetostringc extenders.xnvse.getfalloutdirectory extenders.xnvse.getformidstring extenders.xnvse.getkeyname extenders.xnvse.getname
+crates/nvse/src/commands/string_tests.rs::regexes_are_checked_as_msvc_parses_them	extenders.xnvse.validateregex
+crates/nvse/src/commands/string_tests.rs::settings_are_read_and_set	extenders.xnvse.getstringgamesetting extenders.xnvse.getstringinisetting extenders.xnvse.setstringgamesettingex_deprecated extenders.xnvse.setstringinisetting extenders.xnvse.setstringinisetting_deprecated
+crates/nvse/src/commands/string_tests.rs::sv_commands_edit_string_variables	extenders.xnvse.sv_compare extenders.xnvse.sv_count extenders.xnvse.sv_erase extenders.xnvse.sv_find extenders.xnvse.sv_getchar extenders.xnvse.sv_insert extenders.xnvse.sv_length extenders.xnvse.sv_replace extenders.xnvse.sv_set extenders.xnvse.sv_substring extenders.xnvse.sv_tonumeric	each sv_ command on string variables, the variable checked
+crates/nvse/src/commands/ui_tests.rs::backslashes_and_case_in_paths	extenders.xnvse.getuifloat extenders.xnvse.getuifloatalt extenders.xnvse.getuifloatinherited
+crates/nvse/src/commands/ui_tests.rs::get_ui_float_reads_a_trait_by_path	extenders.xnvse.getuifloat
+crates/nvse/src/commands/ui_tests.rs::inherited_traits_add_up_along_the_path	extenders.xnvse.getuifloatinherited
+crates/nvse/src/commands/ui_tests.rs::list_boxes_are_sorted_by_their_keys	extenders.xnvse.sortuilistbox
+crates/nvse/src/commands/ui_tests.rs::list_boxes_sort_by_numbers_into_their_own_destination	extenders.xnvse.sortuilistbox
+crates/nvse/src/commands/ui_tests.rs::nested_destination_and_increment_paths	extenders.xnvse.sortuilistbox
+crates/nvse/src/commands/ui_tests.rs::print_active_tile_names_the_tile	extenders.xnvse.printactivetile
+crates/nvse/src/commands/ui_tests.rs::the_old_lookup_walks_the_children_out_of_order	extenders.xnvse.getuifloat extenders.xnvse.getuifloatalt
+crates/nvse/src/commands/ui_tests.rs::the_setters_set_the_traits_tile	extenders.xnvse.moduifloat extenders.xnvse.setuifloat extenders.xnvse.setuifloatalt extenders.xnvse.setuistring extenders.xnvse.setuistringalt extenders.xnvse.setuistringex
+crates/nvse/src/commands/ui_tests.rs::vats_ends_and_the_level_up_menu_shows	extenders.xnvse.endvatscam extenders.xnvse.showlevelupmenu
+crates/nvse/src/commands/weapons.rs::getters_read_the_real_nine_mm_values	extenders.xnvse.getweaponactionpoints extenders.xnvse.getweaponaimarc extenders.xnvse.getweaponammouse extenders.xnvse.getweaponanimattackmult extenders.xnvse.getweaponanimjamtime extenders.xnvse.getweaponanimmult extenders.xnvse.getweaponanimreloadtime extenders.xnvse.getweaponanimshotspersec extenders.xnvse.getweaponattackanimation extenders.xnvse.getweaponbasevatschance extenders.xnvse.getweaponcritchance extenders.xnvse.getweaponcritdamage extenders.xnvse.getweaponfiredelaymax extenders.xnvse.getweaponfiredelaymin extenders.xnvse.getweaponfirerate extenders.xnvse.getweaponflags1 extenders.xnvse.getweaponflags2 extenders.xnvse.getweaponhandgrip extenders.xnvse.getweaponhasscope extenders.xnvse.getweaponisautomatic extenders.xnvse.getweaponlimbdamagemult extenders.xnvse.getweaponlongbursts extenders.xnvse.getweaponmaxrange extenders.xnvse.getweaponminrange extenders.xnvse.getweaponminspread extenders.xnvse.getweaponnumprojectiles extenders.xnvse.getweaponprojectile extenders.xnvse.getweaponreach extenders.xnvse.getweaponregenrate extenders.xnvse.getweaponreloadanim extenders.xnvse.getweaponrequiredskill extenders.xnvse.getweaponrequiredstrength extenders.xnvse.getweaponresisttype extenders.xnvse.getweaponrumbleduration extenders.xnvse.getweaponrumbleleftmotor extenders.xnvse.getweaponrumblerightmotor extenders.xnvse.getweaponrumblewavelength extenders.xnvse.getweaponsightfov extenders.xnvse.getweaponsightusage extenders.xnvse.getweaponskill extenders.xnvse.getweaponspread extenders.xnvse.getweapontype	every number getter on the real 9mm pistol, each answer compared with the real game's
+crates/nvse/src/commands/weapons.rs::setters_write_and_check	extenders.xnvse.getweaponhandgrip extenders.xnvse.setweaponattackanimation extenders.xnvse.setweaponbasevatschance extenders.xnvse.setweaponhandgrip extenders.xnvse.setweaponisautomatic extenders.xnvse.setweaponlongbursts extenders.xnvse.setweaponminspread extenders.xnvse.setweaponreloadanim extenders.xnvse.setweaponskill extenders.xnvse.setweapontype
+crates/nvse/src/compiler_tests.rs::compiled_lines_evaluate	extenders.xnvse.eval extenders.xnvse.let_
+crates/nvse/src/docs_tests.rs::a_wiki_page	extenders.xnvse.dumpcommandwikidoc
+crates/nvse/src/docs_tests.rs::an_array_argument_makes_an_array_function	extenders.xnvse.dumpcommandwikidocs
+crates/nvse/src/docs_tests.rs::an_unlisted_plugin_adds_nothing_to_the_listings	extenders.xnvse.dumpcommandwikidocs
+crates/nvse/src/docs_tests.rs::dump_docs_in_detail	extenders.xnvse.dumpdocs
+crates/nvse/src/docs_tests.rs::dump_docs_quick_list_and_default_start	extenders.xnvse.dumpdocs
+crates/nvse/src/docs_tests.rs::every_wiki_page	extenders.xnvse.dumpcommandwikidocs
+crates/nvse/src/docs_tests.rs::show_roulette_menu_loses_its_short_name	extenders.xnvse.dumpcommandwikidocs
+crates/nvse/src/docs_tests.rs::wiki_pages_by_name_and_range	extenders.xnvse.dumpcommandwikidoc extenders.xnvse.dumpcommandwikidocs
+crates/nvse/src/events_tests.rs::dump_event_handlers_filters_and_filter_text	extenders.xnvse.dumpeventhandlers
+crates/nvse/src/events_tests.rs::dump_event_handlers_lists_them_in_the_console	extenders.xnvse.dumpeventhandlers extenders.xnvse.seteventhandler
+crates/nvse/src/events_tests.rs::errors_and_senders_as_the_real_game_shows_them	extenders.xnvse.dispatchevent extenders.xnvse.seteventhandler extenders.xnvse.seteventhandleralt
+crates/nvse/src/events_tests.rs::first_and_last_queries	extenders.xnvse.iseventhandlerfirst extenders.xnvse.iseventhandlerlast
+crates/nvse/src/events_tests.rs::ln_events_are_asked_first	extenders.xnvse.removeeventhandler extenders.xnvse.seteventhandler extenders.xnvse.seteventhandleralt
+crates/nvse/src/events_tests.rs::set_get_and_remove_through_the_commands	extenders.xnvse.geteventhandlers extenders.xnvse.removeeventhandler extenders.xnvse.seteventhandler extenders.xnvse.seteventhandleralt
+crates/nvse/src/events_tests.rs::user_defined_and_script_dispatched_events	extenders.xnvse.dispatchevent extenders.xnvse.dispatcheventalt extenders.xnvse.seteventhandler
+crates/nvse/src/events_tests.rs::xnvses_priority_unit_test	extenders.xnvse.geteventhandlers extenders.xnvse.gethigherpriorityeventhandlers extenders.xnvse.getlowerpriorityeventhandlers extenders.xnvse.iseventhandlerfirst extenders.xnvse.iseventhandlerlast
+crates/nvse/src/functions_tests.rs::ar_for_each_with_an_inline_function_makes_its_lambda_with_the_games_words	extenders.xnvse.ar_foreach
+crates/nvse/src/functions_tests.rs::call_passes_arguments_and_returns_the_value	extenders.xnvse.call
+crates/nvse/src/functions_tests.rs::lambdas_become_scripts_on_their_parent_list	extenders.xnvse.call extenders.xnvse.let_
+crates/nvse/src/tick_tests.rs::a_call_added_during_the_pass_runs_in_the_same_frame	extenders.xnvse.callafterseconds
+crates/nvse/src/tick_tests.rs::a_call_that_clears_the_lists_is_safe	extenders.xnvse.callafterframes extenders.xnvse.callafterseconds
+crates/nvse/src/tick_tests.rs::a_call_while_added_by_a_call_while_runs_in_the_same_frame	extenders.xnvse.callwhile
+crates/nvse/src/tick_tests.rs::array_arguments_are_held_until_the_call	extenders.xnvse.callafterseconds
+crates/nvse/src/tick_tests.rs::call_after_seconds_runs_once_when_due	extenders.xnvse.callafterseconds
+crates/nvse/src/tick_tests.rs::frames_and_for_seconds	extenders.xnvse.callafterframes extenders.xnvse.callforseconds

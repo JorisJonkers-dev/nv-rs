@@ -11,7 +11,7 @@
 use super::layout::{NavMeshGrid, SimpleArray};
 use super::{float, float_global, real, FAMILY, FLOAT_MAX};
 use crate::culling::layout::NiPoint3;
-use crate::native::{float_precision, to_float, Real};
+use crate::native::{float_precision, to_float, Double, Real, Single};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::x87::x87_quiet;
@@ -352,12 +352,12 @@ pub fn grid_cell_corner(
     let z = x87_quiet(e.get(this, NavMeshGrid::min_z));
     let (x, y) = if float_precision() {
         (
-            corner_axis::<f32>(
+            corner_axis::<Single>(
                 column,
                 e.get(this, NavMeshGrid::cell_x),
                 e.get(this, NavMeshGrid::min_x),
             ),
-            corner_axis::<f32>(
+            corner_axis::<Single>(
                 row,
                 e.get(this, NavMeshGrid::cell_y),
                 e.get(this, NavMeshGrid::min_y),
@@ -365,12 +365,12 @@ pub fn grid_cell_corner(
         )
     } else {
         (
-            corner_axis::<f64>(
+            corner_axis::<Double>(
                 column,
                 e.get(this, NavMeshGrid::cell_x),
                 e.get(this, NavMeshGrid::min_x),
             ),
-            corner_axis::<f64>(
+            corner_axis::<Double>(
                 row,
                 e.get(this, NavMeshGrid::cell_y),
                 e.get(this, NavMeshGrid::min_y),

@@ -105,7 +105,7 @@ pub fn vert_handle_array_dtor(e: &mut Engine, this: Ptr) {
 // Every callee goes by address (`e.call`), also the ones of this batch and the ones already typed,
 // so the differential runs log the same calls as the translations.
 
-use crate::native::{float_precision, to_float, Real};
+use crate::native::{float_precision, to_float, Double, Real, Single};
 
 /// The vtables the constructors and destructors store (RTTI read from the exe).
 const ARRAY_VTABLE_POV: u32 = 0x0106_b3b0;
@@ -481,9 +481,9 @@ pub fn rotate(e: &mut Engine, this: Ptr, other: Ptr) -> Ptr {
     let base = this.addr();
     let other = other.addr();
     if float_precision() {
-        turn_in_place::<f32>(e, base, other, true);
+        turn_in_place::<Single>(e, base, other, true);
     } else {
-        turn_in_place::<f64>(e, base, other, true);
+        turn_in_place::<Double>(e, base, other, true);
     }
     this
 }
@@ -495,9 +495,9 @@ pub fn rotate_back(e: &mut Engine, this: Ptr, other: Ptr) -> Ptr {
     let base = this.addr();
     let other = other.addr();
     if float_precision() {
-        turn_in_place::<f32>(e, base, other, false);
+        turn_in_place::<Single>(e, base, other, false);
     } else {
-        turn_in_place::<f64>(e, base, other, false);
+        turn_in_place::<Double>(e, base, other, false);
     }
     this
 }
@@ -543,7 +543,7 @@ pub fn segment_angle(e: &mut Engine, this: Ptr, scale: f32) -> f64 {
     let negative = f64::from(angle) < double_global(e, ZERO);
     let two_pi = double_global(e, TWO_PI);
     if float_precision() {
-        scaled_segment_angle::<f32>(
+        scaled_segment_angle::<Single>(
             angle,
             two_pi,
             scale,
@@ -551,7 +551,7 @@ pub fn segment_angle(e: &mut Engine, this: Ptr, scale: f32) -> f64 {
             negative,
         )
     } else {
-        scaled_segment_angle::<f64>(
+        scaled_segment_angle::<Double>(
             angle,
             two_pi,
             scale,
@@ -588,9 +588,9 @@ pub fn set_node_data(e: &mut Engine, this: Ptr, node: Ptr, pov: u32, direction: 
     });
     let scale = double_global(e, GOAL_DISTANCE_SCALE);
     let heuristic = if float_precision() {
-        mul_double_store::<f32>(distance, scale)
+        mul_double_store::<Single>(distance, scale)
     } else {
-        mul_double_store::<f64>(distance, scale)
+        mul_double_store::<Double>(distance, scale)
     };
     e.mem.set_u32(node.addr() + 4, heuristic.to_bits());
 }
@@ -705,9 +705,9 @@ pub fn arc_cost(
             let distance = e.call(LENGTH_SQUARED, &args![difference]).f64();
             let radius = f32::from_bits(e.mem.u32(ebp - 0x2c));
             let blocks = if float_precision() {
-                radius_not_above::<f32>(radius, distance)
+                radius_not_above::<Single>(radius, distance)
             } else {
-                radius_not_above::<f64>(radius, distance)
+                radius_not_above::<Double>(radius, distance)
             };
             if blocks
                 && e.call(CIRCLE_TEST_A, &args![circle, ebp + 0xc, other_circle])
@@ -742,9 +742,9 @@ pub fn segment_cost(
             let distance = e.call(LENGTH_SQUARED, &args![difference]).f64();
             let radius = f32::from_bits(e.mem.u32(other + 0x10));
             let blocks = if float_precision() {
-                radius_not_above::<f32>(radius, distance)
+                radius_not_above::<Single>(radius, distance)
             } else {
-                radius_not_above::<f64>(radius, distance)
+                radius_not_above::<Double>(radius, distance)
             };
             if blocks
                 && e.call(
@@ -1716,15 +1716,15 @@ fn draw_pov(e: &mut Engine, ebp: u32, lists: u32, list: u32, index: u32) {
     let alpha = e.global::<u32>(SPHERE_ALPHA);
     let count = array_size(e, lists);
     let fraction = if float_precision() {
-        float(div_unstored::<f32>(f64::from(list), f64::from(count))).to_bits()
+        float(div_unstored::<Single>(f64::from(list), f64::from(count))).to_bits()
     } else {
-        float(div_unstored::<f64>(f64::from(list), f64::from(count))).to_bits()
+        float(div_unstored::<Double>(f64::from(list), f64::from(count))).to_bits()
     };
     let count = array_size(e, lists);
     let rest = if float_precision() {
-        float(f32::ONE - div_unstored::<f32>(f64::from(list), f64::from(count))).to_bits()
+        float(Single::ONE - div_unstored::<Single>(f64::from(list), f64::from(count))).to_bits()
     } else {
-        float(f64::ONE - div_unstored::<f64>(f64::from(list), f64::from(count))).to_bits()
+        float(Double::ONE - div_unstored::<Double>(f64::from(list), f64::from(count))).to_bits()
     };
     let colour = ebp - 0x34;
     e.call(
@@ -1892,9 +1892,9 @@ pub fn run_pov_search(
         let distance = e.call(LENGTH, &args![difference]).f64();
         let scale = double_global(e, GOAL_DISTANCE_SCALE);
         let heuristic = if float_precision() {
-            mul_double_store::<f32>(distance, scale)
+            mul_double_store::<Single>(distance, scale)
         } else {
-            mul_double_store::<f64>(distance, scale)
+            mul_double_store::<Double>(distance, scale)
         };
         let start_pov = e.mem.u32(base + START_POV);
         let key = e.call(0x0069_f900, &args![this, start_pov, 0u32]).u32();
@@ -2300,14 +2300,14 @@ fn connect_tangent(e: &mut Engine, this: Ptr, c: &Connection, k: u32) -> bool {
         let ea4 = f32::from_bits(e.mem.u32(ebp - 0xa4));
         let eac = f32::from_bits(e.mem.u32(ebp - 0xac));
         let total = if float_precision() {
-            let sum = real::<f32>(factor) + real::<f32>(e0);
-            let sum = sum + real::<f32>(ea4);
-            let total = f32::from_bits(to_float(arc).to_bits()) * sum + real::<f32>(eac);
+            let sum = real::<Single>(factor) + real::<Single>(e0);
+            let sum = sum + real::<Single>(ea4);
+            let total = real::<Single>(to_float(arc)) * sum + real::<Single>(eac);
             float(total)
         } else {
-            let sum = real::<f64>(factor) + real::<f64>(e0);
-            let sum = sum + real::<f64>(ea4);
-            let total = arc * sum + real::<f64>(eac);
+            let sum = real::<Double>(factor) + real::<Double>(e0);
+            let sum = sum + real::<Double>(ea4);
+            let total = Double::narrow(arc) * sum + real::<Double>(eac);
             float(total)
         };
         e.mem.set_u32(ebp - 0xac, total.to_bits());
@@ -2317,9 +2317,9 @@ fn connect_tangent(e: &mut Engine, this: Ptr, c: &Connection, k: u32) -> bool {
         .u32();
     let length = e.call(LENGTH, &args![difference]).f64();
     let total = if float_precision() {
-        add_st0_f32::<f32>(length, f32::from_bits(e.mem.u32(ebp - 0xac)))
+        add_st0_f32::<Single>(length, f32::from_bits(e.mem.u32(ebp - 0xac)))
     } else {
-        add_st0_f32::<f64>(length, f32::from_bits(e.mem.u32(ebp - 0xac)))
+        add_st0_f32::<Double>(length, f32::from_bits(e.mem.u32(ebp - 0xac)))
     };
     e.mem.set_u32(ebp - 0xac, total.to_bits());
     let cost = e.mem.u32(ebp - 0xac);
@@ -2378,19 +2378,19 @@ fn connect_pov(e: &mut Engine, this: Ptr, c: &Connection) -> bool {
     let height = f32::from_bits(e.mem.u32(ebp - 0x2c));
     let scale = double_global(e, HEIGHT_SCALE);
     let squared = if float_precision() {
-        float(real::<f32>(height) * real::<f32>(height))
+        float(real::<Single>(height) * real::<Single>(height))
     } else {
-        float(real::<f64>(height) * real::<f64>(height))
+        float(real::<Double>(height) * real::<Double>(height))
     };
     e.mem.set_u32(ebp - 0x90, squared.to_bits());
     let h = f32::from_bits(e.mem.u32(ebp - 0x48));
     let over = if float_precision() {
-        let limit = (real::<f32>(h) * f32::from_bits(to_float(scale).to_bits()))
-            * f32::from_bits(to_float(scale).to_bits());
-        real::<f32>(squared) > limit
+        let scale = real::<Single>(to_float(scale));
+        let limit = (real::<Single>(h) * scale) * scale;
+        real::<Single>(squared) > limit
     } else {
-        let limit = (real::<f64>(h) * scale) * scale;
-        real::<f64>(squared) > limit
+        let limit = (real::<Double>(h) * Double::narrow(scale)) * Double::narrow(scale);
+        real::<Double>(squared) > limit
     };
     if over {
         return true;
