@@ -1,0 +1,7 @@
+### JohnnyGuitar NVSE's further commands, taken from slaterain/nv-rs#1464 before upstream merges it
+- Files: the files of `.fork/allowed-divergence.d/johnnyguitar-commands` (upstream files the batches change) and the block for slaterain/nv-rs#1464 in `.fork/overlay-paths` (the files they add); `crates/host/src/fork_ttw.rs`, `crates/host/src/lib.rs` (fork-owned wiring)
+- Upstream approach: upstream main's built-in JohnnyGuitar NVSE (`crates/johnnyguitar`) builds its editor ids and 34 commands (#1455). slaterain/nv-rs#1464 (pt3r), open upstream, adds 340 more from JohnnyGuitar NVSE 5.28 with their seams, the task queue, land remapping and the co-save
+- Fork approach: slaterain/nv-rs#1464 taken unchanged, replayed along its first-parent history (one commit per step, author and date kept). On top, Tale of Two Wastelands' detection switches on `crates/johnnyguitar` instead of the fork's own `crates/jg`, whose 41 commands are all in it at the same opcodes; the host no longer installs `crates/jg`
+- Decision: drop the entry and the overlay block when upstream merges slaterain/nv-rs#1464 (its replay then applies as an empty change); remove `crates/jg` in a follow-up
+- Reason: one built-in JohnnyGuitar, the one upstream carries further, instead of two registering the same opcodes
+- Evidence: the replayed change equals the pull request's patch file for file; `fork_ttw` tests; `crates/johnnyguitar`'s tests
