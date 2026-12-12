@@ -59,3 +59,9 @@ crates/nvse/src/handover_tests.rs::on_the_main_thread_a_message_goes_out_at_once
 crates/nvse/src/handover_tests.rs::messages_from_other_threads_are_delivered_on_the_main_thread	features.plugins.nvse_interfaces
 crates/nvse/src/handover_tests.rs::an_unheard_message_is_not_kept	features.plugins.nvse_interfaces
 crates/nvse/src/handover_tests.rs::the_seams_send_xnvses_messages	features.plugins.nvse_interfaces
+crates/nvse/src/plugin_ini_tests.rs::the_table_has_each_key_once	features.plugins.plugin_ini_keys
+crates/nvse/src/plugin_ini_tests.rs::keys_are_read_as_windows_reads_them	features.plugins.plugin_ini_keys
+crates/nvse/src/plugin_ini_tests.rs::only_the_keys_not_honoured_are_named	features.plugins.plugin_ini_keys
+crates/nvse/src/plugin_ini_tests.rs::each_line_is_logged_once_a_run	features.plugins.plugin_ini_keys
+crates/jip/src/game_patches/game_patches_tests.rs::the_plugin_ini_table_holds_every_game_patches_key	features.plugins.plugin_ini_keys
+crates/knvse/src/settings_tests.rs::the_plugin_ini_table_holds_every_setting	features.plugins.plugin_ini_keys

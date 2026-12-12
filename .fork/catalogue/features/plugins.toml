@@ -113,6 +113,12 @@ status = "implemented"
 notes = "api-ms-win-crt-math's double functions, the _CI helpers on the x87 stack and _ftol/_ftol2/_ftol2_sse; results in ST(0), EDOM and ERANGE; an import not in the set stops only that plugin's call"
 
 [[item]]
+id = "plugin_ini_keys"
+title = "The keys of the plugin INI files mods ship: each key's treatment in a table, the keys not honoured named in the log (#508)"
+status = "partial"
+notes = "crates/nvse/data/plugin_ini_keys.tsv: every key of jip_nvse.ini ([GamePatches]: honoured, bEnableNVACAlerts moot) and kNVSE.ini (ignored until its features are built), held to the keys those crates read; when the extender reads its file, each key not honoured or not known is named once in the port's log. Not yet in the table: nvse_config.ini, JohnnyGuitar, ShowOff, TTW NVSE, NVTF, lStewieAl's Tweaks and its folder, yUI and the other plugin INI files of #508"
+
+[[item]]
 id = "preflight"
 title = "A preflight per DLL, cached by its SHA-256 and the engine version, for raul"
 status = "missing"

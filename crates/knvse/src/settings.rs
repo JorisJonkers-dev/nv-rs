@@ -537,6 +537,8 @@ impl Ini {
 pub fn values(e: &mut Engine) -> &mut Values {
     if !e.ext::<crate::State>().settings_loaded {
         let text = nvse::saveload::read_file(e, INI_PATH).unwrap_or_default();
+        // Its keys the engine does not honour, named once in the log (#508).
+        nvse::plugin_ini::report(e, "kNVSE.ini", &text);
         let state = e.ext::<crate::State>();
         state.settings_loaded = true;
         state.settings.load_ini(&text);
