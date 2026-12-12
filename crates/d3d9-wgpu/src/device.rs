@@ -1625,11 +1625,10 @@ pub struct Device {
     /// first use, again when the back buffer's size changes).
     dither: Option<(wgpu::RenderPipeline, wgpu::BindGroupLayout)>,
     dithered: Option<(wgpu::Texture, wgpu::TextureView)>,
-    /// The port's picture steps at `Present` ([`crate::present_fx`], the graphics module `post`):
-    /// made at their first use; while every value is the original's nothing is drawn.
-    present_fx: Option<crate::present_fx::Step>,
-    /// SMAA at `Present` ([`crate::smaa`], `post.smaa`): made at its first use; off, nothing drawn.
-    smaa: Option<crate::smaa::Step>,
+    /// The port's effect chain ([`crate::effect_chain`]): SMAA and the picture steps (the graphics
+    /// module `post`) and the passes registered after them; each makes what it draws with at its
+    /// first use and frees it while it is off; with none wanted nothing is drawn.
+    chain: crate::effect_chain::Chain,
     /// The frame (`presents`) whose SMAA and picture steps ran before the interface
     /// ([`crate::pass_slots`]): that frame's present leaves them out.
     before_interface_ran: Option<u64>,
@@ -2575,8 +2574,7 @@ impl Device {
             ramp_layout: None,
             dither: None,
             dithered: None,
-            present_fx: None,
-            smaa: None,
+            chain: crate::effect_chain::built_in(),
             before_interface_ran: None,
             before_interface_said: false,
             gamma_resolves: Map::default(),
@@ -12645,35 +12643,47 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         );
     }
 
-    /// The back buffer `b` through the port's picture steps ([`crate::present_fx`]), drawn now into
-    /// a frame of its size and format; `None` while every value is the original's (the frame is
-    /// shown as the game drew it, and nothing is drawn).
-    fn present_fx_frame(
+    /// The back buffer `b` (or `from`, the frame of an earlier slot's passes) through the effect
+    /// chain's passes of `slot` ([`crate::effect_chain`]), drawn now into a frame of its size and
+    /// format; `None` while none of them is wanted (nothing is drawn).
+    fn chain_frame(
         &mut self,
+        slot: crate::pass_slots::Slot,
         b: &Surf,
         from: Option<wgpu::TextureView>,
     ) -> Option<(wgpu::Texture, wgpu::TextureView)> {
-        let p = crate::present_fx::get();
-        if p.is_original() {
+        if !self.chain.wanted(slot) {
+            self.chain.release(slot);
             return None;
         }
         let source = from.or_else(|| b.view.clone())?;
         let tex = b.tex.as_ref()?;
         let size = (tex.texture.width(), tex.texture.height());
         let format = tex.texture.format();
-        let mut step = self
-            .present_fx
-            .take()
-            .unwrap_or_else(|| crate::present_fx::Step::new(&self.device, format));
+        let mut chain = std::mem::take(&mut self.chain);
         self.end_pass();
         let span = self.span_begin(Kind::Copies);
         let device = self.device.clone();
+        let queue = self.queue.clone();
         let number = self.presents as u32;
-        let encoder = self.encoder();
-        let out = step.draw(&device, encoder, &source, size, format, (p, number));
+        let out = {
+            let mut f = crate::effect_chain::Frame {
+                device: &device,
+                queue: &queue,
+                encoder: self.encoder(),
+                size,
+                format,
+                number,
+                depth: None,
+            };
+            chain.run(slot, &mut f, crate::effect_chain::Inputs::COLOUR, &source)
+        };
         self.span_end(span);
-        self.present_fx = Some(step);
-        Some(out)
+        for line in chain.take_said() {
+            self.warn(line);
+        }
+        self.chain = chain;
+        out
     }
 
     /// The slot before the interface ([`crate::pass_slots`]): SMAA and the picture steps on the
@@ -12701,9 +12711,8 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             }
             return;
         }
-        let smoothed = self.smaa_frame(&b);
-        let fx = self.present_fx_frame(&b, smoothed.as_ref().map(|(_, v)| v.clone()));
-        let Some((done, _)) = fx.or(smoothed) else {
+        let Some((done, _)) = self.chain_frame(crate::pass_slots::Slot::BeforeInterface, &b, None)
+        else {
             return;
         };
         let Some(tex) = b.tex.as_ref() else {
@@ -12717,31 +12726,6 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             done.size(),
         );
         self.before_interface_ran = Some(self.presents);
-    }
-
-    /// The back buffer `b` through SMAA ([`crate::smaa`]), drawn now into a frame of its size and
-    /// format; `None` while `post.smaa` is off (nothing is drawn).
-    fn smaa_frame(&mut self, b: &Surf) -> Option<(wgpu::Texture, wgpu::TextureView)> {
-        let q = crate::smaa::get();
-        if q == crate::smaa::Quality::Off {
-            return None;
-        }
-        let source = b.view.clone()?;
-        let tex = b.tex.as_ref()?;
-        let size = (tex.texture.width(), tex.texture.height());
-        let format = tex.texture.format();
-        let mut step = self
-            .smaa
-            .take()
-            .unwrap_or_else(|| crate::smaa::Step::new(&self.device, &self.queue, format));
-        self.end_pass();
-        let span = self.span_begin(Kind::Copies);
-        let device = self.device.clone();
-        let encoder = self.encoder();
-        let out = step.draw(&device, encoder, &source, size, format, q);
-        self.span_end(span);
-        self.smaa = Some(step);
-        Some(out)
     }
 
     /// `Present` of the stream's `frame` (numbered as the forwarding layer's captures are).
@@ -12892,21 +12876,24 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         }
         let frame = u64::from(frame);
         let back = self.back_buffers.first().and_then(|&h| self.surface_of(h));
-        // The port's picture steps ([`crate::present_fx`]) first, on the finished frame; then a
-        // 16-bit back buffer ([`crate::dither`]) is turned into the 8-bit frame: the window's frame
-        // and the captures below read the last of them.
-        // SMAA ([`crate::smaa`]) comes before them, on the game's own pixels.
-        // Not again when they ran before the interface in this frame ([`crate::pass_slots`]).
+        // The effect chain's passes ([`crate::effect_chain`]) first, on the finished frame: those
+        // of the slot before the interface when the frame did not run them there
+        // ([`crate::pass_slots`]), then those of the present; then a 16-bit back buffer
+        // ([`crate::dither`]) is turned into the 8-bit frame: the window's frame and the captures
+        // below read the last of them.
         let steps = crate::pass_slots::at_present(self.before_interface_ran, self.presents);
-        let smoothed = back
+        let early = back
             .as_ref()
             .filter(|_| steps)
-            .and_then(|b| self.smaa_frame(b));
-        let fx = back
-            .as_ref()
-            .filter(|_| steps)
-            .and_then(|b| self.present_fx_frame(b, smoothed.as_ref().map(|(_, v)| v.clone())));
-        let fx = fx.or(smoothed);
+            .and_then(|b| self.chain_frame(crate::pass_slots::Slot::BeforeInterface, b, None));
+        let late = back.as_ref().and_then(|b| {
+            self.chain_frame(
+                crate::pass_slots::Slot::AtPresent,
+                b,
+                early.as_ref().map(|(_, v)| v.clone()),
+            )
+        });
+        let fx = late.or(early);
         let dithered = back
             .as_ref()
             .and_then(|b| self.dithered_frame(b, fx.as_ref().map(|(_, v)| v.clone())));

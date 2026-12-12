@@ -471,6 +471,32 @@ before `Interface::Click`, before the present), `the_steps_run_before_the_interf
 shows the back buffer bound at `00870417` (the install here is damaged, see the pull request). Tone mapping and bloom
 strength need the second seam, inside the HDR step before its combine pass; not built yet.
 
+## The effect chain (nv-rs#289, #609, #623)
+
+`crates/d3d9-wgpu/src/effect_chain.rs` holds the port's passes as one ordered list per pass slot. Each pass declares, as
+data (`effect_chain::Spec`): its slot, what it reads (`colour`, `depth`, `normals`, `motion`, `previous_frame`,
+`exposure`), the passes it runs after and before (by name; a name not registered is no constraint), whether it owns its
+slot alone, and the switch read at each frame that says whether it is wanted (its module's settings). The order follows
+the constraints, else the order of registration; a cycle, a name twice or a second pass in a slot owned alone is refused
+when the chain is made. A pass whose input the frame lacks at its slot is skipped and said once in the log (no slot offers
+depth yet: Depth Resolve, nv-rs#520, adds it). A pass not wanted in a frame frees what it made (its targets and pipelines)
+and is made again when it is switched on, with no new device; with no pass wanted nothing is drawn and the frame is the
+game's, byte for byte.
+
+The built-in passes are SMAA (`smaa`) and the picture steps (`picture steps`: sharpening, grading, film, lens fringe), both
+before the interface, the picture steps after SMAA. The settings schema declares each pass under the same name with its
+slot and inputs (`Owns::Pass { name, at, reads }`, in the JSON description `{"pass":..,"at":..,"reads":[..]}`); a host
+test refuses a chain pass that no module declares with the same slot and inputs. A later effect registers in
+`effect_chain::built_in` and its module's `owns`, not as a call of its own in the device. Not moved yet: the ambient
+occlusion and the sun shadows (after the world) still run through their own markers.
+
+Tests: `after_and_before_order_the_passes`, `passes_keep_their_registration_order_without_constraints`,
+`a_cycle_is_refused`, `a_name_twice_is_refused`, `an_exclusive_slot_has_one_owner`,
+`an_empty_chain_and_a_chain_of_unwanted_passes_leave_the_frame_byte_for_byte` and
+`the_passes_run_in_order_and_switch_on_and_off_between_frames` (on the GPU: 100 frames off, its frame freed once),
+`a_pass_reads_something_and_has_a_name_of_its_own` (fork-gfx),
+`every_pass_of_the_effect_chain_is_declared_by_a_graphics_module` (host).
+
 ## Scripted runs
 
 - `NV_GFX_PRESET=modern`: a preset for the run (wins over the file's).

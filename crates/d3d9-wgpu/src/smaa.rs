@@ -105,6 +105,45 @@ pub fn set(q: Quality) {
     QUALITY.store(q.index(), Ordering::Relaxed);
 }
 
+/// SMAA as a pass of the effect chain ([`crate::effect_chain`]): before the interface, on the
+/// game's own pixels (the picture steps run after it), wanted while `post.smaa` is not off.
+pub static SPEC: crate::effect_chain::Spec = crate::effect_chain::Spec {
+    name: "smaa",
+    slot: crate::pass_slots::Slot::BeforeInterface,
+    reads: &[crate::effect_chain::Input::Colour],
+    after: &[],
+    before: &[],
+    exclusive: false,
+    wanted: || get() != Quality::Off,
+};
+
+/// The pass: its [`Step`], made at its first frame and dropped in a frame it is off in.
+#[derive(Default)]
+pub(crate) struct Effect {
+    step: Option<Step>,
+}
+
+impl crate::effect_chain::Effect for Effect {
+    fn spec(&self) -> &'static crate::effect_chain::Spec {
+        &SPEC
+    }
+
+    fn draw(
+        &mut self,
+        f: &mut crate::effect_chain::Frame<'_>,
+        source: &wgpu::TextureView,
+    ) -> (wgpu::Texture, wgpu::TextureView) {
+        let step = self
+            .step
+            .get_or_insert_with(|| Step::new(f.device, f.queue, f.format));
+        step.draw(f.device, f.encoder, source, f.size, f.format, get())
+    }
+
+    fn release(&mut self) {
+        self.step = None;
+    }
+}
+
 /// The quality now.
 pub fn get() -> Quality {
     match QUALITY.load(Ordering::Relaxed) {

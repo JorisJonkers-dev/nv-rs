@@ -34,6 +34,7 @@ mod budget;
 mod cache;
 pub mod device;
 pub mod dither;
+pub mod effect_chain;
 mod ffp;
 #[cfg(test)]
 mod fingerprint;
