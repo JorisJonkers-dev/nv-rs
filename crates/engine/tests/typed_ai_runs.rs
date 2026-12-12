@@ -14,6 +14,52 @@ use engine_typed::ai::{
     run_008d05c0, run_008d10e0, run_008d1b30, run_008d40e0, AI,
 };
 
+/// Fork: the ai members slaterain/nv-rs#1498 types that these cases (from slaterain/nv-rs#1517,
+/// written before it) stand in for. Both pull requests are open upstream and were stacked here: with
+/// #1498's bodies the family holds them, and a stand-in over a member would run on one side only.
+/// The cases that stand them in name [`AI_STOOD_IN`] instead, so the typed side reaches the stand-ins
+/// by address as the translation does; #1498's own cases test the members.
+const STOOD_IN: &[u32] = &[
+    0x0087_e9b0,
+    0x0087_f4c0,
+    0x0089_f4e0,
+    0x008a_50d0,
+    0x008a_50f0,
+    0x008a_5300,
+    0x008a_c890,
+    0x008a_ce90,
+    0x008c_1270,
+    0x008c_fad0,
+    0x008d_3f70,
+    0x008d_3f80,
+    0x008d_3f90,
+    0x0092_eb50,
+    0x0092_ec40,
+    0x0092_ed60,
+    0x0093_1ff0,
+    0x0093_2070,
+    0x0093_20e0,
+    0x0093_2490,
+    0x0093_2520,
+    0x0093_2750,
+    0x0093_35b0,
+];
+
+/// Fork: [`AI`] without [`STOOD_IN`].
+static AI_STOOD_IN: engine_core::typed::Family = engine_core::typed::Family {
+    name: "ai",
+    id: engine_typed::ai::FAMILY,
+    past_gate: true,
+    threads: engine_core::typed::Threads::Both,
+    stage2: false,
+    funcs: || {
+        (AI.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 /// A table of 0x4D 8-byte entries plus `extra` bytes, every byte 0xaa (so a write outside the
 /// entries shows).
 fn table(e: &mut Engine, extra: u32) -> u32 {
@@ -286,7 +332,8 @@ const CHILD_VARIANTS: [u32; 16] = [
 #[test]
 fn child_test_reads_the_flag_the_part_names_and_the_height() {
     Diff::new(entry!(0x008d_40e0, run_008d40e0::is_child(Ptr, u8) -> bool))
-        .family(&AI)
+        .family(&AI_STOOD_IN)
+        .goes_by_address(STOOD_IN)
         .family(&leaf::LEAVES)
         .inputs(&[Input::Of(&CHILD_VARIANTS)])
         .setup(|e, case| {
@@ -393,7 +440,8 @@ const FILL_VARIANTS: [u32; 32] = {
 #[test]
 fn node_fill_sets_only_the_missing_slots() {
     Diff::new(entry!(0x008d_4210, run_008d40e0::fill_missing_nodes(Ptr)))
-        .family(&AI)
+        .family(&AI_STOOD_IN)
+        .goes_by_address(STOOD_IN)
         .inputs(&[Input::Of(&FILL_VARIANTS)])
         .setup(|e, case| {
             let variant = case.word(0);
@@ -1151,7 +1199,8 @@ fn listener_constructor_destructor_and_thunk() {
         0x008d_10e0,
         run_008d10e0::construct_listener(Ptr, u32, u32) -> Ptr
     ))
-    .family(&AI)
+    .family(&AI_STOOD_IN)
+    .goes_by_address(STOOD_IN)
     .inputs(&[Input::Word, Input::Word])
     .setup(|e, case| {
         e.register(0x00c7_41e0, |_, _| Ret::default());
@@ -1164,7 +1213,8 @@ fn listener_constructor_destructor_and_thunk() {
         0x008d_1130,
         run_008d10e0::delete_listener(Ptr, u32) -> Ptr
     ))
-    .family(&AI)
+    .family(&AI_STOOD_IN)
+    .goes_by_address(STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         e.register(0x00c7_05c0, |_, _| Ret::default());
@@ -1175,7 +1225,8 @@ fn listener_constructor_destructor_and_thunk() {
     .run()
     .assert_same();
     Diff::new(entry!(0x008d_1160, run_008d10e0::destroy_listener(Ptr)))
-        .family(&AI)
+        .family(&AI_STOOD_IN)
+        .goes_by_address(STOOD_IN)
         .inputs(&[Input::Word])
         .setup(|e, case| {
             e.register(0x00c7_05c0, |_, _| Ret::default());
@@ -1187,7 +1238,8 @@ fn listener_constructor_destructor_and_thunk() {
         0x008d_1550,
         run_008d10e0::move_this_thunk(Ptr, u32) -> u32
     ))
-    .family(&AI)
+    .family(&AI_STOOD_IN)
+    .goes_by_address(STOOD_IN)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         e.register(0x00c7_05c0, |_, _| Ret::default());
@@ -1232,7 +1284,8 @@ fn contact_reset_walks_the_entry_list() {
         0x008d_1180,
         run_008d10e0::reset_contacts(Ptr, u32, u32)
     ))
-    .family(&AI)
+    .family(&AI_STOOD_IN)
+    .goes_by_address(STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         e.map(0x011d_e000, 0x1000);
@@ -1421,7 +1474,8 @@ fn contact_hit_checks_the_owner_and_dispatches() {
         0x008d_12e0,
         run_008d10e0::contact_hit(u32, u32, u32, u32)
     ))
-    .family(&AI)
+    .family(&AI_STOOD_IN)
+    .goes_by_address(STOOD_IN)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9])])
     .setup(|e, case| contact_world(e, case.word(0)))
@@ -1433,7 +1487,8 @@ fn contact_hit_checks_the_owner_and_dispatches() {
 #[test]
 fn arrow_contact_passes_a_flying_arrows_contact() {
     Diff::new(entry!(0x008d_14e0, run_008d10e0::arrow_contact(Ptr, u32)))
-        .family(&AI)
+        .family(&AI_STOOD_IN)
+        .goes_by_address(STOOD_IN)
         .family(&leaf::LEAVES)
         .inputs(&[
             Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]),
@@ -2076,7 +2131,8 @@ const OTHER_SLOTS: u32 = 0x7400_0000;
 #[test]
 fn arrow_constructor_builds_its_process_and_counts() {
     Diff::new(entry!(0x008c_ab20, run_008caa70::construct(Ptr) -> Ptr))
-        .family(&AI)
+        .family(&AI_STOOD_IN)
+        .goes_by_address(STOOD_IN)
         .family(&leaf::LEAVES)
         .inputs(&[Input::Of(&[0, 4])])
         .setup(|e, case| {
@@ -2107,7 +2163,8 @@ const DESTRUCTOR_VARIANTS: [u32; 8] = [0, 1, 3, 0xb, 0x1b, 0x13, 0x23, 0x33];
 #[test]
 fn arrow_destructor_releases_the_list_force_and_record() {
     Diff::new(entry!(0x008c_ac60, run_008caa70::destroy(Ptr)))
-        .family(&AI)
+        .family(&AI_STOOD_IN)
+        .goes_by_address(STOOD_IN)
         .family(&leaf::LEAVES)
         .inputs(&[Input::Of(&DESTRUCTOR_VARIANTS)])
         .setup(|e, case| {
@@ -2175,7 +2232,8 @@ fn arrow_deleting_destructor_frees_only_with_bit_0() {
         0x008c_ac30,
         run_008caa70::delete_this(Ptr, u32) -> Ptr
     ))
-    .family(&AI)
+    .family(&AI_STOOD_IN)
+    .goes_by_address(STOOD_IN)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
@@ -2785,7 +2843,8 @@ fn place_controller_builds_or_places_the_controller() {
         0x008c_aea0,
         run_008caa70::place_controller(Ptr, Ptr, f32)
     ))
-    .family(&AI)
+    .family(&AI_STOOD_IN)
+    .goes_by_address(STOOD_IN)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1]), Input::F32])
     .setup(|e, case| {
@@ -3078,7 +3137,8 @@ fn hit_ground_record_records_and_casts() {
         0x008c_c740,
         run_008caa70::hit_ground_record(Ptr, Ptr, Ptr)
     ))
-    .family(&AI)
+    .family(&AI_STOOD_IN)
+    .goes_by_address(STOOD_IN)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Of(&KINDS), Input::Of(&[0, 1])])
     .setup(|e, case| {
@@ -3168,7 +3228,8 @@ fn hit_target_records_lodges_or_drops_the_arrow() {
         0x008c_ba30,
         run_008caa70::hit_target(Ptr, Ptr, Ptr, Ptr)
     ))
-    .family(&AI)
+    .family(&AI_STOOD_IN)
+    .goes_by_address(STOOD_IN)
     .family(&leaf::LEAVES)
     // The native looking getter (00931d70) does in its body what the
     // translation calls 00430830 for.
@@ -3495,7 +3556,8 @@ fn remove_arrows_drops_or_deletes_matching_arrows() {
 #[test]
 fn revert_frees_the_record_on_the_test() {
     Diff::new(entry!(0x008c_f740, run_008ce180::revert(Ptr, u32)))
-        .family(&AI)
+        .family(&AI_STOOD_IN)
+        .goes_by_address(STOOD_IN)
         .inputs(&[Input::Of(&[0, 1]), Input::Word])
         .setup(|e, case| {
             e.map(0x011d_e000, 0x1000);
@@ -3594,7 +3656,8 @@ fn move_to_middle_high_replaces_the_process() {
 #[test]
 fn load_3d_names_the_loaded_node() {
     Diff::new(entry!(0x008c_fa40, run_008ce180::load_3d(Ptr, u32) -> u32))
-        .family(&AI)
+        .family(&AI_STOOD_IN)
+        .goes_by_address(STOOD_IN)
         .inputs(&[Input::Of(&[0, 1]), Input::Word])
         .setup(|e, case| {
             let node_answers = case.word(0);
@@ -3624,7 +3687,8 @@ fn init_load_game_resolves_the_saved_ids() {
         0x008c_f2c0,
         run_008ce180::init_load_game(Ptr, u32, u32)
     ))
-    .family(&AI)
+    .family(&AI_STOOD_IN)
+    .goes_by_address(STOOD_IN)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Word, Input::Word])
     .max_cases(16)
@@ -3663,7 +3727,8 @@ fn finish_init_load_game_defers_finishes_or_drops() {
         0x008c_f440,
         run_008ce180::finish_init_load_game(Ptr, u32, u32)
     ))
-    .family(&AI)
+    .family(&AI_STOOD_IN)
+    .goes_by_address(STOOD_IN)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Of(&[
         0, 1, 2, 3, 4, 5, 6, // A record with both form flags and no 3D: the drop path.
@@ -3755,7 +3820,8 @@ fn get_save_size_counts_the_saved_bytes() {
         0x008c_e3b0,
         run_008ce180::get_save_size(Ptr, u32) -> u16
     ))
-    .family(&AI)
+    .family(&AI_STOOD_IN)
+    .goes_by_address(STOOD_IN)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Of(&VARIANTS), Input::Word])
     .setup(|e, case| {
@@ -3790,7 +3856,8 @@ fn get_save_size_counts_the_saved_bytes() {
 fn save_game_writes_the_arrow() {
     const VARIANTS: [u32; 4] = [0, 1, 2, 3];
     Diff::new(entry!(0x008c_e610, run_008ce180::save_game(Ptr, u32)))
-        .family(&AI)
+        .family(&AI_STOOD_IN)
+        .goes_by_address(STOOD_IN)
         .family(&leaf::LEAVES)
         .inputs(&[Input::Of(&VARIANTS), Input::Word])
         .setup(|e, case| {
@@ -3872,7 +3939,8 @@ fn save_game_writes_the_arrow() {
 fn load_game_reads_the_arrow_back() {
     const VARIANTS: [u32; 6] = [0, 1, 2, 3, 4, 5];
     Diff::new(entry!(0x008c_eb50, run_008ce180::load_game(Ptr, u32, u32)))
-        .family(&AI)
+        .family(&AI_STOOD_IN)
+        .goes_by_address(STOOD_IN)
         .family(&leaf::LEAVES)
         .inputs(&[Input::Of(&VARIANTS), Input::Word, Input::Word])
         .setup(|e, case| {
