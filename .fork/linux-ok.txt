@@ -56,3 +56,4 @@ vorbis
 fork-gfx
 fork-scene
 fork-scene-run
+fork-tables

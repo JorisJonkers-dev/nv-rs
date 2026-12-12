@@ -10,6 +10,8 @@
 set -e
 ROOT="$(dirname "$0")/.."
 TABLE="$ROOT/crates/host/data/game_ini.tsv"
+# The fork: the table with the rows of crates/host/data/game_ini.d/ merged in (crates/fork-tables).
+TABLE="$(mktemp)"; trap 'rm -f "$TABLE"' EXIT; cargo run -q -p fork-tables -- game_ini > "$TABLE"
 OUT="${1:-$ROOT/distribution/nv-rs-sections.ini}"
 {
   echo "; nv-rs's own options. Only nv-rs reads these sections; the original game never asks for them."

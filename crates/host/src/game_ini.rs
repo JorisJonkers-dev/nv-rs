@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 /// The table of our keys: section, key, environment variable, the generated file's value (the
 /// built-in default of a play run), and the comment line above it
 /// (`scripts/game-ini-sections.sh` writes the file from it).
-pub const TABLE: &str = include_str!("../data/game_ini.tsv");
+pub const TABLE: &str = fork_tables::GAME_INI; // ../data/game_ini.tsv and the fork's game_ini.d/
 
 /// The section of the fix rows: each key turns one row of `crate::fixes::FIXES` on or off.
 pub const FIXES_SECTION: &str = "nv-rs Fixes";

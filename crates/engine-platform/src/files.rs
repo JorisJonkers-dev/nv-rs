@@ -4911,14 +4911,10 @@ mod tests_player_files {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Linux and macOS: two folders whose names differ only in case (`Textures` and `textures`,
-    /// one folder to Windows) give their files from either, the listing shows them as one folder
-    /// with a name in both once, and the search of one name answers the file the open takes. On a
-    /// file system that ignores case (macOS's by default, where there is one such folder), every
-    /// spelling of the folder is that one folder: listed once, its stored names answered.
+    /// Fork: two plugins whose names differ only in case in one folder are both still listed, and
+    /// the pair is named (`fork_platform::twin_named`). Needs a file system that tells case apart.
     #[cfg(not(windows))]
     #[test]
-    #[cfg(not(windows))]
     fn fork_plugin_twins_in_one_folder_are_named_and_both_still_listed() {
         let dir = std::env::temp_dir().join(format!("nv-rs-twin-files-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -4948,6 +4944,12 @@ mod tests_player_files {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Linux and macOS: two folders whose names differ only in case (`Textures` and `textures`,
+    /// one folder to Windows) give their files from either, the listing shows them as one folder
+    /// with a name in both once, and the search of one name answers the file the open takes. On a
+    /// file system that ignores case (macOS's by default, where there is one such folder), every
+    /// spelling of the folder is that one folder: listed once, its stored names answered.
+    #[cfg(not(windows))]
     #[test]
     fn twin_folders_are_one_folder_to_the_game() {
         let dir = std::env::temp_dir().join(format!("nv-rs-twins-{}", std::process::id()));

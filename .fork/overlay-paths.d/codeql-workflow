@@ -1,0 +1,2 @@
+# CodeQL for the workflows, in place of the default setup.
+.github/workflows/fork-codeql.yml

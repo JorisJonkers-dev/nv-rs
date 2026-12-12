@@ -36,6 +36,9 @@ name: Release Build
 # SHA256SUMS, release-manifest.json, capabilities.json and the schemas; `publish-windows` (after the Windows
 # package) uploads the ZIP, the installer and SHA256SUMS-windows. Each attests its own assets.
 # `tag` without `publish` is a dry run that builds and attests nothing to the release.
+# `generated` (with `tag`): release.yml waited for the progress bot's commit of the generated files (.fork/capabilities.json
+# and the others fork-progress.yml writes) on top of the tag's commit; the sources are then that commit, which the guard
+# checks is the tag's commit plus those files only.
 #
 # macOS: `macos-build` builds nv-viewer for Apple silicon and Intel in parallel, `macos` joins them into one universal
 # binary and lays it out as nv-rs-macos-universal-dev.tar.gz with SHA256SUMS-macos (packaging/macos/); `publish-macos`
@@ -55,6 +58,10 @@ on:
         type: string
       tag:
         description: 'A release-please tag, vX.Y.Z, to build (instead of a date version)'
+        required: false
+        type: string
+      generated:
+        description: 'With tag: the bot commit directly on top of the tag that brings its generated files (release.yml)'
         required: false
         type: string
       publish:
@@ -118,6 +125,20 @@ jobs:
       contents: read
     env:
       TAG: ${{ inputs.tag }}
+      GENERATED: ${{ inputs.generated }}
+      # The files the progress bot writes (fork-progress.yml, PROGRESS_FILES).
+      PROGRESS_FILES: >-
+        docs/media/fork-progress.json
+        docs/media/fork-progress-engine.svg
+        docs/media/fork-progress-native.svg
+        docs/media/fork-progress-d3d9.svg
+        docs/media/fork-progress-extenders.svg
+        docs/media/fork-progress-features.svg
+        docs/LEDGER.md
+        docs/fork/COMPONENT-CENSUS.md
+        docs/fork/EXTENDER-MOVE-INVENTORY.md
+        .fork/capabilities.json
+        scripts/fork/tests/fixtures/workspace-graph.json
     steps:
       - name: Check out the fork branch with its tags
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -134,6 +155,14 @@ jobs:
           git merge-base --is-ancestor "refs/tags/$TAG" refs/remotes/origin/fork || { echo "::error::$TAG is not on the fork branch"; exit 1; }
           subject="$(git log -1 --format=%s "refs/tags/$TAG")"
           [[ "$subject" =~ ^chore\([a-z-]+\):\ release\ ${TAG#v}\  ]] || { echo "::error::$TAG is not a release-please commit: $subject"; exit 1; }
+          if [ -n "$GENERATED" ]; then
+            [[ "$GENERATED" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::generated $GENERATED is not a commit id"; exit 1; }
+            [ "$(git rev-parse "$GENERATED^")" = "$(git rev-parse "refs/tags/$TAG^{commit}")" ] || { echo "::error::$GENERATED is not a commit directly on top of $TAG"; exit 1; }
+            git merge-base --is-ancestor "$GENERATED" refs/remotes/origin/fork || { echo "::error::$GENERATED is not on the fork branch"; exit 1; }
+            # shellcheck disable=SC2086 # the file list is a word list
+            other="$(git diff --name-only "refs/tags/$TAG" "$GENERATED" | grep -vxF -f <(printf '%s\n' $PROGRESS_FILES) || true)"
+            [ -z "$other" ] || { echo "::error::$GENERATED changes more than the generated files: $other"; exit 1; }
+          fi
 
   release-files:
     name: Capabilities and release manifest
@@ -148,7 +177,7 @@ jobs:
       - name: Check out
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
+          ref: ${{ inputs.generated || (inputs.tag && format('refs/tags/{0}', inputs.tag)) || '' }}
           # The upstream base commit is a trailer of an earlier commit.
           fetch-depth: 0
           persist-credentials: false
@@ -188,9 +217,8 @@ jobs:
             --out release-files/release-manifest.json
           "${tool[@]}" validate --schema .fork/schemas/nv-rs-capabilities.v1.json release-files/capabilities.json
           "${tool[@]}" validate --schema .fork/schemas/nv-rs-release-manifest.v1.json release-files/release-manifest.json
-          # The checked-in copy is the tables' too: a release from a tree where they disagree is refused.
-          # A tag's tables can differ from the checked-in file of this ref; the file is generated from the tag's own.
-          if [ -z "${RELEASE_TAG}" ]; then "${tool[@]}" capabilities --check .fork/capabilities.json; fi
+          # The checked-in copy (.fork/capabilities.json) is not compared: the progress bot rewrites it on fork after
+          # every merge, so it can be one merge behind; the release carries the file generated here from this tree.
           # The schemas are published next to the binaries so nvmod can vendor them.
           cp .fork/schemas/*.json release-files/
           cat release-files/release-manifest.json
@@ -222,7 +250,7 @@ jobs:
       - name: Check out
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
+          ref: ${{ inputs.generated || (inputs.tag && format('refs/tags/{0}', inputs.tag)) || '' }}
           persist-credentials: false
 
       - name: Install the pinned toolchain and the i686 target
@@ -338,7 +366,7 @@ jobs:
       - name: Check out
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
+          ref: ${{ inputs.generated || (inputs.tag && format('refs/tags/{0}', inputs.tag)) || '' }}
           persist-credentials: false
 
       - name: Check out the packaging scripts of this ref (a release tag can predate them)
@@ -442,7 +470,7 @@ jobs:
       - name: Check out
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
+          ref: ${{ inputs.generated || (inputs.tag && format('refs/tags/{0}', inputs.tag)) || '' }}
           persist-credentials: false
 
       - name: Install the pinned toolchain and the target
@@ -481,7 +509,7 @@ jobs:
       - name: Check out
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
+          ref: ${{ inputs.generated || (inputs.tag && format('refs/tags/{0}', inputs.tag)) || '' }}
           persist-credentials: false
 
       - name: Check out the packaging scripts of this ref (a release tag can predate them)

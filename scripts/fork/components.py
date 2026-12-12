@@ -81,6 +81,19 @@ def read_list(path):
         return []
 
 
+def read_lists(path):
+    """A list file and the files of the folder `<path>.d` beside it, in sorted order (names starting with a dot are not
+    read): the old single file is frozen and a new entry is one file of the folder, so two pull requests that each add
+    an entry do not conflict (.fork/overlay-paths and .fork/overlay-paths.d/)."""
+    out = read_list(path)
+    folder = str(path) + ".d"
+    if os.path.isdir(folder):
+        for name in sorted(os.listdir(folder)):
+            if not name.startswith(".") and os.path.isfile(os.path.join(folder, name)):
+                out += read_list(os.path.join(folder, name))
+    return out
+
+
 def impact_usable(impact, is_ancestor, now=None, max_age_days=IMPACT_MAX_AGE_DAYS):
     """(map, reason): the test-impact map when it can be trusted for this commit, else (None, why not). is_ancestor(sha)
     tells whether the map's commit is an ancestor of the commit under test."""
@@ -107,7 +120,7 @@ class Model:
     def __init__(self, cfg, meta, root=None, linux_ok=(), overlay=()):
         """cfg: the parsed components.toml; meta: cargo metadata (no deps); root: where the crate directories
         are on disk (default: the workspace root of the metadata); linux_ok: crates listed in linux-ok.txt;
-        overlay: the fork's own paths (.fork/overlay-paths)."""
+        overlay: the fork's own paths (.fork/overlay-paths and .fork/overlay-paths.d/)."""
         self.cfg = cfg
         self.root = (root or meta["workspace_root"]).replace("\\", "/")
         mroot = meta["workspace_root"].replace("\\", "/")
@@ -237,13 +250,53 @@ class Model:
             return set()
         return {a for a, b in self.AGGREGATE.findall(text) if a == b}
 
+    def named_tests(self, c, crate):
+        """The test files of `crate` that the jobs of component `c` name: by `--test`, as a module of an aggregate, or as an
+        optional test."""
+        named = set()
+        for job in c.get("job", []):
+            for run in job.get("args", []):
+                if crate in self.flags(run, "-p"):
+                    for t in self.flags(run, "--test"):
+                        named.add(t)
+                        named.update(self.aggregated(crate, t))
+            named.update(o.partition("/")[2] for o in job.get("optional_tests", []) if o.partition("/")[0] == crate)
+        return named
+
+    def unlisted_tests(self, job):
+        """{crate: [test, ...]} for a job with `unlisted_tests = ["crate"]`: the test files of that crate that no job of
+        the component names. That job runs them, so a new test file needs no line in the map: two pull requests that each
+        add one do not both edit .fork/components.toml, and a file upstream adds is run by the replay that brings it. A
+        file moves to another job by being named there."""
+        crates = (job or {}).get("unlisted_tests", [])
+        if not crates:
+            return {}
+        c = next((c for c in self.comps.values() if any(j is job for j in c.get("job", []))), None)
+        if c is None:
+            return {}
+        out = {}
+        for crate in crates:
+            rest = self.tests_of(crate) - self.named_tests(c, crate)
+            # An aggregate nobody names is run whole, so its modules are not run a second time.
+            inside = set().union(*(self.aggregated(crate, t) for t in rest)) if rest else set()
+            out[crate] = sorted(rest - inside)
+        return out
+
     def check_jobs(self, name, c):
         """A component split into jobs must name every crate and every integration-test file of the crates it splits."""
         jobs = c.get("job", [])
         if not jobs:
             return
-        named, crates, optional, via = {}, set(), {}, {}
+        named, crates, optional, via, catch = {}, set(), {}, {}, {}
         for job in jobs:
+            for crate in job.get("unlisted_tests", []):
+                if crate in catch:
+                    self.errors.append(f"{name}: two jobs take the unlisted tests of {crate} ({catch[crate]!r}, {job.get('name')!r})")
+                catch[crate] = job.get("name")
+                if not any(crate in self.flags(r, "-p") and self.flags(r, "--test") for r in job.get("args", [])):
+                    self.errors.append(f"{name}: job {job.get('name')!r} takes the unlisted tests of {crate}, so one of its commands must be `-p {crate} --test ...`")
+                if int(job.get("shards", 1)) > 1:
+                    self.errors.append(f"{name}: job {job.get('name')!r} has shards, so it cannot take unlisted tests")
             for o in job.get("optional_tests", []):
                 crate, _, t = o.partition("/")
                 optional.setdefault(crate, set()).add(t)
@@ -262,7 +315,7 @@ class Model:
                     named.setdefault(crate, set()).update(self.flags(run, "--test"))
                     for t in self.flags(run, "--test"):
                         for m in self.aggregated(crate, t):
-                            if m in via.setdefault(crate, {}):
+                            if via.setdefault(crate, {}).get(m, t) != t:
                                 self.errors.append(f"{name}: {crate}/tests/{m}.rs is in two aggregates ({via[crate][m]}, {t})")
                             via[crate][m] = t
         for crate, members in via.items():
@@ -275,7 +328,12 @@ class Model:
             if not tests:
                 continue  # a crate run whole (`-p host`) needs no list
             have = self.tests_of(crate)
-            for t in sorted(have - tests - optional.get(crate, set())):
+            rest = sorted(have - tests - optional.get(crate, set()))
+            if crate in catch:
+                if rest:
+                    self.warnings.append(f"{name}: {len(rest)} test file(s) of {crate} named in no job run in {catch[crate]!r} (unlisted_tests): {', '.join(rest)}")
+                continue
+            for t in rest:
                 self.errors.append(f"{name}: {crate}/tests/{t}.rs is in no job (add it to a job of {name})")
             for t in sorted(tests - have):
                 self.errors.append(f"{name}: a job names --test {t}, but {crate}/tests/{t}.rs does not exist")
@@ -390,6 +448,7 @@ class Model:
                 crate, _, t = o.partition("/")
                 if crate in self.flags(run, "-p"):
                     out.add((crate, t))
+        out.update((crate, t) for crate, tests in self.unlisted_tests(job).items() for t in tests)
         return out
 
     def split_tests(self, files):
@@ -464,7 +523,7 @@ class Model:
                 if "commands" in c:
                     cmds = list(c["commands"])
                 elif job is None:
-                    cmds = [self.test_command(" ".join(f"-p {x}" for x in c["crates"]))] + list(c.get("extra", []))
+                    cmds = self.crate_commands(c["crates"]) + list(c.get("extra", []))
                 else:
                     cmds = [self.test_command(r + self.optional_tests(job, r)) for r in job["args"]]
                 cmds = [x for x in cmds if x.startswith("cargo test ")]
@@ -491,7 +550,7 @@ class Model:
         if "commands" in c:
             cmds = list(c["commands"])
         elif job is None:
-            cmds = [self.test_command(" ".join(f"-p {x}" for x in c["crates"]))] + list(c.get("extra", []))
+            cmds = self.crate_commands(c["crates"]) + list(c.get("extra", []))
         else:
             cmds = [self.test_command(r + self.optional_tests(job, r)) for r in job["args"]]
         return [x for x in cmds if x.startswith("cargo test ")]
@@ -539,6 +598,58 @@ class Model:
             crate, _, t = o.partition("/")
             if crate in crates and self.flags(run, "--test") and t in self.tests_of(crate):
                 out += f" --test {t}"
+        # The unlisted tests of a crate go on the job's first command that runs that crate with a test list.
+        for crate, tests in self.unlisted_tests(job).items():
+            first = next((r for r in job["args"] if crate in self.flags(r, "-p") and self.flags(r, "--test")), None)
+            if run == first:
+                out += "".join(f" --test {t}" for t in tests)
+        return out
+
+    def crate_dir(self, crate):
+        d = next((k for k, v in self.dirs.items() if v == crate), None)
+        return os.path.join(self.root, d) if d and self.root else None
+
+    def has_lib(self, crate):
+        """Does the crate have a library target (src/lib.rs, or a [lib] section)? Without a checkout: yes."""
+        d = self.crate_dir(crate)
+        if d is None:
+            return True
+        if os.path.isfile(os.path.join(d, "src", "lib.rs")):
+            return True
+        try:
+            with open(os.path.join(d, "Cargo.toml"), encoding="utf-8") as fh:
+                return re.search(r"^\[lib\]", fh.read(), re.M) is not None
+        except OSError:
+            return False
+
+    def has_examples(self, crate):
+        d = self.crate_dir(crate)
+        return d is not None and os.path.isdir(os.path.join(d, "examples"))
+
+    def crate_commands(self, crates):
+        """The test commands of a component that runs its crates whole, as three steps in place of one `cargo test -p ...`:
+        the unit tests first (`--lib --bins`: no integration binary is compiled before they ran), then the integration
+        binaries and the examples' build of the crates that have them (`--test '*'`), then the doctests (`--doc`). Together
+        they are what `cargo test -p ...` runs. Without the crates' folders (a stored graph, the tests) the single command stays."""
+        dirs = [self.crate_dir(x) for x in crates]
+        if not crates or any(d is None or not os.path.isfile(os.path.join(d, "Cargo.toml")) for d in dirs):
+            return [self.test_command(" ".join(f"-p {x}" for x in crates))]
+        p = lambda xs: " ".join(f"-p {x}" for x in xs)  # noqa: E731
+        libs = [x for x in crates if self.has_lib(x)]
+        bin_only = [x for x in crates if x not in libs]
+        tested = [x for x in crates if self.tests_of(x)]
+        examples = [x for x in crates if self.has_examples(x) and x not in tested]
+        out = []
+        if libs:
+            out.append(self.test_command(f"{p(libs)} --lib --bins"))
+        if bin_only:
+            out.append(self.test_command(f"{p(bin_only)} --bins"))
+        if tested:
+            out.append(self.test_command(f"{p(tested)} --test '*'") + (" --examples" if any(self.has_examples(x) for x in tested) else ""))
+        if examples:
+            out.append(self.test_command(f"{p(examples)} --examples"))
+        if libs:
+            out.append(self.test_command(f"{p(libs)} --doc"))
         return out
 
     def test_command(self, run):
@@ -589,7 +700,7 @@ class Model:
             if "commands" in c:
                 cmds = list(c["commands"])
             elif job is None:
-                cmds = [self.test_command(" ".join(f"-p {x}" for x in c["crates"]))] + list(c.get("extra", []))
+                cmds = self.crate_commands(c["crates"]) + list(c.get("extra", []))
             else:
                 flags = "".join(f" --config {c}" for c in job.get("config", []))
                 cmds = [self.test_command(r + self.optional_tests(job, r)) + flags for r in job["args"]]
@@ -752,7 +863,7 @@ def load(toml_path=".fork/components.toml", metadata=None, linux_ok=".fork/linux
     else:
         meta = json.loads(sh("cargo", "metadata", "--format-version", "1", "--no-deps", "--locked"))
     # A saved metadata names the workspace root of the machine that made it: the crate directories are here.
-    return Model(cfg, meta, root=os.getcwd() if metadata else None, linux_ok=read_list(linux_ok), overlay=read_list(overlay))
+    return Model(cfg, meta, root=os.getcwd() if metadata else None, linux_ok=read_list(linux_ok), overlay=read_lists(overlay))
 
 
 def lines_of(model, crates, cache={}):  # noqa: B006 (a cache on purpose)

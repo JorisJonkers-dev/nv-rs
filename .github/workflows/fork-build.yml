@@ -72,8 +72,8 @@ jobs:
           if [ "$EVENT" = merge_group ]; then EVENT=pull_request; fi
           # Fails when a workspace crate belongs to no component, a requires list is wrong or a test file is in no job.
           python3 -I scripts/fork/components.py check
-          # Fails when the stored workspace graph of the scripts' tests differs from the workspace.
-          python3 -I scripts/fork/components.py fixture
+          # The stored workspace graph of the scripts' tests is not compared here: the progress bot rewrites it on fork
+          # after every merge (fork-progress.yml), and the tests read the checkout's own graph when cargo is there.
           # A pull request and a push to fork run what the change reaches; the schedule, a manual run and a push with no
           # usable base (a new branch, a force push) run every component.
           if [ -n "$BASE" ] && ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then BASE=""; fi
@@ -435,9 +435,23 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/fork
+      # The failing job carries the error annotation; this job names it in its log without a second annotation, and
+      # "Pipeline Complete" gives the one annotation of the run that names it (flaky census: each failure showed 3 times).
       - env:
           NEEDS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -uo pipefail
           bad="$(jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "\(.key): \(.value.result)"' <<<"$NEEDS")"
-          if [ -n "$bad" ]; then echo "::error title=Build::$bad"; exit 1; fi
+          [ -z "$bad" ] && exit 0
+          cause="$(python3 -I scripts/fork/pipeline_summary.py --run "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --causes)"
+          echo "Build failed: ${cause:-$bad}"
+          exit 1

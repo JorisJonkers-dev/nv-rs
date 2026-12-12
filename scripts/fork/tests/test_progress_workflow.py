@@ -39,7 +39,7 @@ def upload_paths():
 def artifact_root(patterns):
     """The folder upload-artifact makes the artifact's root: the common folder of the patterns' fixed parts."""
     folders = [posixpath.dirname(p.split("*", 1)[0]) if "*" in p else posixpath.dirname(p) for p in patterns]
-    return posixpath.commonpath(folders)
+    return posixpath.commonpath(folders) or "."
 
 
 def copied_from(path):
@@ -47,6 +47,8 @@ def copied_from(path):
     line = re.search(r'^ *cp "\$RUNNER_TEMP/progress-files/(?P<src>.+)" "\$f"$', job("commit"), re.M).group("src")
     if line == '$(basename "$f")':
         return posixpath.basename(path)
+    if line == "$f":
+        return path
     prefix = re.fullmatch(r"\$\{f#(?P<prefix>[^}]+)\}", line)
     if prefix:
         cut = prefix.group("prefix")
@@ -66,6 +68,16 @@ class ProgressWorkflowTests(unittest.TestCase):
         for path in progress_files():
             with self.subTest(path=path):
                 self.assertTrue(any(fnmatch.fnmatch(path, p) for p in patterns), patterns)
+
+    def test_the_capabilities_file_and_the_stored_graph_are_written_before_the_counts_and_uploaded(self):
+        count = job("count")
+        caps = count.index("capabilities --out .fork/capabilities.json")
+        self.assertLess(caps, count.index('"${tool[@]}" generate'))  # the generator reads the capabilities file
+        self.assertIn("components.py fixture --write", count)
+        for path in (".fork/capabilities.json", "scripts/fork/tests/fixtures/workspace-graph.json"):
+            self.assertIn(path, progress_files())
+        # .fork/ is a hidden folder, which upload-artifact leaves out unless told.
+        self.assertIn("include-hidden-files: true", count)
 
     def test_the_commit_job_reads_each_file_where_the_artifact_puts_it(self):
         root = artifact_root(upload_paths())

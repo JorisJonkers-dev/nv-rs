@@ -43,15 +43,52 @@ jobs:
     needs: release-please
     if: ${{ needs.release-please.outputs.release_created == 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       actions: write
+      contents: read
     steps:
+      # The progress bot (fork-progress.yml) writes the generated files (.fork/capabilities.json, which fork-api embeds,
+      # and the reports) in a commit of its own after every push to fork. The tag is the release commit, which can be
+      # ahead of the bot's commit for the merge before it; so the build waits for the bot's run on the release commit and,
+      # when that run committed, builds the tag's sources with that commit's generated files.
+      - name: Wait for the generated files of the release commit
+        id: generated
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+          WAIT_SECONDS: '1800'
+        run: |
+          set -euo pipefail
+          sha="$(gh api "repos/$REPO/commits/$TAG" --jq .sha)"
+          deadline=$((SECONDS + WAIT_SECONDS))
+          while :; do
+            state="$(gh run list --repo "$REPO" --workflow fork-progress.yml --commit "$sha" --json status,conclusion --jq '.[0] // {} | "\(.status // "none") \(.conclusion // "")"')"
+            case "$state" in completed*) break ;; esac
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error title=Release::the progress bot's run for $TAG ($sha) has not finished after $((WAIT_SECONDS / 60)) minutes (state: $state). Nothing was built. When it has committed, run: gh workflow run fork-release-build.yml --ref fork -f tag=$TAG -f publish=true -f generated=<its commit>"
+              exit 1
+            fi
+            sleep 30
+          done
+          echo "progress bot: $state"
+          case "$state" in
+            "completed success") ;;
+            "completed cancelled") echo "::warning title=Release::the progress bot's run for $TAG was cancelled by a newer push; building the tag's own generated files" ;;
+            *) echo "::error title=Release::the progress bot's run for $TAG ended $state; the generated files of the release are unknown. Nothing was built."; exit 1 ;;
+          esac
+          gh api "repos/$REPO/commits?sha=fork&per_page=30" >"$RUNNER_TEMP/commits.json"
+          child="$(jq -r --arg sha "$sha" '[.[] | select(.parents[0].sha == $sha and (.commit.message | startswith("chore(progress):")))][0].sha // ""' "$RUNNER_TEMP/commits.json")"
+          echo "commit=$child" >>"$GITHUB_OUTPUT"
+          if [ -n "$child" ]; then echo "generated files: $child"; else echo "generated files: the tag's own (the bot had nothing to commit)"; fi
       - name: Dispatch the release build, with publishing, for the new tag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           TAG: ${{ needs.release-please.outputs.tag_name }}
-        run: gh workflow run fork-release-build.yml --repo "$REPO" --ref fork -f tag="$TAG" -f publish=true
+          GENERATED: ${{ steps.generated.outputs.commit }}
+        run: gh workflow run fork-release-build.yml --repo "$REPO" --ref fork -f tag="$TAG" -f publish=true -f generated="$GENERATED"
 
   # The Toolbox follows this Component's releases with a self-hosted Renovate (its components.yml). GitHub delays its
   # schedule by hours, so a release tells the Toolbox at once; the payload is not read.

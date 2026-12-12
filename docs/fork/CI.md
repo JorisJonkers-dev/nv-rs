@@ -23,7 +23,7 @@ end of its output. It exits 1 when one fails. A failure here is a failure in CI,
 | `commits` | PR text: Conventional Commit title and commits (the commit-msg hook's rule) | always |
 | `attribution` | Hygiene: Agent Attribution Guard; PR text's title check (the shared workflows' scripts at the pinned commit) | always (needs the network once) |
 | `verify-sync` | Verify sync (`scripts/fork/verify-sync.sh`; fetches `origin/main` when missing) | always |
-| `components` | Build / Plan components (`components.py check` and `fixture`) | always |
+| `components` | Build / Plan components (`components.py check`) | always |
 | `fmt` | Build / Format (`rustfmt --check` on the changed files of the workspace's members; `cargo fmt --all -- --check` with `--all` or a formatter setting change) | a Rust file changed |
 | `data-gates`, `integrity`, `public-text`, `inventory` | Repository checks: `check_data_gates.py`, `private_integrity.py --check`, `public_text.py`, `extender_move_inventory.py --check` | always (kept when their inputs passed) |
 | `self-tests` | Repository checks: Script self-tests (the scripts' own self-tests, then the test files the change reaches: a changed test, the test of a changed script, a test naming a changed file; one process each, in parallel) | a change under `scripts/`, `.fork/`, `.github/` or a Cargo file |
@@ -31,10 +31,10 @@ end of its output. It exits 1 when one fails. A failure here is a failure in CI,
 | `coverage-reports` | Progress counts: `docs/fork/coverage/` is not in the change | always |
 | `workflows` | Repository checks: Workflows (`task lint:actions`) | a workflow or shell script changed |
 | `secrets` | Repository checks: Secrets (gitleaks on the branch's commits) | always |
-| `deny` | Repository checks: Dependencies | a Cargo file or `deny.toml` changed |
+| `deny` | Repository checks: Dependencies (licences, bans and sources block everywhere; advisories block the nightly, pushes and a pull request that changes a Cargo file or `deny.toml`, and are a warning annotation on other pull requests) | a Cargo file or `deny.toml` changed |
 | `hygiene-test` | the `repo-checks` component (`nvinspect` `repo_hygiene`) | always (cargo; kept when its inputs passed) |
 | `census` | Repository checks: Component census | the census tool or its report changed (cargo) |
-| `capabilities` | `.fork/capabilities.json` is current (`task capabilities` rewrites it) | always (cargo) |
+| `capabilities` | the capabilities generator runs and its output is a file of the schema (the file itself is the bot's) | always (cargo) |
 | `layout` | Layout window test | a layout constant of `mem.rs` changed (cargo) |
 | `progress` | Progress counts: the counts and `catalogue --check` (tally too when installed) | the catalogue, ledger, engine map or progress tool changed (cargo; minutes) |
 
@@ -86,7 +86,7 @@ dispatch, collision); geometry, pathing and animation; runtime (crt, process, lo
 FaceGen, saves); the AI processes and the forms; the interface binary in two shards; typed Havok with the engine
 crate's own tests (its lib tests and `par_render` and the rest); and one Windows aggregator (`host`, `play-patch`,
 `nv-viewer`, the doctests, and the engine tests that stay on Windows). `components.py check` fails when a file
-in `crates/engine/tests` is in no job, so a new upstream test file cannot be lost. A file that upstream is about to add can be listed first under the job's `optional_tests` (`"engine/name"`): it is run once the file exists and ignored until then, which lets the map be fixed on `fork` before the replay that brings the file.
+in `crates/engine/tests` is in no job, so a new upstream test file cannot be lost; one job per crate may say `unlisted_tests = ["engine"]` (the Havok job does), and then every file no job names runs there, so a pull request that adds a test file adds no line to the map (`check` lists them as a warning; name a file in another job to move it). A file that upstream is about to add can be listed first under the job's `optional_tests` (`"engine/name"`): it is run once the file exists and ignored until then, which lets the map be fixed on `fork` before the replay that brings the file.
 
 The three `fallout-*` components have the same large test closure (18 crates) because every fallout crate
 dev-depends on every other (upstream's "Phase A"). That is a property of upstream's crates, not of the map; when upstream
@@ -95,8 +95,12 @@ finishes "Phase B" the closures shrink without any change here.
 ## What a job does
 
 A job is named after its component: `Component: fallout-world (Windows)`, `Component: integration / typed shader family
-(Windows)`, `Component: core (Linux, informational)`. It runs `cargo test --locked -p <crates>`, so cargo builds only the
-closure. Because `-p` unifies only the selected packages' features, `components.py` adds `--features crate/feature` for
+(Windows)`, `Component: core (Linux, informational)`. It runs what `cargo test --locked -p <crates>` runs, so cargo builds
+only the closure, in steps: the unit tests first (`-p <crates with a library> --lib --bins`), then the integration test
+binaries and the examples' build of the crates that have them (`--test '*'`, `--examples`), then the doctests (`--doc`)
+(`components.py` `crate_commands`). The unit tests' result is in the log before any integration binary of the component
+is compiled, and the unit and integration compile times are numbers of their own. A component with `[[component.job]]` entries
+runs its jobs' commands as written. Because `-p` unifies only the selected packages' features, `components.py` adds `--features crate/feature` for
 every feature some other workspace member switches on (today `engine-core/test-support`, which `engine-core`'s
 `tests/typed_seam.rs` needs); this keeps the tests of a component equal to what `cargo test --workspace` runs.
 [`run-component.sh`](../../scripts/fork/run-component.sh) builds first (`--no-run`, so compile time is its own number), groups the
@@ -127,7 +131,9 @@ dependencies (the check says exactly which are missing). A crate in two componen
 - **Push to `fork`:** the same selection as a pull request (the changed files between the push's `before` and its head), on
   Linux only, as a pull request. A push with no usable base runs every component, on Linux. The catalogue, the tagged-engine tests and the
   report commit are nightly only, because they need every test log.
-- **Pull request (and push):** a documentation-only or fork-owned-only change skips the build (the `changes` job). Otherwise a
+- **Pull request (and push):** a change of only documentation or fork-owned files outside `crates/` skips the build (the
+  `changes` job, `scripts/fork/changed_files.py`); every file under `crates/` counts, fork-owned crates and test files
+  included (#1326's moved fork tests were never compiled on their pull request before). Otherwise a
   component runs when a crate of its **test closure** changed (the crates, their dev-dependencies and all their normal
   dependencies), or one of its `paths` (the launcher and ledger also own `distribution/`); `pr = "always"` components
   (`repo-checks`) always run. Changes to `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/`, a vendored crate's
@@ -264,20 +270,24 @@ They are where a unit test would let the map skip a Diff job.
 
 ## Generated reports
 
-Three kinds of committed files are generated, not edited by hand, and pull requests do not carry them:
+Five kinds of committed files are generated, not edited by hand, and pull requests do not carry them:
 
 - the coverage catalogue reports under `docs/fork/coverage/`, rendered from the test results of the nightly run;
 - the component census (`docs/fork/COMPONENT-CENSUS.md`, written by `research/component-census`), which counts field
   accesses in every file of `crates/`;
 - the extender move inventory (`docs/fork/EXTENDER-MOVE-INVENTORY.md`, written by
-  `scripts/fork/extender_move_inventory.py`), which names a source line in every built-in extender crate.
+  `scripts/fork/extender_move_inventory.py`), which names a source line in every built-in extender crate;
+- the capabilities file (`.fork/capabilities.json`, written by `scripts/fork/release-files` from the extenders' command
+  tables): every pull request that adds a command rewrote the same count lines, so two open ones conflicted;
+- the stored workspace graph of the scripts' tests (`scripts/fork/tests/fixtures/workspace-graph.json`), which two
+  pull requests that each add a crate or a dependency both rewrote.
 
 The census and the inventory read all of `crates/`, so a committed copy goes stale as soon as another pull request
 merges: a pull request's CI checks the merge with the current `fork`, and a report that matched the branch no longer
 matches that merge (#965, #1309). So:
 
-- **After every push to `fork`,** the progress bot (`fork-progress.yml`, job `count`) regenerates the census and the
-  inventory with the progress pictures and the ledger, and job `commit` commits whichever changed as
+- **After every push to `fork`,** the progress bot (`fork-progress.yml`, job `count`) regenerates the census, the
+  inventory, the capabilities file and the stored graph with the progress pictures and the ledger, and job `commit` commits whichever changed as
   raul-progress-bot with `chore(progress): update the progress pictures, the function ledger and the generated
   reports [skip ci]`.
 - **In the nightly run,** "Catalogue results" renders the coverage reports in a clean worktree of the tested commit;
@@ -288,7 +298,8 @@ matches that merge (#965, #1309). So:
   `research/component-census/` it also runs the tool, into a scratch file. The inventory step runs
   `extender_move_inventory.py --rules`: the pinned opcode bases and co-save ids, and no direct access to a moved
   field. Neither compares a committed report. The step "Generated reports are not carried" fails a pull request whose
-  own changes (from where it left `fork` to its head) touch the census or the inventory, and "Progress counts" fails
+  own changes (from where it left `fork` to its head) touch the census, the inventory, the capabilities file or the
+  stored graph, and "Progress counts" fails
   one that touches `docs/fork/coverage/`. The fix: `git checkout origin/fork -- <file>`. Preflight runs the same
   checks.
 
@@ -324,16 +335,21 @@ part of the pipeline.
   A title or description edit does not start this workflow at all (see below), so only the run of the commits ever
   creates a `Pipeline Complete` check run.
 - **Title and description checks (`pr-text.yml`, workflow "PR text"):** run on opened, edited, synchronize and
-  reopened, in about a minute (the progress check builds a small tool), and wait for nothing. Three checks:
-  `PR title is a Conventional Commit` (the title and the description are conventional and credit no coding agent),
-  `Upstream trailer in description` (a replay pull request ends its description with the newest `Upstream-Commit:` or
-  `Upstream-Late-Commit:` line, `scripts/fork/sync_trailer.py`) and `Progress-Drop in description` (a count that goes
-  down needs a `Progress-Drop: <reason>` line). The pipeline's own `Progress counts` job only reports a drop.
+  reopened, in about a minute (the progress check builds a small tool), and wait for nothing. Three jobs, each a
+  required check of the ruleset under its own name and each failing only on its own rule: `PR title is a Conventional
+  Commit` (the title and the description are conventional and credit no coding agent), `Upstream trailer in
+  description` (a replay pull request ends its description with the newest `Upstream-Commit:` or `Upstream-Late-Commit:`
+  line, `scripts/fork/sync_trailer.py`) and `Progress-Drop in description` (a count that goes down needs a
+  `Progress-Drop: <reason>` line). One job with one name (`PR text`) would save two runner starts per event; it waits
+  for the owner to change the ruleset's required checks with it. The pipeline's own `Progress counts` job only
+  reports a drop.
   Individual commit messages are not checked: pull requests are squash merged, so the title is the commit on fork.
   The exception is an upstream sync pull request (branch `sync/*`), which is merged by rebase so every replayed commit
   lands as it is: the pipeline's `Commit messages (sync branches)` job checks them, and is skipped for every other branch.
-  Only `Pipeline Complete` is required in the ruleset "Fork line"; the three checks above are advisory until the
-  owner adds them as required checks.
+- **Merge queue:** both workflows that give a required check run on `merge_group` too. The pipeline runs its builds
+  for the merge group's commits (BASE is the queue's base); each "PR text" job reports success at once in a merge
+  group (it has no title or description; the pull request's own run passed before it was queued). The required checks for a
+  queue are `Pipeline Complete` and the three text checks.
 - **Changing the base branch** neither starts the pipeline nor the text checks' rebuild. The ruleset does not turn on
   "require branches to be up to date before merging", so a retarget can keep a green `Pipeline Complete` from the old
   base. Turning that setting on makes GitHub ask for a fresh run after the base moves.
@@ -353,10 +369,11 @@ part of the pipeline.
 | the census tool and its generated report | `research/component-census/`, `docs/fork/COMPONENT-CENSUS.md` |
 | tests of all of the above (`task scripts`) | `scripts/fork/tests/` (a stored graph of the workspace: `fixtures/workspace-graph.json`) |
 
-Refresh the stored graph after upstream changes the workspace: `python3 -I scripts/fork/components.py fixture --write` (the live
-`cargo metadata --no-deps`, reduced as the fixture's `_note` says: workspace dependencies keep `kind` and `features`, external ones
-only name and kind). The Plan job runs `components.py fixture`, which fails when the stored graph differs from the workspace, and
-its own check uses the live metadata, so a stale fixture cannot hide a new crate there.
+The stored graph is the live `cargo metadata --no-deps`, reduced as the fixture's `_note` says (workspace dependencies keep
+`kind` and `features`, external ones only name and kind). The progress bot rewrites it on `fork` after every merge
+(`components.py fixture --write` in `fork-progress.yml`) and a pull request does not carry it. The tests of the real map read
+the checkout's own graph when cargo is there and the stored one only without cargo, and the Plan job's check uses the live
+metadata, so a stale file cannot hide a new crate.
 
 ## What upstream could change (not done here: upstream's files)
 

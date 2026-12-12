@@ -80,6 +80,33 @@ layer on 2026-11-03 (ADR-0011; `docs/history/README.md`).
   use a cheaper capable model and keep one owner for each edited file.
 - Explain outcomes and uncertainties in plain English.
 
+## Where new entries go
+
+Lists and generated files every lane used to edit made each merge a conflict for the next pull request. A new entry
+is a file of its own, and generated files are written on `fork` by the bot:
+
+- A new fork-only path: one line in a new file `.fork/overlay-paths.d/<topic>` (never a line in `.fork/overlay-paths`,
+  which is frozen; preflight refuses it). A changed upstream file: a new file `.fork/allowed-divergence.d/<change>` and
+  its record `docs/fork/divergence.d/<area>.md`. Catalogue test tags: a TSV in `.fork/catalogue/covers.d/`.
+- A new test file in `crates/engine/tests`: no line in `.fork/components.toml`. The job with `unlisted_tests` runs it;
+  name it in another job only to move it. A new crate still needs its component there.
+- Never commit these, the progress bot writes them on `fork` after each merge and a pull request that carries one fails:
+  `.fork/capabilities.json`, `scripts/fork/tests/fixtures/workspace-graph.json`, `docs/fork/COMPONENT-CENSUS.md`,
+  `docs/fork/EXTENDER-MOVE-INVENTORY.md`, `docs/fork/coverage/`, `docs/media/fork-progress*`, `docs/LEDGER.md`. Undo by
+  checking the file out from the fork branch. `task catalogue` and preflight count with the change's own capabilities and
+  put the file back.
+- Rows of upstream-owned tables go in the fork-owned folder next to each (docs/fork/divergence.d/fork-rows-of-upstream-tables.md):
+  a `Fallout.ini` key in `crates/host/data/game_ini.d/<topic>.tsv` (a new row under an `#after<TAB>KEY` line; a row with
+  an existing key replaces it), its launcher text in `crates/nv-launcher/data/plain.d/<topic>.tsv`, a fix in its own
+  module with one `(AFTER.name, FIX)` line in `PLACED` of `crates/host/src/fork_fixes.rs`. Then run
+  `scripts/game-ini-sections.sh`. Never a row in `game_ini.tsv`, `PLAIN` or `FIXES`. `overridable.tsv` stays one table.
+- `docs/FIXES.md` is generated: edit or add a file in `docs/fixes/` (`NNNN-<slug>.md`, one section, numbered between its
+  neighbours), then `python3 -I scripts/fork/fixes_doc.py` (preflight `fixes-index`).
+- README, `docs/STATUS.md` and `docs/fixes/` count lines: the lead's, once per batch (above).
+- A branch started before this layout: `python3 -I scripts/fork/move_entries.py <topic>` after merging the fork branch
+  moves its overlay lines to a file of their own, puts the bot's files back, moves its table rows to the folders and
+  cuts an old whole `docs/FIXES.md` into `docs/fixes/` (on a conflict in a table or FIXES.md, run it before the merge).
+
 ## Machine and checking
 
 Project: current checkout. Windows is the maintainer's tested platform; Linux is played by volunteers, macOS builds the play build and runs part of the crates' tests (nightly and on labelled pull requests; not yet a failing check).

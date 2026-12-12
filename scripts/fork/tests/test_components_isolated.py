@@ -18,7 +18,7 @@ FORK = HERE.parent
 REPO = FORK.parent.parent
 
 PROGRAM = r"""
-import importlib.util, json, sys, tomllib
+import importlib.util, json, subprocess, sys, tomllib
 fork, repo, fixture = sys.argv[1:4]
 assert fork not in sys.path, "the test must start without the scripts folder on the path"
 spec = importlib.util.spec_from_file_location("components", fork + "/components.py")
@@ -26,9 +26,15 @@ c = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(c)
 with open(repo + "/.fork/components.toml", "rb") as fh:
     cfg = tomllib.load(fh)
-with open(fixture, encoding="utf-8") as fh:
-    meta = json.load(fh)
-m = c.Model(cfg, meta, root=repo, overlay=c.read_list(repo + "/.fork/overlay-paths"),
+# This checkout's own graph when cargo is there, else the stored one (the progress bot rewrites it on fork).
+try:
+    meta = c.reduce_metadata(json.loads(subprocess.run(
+        ["cargo", "metadata", "--format-version", "1", "--no-deps", "--locked"], cwd=repo, capture_output=True, text=True,
+        timeout=300, check=True).stdout))
+except (OSError, subprocess.SubprocessError, ValueError):
+    with open(fixture, encoding="utf-8") as fh:
+        meta = json.load(fh)
+m = c.Model(cfg, meta, root=repo, overlay=c.read_lists(repo + "/.fork/overlay-paths"),
             linux_ok=c.read_list(repo + "/.fork/linux-ok.txt"))
 m.check()
 keys = {e["key"] for e in m.impact_jobs()}
