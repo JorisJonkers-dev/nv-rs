@@ -48,9 +48,9 @@
     "engine.by_hand": 47733,
     "engine.game_functions": 69459,
     "engine.tables": 21726,
-    "extenders.anh-nvse.built": 2,
-    "extenders.anh-nvse.reference": 28,
-    "extenders.anh-nvse.tested": 2,
+    "extenders.anh-nvse.built": 46,
+    "extenders.anh-nvse.reference": 46,
+    "extenders.anh-nvse.tested": 46,
     "extenders.jip-ln.built": 1118,
     "extenders.jip-ln.reference": 1118,
     "extenders.jip-ln.tested": 1063,
@@ -72,8 +72,8 @@
     "extenders.xnvse.built": 654,
     "extenders.xnvse.reference": 654,
     "extenders.xnvse.tested": 501,
-    "features.declared": 6,
-    "features.done": 6,
+    "features.declared": 7,
+    "features.done": 7,
     "features.reference": 92,
     "native.families": 47,
     "native.stage2_families": 3,
@@ -1266,42 +1266,21 @@
       "name": "AnhNVSE",
       "reference": "no public source: the plugin's slot count from .fork/capabilities.json",
       "crate": "crates/anh-nvse",
-      "total": 28,
-      "tested": 2,
+      "total": 46,
+      "tested": 46,
       "untested": [],
-      "missing": [
-        "(unnamed slot 3)",
-        "(unnamed slot 4)",
-        "(unnamed slot 5)",
-        "(unnamed slot 6)",
-        "(unnamed slot 7)",
-        "(unnamed slot 8)",
-        "(unnamed slot 9)",
-        "(unnamed slot 10)",
-        "(unnamed slot 11)",
-        "(unnamed slot 12)",
-        "(unnamed slot 13)",
-        "(unnamed slot 14)",
-        "(unnamed slot 15)",
-        "(unnamed slot 16)",
-        "(unnamed slot 17)",
-        "(unnamed slot 18)",
-        "(unnamed slot 19)",
-        "(unnamed slot 20)",
-        "(unnamed slot 21)",
-        "(unnamed slot 22)",
-        "(unnamed slot 23)",
-        "(unnamed slot 24)",
-        "(unnamed slot 25)",
-        "(unnamed slot 26)",
-        "(unnamed slot 27)",
-        "(unnamed slot 28)"
-      ]
+      "missing": []
     }
   ],
   "engine_features": {
     "capabilities": 92,
     "done": [
+      {
+        "id": "shader-path",
+        "settings": [
+          "shaders.loose"
+        ]
+      },
       {
         "id": "ao",
         "settings": [
@@ -1342,7 +1321,6 @@
     "declared_untested": [],
     "open": [
       "fx-chain",
-      "shader-path",
       "gfx-menu",
       "depth-read",
       "normals",

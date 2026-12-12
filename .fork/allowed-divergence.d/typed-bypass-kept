@@ -24,3 +24,5 @@ crates/engine-typed/src/scene/tree_manager.rs  # a call of a function kept on th
 .fork/allowed-divergence.d/typed-bypass-kept  # a call of a function kept on the fork's translation goes by address (sync to 0b057a66)
 crates/engine/tests/typed_game_update.rs  # the family registers 266 (PlayerCharacter::Update kept); the player's slot case stands the update in, both sides calling it by address (sync to 0b057a66)
 crates/engine/tests/typed_interface.rs  # the seam guard's kept list loses the seams of kept functions; three cases name the leaves the kept translations reach; the stats menu's create runs under the main thread's word (sync to 0b057a66)
+crates/host/src/crash_fixes/menus.rs  # the nameless-item part also turns on Tweaks row S0199.12, the guard of the kept translation of the list's fill (00719ef0)
+crates/host/src/crash_fixes/mod.rs  # the native-family check's anchor is the list's add, the fill being kept on the translation
