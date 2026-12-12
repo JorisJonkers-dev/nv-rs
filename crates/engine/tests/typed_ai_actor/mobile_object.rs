@@ -28,11 +28,10 @@
 
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input, MAIN_THREAD};
-use engine_typed::ai::{mobile_object, AI};
+use engine_typed::ai::mobile_object;
 use engine_typed::ai_queries::AI_QUERIES;
 use engine_typed::animation::ANIMATION;
 use engine_typed::draw::DRAW;
-use engine_typed::forms::FORMS;
 use engine_typed::process::PROCESS;
 
 /// Where the stand-in slots are registered (`VT_FN + slot`), and how far past its vtable an
@@ -749,12 +748,14 @@ impl InWorld for Diff {
     fn in_world(self, variants: &'static [u32], extra: &[Input], words: Words) -> Diff {
         let mut inputs = vec![Input::Of(variants)];
         inputs.extend_from_slice(extra);
-        self.family(&AI)
+        self.family(&super::AI_STOOD_IN)
+            .goes_by_address(super::AI_STOOD_IN_ADDRS)
             .family(&leaf::LEAVES)
             .family(&PROCESS)
             .family(&DRAW)
             .family(&AI_QUERIES)
-            .family(&FORMS)
+            .family(&super::FORMS_STOOD_IN)
+            .goes_by_address(super::FORMS_STOOD_IN_ADDRS)
             .family(&ANIMATION)
             .goes_by_address(&BY_ADDRESS)
             .goes_by_address(&BY_ADDRESS_BELOW)

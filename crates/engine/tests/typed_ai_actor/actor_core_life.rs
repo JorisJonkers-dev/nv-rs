@@ -18,7 +18,7 @@ use engine_core::extend::{jip_patches, Owner, SiteSlot};
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input, MAIN_THREAD};
 use engine_core::typed::leaf;
-use engine_typed::ai::{actor_core, AI};
+use engine_typed::ai::actor_core;
 
 const VT_FN: u32 = 0x00ff_4000;
 const VT_SLOTS: u32 = 0x800;
@@ -562,7 +562,8 @@ fn on_seeds(
 ) -> Diff {
     let mut inputs = vec![Input::Of(seeds)];
     inputs.extend_from_slice(extra);
-    diff.family(&AI)
+    diff.family(&super::AI_STOOD_IN)
+        .goes_by_address(super::AI_STOOD_IN_ADDRS)
         .family(&leaf::LEAVES)
         .goes_by_address(BY_ADDRESS)
         .max_calls(4000)

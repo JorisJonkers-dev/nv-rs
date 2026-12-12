@@ -22,7 +22,7 @@
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input, MAIN_THREAD};
 use engine_core::typed::leaf;
-use engine_typed::ai::{actor_p6, AI};
+use engine_typed::ai::actor_p6;
 
 const VT_FN: u32 = 0x00ff_4000;
 const VT_SLOTS: u32 = 0x800;
@@ -736,7 +736,13 @@ fn over_world(
 
 impl Common for Diff {
     fn on_world(self, extra: &[Input], words: fn(&World, &Case) -> Vec<u32>) -> Diff {
-        over_world(self.family(&AI), extra, words, false)
+        over_world(
+            self.family(&super::AI_STOOD_IN)
+                .goes_by_address(super::AI_STOOD_IN_ADDRS),
+            extra,
+            words,
+            false,
+        )
     }
 
     fn apart(self, extra: &[Input], words: fn(&World, &Case) -> Vec<u32>) -> Diff {

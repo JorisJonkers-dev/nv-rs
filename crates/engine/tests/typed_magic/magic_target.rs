@@ -544,6 +544,28 @@ fn matching_list(e: &mut Engine, spell_item: u32, variant: u32) -> u32 {
 /// The effect setting's getter, which the interface family's functions read in place.
 const IN_PLACE: &[u32] = &[0x0082_5c00];
 
+/// Fork: the HUD message (`007052f0`), which these cases stand in, is an interface member since
+/// slaterain/nv-rs#1517 (interface-024, `interface::interface_cpp`; its CI has not run upstream). A
+/// stand-in over a member would run on one side only and stops the test, so [`TargetFamilies::target`]
+/// names [`INTERFACE_STOOD_IN`] and reaches the stand-in by address as the translation does; the
+/// member is compared in its own test.
+const INTERFACE_STOOD_IN_ADDRS: &[u32] = &[0x0070_52f0];
+
+/// Fork: [`interface::INTERFACE`] without [`INTERFACE_STOOD_IN_ADDRS`].
+static INTERFACE_STOOD_IN: engine_core::typed::Family = engine_core::typed::Family {
+    name: "interface",
+    id: interface::FAMILY,
+    past_gate: true,
+    threads: engine_core::typed::Threads::Main,
+    stage2: false,
+    funcs: || {
+        (interface::INTERFACE.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !INTERFACE_STOOD_IN_ADDRS.contains(addr))
+            .collect()
+    },
+};
+
 /// The families these functions reach.
 trait TargetFamilies {
     /// All but the interface family.
@@ -573,7 +595,8 @@ impl TargetFamilies for Diff {
 
     fn target(self) -> Diff {
         self.near_target()
-            .family(&interface::INTERFACE)
+            .family(&INTERFACE_STOOD_IN)
+            .goes_by_address(INTERFACE_STOOD_IN_ADDRS)
             .ignore_calls(IN_PLACE)
     }
 
