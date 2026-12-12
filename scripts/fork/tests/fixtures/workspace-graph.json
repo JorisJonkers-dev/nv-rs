@@ -2058,6 +2058,12 @@
    "name": "fork-scene"
   },
   {
+   "dependencies": [],
+   "features": [],
+   "manifest_path": "/ws/crates/fork-tables/Cargo.toml",
+   "name": "fork-tables"
+  },
+  {
    "dependencies": [
     {
      "features": [],
@@ -2130,7 +2136,13 @@
    "name": "game-folders"
   },
   {
-   "dependencies": [],
+   "dependencies": [
+    {
+     "features": [],
+     "kind": null,
+     "name": "fork-tables"
+    }
+   ],
    "features": [],
    "manifest_path": "/ws/crates/game-profile/Cargo.toml",
    "name": "game-profile"
@@ -2181,6 +2193,11 @@
      "features": [],
      "kind": null,
      "name": "fork-log"
+    },
+    {
+     "features": [],
+     "kind": null,
+     "name": "fork-tables"
     },
     {
      "features": [],
@@ -2474,6 +2491,11 @@
      "features": [],
      "kind": null,
      "name": "ds-mix"
+    },
+    {
+     "features": [],
+     "kind": null,
+     "name": "fork-tables"
     },
     {
      "features": [],
