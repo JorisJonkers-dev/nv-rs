@@ -129,6 +129,129 @@ pub fn known_folders() -> Vec<PathBuf> {
     })
 }
 
+/// Whether `path` names a plugin or an archive (`.esm`, `.esp`, `.bsa`, any case).
+fn plugin_or_archive(path: &Path) -> bool {
+    path.extension().and_then(|x| x.to_str()).is_some_and(|x| {
+        ["esm", "esp", "bsa"]
+            .iter()
+            .any(|k| x.eq_ignore_ascii_case(k))
+    })
+}
+
+/// The warning for a plugin or archive the game opened, when it is empty: none of them is valid
+/// with 0 bytes (each starts with a header), yet the game opens an empty archive as one without
+/// files and an empty plugin as one without records and says nothing. A damaged installation (its
+/// files truncated) then stopped in frame 0, far from the cause: an unmapped read at `00000028` in
+/// `Tile::SetParent` (`00a087d0`), the menus' `globals.xml` missing with `Fallout - Misc.bsa`.
+/// `None` for another file or one with bytes.
+pub fn empty_data_file_line(path: &Path, len: u64) -> Option<String> {
+    (len == 0 && plugin_or_archive(path)).then(|| {
+        format!(
+            "files: {} has 0 bytes: the installation is damaged (have the store repair it: Steam's \
+             Verify integrity of game files); the game reads it as empty and may stop later",
+            path.display()
+        )
+    })
+}
+
+/// The empty plugins and archives already named.
+static SAID: std::sync::Mutex<Option<std::collections::HashSet<PathBuf>>> =
+    std::sync::Mutex::new(None);
+
+/// Whether [`note_opened`] named `path` in this process.
+pub fn named_empty(path: &Path) -> bool {
+    SAID.lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .as_ref()
+        .is_some_and(|s| s.contains(path))
+}
+
+/// Said by the platform's open of a player's file (`files.rs`, `CreateFileA`): prints
+/// [`empty_data_file_line`] the first time each empty plugin or archive is opened. Answers whether
+/// it printed.
+pub fn note_opened(path: &Path, file: &std::fs::File) -> bool {
+    if !plugin_or_archive(path) {
+        return false;
+    }
+    let Some(line) = file
+        .metadata()
+        .ok()
+        .and_then(|m| empty_data_file_line(path, m.len()))
+    else {
+        return false;
+    };
+    let mut said = SAID.lock().unwrap_or_else(|p| p.into_inner());
+    if !said
+        .get_or_insert_with(Default::default)
+        .insert(path.to_path_buf())
+    {
+        return false;
+    }
+    eprintln!("{line}");
+    true
+}
+
+#[cfg(test)]
+mod empty_data_tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_plugin_or_archive_is_named_once_and_other_files_never() {
+        let dir = std::env::temp_dir().join(format!("nv-empty-data-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let empty = dir.join("Fallout - Misc.BSA");
+        let full = dir.join("FalloutNV.esm");
+        let nam = dir.join("DEADMONEY.NAM");
+        std::fs::write(&empty, b"").unwrap();
+        std::fs::write(&full, b"TES4").unwrap();
+        std::fs::write(&nam, b"").unwrap();
+        let open = |p: &Path| std::fs::File::open(p).unwrap();
+        assert!(note_opened(&empty, &open(&empty)));
+        assert!(!note_opened(&empty, &open(&empty)), "once per file");
+        assert!(!note_opened(&full, &open(&full)));
+        assert!(
+            !note_opened(&nam, &open(&nam)),
+            "an empty .nam is a sound installation's"
+        );
+        let line = empty_data_file_line(&empty, 0).unwrap();
+        assert!(line.contains("Fallout - Misc.BSA has 0 bytes"), "{line}");
+        assert!(empty_data_file_line(Path::new("x.esp"), 0).is_some());
+        assert!(empty_data_file_line(Path::new("x.esp"), 1).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_games_open_of_an_empty_archive_names_it() {
+        use crate::files::{create_file_a, GENERIC_READ, OPEN_EXISTING};
+        let dir = std::env::temp_dir().join(format!("nv-empty-open-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let archive = dir.join("Update.bsa");
+        std::fs::write(&archive, b"").unwrap();
+        let mut e = crate::Engine::new();
+        let name = e.mem.alloc(0x400);
+        e.mem.set_cstr(name, archive.to_str().unwrap().as_bytes());
+        let h = create_file_a(
+            &mut e,
+            crate::Ptr::new(name),
+            GENERIC_READ,
+            1,
+            0,
+            OPEN_EXISTING,
+            0x80,
+            0,
+        );
+        assert_ne!(h, 0xffff_ffff);
+        assert!(
+            named_empty(&archive),
+            "the open named {}",
+            archive.display()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
