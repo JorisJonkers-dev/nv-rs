@@ -466,8 +466,7 @@ impl Step {
         source: &wgpu::TextureView,
         size: (u32, u32),
         format: wgpu::TextureFormat,
-        p: Params,
-        number: u32,
+        (p, number): (Params, u32),
     ) -> (wgpu::Texture, wgpu::TextureView) {
         // The grain changes with the frame; nothing else does.
         let key = (p, if p.grain > 0.0 { number } else { 0 });
@@ -785,8 +784,7 @@ mod tests {
             &source.create_view(&Default::default()),
             (w, h),
             format,
-            p,
-            FRAME,
+            (p, FRAME),
         );
         let row = (w * 4).div_ceil(256) * 256;
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {

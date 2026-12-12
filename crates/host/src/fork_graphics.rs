@@ -133,6 +133,9 @@ pub struct Levels {
     pub dither: bool,
     /// The `post` module's picture steps at the present (set while the game runs too).
     pub present_fx: d3d9_wgpu::present_fx::Params,
+    /// `display.vsync`: the present mode chosen, `None` for the game's (read when the swap chain is
+    /// configured).
+    pub vsync: Option<d3d9_wgpu::vsync::Vsync>,
 }
 
 /// The light balance's shares as `f32` bits (the original's), read by the sky's sun light once a
@@ -227,6 +230,10 @@ pub fn apply(mut choice: Choice, r: &Resolved) -> (Choice, Levels) {
     if set(sh, "light_from_sky") {
         choice.sun_light_from_sky = sh.toggle("light_from_sky");
     }
+    let display = r.module("display").expect("built in");
+    if set(display, "frame_limit") {
+        choice.frame_limit = display.slider("frame_limit").round().max(0.0) as u32;
+    }
     let ao_quality =
         d3d9_wgpu::scene_light::Quality::parse(ao.choice("quality")).expect("the schema's options");
     let shadow_map_size = match sh.choice("quality") {
@@ -278,6 +285,7 @@ pub fn apply(mut choice: Choice, r: &Resolved) -> (Choice, Levels) {
                 .toggle("precise_depth"),
             dither: r.module("textures").expect("built in").toggle("dither"),
             present_fx: present_fx(r.module("post").expect("built in")),
+            vsync: d3d9_wgpu::vsync::Vsync::parse(display.choice("vsync")),
         },
     )
 }
@@ -364,6 +372,7 @@ pub fn start(
     d3d9_wgpu::format::precise_depth::set(levels.precise_depth);
     d3d9_wgpu::format::dither::set(levels.dither);
     d3d9_wgpu::present_fx::set(levels.present_fx);
+    d3d9_wgpu::vsync::set(levels.vsync);
     if !r.is_original() {
         lines.push(format!(
             "nv-rs: graphics: ambient occlusion {} ({:?}, strength {}), sun shadows {} (maps {}), fill light outdoors {} indoors {}",
@@ -426,6 +435,10 @@ pub fn session(
             engine::far_lights::set(l.far_lights);
             engine::placed_reflections::set(l.placed_reflections);
             d3d9_wgpu::present_fx::set(l.present_fx);
+            // The frame limit applies from the next frame; the present mode at the swap chain's
+            // next configuration.
+            crate::uncap::set_frame_limit(c.frame_limit);
+            d3d9_wgpu::vsync::set(l.vsync);
         }),
     )
 }
@@ -561,6 +574,7 @@ mod tests {
             precise_depth: false,
             dither: false,
             present_fx: d3d9_wgpu::present_fx::Params::ORIGINAL,
+            vsync: None,
         }
     }
 
@@ -877,10 +891,52 @@ mod tests {
     }
 
     #[test]
+    fn the_display_settings_replace_the_older_keys_only_when_set() {
+        use d3d9_wgpu::vsync::Vsync;
+        let at = |pairs: &[(&str, &str)], before: Choice| {
+            let r = resolve_at(&read(env(pairs), None).unwrap(), &Place::default());
+            let (c, l) = apply(before, &r);
+            (c.frame_limit, l.vsync)
+        };
+        // Nothing set: the run's own limit (launcher, Fallout.ini, NV_FPS_LIMIT) and the game's mode.
+        let mut limited = Choice::vanilla();
+        limited.frame_limit = 60;
+        assert_eq!(at(&[], limited.clone()), (60, None));
+        assert_eq!(
+            at(&[("NV_GFX_PRESET", "modern")], limited.clone()),
+            (60, None)
+        );
+        // Set: it wins, 0 included (no limit).
+        assert_eq!(
+            at(&[("NV_GFX", "display.frame_limit=141")], limited.clone()),
+            (141, None)
+        );
+        assert_eq!(
+            at(&[("NV_GFX", "display.frame_limit=0")], limited.clone()),
+            (0, None)
+        );
+        assert_eq!(
+            at(&[("NV_GFX", "display.vsync=off")], limited.clone()),
+            (60, Some(Vsync::Off))
+        );
+        assert_eq!(
+            at(&[("NV_GFX", "display.vsync=on")], limited.clone()).1,
+            Some(Vsync::On)
+        );
+        assert_eq!(
+            at(&[("NV_GFX", "display.vsync=fast")], limited).1,
+            Some(Vsync::Fast)
+        );
+    }
+
+    #[test]
     fn every_built_in_module_is_applied() {
         // A module added to fork_gfx::builtin needs its switches here: this list is the check.
         let ids: Vec<&str> = builtin::specs().iter().map(|s| s.id).collect();
-        assert_eq!(ids, ["ao", "shadows", "light", "water", "textures", "post"]);
+        assert_eq!(
+            ids,
+            ["ao", "shadows", "light", "water", "textures", "post", "display"]
+        );
     }
 
     /// The place is read once per cell, and only while it matters: with no layer by place and the

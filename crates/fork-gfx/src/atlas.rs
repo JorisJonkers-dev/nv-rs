@@ -18,6 +18,8 @@ pub static ATLAS: &[(&str, &[&str])] = &[
     ("post.saturation", &["color-grade"]),
     ("textures.precise_depth", &["far-behave"]),
     ("post.grain", &["cinematic"]),
+    ("display.vsync", &["present-mode"]),
+    ("display.frame_limit", &["frame-pacing"]),
 ];
 
 #[cfg(test)]

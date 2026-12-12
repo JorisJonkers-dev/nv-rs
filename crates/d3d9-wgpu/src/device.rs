@@ -12645,7 +12645,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         let device = self.device.clone();
         let number = self.presents as u32;
         let encoder = self.encoder();
-        let out = step.draw(&device, encoder, &source, size, format, p, number);
+        let out = step.draw(&device, encoder, &source, size, format, (p, number));
         self.span_end(span);
         self.present_fx = Some(step);
         Some(out)

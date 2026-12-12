@@ -56,3 +56,13 @@ status = "implemented"
 id = "cinematic"
 title = "Film effects"
 status = "implemented"
+
+[[item]]
+id = "present_mode"
+title = "Presentation and V-Sync"
+status = "implemented"
+
+[[item]]
+id = "frame_pacing"
+title = "Frame limiter and pacing"
+status = "implemented"
