@@ -680,7 +680,8 @@ pub fn fn_00870bd0(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
     };
 
     let mut water_drawn = false;
-    if water_active && draw_world {
+    // Depth Resolve (nv-rs#520): its patch at 00870eb3 (`jmp 00870ee8`) goes past this block.
+    if water_active && draw_world && !engine_core::depth_resolve::wanted() {
         water_drawn = true;
         timed(Column::FirstPersonNode, || {
             e.call(0x0087_46d0, &args![this, frame])
@@ -3262,7 +3263,12 @@ fn draw_rest_in(
         set_camera_fov(e, root);
         let frustum = e.call(MEMBER_8C_B, &args![root_child]).u32();
         let camera = pointer_get(e, this_addr + 0xa0);
-        e.call(0x00a6_faf0, &args![camera, frustum]);
+        // Seam (JohnnyGuitar's `SetViewmodelFrustumHook`, its call at `0x8752F2` over
+        // `NiCamera::SetViewFrustum`): words: the camera, the frustum; an answer means the
+        // frustum was set there.
+        if e.site(0x0087_52f2, &[camera, frustum]).is_none() {
+            e.call(0x00a6_faf0, &args![camera, frustum]);
+        }
 
         if menu_node != 0 {
             let menu = e.call(GET_CURRENT_RENDERED_MENU, &args![]).u32();
@@ -6453,6 +6459,44 @@ mod tests {
         assert_eq!(calls_to(&log, 0x0087_5e40), vec![vec![this, 0x9000, 0]]);
         // The water pass already advanced the second thread: no advance.
         assert!(!stages(&log, MT_ADVANCE_THREAD_STAGE).contains(&0x16));
+    }
+
+    /// nv-rs#520: with Depth Resolve on, the jump at 00870eb3 (`jmp 00870ee8`) goes past the water pass's
+    /// first-person block (`008746d0`, `00874b50`), so the frame does not run it and its stage 0x16 is
+    /// advanced; the rest of the frame is the same. Off, the block runs as the exe has it.
+    #[test]
+    fn plain_world_frame_skips_the_water_first_person_block_under_depth_resolve() {
+        let water_frame = |on: bool| {
+            let (mut r, this, _) = frame_rig(0);
+            let water = r.object(0x100);
+            r.e.mem.set_f32(water + 0x70, 2.0);
+            r.e.set_global(0x0101_2060, 1.0f64);
+            r.set(0x004e_bbc0, &[water]);
+            r.pointers(&[(this + MAIN_WORLD_ACCUM, 0x9000)]);
+            r.set(0x005b_9b00, &[1]);
+            r.set(0x00b6_3a90, &[3]);
+            let _choice = engine_core::depth_resolve::for_this_thread(on);
+            let (_, log) = r.run(0x00870bd0, &args![this, 0u32, 0u32]);
+            (this, log)
+        };
+        let (this, off) = water_frame(false);
+        assert_eq!(calls_to(&off, 0x0087_46d0), vec![vec![this, 0]]);
+        assert!(!stages(&off, MT_ADVANCE_THREAD_STAGE).contains(&0x16));
+
+        let (_, on) = water_frame(true);
+        assert!(
+            calls_to(&on, 0x0087_46d0).is_empty(),
+            "the block does not run"
+        );
+        assert_eq!(
+            calls_to(&on, 0x0087_4b50).len() + 1,
+            calls_to(&off, 0x0087_4b50).len(),
+            "the block's targets pass does not run either"
+        );
+        assert!(stages(&on, MT_ADVANCE_THREAD_STAGE).contains(&0x16));
+        for callee in [0x0087_4920, 0x0087_4c10, 0x0087_5e40, 0x0087_3200] {
+            assert_eq!(calls_to(&on, callee), calls_to(&off, callee), "{callee:#x}");
+        }
     }
 
     #[test]

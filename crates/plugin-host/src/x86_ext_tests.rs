@@ -269,7 +269,7 @@ fn flag_moves_and_the_cpuid_check() {
     assert!(c.cf, "sahf put back the carry lahf saved");
 }
 
-/// `cpuid` names the vendor and offers the FPU, SSE and SSE2 but no MMX and no `fxsave`;
+/// `cpuid` names the vendor and offers the FPU, MMX, `fxsave`, SSE and SSE2;
 /// `rdtsc` counts up.
 #[test]
 fn cpuid_and_rdtsc() {
@@ -287,13 +287,43 @@ fn cpuid_and_rdtsc() {
     assert!(r.is_ok(), "{r:?}");
     assert_eq!(c.r[EDX], ext::CPUID_FEATURES);
     assert_eq!(c.r[EDX] & 1, 1, "the FPU");
-    for bit in [24, 25, 26] {
+    for bit in [23, 24, 25, 26] {
         assert_ne!(c.r[EDX] & (1 << bit), 0, "feature bit {bit}");
     }
-    assert_eq!(c.r[EDX] & (1 << 23), 0, "no MMX");
     assert_eq!(c.r[ECX], ext::CPUID_FEATURES_ECX, "SSE3 only");
     let code = [0x0f, 0x31, 0x89, 0xc1, 0x0f, 0x31]; // rdtsc ; mov ecx, eax ; rdtsc
     let (_, c, r, _) = run(&code, &[], |_, _| {});
     assert!(r.is_ok(), "{r:?}");
     assert!(c.r[EAX] > c.r[ECX]);
+}
+
+/// `mov r/m, Sreg` (`8C`, #1335): the static C runtime's `66 8c 95 disp32` stores `ss` to its
+/// frame. Memory takes 16 bits with or without `66`; a register takes the selector
+/// zero-extended (32-bit operand size) or its low word (`66`); reg 6 is not a segment register.
+#[test]
+fn segment_registers_are_stored_as_windows_selectors() {
+    // mov [esi], ss ; 66 mov [esi+2], cs ; mov eax, fs ; 66 mov cx, gs ; mov [esi+4], ds ; mov [esi+6], es
+    let code = [
+        0x8c, 0x16, 0x66, 0x8c, 0x4e, 0x02, 0x8c, 0xe0, 0x66, 0x8c, 0xe9, 0x8c, 0x5e, 0x04, 0x8c,
+        0x46, 0x06,
+    ];
+    let (e, c, r, d) = run(&code, &[0xff; 8], |c, d| {
+        c.r[ESI] = d;
+        c.r[EAX] = 0xffff_ffff;
+        c.r[ECX] = 0xffff_ffff;
+    });
+    assert!(r.is_ok(), "{r:?}");
+    assert_eq!(
+        [
+            e.mem.u16(d),
+            e.mem.u16(d + 2),
+            e.mem.u16(d + 4),
+            e.mem.u16(d + 6)
+        ],
+        [0x23, 0x1b, 0x23, 0x23]
+    );
+    assert_eq!(c.r[EAX], 0x3b);
+    assert_eq!(c.r[ECX], 0xffff_002b);
+    let (_, _, r, _) = run(&[0x8c, 0xf0], &[], |_, _| {});
+    assert!(r.is_err());
 }

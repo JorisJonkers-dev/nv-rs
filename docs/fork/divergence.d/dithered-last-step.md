@@ -1,5 +1,5 @@
 ### Dithered last step into 8 bits
-- Files: `crates/d3d9-wgpu/src/dither.rs` (new), `crates/d3d9-wgpu/src/device.rs` (`make_back_buffers`, `dithered_frame`, `present`, `open`), `crates/d3d9-wgpu/src/format.rs` (`dither`), `crates/fork-gfx/src/builtin.rs`, `crates/host/src/fork_graphics.rs`
+- Files: `crates/d3d9-wgpu/src/dither.rs` (new), `crates/d3d9-wgpu/src/device.rs` (`make_back_buffers`, `dithered_frame`, `present`, `open`), `crates/d3d9-wgpu/src/format.rs` (`dither`), `crates/fork-gfx/src/builtin/`, `crates/host/src/fork_graphics.rs`
 - Upstream approach: the back buffers are `Bgra8Unorm`, copied as they are into the window's frame and the captures
 - Fork approach: the graphics setting `textures.dither` (nv-rs#830, next start, off by default and under `original`, on under `modern`) makes the back buffers `Rgba16Unorm` and turns each frame into 8 bits with a fixed per-pixel offset (`floor((v * 255 + offset) / 65535)`) before the window, `NV_SHOT` and the scene tool read it; values already on an 8-bit step are unchanged
 - Decision: keep

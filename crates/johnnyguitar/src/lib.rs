@@ -31,10 +31,11 @@
 //! preset, [`set_answers_installed`]): then it is in xNVSE's list of plugins (version 5.28), its 375
 //! command slots are in the table at their real opcodes ([`table`], [`slots`]) with the built
 //! commands answering ([`commands`]), WorldToScreen's camera copy is taken ([`world_to_screen`]),
-//! and its editor ids are on. Otherwise a mod that checks for it is told it is absent, and its
+//! its co-save section is read and written ([`cosave`]), and its editor ids are on. Otherwise a mod that checks for it is told it is absent, and its
 //! opcodes stay empty, as without the DLL.
 
 pub mod commands;
+pub mod cosave;
 #[rustfmt::skip]
 pub mod slots;
 pub mod systems;
@@ -188,8 +189,9 @@ pub fn on(e: &Engine) -> bool {
 }
 
 /// xNVSE's record of JohnnyGuitar: listed only while it answers "installed", with its listener
-/// ([`installed_listener`]); otherwise the editor ids' alone ([`listener`]), which looks at nothing
-/// but the deferred start.
+/// ([`installed_listener`]) and its co-save callbacks ([`cosave`]); otherwise the editor ids'
+/// listener alone ([`listener`]), which looks at nothing but the deferred start, and no co-save
+/// callback (its section is kept as any other plugin's).
 fn plugin(listed: bool) -> nvse::plugins::BuiltIn {
     nvse::plugins::BuiltIn {
         file: FILE,
@@ -198,8 +200,8 @@ fn plugin(listed: bool) -> nvse::plugins::BuiltIn {
         opcode_base: OPCODE_BASE,
         listed,
         listener: Some(if listed { installed_listener } else { listener }),
-        save: None,
-        load: None,
+        save: listed.then_some(cosave::save as nvse::plugins::SaveCallback),
+        load: listed.then_some(cosave::load as nvse::plugins::LoadCallback),
         pre_load: None,
         new_game: None,
     }
@@ -228,6 +230,7 @@ pub fn install(e: &mut Engine) {
         table::install(e);
         commands::install(e);
         systems::install(e);
+        cosave::install(e);
         // JohnnyPatches::Init installs it whenever JohnnyGuitar is loaded.
         e.on_site(CAMERA_SITE, world_to_screen::camera_site);
     }
@@ -401,14 +404,28 @@ fn temporary_site(e: &mut Engine, w: &[u32]) -> Option<u32> {
 fn listener(e: &mut Engine, m: &nvse::plugins::Message) {
     if m.kind == nvse::plugins::msg::DEFERRED_INIT {
         print_errors(e);
+        report_ini(e);
     }
 }
 
-/// JohnnyGuitar's listener while it answers "installed": every message to its systems and events;
-/// at the deferred start the time played's start, its version line and the editor ids' lines
+/// `JohnnyGuitar.ini`, which JG reads its switches from (`JohnnyPatches.cpp`, `JIPSettings.cpp`,
+/// `BSAUpgrade.cpp`).
+pub const INI_PATH: &[u8] = b"Data\\nvse\\plugins\\JohnnyGuitar.ini";
+
+/// The keys of `JohnnyGuitar.ini` the engine does not honour, named once in the log (#508): JG's
+/// patches the file switches are not built here.
+fn report_ini(e: &mut Engine) {
+    nvse::plugin_ini::report_file(e, "JohnnyGuitar.ini", INI_PATH);
+}
+
+/// JohnnyGuitar's listener while it answers "installed": every message to its systems and events,
+/// a new game and a load about to start dropping its carried co-save records; at the deferred start the time played's start, its version line and the editor ids' lines
 /// ([`listener`]), in that order.
 fn installed_listener(e: &mut Engine, m: &nvse::plugins::Message) {
     systems::on_message(e, m.kind);
+    if m.kind == nvse::plugins::msg::NEW_GAME || m.kind == nvse::plugins::msg::PRE_LOAD_GAME {
+        cosave::reset(e);
+    }
     commands::fn_event::events::message(e, m);
     if m.kind != nvse::plugins::msg::DEFERRED_INIT {
         return;
@@ -421,6 +438,7 @@ fn installed_listener(e: &mut Engine, m: &nvse::plugins::Message) {
     let version = args![f64::from(VERSION as f32 / 100.0)];
     nvse::commands::console_print(e, "JohnnyGuitar version: %.2f", &version);
     print_errors(e);
+    report_ini(e);
 }
 
 // Translated from JohnnyGuitar NVSE 5.28 (c87905e), internal/JG/EditorIDRestoration.cpp:

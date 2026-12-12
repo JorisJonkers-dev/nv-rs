@@ -49,6 +49,7 @@ pub static FIXES: &[Fix] = &[
     MCM,
     STEWIE,
     JG_INSTALLED,
+    KNVSE_INSTALLED,
     UIO,
     SCRIPT_ERROR_GUARD,
     IMOD_EVENT_FORM_CHECK,
@@ -849,6 +850,23 @@ fn install_jg_installed(e: &mut Engine) {
     johnnyguitar::set_answers_installed(e, true);
 }
 
+/// kNVSE answers "installed" (off in every preset, [`OFF_IN_EVERY_PRESET`], until its commands are
+/// checked in the game, nv-rs#1329): its script commands in the table at its opcodes, its seams in
+/// the animation code, its place in xNVSE's list of plugins (`crates/knvse`). The row sets a flag
+/// `knvse::install` reads. Off, nothing of kNVSE is registered and a player's `kNVSE.dll` is handed
+/// to the plugin loader as a plugin with no built-in counterpart (`fork_plugins`, nv-rs#1336).
+pub const KNVSE_INSTALLED: Fix = Fix {
+    name: "kNVSE built in (for testing)",
+    env: "NV_KNVSE_INSTALLED",
+    addresses: &[],
+    summary: "for testing, off in every preset: kNVSE answers \"installed\" to mods, with the animation commands built so far and its animation overrides; off, a kNVSE.dll in Data\\NVSE\\Plugins is left to the plugin loader",
+    install: install_knvse_installed,
+};
+
+fn install_knvse_installed(e: &mut Engine) {
+    knvse::set_answers_installed(e, true);
+}
+
 /// A row whose binding [`install`] makes itself, with the choice.
 fn install_nothing(_: &mut Engine) {}
 
@@ -859,6 +877,7 @@ pub const OFF_IN_EVERY_PRESET: &[&str] = &[
     HAVOK_REF_COUNTS.env,
     GRID_STEPS.env,
     JG_INSTALLED.env,
+    KNVSE_INSTALLED.env,
 ];
 
 /// The rows that register nothing at an exe address: the menu limit paces the uncapped step;
@@ -875,6 +894,7 @@ const NO_ADDRESS: &[&str] = &[
     MCM.name,
     STEWIE.name,
     JG_INSTALLED.name,
+    KNVSE_INSTALLED.name,
     UIO.name,
     SCRIPT_ERROR_GUARD.name,
     IMOD_EVENT_FORM_CHECK.name,
@@ -3533,6 +3553,21 @@ bJGEditorIDs=0
         assert!(!fixes.is_on(&JG_INSTALLED));
         let on = Choice::from_parts(None, env_of(&[("NV_JG_INSTALLED", "1")])).unwrap();
         assert!(on.is_on(&JG_INSTALLED));
+    }
+
+    /// kNVSE answering "installed": off in every preset, on only by its own variable (or
+    /// `Fallout.ini` line); the row's install switches the built-in on (nv-rs#1336).
+    #[test]
+    fn knvse_installed_is_off_in_every_preset_and_its_row_turns_the_built_in_on() {
+        assert!(OFF_IN_EVERY_PRESET.contains(&KNVSE_INSTALLED.env));
+        assert!(!Choice::vanilla().is_on(&KNVSE_INSTALLED));
+        let fixes = Choice::from_parts(None, env_of(&[("NV_PRESET", "fixes")])).unwrap();
+        assert!(!fixes.is_on(&KNVSE_INSTALLED));
+        let on = Choice::from_parts(None, env_of(&[("NV_KNVSE_INSTALLED", "1")])).unwrap();
+        assert!(on.is_on(&KNVSE_INSTALLED));
+        let mut e = Engine::new();
+        (KNVSE_INSTALLED.install)(&mut e);
+        assert_eq!(e.ext::<knvse::State>().answers, Some(true));
     }
 
     /// The switch from its variable: `1` on, `0` off, anything else a stop. Alone it makes the run

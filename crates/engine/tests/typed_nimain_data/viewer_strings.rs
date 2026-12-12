@@ -7,7 +7,7 @@
 //! size and format into the text). The calls' words are compared on every run, so a wrong size,
 //! format or value word shows.
 
-use crate::Then;
+use super::Then;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_typed::nimain_data::viewer_strings;

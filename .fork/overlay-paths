@@ -56,7 +56,6 @@ crates/esm/tests/bench_route_real.rs
 crates/fork-gfx/
 crates/fork-overlay/
 # The built-in JohnnyGuitar NVSE and ShowOff xNVSE (fork-only crates).
-crates/jg/
 crates/showoff/
 crates/knvse/
 crates/ttw-nvse/
@@ -79,6 +78,7 @@ crates/engine-platform/src/fork_d3d9rec.rs
 crates/ds-mix/src/fork_sound.rs
 crates/ds-mix/examples/nv_sound_report.rs
 crates/host/src/fork_graphics.rs
+crates/host/src/fork_graphics/
 crates/host/src/fork_heap.rs
 crates/host/src/memo_check.rs
 crates/engine-core/src/memo_check.rs
@@ -141,6 +141,13 @@ crates/engine/tests/stewie_fixes.rs
 crates/engine/tests/stewie_fixes/
 crates/engine/tests/draw_pass_state.rs
 crates/engine/tests/draw_light_rows.rs
+# The fork's aggregate test binaries: each compiles one CI job's typed test files (upstream's, unchanged) as modules.
+crates/engine/tests/fork_typed_ai.rs
+crates/engine/tests/fork_typed_draw.rs
+crates/engine/tests/fork_typed_geometry.rs
+crates/engine/tests/fork_typed_native_1.rs
+crates/engine/tests/fork_typed_native_2.rs
+crates/engine/tests/fork_typed_runtime.rs
 crates/engine/tests/draw_shadow_pass_setups.rs
 crates/engine/tests/draw_land_lights.rs
 # The reference-peer controls of the differential harness (JorisJonkers-dev/nv-rs#924).
@@ -182,6 +189,7 @@ scripts/vorbis-record/
 crates/engine-core/src/lamp_distance.rs
 crates/engine-core/src/land_lights.rs
 crates/engine-core/src/loose_shaders.rs
+crates/engine-core/src/depth_resolve.rs
 crates/engine-core/src/reversed_depth.rs
 crates/engine-typed/src/draw/land_extra.rs
 crates/engine-core/src/typed/form_array.rs
@@ -224,3 +232,69 @@ crates/nvse/src/form_extra_data_tests.rs
 crates/nvse/src/lambda_tests.rs
 crates/nvse/src/handover.rs
 crates/nvse/src/handover_tests.rs
+# The plugin INI keys table and its reporting (#508).
+crates/nvse/src/plugin_ini.rs
+crates/nvse/src/plugin_ini_tests.rs
+crates/nvse/data/plugin_ini_keys.tsv
+crates/engine-platform/src/fork_read_ahead.rs
+crates/engine-fallout-forms/src/fork_archive_report.rs
+crates/engine-platform/src/fork_missing_assets.rs
+
+# slaterain/nv-rs#1464 (pt3r), open upstream: the new files of JohnnyGuitar batches jg-001 to jg-014. Remove these lines
+# when upstream merges it (the replay then stops on them as conflicts otherwise).
+crates/engine-core/src/extend/patch_rows/jg_gameplay.rs
+crates/engine-core/src/extend/patch_rows/jg_land.rs
+crates/johnnyguitar/src/commands/fn_av.rs
+crates/johnnyguitar/src/commands/fn_av/
+crates/johnnyguitar/src/commands/fn_av_tests.rs
+crates/johnnyguitar/src/commands/fn_book.rs
+crates/johnnyguitar/src/commands/fn_book/
+crates/johnnyguitar/src/commands/fn_dial/
+crates/johnnyguitar/src/commands/fn_event/actors.rs
+crates/johnnyguitar/src/commands/fn_event/actors_tests.rs
+crates/johnnyguitar/src/commands/fn_event/dialogue.rs
+crates/johnnyguitar/src/commands/fn_event/dialogue_tests.rs
+crates/johnnyguitar/src/commands/fn_event/quests.rs
+crates/johnnyguitar/src/commands/fn_event/quests_tests.rs
+crates/johnnyguitar/src/commands/fn_event/world.rs
+crates/johnnyguitar/src/commands/fn_event/world_tests.rs
+crates/johnnyguitar/src/commands/fn_file.rs
+crates/johnnyguitar/src/commands/fn_file/
+crates/johnnyguitar/src/commands/fn_form/
+crates/johnnyguitar/src/commands/fn_gamebryo.rs
+crates/johnnyguitar/src/commands/fn_gamebryo/
+crates/johnnyguitar/src/commands/fn_gameplay/
+crates/johnnyguitar/src/commands/fn_math/
+crates/johnnyguitar/src/commands/fn_mediaset.rs
+crates/johnnyguitar/src/commands/fn_mediaset/
+crates/johnnyguitar/src/commands/fn_region.rs
+crates/johnnyguitar/src/commands/fn_region/
+crates/johnnyguitar/src/commands/fn_region_tests.rs
+crates/johnnyguitar/src/commands/fn_terminal.rs
+crates/johnnyguitar/src/commands/fn_terminal/
+crates/johnnyguitar/src/commands/fn_ui/
+crates/johnnyguitar/src/commands/fn_utility/
+crates/johnnyguitar/src/cosave.rs
+crates/johnnyguitar/src/cosave_nvxs.rs
+crates/johnnyguitar/src/cosave_nvxs_tests.rs
+crates/johnnyguitar/src/cosave_tests.rs
+crates/johnnyguitar/src/systems/barber.rs
+crates/johnnyguitar/src/systems/barber_tests.rs
+crates/johnnyguitar/src/systems/barter_filter.rs
+crates/johnnyguitar/src/systems/barter_filter_tests.rs
+crates/johnnyguitar/src/systems/camera_override.rs
+crates/johnnyguitar/src/systems/camera_override_tests.rs
+crates/johnnyguitar/src/systems/disabled_saves.rs
+crates/johnnyguitar/src/systems/gameplay.rs
+crates/johnnyguitar/src/systems/gameplay/
+crates/johnnyguitar/src/systems/gameplay_tests.rs
+crates/johnnyguitar/src/systems/land_remapping.rs
+crates/johnnyguitar/src/systems/land_remapping_tests.rs
+crates/johnnyguitar/src/systems/misc_stats.rs
+crates/johnnyguitar/src/systems/misc_stats_tests.rs
+crates/johnnyguitar/src/systems/task_queue.rs
+crates/johnnyguitar/src/systems/task_queue_tests.rs
+crates/johnnyguitar/src/systems/ui_sounds.rs
+crates/johnnyguitar/src/systems/ui_sounds_tests.rs
+crates/johnnyguitar/src/systems/viewmodel.rs
+crates/johnnyguitar/src/systems/viewmodel_tests.rs

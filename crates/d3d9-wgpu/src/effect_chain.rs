@@ -99,8 +99,22 @@ pub struct Spec {
     pub wanted: fn() -> bool,
 }
 
+/// Times each pass of a chain run by its own name (`NV_WGPU_GPU_TIMES`, [`crate::gpu_times`]).
+/// `begin` writes a timestamp into the frame's encoder before the pass and `end` one after it, so
+/// the card's time of each pass is listed under its name.
+pub trait PassTimer {
+    /// The span opened for the pass `name`, or none when this run does not time it.
+    fn begin(
+        &mut self,
+        name: &'static str,
+        encoder: &mut wgpu::CommandEncoder,
+    ) -> Option<(wgpu::QuerySet, u32)>;
+    fn end(&mut self, encoder: &mut wgpu::CommandEncoder, span: (wgpu::QuerySet, u32));
+}
+
 /// What a pass draws with: the device, the encoder of the frame, the frame's size and format and
-/// number, and the inputs past the colour that the slot has.
+/// number, and the inputs past the colour that the slot has; the timer of the card's times, when
+/// they are on.
 pub struct Frame<'a> {
     pub device: &'a wgpu::Device,
     pub queue: &'a wgpu::Queue,
@@ -109,6 +123,7 @@ pub struct Frame<'a> {
     pub format: wgpu::TextureFormat,
     pub number: u32,
     pub depth: Option<&'a wgpu::TextureView>,
+    pub timer: Option<&'a mut dyn PassTimer>,
 }
 
 /// A pass of the chain.
@@ -222,7 +237,14 @@ impl Chain {
                 continue;
             }
             let from = out.as_ref().map_or(source, |(_, v)| v);
+            let span = match f.timer.as_deref_mut() {
+                Some(t) => t.begin(spec.name, f.encoder),
+                None => None,
+            };
             let next = self.effects[i].draw(f, from);
+            if let (Some(t), Some(span)) = (f.timer.as_deref_mut(), span) {
+                t.end(f.encoder, span);
+            }
             out = Some(next);
         }
         out
@@ -578,6 +600,7 @@ mod tests {
                 format: FORMAT,
                 number: 1,
                 depth: None,
+                timer: None,
             };
             chain.run(
                 Slot::BeforeInterface,
@@ -624,6 +647,28 @@ mod tests {
         (out, bytes)
     }
 
+    /// Records the names of the passes a run asks to time (it gives no timestamps: the query set
+    /// is the card's own, which a test does not make).
+    #[derive(Default)]
+    struct Names {
+        begun: Vec<&'static str>,
+    }
+
+    impl PassTimer for Names {
+        fn begin(
+            &mut self,
+            name: &'static str,
+            _encoder: &mut wgpu::CommandEncoder,
+        ) -> Option<(wgpu::QuerySet, u32)> {
+            self.begun.push(name);
+            None
+        }
+
+        fn end(&mut self, _encoder: &mut wgpu::CommandEncoder, _span: (wgpu::QuerySet, u32)) {
+            unreachable!("no span is given back, so none is ended");
+        }
+    }
+
     static ON: AtomicBool = AtomicBool::new(true);
     fn switched() -> bool {
         ON.load(Ordering::Relaxed)
@@ -667,6 +712,117 @@ mod tests {
             let (out, game) = shown(&device, &queue, &mut built_in());
             assert_eq!(out, game);
         }
+    }
+
+    /// A pass that reads the depth is skipped (said once) in a frame without a depth copy, and runs
+    /// in one that has it (the copy is the frame's depth at the slot, [`Frame::depth`]).
+    #[test]
+    fn a_pass_reading_depth_runs_only_where_the_frame_has_a_depth_copy() {
+        let Some((device, queue)) = device() else {
+            eprintln!("no GPU adapter: skipped");
+            return;
+        };
+        static DEPTH: Spec = Spec {
+            name: "reads depth",
+            slot: Slot::BeforeInterface,
+            reads: &[Input::Colour, Input::Depth],
+            after: &[],
+            before: &[],
+            exclusive: false,
+            wanted: yes,
+        };
+        let ran = Arc::new(Mutex::new(Vec::new()));
+        let mut chain = Chain::new(vec![Box::new(Fill {
+            spec: &DEPTH,
+            colour: wgpu::Color::GREEN,
+            ran: ran.clone(),
+            released: Arc::default(),
+            frame: None,
+        })])
+        .expect("one pass");
+        let (game, _) = game_frame(&device, &queue);
+        let view = game.create_view(&Default::default());
+        let run = |chain: &mut Chain, depth: Option<&wgpu::TextureView>| {
+            let mut encoder = device.create_command_encoder(&Default::default());
+            let mut f = Frame {
+                device: &device,
+                queue: &queue,
+                encoder: &mut encoder,
+                size: (W, H),
+                format: FORMAT,
+                number: 1,
+                depth,
+                timer: None,
+            };
+            chain.run(Slot::BeforeInterface, &mut f, Inputs::COLOUR, &view);
+            queue.submit([encoder.finish()]);
+        };
+
+        run(&mut chain, None);
+        assert!(ran.lock().unwrap().is_empty(), "no copy: skipped");
+        let said = chain.take_said();
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].contains("depth") && said[0].contains("reads depth"));
+
+        run(&mut chain, Some(&view));
+        assert_eq!(*ran.lock().unwrap(), ["reads depth"], "with the copy: runs");
+        assert!(chain.take_said().is_empty(), "nothing said");
+    }
+
+    #[test]
+    fn each_pass_of_a_run_is_timed_under_its_own_name() {
+        let Some((device, queue)) = device() else {
+            eprintln!("no GPU adapter: skipped");
+            return;
+        };
+        static ONE: Spec = Spec {
+            name: "one",
+            slot: Slot::BeforeInterface,
+            reads: &[Input::Colour],
+            after: &[],
+            before: &[],
+            exclusive: false,
+            wanted: yes,
+        };
+        static TWO: Spec = Spec {
+            name: "two",
+            slot: Slot::BeforeInterface,
+            reads: &[Input::Colour],
+            after: &["one"],
+            before: &[],
+            exclusive: false,
+            wanted: yes,
+        };
+        let ran = Arc::new(Mutex::new(Vec::new()));
+        let fill = |spec| -> Box<dyn Effect> {
+            Box::new(Fill {
+                spec,
+                colour: wgpu::Color::GREEN,
+                ran: ran.clone(),
+                released: Arc::default(),
+                frame: None,
+            })
+        };
+        let mut chain = Chain::new(vec![fill(&TWO), fill(&ONE)]).expect("two passes");
+        let (game, _) = game_frame(&device, &queue);
+        let view = game.create_view(&Default::default());
+        let mut names = Names::default();
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let mut f = Frame {
+                device: &device,
+                queue: &queue,
+                encoder: &mut encoder,
+                size: (W, H),
+                format: FORMAT,
+                number: 1,
+                depth: None,
+                timer: Some(&mut names),
+            };
+            chain.run(Slot::BeforeInterface, &mut f, Inputs::COLOUR, &view);
+        }
+        queue.submit([encoder.finish()]);
+        assert_eq!(names.begun, ["one", "two"], "the spans, in running order");
     }
 
     #[test]

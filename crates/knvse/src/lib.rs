@@ -15,23 +15,30 @@
 //! - [`names`]: what a file's name says;
 //! - [`identity`]: the plugin as xNVSE's plugin list holds it.
 //!
-//! The plugin answers "installed" only when its commands are ([`ANSWERS_INSTALLED`], or the switch
-//! [`set_answers_installed`] gives). Off, [`install`] registers nothing, so the game runs as it
-//! did without this crate.
+//! The plugin answers "installed" only when the host's row `NV_KNVSE_INSTALLED` asks for it
+//! ([`set_answers_installed`]; off in every preset until its commands are checked in the game,
+//! nv-rs#1329, nv-rs#1336). Off, [`install`] registers nothing, so the game runs as it did without
+//! this crate, and the host's plugin loader treats a player's `kNVSE.dll` as a plugin with no
+//! built-in counterpart ([`answers_installed`]).
 
 pub mod actions;
+pub mod additive;
 pub mod attributes;
 pub mod commands;
+pub mod extra;
 pub mod files;
 pub mod identity;
 pub mod loading;
 pub mod names;
+pub mod play;
 pub mod playing;
 pub mod priorities;
+pub mod queue;
 pub mod registry;
 pub mod seam;
 pub mod sequences;
 pub mod settings;
+pub mod switch;
 pub mod text_keys;
 
 use engine_core::prelude::*;
@@ -39,8 +46,9 @@ use registry::SetId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-/// Whether kNVSE answers "installed". Off until the commands the owner's mods use are built; the one
-/// place to turn it on.
+/// Whether kNVSE answers "installed" when the host gives no switch ([`set_answers_installed`]): off.
+/// The host's row `NV_KNVSE_INSTALLED` (`bKNVSEInstalled` in Fallout.ini's `[nv-rs Fixes]`, off in
+/// every preset until the commands are checked in the game) is what turns it on for a run.
 pub const ANSWERS_INSTALLED: bool = false;
 
 /// `KFModel` release of one manual reference (`0043bac0`, as `~Animation` runs it on its models).
@@ -79,6 +87,9 @@ pub struct AnimState {
     pub variants: BTreeMap<SetId, Variant>,
     pub triple_index: u32,
     pub failed: BTreeSet<Vec<u8>>,
+    /// The sequences `QueueNextAnim` queued, with their full group, oldest first: each plays in
+    /// place of its group's next start (`ActorOverrides::queued`).
+    pub queued: Vec<(u16, u32)>,
 }
 
 /// A group watched for its polled conditions: the slot word its start was given and the set it
@@ -97,6 +108,8 @@ pub struct State {
     pub installed: bool,
     /// The switch of [`set_answers_installed`], when it was given.
     pub answers: Option<bool>,
+    /// [`install`] registered the commands and seams: kNVSE answers "installed" in this run.
+    pub answering: bool,
     /// The override sets.
     pub registry: registry::Registry,
     /// The models loaded by path, each with one manual reference (0: it did not load).
@@ -118,6 +131,27 @@ pub struct State {
     pub settings: settings::Values,
     /// `kNVSE.ini` was read (at the first use of a setting).
     pub settings_loaded: bool,
+    /// The script operations waiting for the main thread (`g_mainThreadQueue`; `queue`).
+    pub queue: Vec<queue::Op>,
+    /// The switch each animated node's Animation is making (`kAnimationExtraData::openSwitch`).
+    pub switches: BTreeMap<u32, switch::Open>,
+    /// What kNVSE keeps per sequence of a manager, by (manager, sequence)
+    /// (`SequenceExtraData`): its ease and its additive data.
+    pub sequences: BTreeMap<(u32, u32), switch::SequenceData>,
+    /// The manager each Animation had when kNVSE kept data for its sequences, so that the data
+    /// goes with the Animation.
+    pub managers: BTreeMap<u32, u32>,
+    /// The additive interpolators of a node, by (node, interpolator)
+    /// (`kBlendInterpolatorExtraData`'s items; `additive`).
+    pub interps: BTreeMap<(u32, u32), additive::Interp>,
+    /// The plays kNVSE tracks, by sequence (`g_timeTrackedAnims`; `extra`).
+    pub times: BTreeMap<u32, extra::AnimTime>,
+    /// The scripts of each custom animation group, by its lower-case name (`g_customAnimGroups`):
+    /// (script, clean-up script or 0).
+    pub custom_groups: BTreeMap<Vec<u8>, Vec<(u32, u32)>>,
+    /// The name of the sequence whose scripts run now (`g_globals.thisAnimScriptPath`), empty
+    /// outside them.
+    pub this_anim: Vec<u8>,
 }
 
 /// The counts the seams read without the shared slot's lock ([`Engine::ext_free`]): the first
@@ -127,6 +161,7 @@ pub struct Active {
     overrides: AtomicU32,
     cached: AtomicU32,
     watched: AtomicU32,
+    queued: AtomicU32,
 }
 
 impl Active {
@@ -143,6 +178,11 @@ impl Active {
     /// The count of groups watched every frame.
     pub fn watched(&self) -> u32 {
         self.watched.load(Ordering::Relaxed)
+    }
+
+    /// The count of sequences `QueueNextAnim` queued.
+    pub fn queued(&self) -> u32 {
+        self.queued.load(Ordering::Relaxed)
     }
 }
 
@@ -166,6 +206,7 @@ pub fn install_as(e: &mut Engine, answers_installed: bool) {
         return;
     }
     e.ext::<State>().installed = true;
+    e.ext::<State>().answering = answers_installed;
     // Made before the threads start, as a lock-free slot must be.
     e.ext_free::<Active>();
     if answers_installed {
@@ -179,6 +220,12 @@ pub fn install_as(e: &mut Engine, answers_installed: bool) {
     }
     // The game's state, not one engine's: real threads' engines share it.
     e.share_ext::<State>();
+}
+
+/// Whether kNVSE answers "installed" in this run: [`install`] ran with the switch on, so its
+/// commands are in the script command table and its seams are in. False before [`install`].
+pub fn answers_installed(e: &mut Engine) -> bool {
+    e.ext::<State>().answering
 }
 
 /// `Overrides::Register` on the engine's registry: a path's group from its name, else from its
@@ -252,6 +299,9 @@ pub(crate) fn load_kf(e: &mut Engine, path: &[u8]) -> u32 {
 /// `ReloadOverrideFiles` (`kNVSEReset`): what every animation keeps forgotten, every set dropped
 /// (conditions' saved variables given back), every model let go, and the folders read again.
 pub fn reset(e: &mut Engine) {
+    // Every tracked play dropped first (`~AnimTime` eases out the plays it owns; no clean-up
+    // scripts run).
+    extra::drop_all(e);
     seam::forget(e, |_| true);
     let saved = {
         let s = e.ext::<State>();
@@ -261,6 +311,7 @@ pub fn reset(e: &mut Engine) {
         std::mem::take(&mut s.saved)
     };
     set_watched(e, 0);
+    sync_queued(e);
     for script in saved {
         unsave_condition(e, script);
     }
@@ -306,6 +357,19 @@ pub(crate) fn set_watched(e: &mut Engine, count: usize) {
     let count = u32::try_from(count).unwrap_or(u32::MAX);
     e.ext_free::<Active>()
         .watched
+        .store(count, Ordering::Relaxed);
+}
+
+pub(crate) fn sync_queued(e: &mut Engine) {
+    let count: usize = e
+        .ext::<State>()
+        .anims
+        .values()
+        .map(|a| a.queued.len())
+        .sum();
+    let count = u32::try_from(count).unwrap_or(u32::MAX);
+    e.ext_free::<Active>()
+        .queued
         .store(count, Ordering::Relaxed);
 }
 

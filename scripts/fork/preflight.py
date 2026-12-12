@@ -7,8 +7,8 @@
 Runs, against the branch's changes from `--base` (default `origin/fork`; the merge base is used), every check of
 the Pipeline and PR text workflows that compiles nothing or only a small tool: the divergence check (Verify sync),
 the component map and its stored workspace graph (Build / Plan components), formatting, the script self-tests,
-the repository's own checks (Repository checks), the coverage reports a pull request must not carry, the progress
-counts and the catalogue (Progress counts), the census and capabilities freshness, the nvinspect hygiene test
+the repository's own checks (Repository checks), the generated reports a pull request must not carry, the progress
+counts and the catalogue (Progress counts), the census tool, capabilities freshness, the nvinspect hygiene test
 (repo-checks), and the title, commit and attribution rules (PR text, Hygiene). Each check prints one line, PASS, FAIL
 or SKIP, and a failure prints the command that fixes it and the end of its output. Exit status 1 when any fails.
 
@@ -51,7 +51,10 @@ EXEMPT_SUBJECT = re.compile(r"^(Merge |Revert |chore\(main\): release |Release )
 SCRIPT_PATHS = re.compile(
     r"^(scripts/|\.fork/|\.github/|Taskfile\.yml$|Cargo\.toml$|Cargo\.lock$|crates/[^/]+/Cargo\.toml$|mise\.toml$)"
 )
-CENSUS_PATHS = re.compile(r"^(research/component-census/|docs/fork/COMPONENT-CENSUS\.md$)")
+CENSUS_PATHS = re.compile(r"^research/component-census/")
+# Generated on fork after the merge (the coverage reports by "Catalogue reports", the two reports that read all of
+# crates/ by fork-progress.yml): a pull request that carries one fails, because it goes stale as other merges land.
+GENERATED_REPORTS = ("docs/fork/coverage/", "docs/fork/COMPONENT-CENSUS.md", "docs/fork/EXTENDER-MOVE-INVENTORY.md")
 DEPENDENCY_PATHS = re.compile(r"(^|/)Cargo\.(toml|lock)$|^deny\.toml$")
 WORKFLOW_PATHS = re.compile(r"^\.github/|\.sh$|^scripts/fork/local/|^packaging/")
 # The inputs of the progress counts and the catalogue's check: the slowest check (minutes), so only when reached.
@@ -328,9 +331,9 @@ def check_self_tests(ctx: Context) -> Result:
 
 
 def check_generated_reports(ctx: Context) -> Result:
-    carried = [f for f in ctx.changed if f.startswith("docs/fork/coverage/")]
+    carried = [f for f in ctx.changed if f.startswith(GENERATED_REPORTS)]
     if carried:
-        return Result("FAIL", "docs/fork/coverage/ is generated on fork; leave it out", "\n".join(carried))
+        return Result("FAIL", "generated on fork after the merge; leave it out", "\n".join(carried))
     return Result("PASS")
 
 
@@ -371,13 +374,16 @@ def check_hygiene_test(ctx: Context) -> Result:
 
 
 def check_census(ctx: Context) -> Result:
+    """The census tool's tests and one run into a scratch file: the report is generated on fork, not compared."""
     if not (ctx.run_all or ctx.touches(CENSUS_PATHS)):
-        return Result("SKIP", "the census tool and its report are unchanged (CI checks it only then)")
-    return steps(
-        ctx,
-        ["cargo", "test", "--locked", "--quiet", "--manifest-path", "research/component-census/Cargo.toml"],
-        ["cargo", "run", "--locked", "--quiet", "--manifest-path", "research/component-census/Cargo.toml", "--", "--check"],
-    )
+        return Result("SKIP", "the census tool is unchanged (CI runs it only then)")
+    with tempfile.TemporaryDirectory() as tmp:
+        return steps(
+            ctx,
+            ["cargo", "test", "--locked", "--quiet", "--manifest-path", "research/component-census/Cargo.toml"],
+            ["cargo", "run", "--locked", "--quiet", "--manifest-path", "research/component-census/Cargo.toml", "--",
+             "--out", str(Path(tmp) / "COMPONENT-CENSUS.md")],
+        )
 
 
 def check_capabilities(ctx: Context) -> Result:
@@ -470,13 +476,14 @@ CHECKS = [
           script_check("scripts/fork/public_text.py"), "reword the text it names",
           inputs=["."]),
     Check("inventory", "Repository checks: Extender move inventory",
-          script_check("scripts/fork/extender_move_inventory.py", "--check"),
-          "python3 -I scripts/fork/extender_move_inventory.py   (rewrites docs/fork/EXTENDER-MOVE-INVENTORY.md)",
-          inputs=["crates", "docs/fork/EXTENDER-MOVE-INVENTORY.md", "scripts/fork/extender_move_inventory.py"]),
+          script_check("scripts/fork/extender_move_inventory.py", "--rules"),
+          "keep the pinned id, or reach the moved field through its family's typed function (the message names both)",
+          inputs=["crates", "scripts/fork/extender_move_inventory.py"]),
     Check("self-tests", "Repository checks: Script self-tests", check_self_tests,
           "python3 -I -m unittest discover -s scripts/fork/tests -v   (read the failing test)"),
-    Check("coverage-reports", "Progress counts: generated reports", check_generated_reports,
-          "git restore --source origin/fork -- docs/fork/coverage   (then commit)"),
+    Check("coverage-reports", "Repository checks, Progress counts: generated reports", check_generated_reports,
+          "git restore --source origin/fork -- docs/fork/coverage docs/fork/COMPONENT-CENSUS.md "
+          "docs/fork/EXTENDER-MOVE-INVENTORY.md   (then commit)"),
     Check("workflows", "Repository checks: Workflows (task lint:actions)", check_workflow_lint, "task lint:actions"),
     Check("secrets", "Repository checks: Secrets", check_secrets,
           "remove the secret from the commits (reword unpushed commits) and rotate it"),
@@ -485,7 +492,7 @@ CHECKS = [
           "cargo test -p nvinspect --test repo_hygiene   (it names the file)", cargo=True, inputs=["."],
           untracked=True),
     Check("census", "Repository checks: Component census", check_census,
-          "cargo run --manifest-path research/component-census/Cargo.toml   (rewrites the report)", cargo=True),
+          "cargo test --manifest-path research/component-census/Cargo.toml   (the tool's own error)", cargo=True),
     Check("capabilities", "release-files: .fork/capabilities.json", check_capabilities, "task capabilities",
           cargo=True),
     Check("layout", "Layout window test", check_layout,
@@ -591,7 +598,7 @@ CI_TO_PREFLIGHT = [
     (r"Plan components", ["components"], ""),
     (r"^Build / Format$", ["fmt"], ""),
     (r"^Repository checks$", ["data-gates", "integrity", "public-text", "inventory", "self-tests", "workflows",
-                              "secrets", "deny", "census"], ""),
+                              "secrets", "deny", "census", "coverage-reports"], ""),
     (r"^Progress counts$", ["progress", "coverage-reports"], ""),
     (r"repo-checks", ["hygiene-test"], ""),
     (r"^Layout window test$", ["layout"], ""),

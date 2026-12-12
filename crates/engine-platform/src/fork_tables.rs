@@ -1005,18 +1005,35 @@ fn settings_folder(userdata: &str) -> std::path::PathBuf {
 ///
 /// With a `display` size, the display keys the preferences lack (`iSize W`, `iSize H`,
 /// `bFull Screen`) are added, in a new file and in an existing one that has none of them; values
-/// already there are the player's and stay.
+/// already there are the player's and stay. `NV_RESOLUTION=WxH` is taken as the size when no
+/// display size is known (macOS, a run with no window session): before, the size asked was dropped
+/// there and the game drew at its stock 640x480.
 pub fn seed_settings(
     userdata: &str,
     install: &std::path::Path,
     adapter_name: &str,
     display: Option<(u32, u32)>,
 ) -> std::io::Result<Vec<std::path::PathBuf>> {
+    let resolution = Resolution::parse(std::env::var("NV_RESOLUTION").ok().as_deref());
+    seed_settings_for(userdata, install, adapter_name, display, resolution)
+}
+
+/// [`seed_settings`] with `NV_RESOLUTION` already read.
+fn seed_settings_for(
+    userdata: &str,
+    install: &std::path::Path,
+    adapter_name: &str,
+    display: Option<(u32, u32)>,
+    resolution: Resolution,
+) -> std::io::Result<Vec<std::path::PathBuf>> {
     let folder = settings_folder(userdata);
     let mut made = Vec::new();
     let ini = folder.join("Fallout.ini");
     let prefs = folder.join("FalloutPrefs.ini");
-    let resolution = Resolution::parse(std::env::var("NV_RESOLUTION").ok().as_deref());
+    let display = display.or(match resolution {
+        Resolution::Fixed(w, h) => Some((w, h)),
+        Resolution::Auto => None,
+    });
     if let (Some(size), true) = (display, prefs.exists()) {
         let text = std::fs::read_to_string(&prefs).unwrap_or_default();
         if let Some((text, why)) = prefs_with_display(&text, size, resolution) {
@@ -1338,6 +1355,33 @@ mod tests {
             std::fs::read_to_string(folder.join("Fallout.ini")).unwrap(),
             "mine"
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_fixed_resolution_sizes_the_game_when_no_display_is_known() {
+        let dir = std::env::temp_dir().join(format!("nv-seed-fixed-{}", std::process::id()));
+        let install = dir.join("game");
+        std::fs::create_dir_all(&install).unwrap();
+        std::fs::write(install.join("Fallout_default.ini"), "[Archive]\r\n").unwrap();
+        let ud = dir.join("ud");
+        let ud = ud.to_str().unwrap();
+        let fixed = Resolution::Fixed(2560, 1440);
+        seed_settings_for(ud, &install, "Card X", None, fixed).unwrap();
+        let prefs = settings_folder(ud).join("FalloutPrefs.ini");
+        let text = std::fs::read_to_string(&prefs).unwrap();
+        assert!(text.contains("iSize W=2560\r\n"), "{text}");
+        assert!(text.contains("iSize H=1440\r\n"), "{text}");
+        // A second run asking another size changes the file it made.
+        seed_settings_for(ud, &install, "Card X", None, Resolution::Fixed(1280, 720)).unwrap();
+        let text = std::fs::read_to_string(&prefs).unwrap();
+        assert!(text.contains("iSize W=1280\r\n"), "{text}");
+        // With nothing asked and no display, nothing is added (the game's own default).
+        let ud2 = dir.join("ud2");
+        let ud2 = ud2.to_str().unwrap();
+        seed_settings_for(ud2, &install, "Card X", None, Resolution::Auto).unwrap();
+        let text = std::fs::read_to_string(settings_folder(ud2).join("FalloutPrefs.ini")).unwrap();
+        assert_eq!(text, "[Display]\r\nsD3DDevice=Card X\r\n");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

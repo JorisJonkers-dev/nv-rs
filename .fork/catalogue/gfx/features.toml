@@ -5,11 +5,56 @@ title = "Graphics plan capabilities"
 origin = "ours"
 items_from = "ref/graphics_features.tsv"
 items_from_status = "missing"
-notes = "The graphics plan (docs/fork/graphics-features.tsv). Implemented: a built-in setting declares the capability in crates/fork-gfx/src/atlas.rs."
+notes = "The graphics plan (docs/fork/graphics-features.tsv). Implemented: a built-in setting declares the capability in its module's ATLAS (crates/fork-gfx/src/builtin/). The items below are generated from those rows: NV_BLESS=1 cargo test -p fork-gfx the_catalogue_s_graphics."
+
+[[item]]
+id = "shader_path"
+title = "Replacement-shader path"
+status = "implemented"
+
+[[item]]
+id = "depth_read"
+title = "Readable depth"
+status = "partial"
+
+[[item]]
+id = "hdr_tonemap"
+title = "Tone mapping"
+status = "implemented"
+
+[[item]]
+id = "color_grade"
+title = "Colour grading"
+status = "implemented"
+
+[[item]]
+id = "bloom"
+title = "Bloom"
+status = "implemented"
 
 [[item]]
 id = "ao"
 title = "Ambient occlusion"
+status = "implemented"
+
+[[item]]
+id = "aa"
+title = "Anti-aliasing"
+status = "implemented"
+
+[[item]]
+id = "sharpen"
+title = "Sharpening"
+status = "implemented"
+
+[[item]]
+id = "lens"
+title = "Lens effects"
+status = "implemented"
+
+[[item]]
+id = "cinematic"
+title = "Film effects"
 status = "implemented"
 
 [[item]]
@@ -33,18 +78,8 @@ title = "Live reflections"
 status = "implemented"
 
 [[item]]
-id = "aniso"
-title = "Texture filtering"
-status = "implemented"
-
-[[item]]
-id = "sharpen"
-title = "Sharpening"
-status = "implemented"
-
-[[item]]
-id = "color_grade"
-title = "Colour grading"
+id = "fog"
+title = "Fog control"
 status = "implemented"
 
 [[item]]
@@ -53,13 +88,8 @@ title = "Far-view behaviour"
 status = "implemented"
 
 [[item]]
-id = "cinematic"
-title = "Film effects"
-status = "implemented"
-
-[[item]]
-id = "lens"
-title = "Lens effects"
+id = "aniso"
+title = "Texture filtering"
 status = "implemented"
 
 [[item]]
@@ -70,29 +100,4 @@ status = "implemented"
 [[item]]
 id = "frame_pacing"
 title = "Frame limiter and pacing"
-status = "implemented"
-
-[[item]]
-id = "shader_path"
-title = "Replacement-shader path"
-status = "implemented"
-
-[[item]]
-id = "fog"
-title = "Fog control"
-status = "implemented"
-
-[[item]]
-id = "aa"
-title = "Anti-aliasing"
-status = "implemented"
-
-[[item]]
-id = "hdr_tonemap"
-title = "Tone mapping"
-status = "implemented"
-
-[[item]]
-id = "bloom"
-title = "Bloom"
 status = "implemented"

@@ -173,7 +173,18 @@ fn empty_start() -> Start {
     )
 }
 
-fn run_variants(args: &[String]) -> Result<bool, String> {
+/// The exit status of `run` when a start ran past its wall-clock limit (`--wall-limit`) and was stopped: neither a
+/// failing variant (1) nor a refused request (2), so a caller can tell a hung engine from a wrong picture.
+const TIMED_OUT_EXIT: u8 = 4;
+
+/// What `run` ended with.
+#[derive(Debug, PartialEq)]
+enum RunEnd {
+    Ok(bool),
+    TimedOut(u64),
+}
+
+fn run_variants(args: &[String]) -> Result<RunEnd, String> {
     let mut req = RunRequest::new(empty_start());
     let mut launcher = CappedLauncher::default();
     let mut variants: Vec<String> = Vec::new();
@@ -194,6 +205,7 @@ fn run_variants(args: &[String]) -> Result<bool, String> {
             "--resolution" => req.resolution = value(a)?,
             "--quick" => req.quick = true,
             "--jobs" => req.jobs = number(a, &value(a)?)?,
+            "--wall-limit" => req.wall_limit_s = number(a, &value(a)?)?,
             other => {
                 if !take_common(other, &mut it, &mut req.start, &mut launcher)? {
                     return Err(format!("unknown argument {other}"));
@@ -201,7 +213,7 @@ fn run_variants(args: &[String]) -> Result<bool, String> {
             }
         }
     }
-    let usage = "usage: nv-rs-scene run --viewer BIN --game DIR --places FILE --out DIR [--userdata TEMPLATE] [--variant NAME[=OVERLAY]]... [--variant-env NAME:KEY=VALUE]... [--settle N] [--timeout S] [--resolution WxH] [--only a,b] [--quick] [--grids N] [--ini KEY=VALUE]... [--gpu-sysfs DIR] [--jobs N] [--game-lock FILE --label NAME [--who NAME]] [--wrap WORD]...";
+    let usage = "usage: nv-rs-scene run --viewer BIN --game DIR --places FILE --out DIR [--userdata TEMPLATE] [--variant NAME[=OVERLAY]]... [--variant-env NAME:KEY=VALUE]... [--settle N] [--timeout S] [--wall-limit S] [--resolution WxH] [--only a,b] [--quick] [--grids N] [--ini KEY=VALUE]... [--gpu-sysfs DIR] [--jobs N] [--game-lock FILE --label NAME [--who NAME]] [--wrap WORD]...";
     complete(&req.start, usage)?;
     req.variants = variants
         .iter()
@@ -228,7 +240,10 @@ fn run_variants(args: &[String]) -> Result<bool, String> {
     }
     let result = tool::run(&req, &launcher, &say)?;
     print!("{}", result.summary());
-    Ok(result.ok)
+    Ok(match result.timed_out() {
+        Some(limit) => RunEnd::TimedOut(limit),
+        None => RunEnd::Ok(result.ok),
+    })
 }
 
 /// The soak flags, on top of `req` (the defaults of the command).
@@ -718,7 +733,18 @@ fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("compare") => run(&args[1..]),
         Some("light") => light(&args[1..]),
-        Some("run") => run_variants(&args[1..]),
+        Some("run") => match run_variants(&args[1..]) {
+            Ok(RunEnd::TimedOut(limit)) => {
+                eprintln!(
+                    "nv-rs-scene: an engine start ran past the time limit of {limit} s and was stopped (a hung engine; \
+                     thread stacks in its stacks.txt when a stack tool was found; --wall-limit or {} changes the limit)",
+                    tool::WALL_LIMIT_ENV
+                );
+                return ExitCode::from(TIMED_OUT_EXIT);
+            }
+            Ok(RunEnd::Ok(ok)) => Ok(ok),
+            Err(e) => Err(e),
+        },
         Some("soak") => soak(&args[1..]),
         Some("bench") => bench(&args[1..]),
         Some("sweep") => sweep(&args[1..]),
@@ -1038,7 +1064,7 @@ mod tests {
             "--variant-env",
             "lod:NV_GFX_PRESET=modern",
         ]);
-        assert_eq!(run_variants(&args), Ok(true));
+        assert_eq!(run_variants(&args), Ok(RunEnd::Ok(true)));
         // A variant's own environment reaches its start only.
         let gfx = |v: &str| std::fs::read_to_string(t.join(format!("out/{v}/gfx.txt"))).unwrap();
         assert_eq!(
@@ -1105,9 +1131,15 @@ mod tests {
                 "v",
             ])
         };
-        assert_eq!(run_variants(&common(&fake_viewer(&t, 70))), Ok(false));
+        assert_eq!(
+            run_variants(&common(&fake_viewer(&t, 70))),
+            Ok(RunEnd::Ok(false))
+        );
         let _ = std::fs::remove_dir_all(t.join("o"));
-        assert_eq!(run_variants(&common(&t.join("no-such-viewer"))), Ok(false));
+        assert_eq!(
+            run_variants(&common(&t.join("no-such-viewer"))),
+            Ok(RunEnd::Ok(false))
+        );
         std::fs::remove_dir_all(&t).unwrap();
     }
 
@@ -1236,6 +1268,38 @@ exit 0
         only[pos + 1] = out2;
         assert_eq!(sweep_worker(&only), Ok(true));
         assert!(sweep_worker(&s(&["--out", "x"])).is_err());
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+
+    /// `run --wall-limit`: a viewer that hangs is stopped at the limit and `run` ends with its own status, not a
+    /// failing variant's.
+    #[cfg(unix)]
+    #[test]
+    fn a_run_with_a_hung_viewer_ends_at_the_wall_limit() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tmp("wall");
+        let g = install(&t);
+        let viewer = t.join("hang.sh");
+        std::fs::write(&viewer, "#!/bin/sh\nwhile true; do sleep 1; done\n").unwrap();
+        std::fs::set_permissions(&viewer, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let args = s(&[
+            "--no-cap",
+            "--gpu-sysfs",
+            "/nonexistent",
+            "--viewer",
+            &viewer.display().to_string(),
+            "--game",
+            &g.display().to_string(),
+            "--places",
+            &t.join("places.toml").display().to_string(),
+            "--out",
+            &t.join("out").display().to_string(),
+            "--wall-limit",
+            "1",
+        ]);
+        assert_eq!(run_variants(&args), Ok(RunEnd::TimedOut(1)));
+        assert_ne!(TIMED_OUT_EXIT, 1);
+        assert_ne!(TIMED_OUT_EXIT, 2);
         std::fs::remove_dir_all(&t).unwrap();
     }
 

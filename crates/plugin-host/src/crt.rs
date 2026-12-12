@@ -32,6 +32,8 @@ pub struct Rt {
     pub cur_exc: u32,
     pub iob: [u32; 3],
     pub files: HashMap<u32, VFile>,
+    /// The events `CreateEventW` made: handle to (manual reset, signalled).
+    pub events: HashMap<u32, (bool, bool)>,
     pub aligned: HashMap<u32, u32>,
     /// The high word of a 64-bit answer (`edx`) the function just set.
     pub hi: Option<u32>,

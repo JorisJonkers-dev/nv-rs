@@ -1633,9 +1633,12 @@ pub struct Device {
     /// reasons a request was not done, each said once.
     resz: crate::resz::Copy,
     resz_said: Vec<crate::resz::Skipped>,
+    /// The view of the depth copy made in this frame ([`Device::resz`]): the effect chain's depth
+    /// input ([`Device::chain_frame`]) until the frame's present has run the chain.
+    depth_copy: Option<wgpu::TextureView>,
     /// The frame (`presents`) whose SMAA and picture steps ran before the interface
     /// ([`crate::pass_slots`]): that frame's present leaves them out.
-    before_interface_ran: Option<u64>,
+    before_interface: crate::pass_slots::Frames,
     /// Whether a frame's slot before the interface found another target bound (said once).
     before_interface_said: bool,
     /// The HDR seam ([`crate::hdr_combine`]): armed by its word before the HDR step's last pass
@@ -2588,7 +2591,8 @@ impl Device {
             chain: crate::effect_chain::built_in(),
             resz: crate::resz::Copy::default(),
             resz_said: Vec::new(),
-            before_interface_ran: None,
+            depth_copy: None,
+            before_interface: crate::pass_slots::Frames::default(),
             before_interface_said: false,
             hdr_armed: None,
             hdr_step: None,
@@ -4098,6 +4102,10 @@ impl Device {
             let cube = |t: &Option<Arc<Tex>>| t.as_ref().is_some_and(|t| t.cube);
             if cube(&t) != cube(&self.st.textures[slot]) {
                 self.st.state_gen += 1;
+            }
+            // Fork (nv-rs#699): the bind stamps the texture's last use; measurement only.
+            if let Some(t) = &t {
+                t._charge.mark_used(self.presents + 1);
             }
             self.st.textures[slot] = t;
             self.st.bound.textures[slot] = texture;
@@ -12709,6 +12717,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         let mut copy = std::mem::take(&mut self.resz);
         copy.copy(&device, self.encoder(), &from.texture, &to.texture);
         self.resz = copy;
+        self.depth_copy = Some(to.view.clone());
     }
 
     /// The back buffer `b` (or `from`, the frame of an earlier slot's passes) through the effect
@@ -12729,8 +12738,13 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         let size = (tex.texture.width(), tex.texture.height());
         let format = tex.texture.format();
         let mut chain = std::mem::take(&mut self.chain);
+        // The frame's depth copy, when one was made in this frame ([`crate::resz`]): a pass that
+        // reads depth runs here, else it is skipped and said.
+        let depth = self.depth_copy.clone();
+        // Each pass is timed by its own name ([`crate::gpu_times`]): the card's times are taken out
+        // of the device while the frame's encoder is borrowed.
+        let mut times = self.gpu_times.take();
         self.end_pass();
-        let span = self.span_begin(Kind::Copies);
         let device = self.device.clone();
         let queue = self.queue.clone();
         let number = self.presents as u32;
@@ -12742,11 +12756,14 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                 size,
                 format,
                 number,
-                depth: None,
+                depth: depth.as_ref(),
+                timer: times
+                    .as_mut()
+                    .map(|t| t as &mut dyn crate::effect_chain::PassTimer),
             };
             chain.run(slot, &mut f, crate::effect_chain::Inputs::COLOUR, &source)
         };
-        self.span_end(span);
+        self.gpu_times = times;
         for line in chain.take_said() {
             self.warn(line);
         }
@@ -12758,9 +12775,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
     /// bound back buffer, their result copied back into it, once a frame; the frame's present then
     /// leaves them out. Another target bound there: nothing (the present runs them, said once).
     fn before_interface(&mut self) {
-        if !crate::pass_slots::at_present(self.before_interface_ran, self.presents)
-            || !crate::pass_slots::wanted()
-        {
+        if !self.before_interface.open() || !crate::pass_slots::wanted() {
             return;
         }
         let Some(b) = self.back_buffers.first().and_then(|h| self.surface_of(*h)) else {
@@ -12793,7 +12808,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             target.as_image_copy(),
             done.size(),
         );
-        self.before_interface_ran = Some(self.presents);
+        self.before_interface.ran_before_interface();
     }
 
     /// The HDR seam ([`crate::hdr_combine`]): the HDR step's last pass drawn by the port, with the
@@ -12960,7 +12975,13 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         self.end_pass();
         // What the lighting thread made by now: the parts draw with it from the next frame.
         self.collect_lighting(false);
+        // Fork (nv-rs#699): the textures still bound were used in this frame too.
+        for t in self.st.textures.iter().flatten() {
+            t._charge.mark_used(self.presents + 1);
+        }
         self.presents += 1;
+        // Whether the slot before the interface left its steps to this present.
+        let steps = self.before_interface.present();
         if let Some(line) = self.gpu_times.as_mut().and_then(GpuTimes::frame) {
             eprintln!("{line}");
         }
@@ -13014,7 +13035,6 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         // ([`crate::pass_slots`]), then those of the present; then a 16-bit back buffer
         // ([`crate::dither`]) is turned into the 8-bit frame: the window's frame and the captures
         // below read the last of them.
-        let steps = crate::pass_slots::at_present(self.before_interface_ran, self.presents);
         let early = back
             .as_ref()
             .filter(|_| steps)
@@ -13027,6 +13047,8 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             )
         });
         let fx = late.or(early);
+        // The depth copy is the frame's until its present has run the chain.
+        self.depth_copy = None;
         let dithered = back
             .as_ref()
             .and_then(|b| self.dithered_frame(b, fx.as_ref().map(|(_, v)| v.clone())));
@@ -13803,6 +13825,11 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             // Fork (nv-rs#699): the live textures by size class, for the measurement before any
             // streaming (docs/fork/MIP-STREAMING.md).
             fork_log::info!(target: "d3d9", "NV_D3D9 wgpu: {}", self.budget.classes_report());
+            fork_log::info!(
+                target: "d3d9",
+                "NV_D3D9 wgpu: {}",
+                self.budget.ages_report(self.presents)
+            );
             if let Some(r) = self.device.generate_allocator_report() {
                 fork_log::info!(target: "d3d9", "NV_D3D9 wgpu: {}", allocator_summary(&r));
             }

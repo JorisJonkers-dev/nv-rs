@@ -127,14 +127,14 @@ pub(crate) fn install_rows_and_extenders(engine: &mut Engine, choice: &fixes::Ch
     // johnnyguitarnvse.dll after jip_nvse.dll and before MCM.dll (`crates/johnnyguitar`); after
     // JIP, so its light slots stay JIP's.
     johnnyguitar::install(engine);
-    // JohnnyGuitar NVSE and ShowOff xNVSE, the next plugins in xNVSE's order of blocks: registered
-    // when they answer "installed" (`crates/jg`, `crates/showoff`: when `fork_ttw` switched them
-    // on for Tale of Two Wastelands).
-    jg::install(engine);
+    // JohnnyGuitar NVSE answers "installed" through `johnnyguitar::install` above, when its row
+    // (`NV_JG_INSTALLED`) or `fork_ttw` (Tale of Two Wastelands) switched it on.
     // kNVSE (kNVSE.dll, after johnnyguitarnvse.dll): its animation-path overrides and their seams
     // in the animation code, registered only when it answers "installed" (`crates/knvse`; off
     // until the commands the owner's mods call are built).
     knvse::install(engine);
+    // ShowOff xNVSE, registered when it answers "installed" (`crates/showoff`: when `fork_ttw`
+    // switched it on for Tale of Two Wastelands).
     showoff::install(engine);
     // The plugin Tale of Two Wastelands ships for its scripts (`ttw_nvse`), when `fork_ttw`
     // switched it on (`crates/ttw-nvse`).
@@ -239,7 +239,7 @@ impl Host {
         // The graphics settings (nv-rs#592, ADR-0019): the profile's file in a play run, NV_GFX_FILE,
         // NV_GFX_PRESET and NV_GFX in any; nothing changes without one of them.
         let (detected, gfx_lines) =
-            fork_graphics::start(&detected, |name| std::env::var(name).ok())?;
+            fork_graphics::start(&detected, data, |name| std::env::var(name).ok())?;
         for line in gfx_lines {
             fork_log::info!(target: "host", "{line}");
         }

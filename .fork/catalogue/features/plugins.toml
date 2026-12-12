@@ -50,7 +50,7 @@ status = "implemented"
 id = "nvse_interfaces"
 title = "QueryInterface answers every NVSE interface (command table, variables, script, data, events, logging)"
 status = "implemented"
-notes = "every id 0 to 9 has its table and every slot its function (plugin events, native handlers with priorities, result and post-dispatch callbacks); the data interface gives every GetFunc 1 to 22 (inventory references, DeleteBySelf, the lambda functions with the hot reload clean-up, HasScriptCommand, DecompileScript, the form extra data of both kinds over nvse::form_extra_data), GetSingleton the input hook object as a guest copy of DIHookControl kept in step with nvse::input around each call into plugin code (its queue layout is Visual C++ 2015-2022 x86 release, assumed), the array and string maps as handles, and 0 for the inventory reference map as xNVSE does. Messages: every one of xNVSE's is sent; OnFramePresent (the main loop's; the loading screen's is not wired) and the reference, cell and form load messages (26 to 32) raised on another thread are handed over to the main thread and delivered at the next main loop tick (nvse::handover)"
+notes = "every id 0 to 9 has its table and every slot its function (plugin events, native handlers with priorities, result and post-dispatch callbacks); the data interface gives every GetFunc 1 to 22 (inventory references, DeleteBySelf, the lambda functions with the hot reload clean-up, HasScriptCommand, DecompileScript, the form extra data of both kinds over nvse::form_extra_data, a form gone on another thread told and released on the main thread at the next tick), GetSingleton the input hook object as a guest copy of DIHookControl kept in step with nvse::input around each call into plugin code (xNVSE's layout checked against its source: the singleton base's vtable, the keys at +4, the queue at +0x74C as Visual C++ x86 release lays out a deque; a plugin built in debug does not match, and no plugin source at hand uses the object), the array and string maps as handles, and 0 for the inventory reference map as xNVSE does. Messages: every one of xNVSE's is sent; OnFramePresent (the main loop's and the loading screen's, at 0x7147C4 in the interface's render) and the reference, cell and form load messages (26 to 32) raised on another thread are handed over to the main thread and delivered at the next main loop tick (nvse::handover)"
 
 [[item]]
 id = "fs_segment"
@@ -68,7 +68,13 @@ notes = "scas, cmps and lods with rep/repe/repne; cmps and lods through fs: stop
 id = "sse"
 title = "SSE, SSE2 and SSE3 in the x86 core (#802)"
 status = "implemented"
-notes = "xmm registers and mxcsr; scalar and packed single and double arithmetic, compares, conversions under mxcsr's rounding, moves, shuffles, logic and the 0x66 integer forms, with the processor's NaN and integer-indefinite results; rcpps/rsqrtps (the correctly rounded value, inside the processor's error bound), maskmovdqu, fxsave/fxrstor and SSE3 (horizontal and alternating arithmetic, the duplicating moves, lddqu); cpuid and IsProcessorFeaturePresent report fxsave, SSE, SSE2 and SSE3 and nothing more. A misaligned 16-byte operand stops the call. Not built: the MMX register forms (cpuid reports no MMX), clflush, monitor/mwait, SSSE3 and later; arithmetic rounds to nearest whatever mxcsr says, its exception flags are not set"
+notes = "xmm registers and mxcsr; scalar and packed single and double arithmetic, compares, conversions under mxcsr's rounding, moves, shuffles, logic and the 0x66 integer forms, with the processor's NaN and integer-indefinite results; rcpps/rsqrtps (the correctly rounded value, inside the processor's error bound), maskmovdqu, fxsave/fxrstor and SSE3 (horizontal and alternating arithmetic, the duplicating moves, lddqu); cpuid and IsProcessorFeaturePresent report MMX, fxsave, SSE, SSE2 and SSE3 and nothing more. A misaligned 16-byte operand stops the call. Not built: clflush, monitor/mwait, SSSE3 and later; arithmetic rounds to nearest whatever mxcsr says, its exception flags are not set"
+
+[[item]]
+id = "mmx"
+title = "MMX register forms in the x86 core"
+status = "implemented"
+notes = "the mm registers are the x87 registers' significands (top of stack 0 and every register in use after an MMX instruction, emms empties them); movd/movq, the integer opcodes without 0x66, pshufw, pinsrw, pextrw, pmovmskb, psadbw, movntq, maskmovq, paddq/psubq/pmuludq on mm, movq2dq/movdq2q and the conversions cvtpi2ps, cvt(t)ps2pi, cvtpi2pd, cvt(t)pd2pi; cpuid and IsProcessorFeaturePresent report MMX. Not built: 3DNow"
 
 [[item]]
 id = "x87"
@@ -86,7 +92,7 @@ notes = "lock, cmpxchg, cmpxchg8b and xadd; an instruction runs whole before any
 id = "integer_extras"
 title = "The other integer instructions: byte and word multiply and divide, rcl and rcr, bit tests and scans, shld and shrd, flag moves, cpuid (#806)"
 status = "implemented"
-notes = "cpuid offers the FPU, SSE and SSE2 but no MMX; rdtsc counts the instructions run"
+notes = "cpuid offers the FPU, MMX, fxsave, SSE, SSE2 and SSE3; rdtsc counts the instructions run; mov from a segment register gives the selectors 32-bit Windows uses (#1335); mov to one is not built"
 
 [[item]]
 id = "entry_points"
@@ -97,14 +103,26 @@ notes = "on by default when the loader is on: DLL_PROCESS_ATTACH before the quer
 [[item]]
 id = "cxx_exceptions"
 title = "C++ exceptions and structured exception handling inside plugin calls (#808)"
-status = "partial"
-notes = "C++ built: vcruntime140's _CxxThrowException and __CxxFrameHandler3 over the plugin's own tables (search through fs:[0], unwinding of the frames between, catch by type name or ..., catch objects by reference, copy or copy constructor, throw; again); a throw nothing in the call catches stops the call with its type and what(). Not built: __try/__except (structured exceptions), a plugin with the C++ runtime linked in (RaiseException), exception specifications and noexcept, a throw out of a destructor while unwinding"
+status = "implemented"
+notes = "one dispatcher (crates/plugin-host/src/seh.rs) for RaiseException, _CxxThrowException and the interpreter's faults (access violation, divide error, misaligned SSE operand): EXCEPTION_RECORD and CONTEXT on the stack, the fs:[0] chain searched across nested calls into plugin code, continue execution from the CONTEXT, RtlUnwind/_global_unwind2, and the continuation taken up by the call whose stack holds it (a plugin's own frame handler that moves its stack there is followed). C++: __CxxFrameHandler3 over the plugin's tables (catch by type name or ..., by reference, copy or copy constructor, throw; again, a new throw out of a catch block destroys the old object). __try: _except_handler4_common with the cookie checks and _except_handler3, filters with GetExceptionInformation, __finally through _local_unwind4/_local_unwind2. An exception nothing handles stops the call. Not built: exception specifications and noexcept, a throw out of a destructor while unwinding, _abnormal_termination, the x87 and SSE state in the CONTEXT, vectored handlers, int3. Proof: made-up code in the tests; no real plugin with a linked-in C++ runtime has run yet"
 
 [[item]]
 id = "math_runtime"
 title = "The floating-point math runtime subset plugins import (#809)"
 status = "implemented"
 notes = "api-ms-win-crt-math's double functions, the _CI helpers on the x87 stack and _ftol/_ftol2/_ftol2_sse; results in ST(0), EDOM and ERANGE; an import not in the set stops only that plugin's call"
+
+[[item]]
+id = "crt_startup_imports"
+title = "The kernel32 functions a statically linked C runtime calls as a plugin DLL starts (#1335)"
+status = "partial"
+notes = "GetStartupInfoW, InitializeCriticalSectionEx, GetModuleHandleExW, GetModuleFileNameW, SetFilePointerEx, SetEndOfFile, InterlockedFlushSList, CreateEventW with SetEvent, ResetEvent and WaitForSingleObject (one thread: an endless wait on an unset event stops the call), GetCPInfo (single-byte), GetStringTypeW (C1 classes) and LCMapStringEx (case mapping); RaiseException and RtlUnwind through the exception dispatcher. Not yet: the rest of the six refused DLLs' import lists; not yet run in the game"
+
+[[item]]
+id = "plugin_ini_keys"
+title = "The keys of the plugin INI files mods ship: each key's treatment in a table, the keys not honoured named in the log (#508)"
+status = "partial"
+notes = "crates/nvse/data/plugin_ini_keys.tsv: every key of jip_nvse.ini ([GamePatches]: honoured, bEnableNVACAlerts moot), kNVSE.ini (ignored until its features are built), JohnnyGuitar.ini (ignored: its patches are not built) and nvse_config.ini (not read by the built-in xNVSE), the first two held to the keys those crates read; when the extender reads its file (JohnnyGuitar.ini at JG's deferred start, nvse_config.ini at xNVSE's first frame), each key not honoured or not known is named once in the port's log. Not yet in the table: ShowOff, TTW NVSE, NVTF, lStewieAl's Tweaks and its folder, yUI and the other plugin INI files of #508"
 
 [[item]]
 id = "preflight"

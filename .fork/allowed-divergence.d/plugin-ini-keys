@@ -1,0 +1,6 @@
+crates/nvse/src/lib.rs  # the plugin INI keys module (#508)
+crates/jip/src/game_patches/settings.rs  # jip_nvse.ini's keys the engine does not honour named in the log, and the test that holds the table to JIP's keys
+crates/jip/src/game_patches/game_patches_tests.rs  # the test that holds the plugin INI table to JIP's [GamePatches] keys
+crates/nvse/src/tick.rs  # nvse_config.ini's options the built-in does not read, named once in the log at the first frame (#508)
+crates/johnnyguitar/src/lib.rs  # JohnnyGuitar.ini's keys the engine does not honour, named once in the log at the deferred start (#508)
+crates/nvse/src/saveload.rs  # ReadFile's import slot for nvse::plugin_ini's check that the file calls are there (#508)

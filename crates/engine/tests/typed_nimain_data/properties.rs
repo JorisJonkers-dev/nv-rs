@@ -8,7 +8,7 @@
 //! class names and the field names mapped at their exe addresses; a stream whose read function
 //! hands out the case's words. The family's own viewer strings run as themselves on every side.
 
-use crate::Then;
+use super::Then;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_typed::nimain_data::{properties, NIMAIN_DATA};

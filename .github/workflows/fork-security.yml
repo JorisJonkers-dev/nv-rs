@@ -7,7 +7,15 @@
 name: Security
 
 on:
+  # Only a pull request that changes a manifest or a workflow can add a dependency (crates, actions): the others
+  # leave dependency-review nothing to read, and each run took a runner slot (40 runs in 300, 11-12 Dec).
   pull_request:
+    paths:
+      - Cargo.lock
+      - '**/Cargo.toml'
+      - deny.toml
+      - '.github/workflows/**'
+      - '.github/actions/**'
   schedule:
     - cron: '41 5 * * *'
   workflow_dispatch:

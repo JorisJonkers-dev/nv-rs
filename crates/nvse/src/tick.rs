@@ -191,6 +191,8 @@ fn first_frame(e: &mut Engine) {
     state(e).main_thread = thread;
     crate::plugins::dispatch(e, crate::plugins::msg::DEFERRED_INIT, 0, 0);
     crate::compile_script::cache_all_scripts(e);
+    // The options of `nvse_config.ini` the built-in does not read, named once in the log (#508).
+    crate::plugin_ini::report_file(e, "nvse_config.ini", crate::plugin_ini::NVSE_CONFIG_PATH);
 }
 
 /// `IsGamePaused`: the start menu or the console is open.

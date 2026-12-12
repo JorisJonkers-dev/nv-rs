@@ -68,12 +68,16 @@ pub fn install(e: &mut Engine) {
 }
 
 /// Whether this is the game's main thread, the one plugin code runs on: not another game thread
-/// (the loading thread, with real threads or the switched ones), not a draw or scene helper.
+/// (the loading thread, with real threads or the switched ones), not a helper (draw, scene, Havok
+/// and its jobs, the pool's), though a stepped helper answers with main's thread id (nv-rs#1339:
+/// the late AI body's reference attaches on the Havok helper).
 pub fn on_main_thread(e: &Engine) -> bool {
     engine_core::thread_host::on_main(e)
         && !engine_core::real_threads::on_other_game_thread()
         && !engine_core::real_threads::on_draw_helper()
         && !engine_core::real_threads::on_scene_helper()
+        && !engine_core::real_threads::on_havok_helper()
+        && !engine_core::real_threads::on_pool_helper()
 }
 
 /// Whether anything listens to xNVSE's messages (a built-in or a loaded plugin).
@@ -96,7 +100,8 @@ pub fn send(e: &mut Engine, kind: u32, payload: Payload) {
     }
 }
 
-/// The safe point: every handed-over message goes out, oldest first (main thread only).
+/// The safe point: every handed-over message goes out, oldest first, then the removals of form
+/// extra data handed over ([`crate::form_extra_data::deliver`]) (main thread only).
 pub fn deliver(e: &mut Engine) {
     if !on_main_thread(e) {
         return;
@@ -104,6 +109,8 @@ pub fn deliver(e: &mut Engine) {
     for q in e.ext_free::<HandOver>().take() {
         dispatch_now(e, &q);
     }
+    // Then the form extra data of forms gone on other threads (their unload messages first).
+    crate::form_extra_data::deliver(e);
 }
 
 fn dispatch_now(e: &mut Engine, q: &Queued) {

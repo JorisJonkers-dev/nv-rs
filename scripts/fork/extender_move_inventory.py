@@ -2,12 +2,15 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Inventory of built-in extender commands that read fields of families scheduled to move (ADR-0014).
 
-  extender_move_inventory.py [--check | --out FILE]
+  extender_move_inventory.py [--rules | --check | --out FILE]
 
 Writes the Markdown table per family (default ``docs/fork/EXTENDER-MOVE-INVENTORY.md``), grouped by
 the family each field belongs to, with the command, field, offset, access kind and source line.
-``--check`` writes nothing and fails when the committed inventory differs, when a pinned opcode
-base or co-save id differs, or when a command accesses a moved field directly. A family that has
+``--rules`` writes nothing and fails when a pinned opcode base or co-save id differs, or when a
+command accesses a moved field directly: the pull-request check. ``--check`` also fails when the
+committed inventory differs. The inventory names source lines of every built-in crate, so another
+pull request's merge makes it stale: it is regenerated on fork after every push (fork-progress.yml),
+and pull requests do not carry it. A family that has
 moved has its fields marked ``moved``: a direct read or write of one of them is a problem, while a
 call to the family's typed function at its exe address is not (ADR-0014, "Not decided here"). Tests
 plant both cases in a temporary crate.
@@ -98,7 +101,6 @@ CRATES = (
     "nvse",
     "jip",
     "johnnyguitar",
-    "jg",
     "knvse",
     "showoff",
     "ttw-nvse",
@@ -124,8 +126,9 @@ PINS = (
     Pin("xNVSE", "co-save id", "crates/nvse/src/cosave.rs", r"kind:\s*tag\(b\"(MODS)\"\)", "MODS"),
     Pin("JIP LN", "opcode base", "crates/jip/src/table.rs", r"FIRST_OPCODE:\s*u32\s*=\s*(0x[0-9a-f_]+)", "0x2200"),
     Pin("JIP LN", "co-save id", "crates/jip/src/cosave.rs", r"SCRIPT_VARS:\s*u32\s*=\s*tag\(b\"(VSPJ)\"\)", "VSPJ"),
-    Pin("JohnnyGuitar", "opcode base", "crates/jg/src/identity.rs", r"OPCODE_BASE:\s*u32\s*=\s*(0x[0-9a-f_]+)", "0x3100"),
-    Pin("JohnnyGuitar", "co-save id", "crates/jg/src/cosave.rs", r"STATS_KIND:\s*u32\s*=\s*tag\(b\"(NVXS)\"\)", "NVXS"),
+    Pin("JohnnyGuitar", "opcode base", "crates/johnnyguitar/src/lib.rs", r"OPCODE_BASE:\s*u32\s*=\s*(0x[0-9a-f_]+)", "0x3100"),
+    Pin("JohnnyGuitar", "co-save id", "crates/johnnyguitar/src/cosave.rs", r"MISC_STATS:\s*u32\s*=\s*tag\(b\"(JGMS)\"\)", "JGMS"),
+    Pin("JohnnyGuitar", "earlier co-save id", "crates/johnnyguitar/src/cosave_nvxs.rs", r"KIND:\s*u32\s*=\s*nvse::cosave::tag\(b\"(NVXS)\"\)", "NVXS"),
     Pin("ShowOff", "opcode base", "crates/showoff/src/identity.rs", r"OPCODE_BASE:\s*u32\s*=\s*(0x[0-9a-f_]+)", "0x3c93"),
     Pin("kNVSE", "opcode base", "crates/knvse/src/identity.rs", r"OPCODE_BASE:\s*u32\s*=\s*(0x[0-9a-f_]+)", "0x3920"),
     Pin("TTW", "opcode base", "crates/ttw-nvse/src/lib.rs", r"OPCODE_BASE:\s*u32\s*=\s*(0x[0-9a-f_]+)", "0x3800"),
@@ -496,9 +499,14 @@ def generate(root: Path, fields=FIELDS, crates=CRATES, pins=PINS) -> str:
     return "\n".join(lines) + "\n"
 
 
+def rules(root: Path) -> list[str]:
+    """A changed pin or a direct access to a moved field, as text lines; empty when there is none."""
+    return pin_problems(root) + problems(root)
+
+
 def check(root: Path) -> list[str]:
     """What is wrong with the committed inventory, as text lines; empty when it is current."""
-    out = pin_problems(root) + problems(root)
+    out = rules(root)
     text = generate(root)
     if not OUT.is_file():
         out.append(f"{OUT.relative_to(root)} is missing: run the generator with --out")
@@ -510,11 +518,12 @@ def check(root: Path) -> list[str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--rules", action="store_true", help="fail on a changed pin or a direct read of a moved field")
     group.add_argument("--check", action="store_true", help="fail on a stale inventory, a changed pin or a direct read of a moved field")
     group.add_argument("--out", type=Path, help="write the inventory to this file")
     args = parser.parse_args()
-    if args.check:
-        problems_found = check(REPO)
+    if args.rules or args.check:
+        problems_found = (check if args.check else rules)(REPO)
         for line in problems_found:
             print(line)
         return 1 if problems_found else 0

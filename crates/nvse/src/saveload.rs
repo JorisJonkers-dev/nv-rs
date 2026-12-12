@@ -75,7 +75,7 @@ const SAVE_GAME_MANAGER: u32 = 0x011d_e134;
 const CONSTRUCT_SAVEGAME_PATH: u32 = 0x0084_ff30;
 /// KERNEL32's import slots the game's own file code calls, and the C runtime's `rename`.
 const CREATE_FILE_A: u32 = 0x00fd_f088;
-const READ_FILE: u32 = 0x00fd_f080;
+pub(crate) const READ_FILE: u32 = 0x00fd_f080;
 const WRITE_FILE: u32 = 0x00fd_f0dc;
 const CLOSE_HANDLE: u32 = 0x00fd_f07c;
 const DELETE_FILE_A: u32 = 0x00fd_f0d4;

@@ -93,11 +93,11 @@ file. Runtime access counts from `NV_TOUCH` are a separate, private measurement.
 | interface | forms | ScriptLocals::m_pLocalList | 11 | 4 | `fn_005a8c90` at crates/engine-fallout-script/src/units/fallout_shared/tesscript.rs:721; `fn_005a94f0` at crates/engine-fallout-script/src/units/fallout_shared/tesscript.rs:1051 |
 | interface | forms | ScriptLocals::m_pMasterScript | 6 | 13 | `script_locals_construct` at crates/engine-fallout-script/src/units/fallout_shared/tesscript.rs:694; `script_locals_set_variable` at crates/engine-fallout-script/src/units/fallout_shared/tesscript.rs:946 |
 | interface | forms | ScriptLocals::m_pScriptEffectData | 11 | 13 | `script_locals_construct` at crates/engine-fallout-script/src/units/fallout_shared/tesscript.rs:695; `fn_005a8bc0` at crates/engine-fallout-script/src/units/fallout_shared/tesscript.rs:706 |
-| interface | forms | TESQuestStageItem::m_bHasLogEntry | 1 | 3 | `fn_0060d490` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:607; `fn_0060f520` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:798 |
-| interface | forms | TESQuestStageItem::m_fileOffset | 1 | 2 | `fn_0060f520` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:794; `tes_quest_stage_item_load` at crates/engine-fallout-script/src/units/fallout_shared/tesqueststage.rs:249 |
+| interface | forms | TESQuestStageItem::m_bHasLogEntry | 1 | 3 | `fn_0060d490` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:615; `fn_0060f520` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:806 |
+| interface | forms | TESQuestStageItem::m_fileOffset | 1 | 2 | `fn_0060f520` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:802; `tes_quest_stage_item_load` at crates/engine-fallout-script/src/units/fallout_shared/tesqueststage.rs:249 |
 | interface | forms | TESQuestStageItem::m_pLogDate | 6 | 6 | `fn_0060f5f0` at crates/engine-fallout-script/src/units/fallout_shared/run_0060f5f0.rs:35; `run` at crates/engine-fallout-script/src/units/fallout_shared/run_0060f5f0.rs:65 |
-| interface | forms | TESQuestStageItem::m_pNextQuest | 5 | 3 | `fn_0060f520` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:789; `tes_quest_stage_item_load` at crates/engine-fallout-script/src/units/fallout_shared/tesqueststage.rs:262 |
-| interface | forms | TESQuestStageItem::m_pOwner | 7 | 3 | `fn_0060f520` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:796; `fn_0060fa10` at crates/engine-fallout-script/src/units/fallout_shared/tesqueststage.rs:310 |
+| interface | forms | TESQuestStageItem::m_pNextQuest | 5 | 3 | `fn_0060f520` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:797; `tes_quest_stage_item_load` at crates/engine-fallout-script/src/units/fallout_shared/tesqueststage.rs:262 |
+| interface | forms | TESQuestStageItem::m_pOwner | 7 | 3 | `fn_0060f520` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:804; `fn_0060fa10` at crates/engine-fallout-script/src/units/fallout_shared/tesqueststage.rs:310 |
 | interface | forms | TESQuestTarget::m_pTargetRef | 8 | 5 | `fn_0060ff70` at crates/engine-fallout-script/src/units/fallout_shared/run_0060ff70.rs:23; `target_constructor_builds_members_and_clears_fields` at crates/engine-fallout-script/src/units/fallout_shared/run_0060ff70.rs:75 |
 | renderer | forms | TESFile::m_currentform | 1 | 0 | `form_version` at crates/engine-typed/src/magic/alchemy_item.rs:474 |
 | renderer | scene | BSFadeNode::m_kChildren_pBase | 1 | 1 | `fn_00b4ea20` at crates/engine-bs/src/units/bsshader/bsfadenode.rs:726; `update_selected_pass_records_the_time_without_fading` at crates/engine-bs/src/units/bsshader/bsfadenode.rs:1609 |
@@ -271,10 +271,10 @@ file. Runtime access counts from `NV_TOUCH` are a separate, private measurement.
 | renderer | scene | NiGeometry::m_spModelData | 4 | 0 | `geometry_update_world_bound` at crates/engine-typed/src/culling/update.rs:241; `render_standard` at crates/engine-typed/src/shader/batch.rs:592 |
 | renderer | scene | NiGeometry::m_spShader | 5 | 0 | `register_object` at crates/engine-typed/src/shader/accumulator.rs:353; `render_pass` at crates/engine-typed/src/shader/batch.rs:451 |
 | renderer | scene | NiGeometry::m_spSkinInstance | 3 | 0 | `geometry_update_world_bound` at crates/engine-typed/src/culling/update.rs:229; `register_object` at crates/engine-typed/src/shader/accumulator.rs:346 |
-| renderer | scene | NiGeometryBufferData::m_ppkVBInfo | 1 | 0 | `has_streams` at crates/engine-typed/src/shader/state.rs:925 |
-| renderer | scene | NiGeometryBufferData::m_uiStreamCount | 1 | 0 | `has_streams` at crates/engine-typed/src/shader/state.rs:921 |
+| renderer | scene | NiGeometryBufferData::m_ppkVBInfo | 1 | 0 | `has_streams` at crates/engine-typed/src/shader/state.rs:952 |
+| renderer | scene | NiGeometryBufferData::m_uiStreamCount | 1 | 0 | `has_streams` at crates/engine-typed/src/shader/state.rs:948 |
 | renderer | scene | NiGeometryData::m_kBound | 1 | 0 | `geometry_update_world_bound` at crates/engine-typed/src/culling/update.rs:243 |
-| renderer | scene | NiGeometryData::m_pkBuffData | 2 | 0 | `render_standard` at crates/engine-typed/src/shader/batch.rs:598; `add_object_to_group` at crates/engine-typed/src/shader/state.rs:964 |
+| renderer | scene | NiGeometryData::m_pkBuffData | 2 | 0 | `render_standard` at crates/engine-typed/src/shader/batch.rs:598; `add_object_to_group` at crates/engine-typed/src/shader/state.rs:991 |
 | renderer | scene | NiGeometryData::m_usDirtyFlags | 1 | 1 | `render_skinned` at crates/engine-typed/src/shader/batch.rs:854 |
 | renderer | scene | NiMatrix3::m_pEntry | 1 | 0 | `make_matrix` at crates/engine-typed/src/shader/accumulator.rs:549 |
 | renderer | scene | NiMemStream::m_bFreeze | 1 | 2 | `destruct` at crates/engine-typed/src/crt/ni_mem_stream.rs:84; `take_buffer` at crates/engine-typed/src/crt/ni_mem_stream.rs:101 |
@@ -339,9 +339,9 @@ file. Runtime access counts from `NV_TOUCH` are a separate, private measurement.
 | renderer | scene | NiSequence::m_pcName | 1 | 3 | `ni_sequence_load_binary` at crates/engine-typed/src/animation/sequence_native.rs:238; `fn_00a478f0` at crates/engine-typed/src/animation/sequence_native.rs:296 |
 | renderer | scene | NiSequence::m_spTextKeys | 3 | 3 | `fn_00a478f0` at crates/engine-typed/src/animation/sequence_native.rs:344; `ni_sequence_link_object` at crates/engine-typed/src/animation/sequence_native.rs:407 |
 | renderer | scene | NiSequence::m_uiTextKeyReference | 0 | 1 | `fn_00a47bd0` at crates/engine-typed/src/animation/sequence_native.rs:507 |
-| renderer | scene | NiSkinInstance::m_spSkinPartition | 2 | 0 | `render_skinned` at crates/engine-typed/src/shader/batch.rs:775; `add_object_to_group` at crates/engine-typed/src/shader/state.rs:949 |
-| renderer | scene | NiSkinPartition::m_pkPartitions | 2 | 0 | `render_skinned` at crates/engine-typed/src/shader/batch.rs:780; `add_object_to_group` at crates/engine-typed/src/shader/state.rs:952 |
-| renderer | scene | NiSkinPartition::m_uiPartitions | 2 | 0 | `render_skinned` at crates/engine-typed/src/shader/batch.rs:782; `add_object_to_group` at crates/engine-typed/src/shader/state.rs:956 |
+| renderer | scene | NiSkinInstance::m_spSkinPartition | 2 | 0 | `render_skinned` at crates/engine-typed/src/shader/batch.rs:775; `add_object_to_group` at crates/engine-typed/src/shader/state.rs:976 |
+| renderer | scene | NiSkinPartition::m_pkPartitions | 2 | 0 | `render_skinned` at crates/engine-typed/src/shader/batch.rs:780; `add_object_to_group` at crates/engine-typed/src/shader/state.rs:979 |
+| renderer | scene | NiSkinPartition::m_uiPartitions | 2 | 0 | `render_skinned` at crates/engine-typed/src/shader/batch.rs:782; `add_object_to_group` at crates/engine-typed/src/shader/state.rs:983 |
 | renderer | scene | NiStringPalette::m_pcBuffer | 4 | 2 | `is_equal` at crates/engine-typed/src/animation/string_palette.rs:135; `create` at crates/engine-typed/src/animation/string_palette.rs:170 |
 | renderer | scene | NiStringPalette::m_uiAllocatedSize | 5 | 1 | `is_equal` at crates/engine-typed/src/animation/string_palette.rs:125; `create` at crates/engine-typed/src/animation/string_palette.rs:171 |
 | renderer | scene | NiStringPalette::m_uiEndOfBuffer | 5 | 1 | `is_equal` at crates/engine-typed/src/animation/string_palette.rs:127; `create` at crates/engine-typed/src/animation/string_palette.rs:172 |
@@ -431,8 +431,8 @@ file. Runtime access counts from `NV_TOUCH` are a separate, private measurement.
 | scene | renderer | TextureTransform::m_bMatrixDirty | 0 | 3 | `fn_00a88cd0` at crates/engine-gamebryo/src/units/nimain/run_00a88c60.rs:156; `fn_00a88f00` at crates/engine-gamebryo/src/units/nimain/run_00a88c60.rs:225 |
 | scene | renderer | TextureTransform::m_eMethod | 3 | 2 | `fn_00a88cd0` at crates/engine-gamebryo/src/units/nimain/run_00a88c60.rs:86; `fn_00a88eb0` at crates/engine-gamebryo/src/units/nimain/run_00a88c60.rs:192 |
 
-14292 accesses skipped: not cross-component, or their type has no owner.
+14293 accesses skipped: not cross-component, or their type has no owner.
 
-Scanned 6274 Rust source files under `crates/` (2108 with no declared reader).
+Scanned 6477 Rust source files under `crates/` (2305 with no declared reader).
 
-Skipped accesses by reader: ai: 263, audio: 154, forms: 960, havok: 1916, interface: 465, renderer: 615, scene: 9919.
+Skipped accesses by reader: ai: 263, audio: 154, forms: 960, havok: 1916, interface: 465, renderer: 616, scene: 9919.

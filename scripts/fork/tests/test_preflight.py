@@ -106,7 +106,8 @@ class Reach(Repo):
         self.commit("docs: x", "docs.md")
         self.assertEqual(pf.check_census(self.ctx()).status, "SKIP")
         self.assertEqual(pf.check_deny(self.ctx()).status, "SKIP")
-        self.assertTrue(pf.CENSUS_PATHS.search("docs/fork/COMPONENT-CENSUS.md"))
+        self.assertTrue(pf.CENSUS_PATHS.search("research/component-census/components.tsv"))
+        self.assertFalse(pf.CENSUS_PATHS.search("docs/fork/COMPONENT-CENSUS.md"))
         self.assertTrue(pf.DEPENDENCY_PATHS.search("crates/x/Cargo.toml"))
 
     def test_a_generated_coverage_report_in_the_change_fails(self):
@@ -115,6 +116,15 @@ class Reach(Repo):
         r = pf.check_generated_reports(self.ctx())
         self.assertEqual(r.status, "FAIL")
         self.assertIn("docs/fork/coverage/tally.svg", r.output)
+
+    def test_a_carried_census_or_inventory_fails(self):
+        (self.repo / "docs/fork").mkdir(parents=True)
+        self.commit("docs: census", "docs/fork/COMPONENT-CENSUS.md")
+        self.commit("docs: inventory", "docs/fork/EXTENDER-MOVE-INVENTORY.md")
+        r = pf.check_generated_reports(self.ctx())
+        self.assertEqual(r.status, "FAIL")
+        self.assertIn("docs/fork/COMPONENT-CENSUS.md", r.output)
+        self.assertIn("docs/fork/EXTENDER-MOVE-INVENTORY.md", r.output)
 
 
 class Cache(Repo):
