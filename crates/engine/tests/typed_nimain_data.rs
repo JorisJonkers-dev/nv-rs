@@ -14,5 +14,7 @@ mod misc;
 mod properties;
 #[path = "typed_nimain_data/tri_shape.rs"]
 mod tri_shape;
+#[path = "typed_nimain_data/tri_strips.rs"]
+mod tri_strips;
 #[path = "typed_nimain_data/viewer_strings.rs"]
 mod viewer_strings;
