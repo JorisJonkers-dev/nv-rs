@@ -393,6 +393,8 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00b7_c510, setups::pixel_entries(Ptr<_>) -> u32),
         entry!(0x00b7_c580, setups::light_ambient(Ptr<_>)),
         entry!(0x00b7_c600, setups::light_colour(Ptr<_>)),
+        entry!(0x00b7_c850, setups::light_rows(u32, u32)),
+        entry!(0x00b7_cb00, setups::light_rows_far(u32, u32, u32)),
         entry!(0x00b7_1ad0, lights::store_clip_planes(Ptr<_>, u32)),
         entry!(0x00b7_1b40, lights::camera_position(Ptr<_>, Ptr<_>)),
         entry!(0x00bb_96d0, group_c::pass_end_flags(Ptr<()>, u32)),
