@@ -54,4 +54,50 @@ mod tests {
             }
         }
     }
+
+    /// The coverage catalogue's graphics items (`.fork/catalogue/gfx/features.toml`) are made from the
+    /// atlas: every capability a setting declares is an item `implemented`, titled as in the
+    /// catalogue's reference list, in that list's order; nothing else is an item (the rest stay
+    /// `missing`, the group's default). `NV_BLESS=1 cargo test -p fork-gfx the_catalogue_s_graphics`
+    /// writes the items.
+    #[test]
+    fn the_catalogue_s_graphics_items_are_the_atlas_s() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let reference =
+            std::fs::read_to_string(root.join(".fork/catalogue/ref/graphics_features.tsv"))
+                .unwrap();
+        let declared: BTreeSet<String> = rows()
+            .iter()
+            .flat_map(|(_, ids)| ids.iter().map(|id| id.replace('-', "_")))
+            .collect();
+        let mut items = String::new();
+        let mut listed = BTreeSet::new();
+        for line in reference.lines().skip(1) {
+            let mut f = line.split('\t');
+            let (Some(id), Some(title)) = (f.next(), f.next()) else {
+                continue;
+            };
+            if declared.contains(id) {
+                listed.insert(id.to_string());
+                items.push_str(&format!(
+                    "\n[[item]]\nid = \"{id}\"\ntitle = \"{title}\"\nstatus = \"implemented\"\n"
+                ));
+            }
+        }
+        assert_eq!(
+            listed, declared,
+            "every declared capability is in the catalogue's reference list"
+        );
+        let path = root.join(".fork/catalogue/gfx/features.toml");
+        let file = std::fs::read_to_string(&path).unwrap();
+        let head = &file[..file.find("\n[[item]]").unwrap_or(file.len())];
+        let want = format!("{head}{items}");
+        if file != want {
+            if std::env::var_os("NV_BLESS").is_some() {
+                std::fs::write(&path, want).unwrap();
+            } else {
+                panic!("the catalogue's graphics items are not the atlas's: NV_BLESS=1 cargo test -p fork-gfx the_catalogue_s_graphics");
+            }
+        }
+    }
 }
