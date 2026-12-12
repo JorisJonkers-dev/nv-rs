@@ -63,6 +63,7 @@ mod device;
 pub mod dxt;
 #[doc(hidden)]
 pub mod filter;
+mod fork_bands;
 pub mod fork_modern_dds;
 pub mod load;
 #[doc(hidden)]

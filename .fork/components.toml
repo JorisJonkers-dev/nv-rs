@@ -37,7 +37,7 @@ windows = "required"
 name = "formats"
 purpose = "File formats and codecs of the game's data: plugins (esm), archives (bsa), saves (fos), Bink, MP3, Ogg Vorbis and the D3DX texture loader"
 crates = ["esm", "bsa", "fos", "bink", "mp3", "vorbis", "d3dx-tex"]
-requires = []
+requires = ["assets"]
 runs_on = "both"
 # The texture crate's other arithmetic path (upstream ci.yml): truncation done in software.
 extra = [
@@ -131,6 +131,13 @@ group = "small crates"
 purpose = "The in-game graphics overlay (nv-rs#592, nv-rs#730, ADR-0019): an egui panel generated from the graphics modules' schemas, with a font made from the port's own bitmap glyphs, drawn by egui-wgpu at the present after the window's capture. Fork-owned"
 crates = ["fork-overlay"]
 requires = ["gfx"]
+runs_on = "both"
+
+[[component]]
+name = "assets"
+purpose = "The asset services pool: persistent host workers that file reads and texture and sound decoding are handed to and joined from, the same bytes as the inline path (NV_ASSET_POOL, docs/fork/ASSET-POOL.md). Fork-owned"
+crates = ["fork-assets"]
+requires = []
 runs_on = "both"
 
 [[component]]
@@ -256,7 +263,7 @@ name = "platform"
 group = "medium crates"
 purpose = "The Windows platform layer: window, Direct3D 9 and D3DX entry points, DirectInput, DirectSound, DirectShow, files, loader and process"
 crates = ["engine-platform"]
-requires = ["core", "formats", "rendering", "log", "hitch", "qos", "ds-mix"]
+requires = ["core", "formats", "rendering", "log", "hitch", "qos", "ds-mix", "assets"]
 runs_on = "both"
 # The Windows entry points are cfg(windows) code that only Windows can test; the Linux job runs the rest, among it the
 # shader compiler seam's tests against a recent libvkd3d-shader (docs/fork/CI-NIX.md).
@@ -316,7 +323,7 @@ config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.en
 name = "typed runtime: process, cells, HUD, facegen and save"
 # The five runtime jobs of the old split measured 9.5 to 16 minutes of tests each (run 45675930207, typed_process
 # 390 s of the longest; run 45652900290, about 9.5 min of tests each for the facegen and save jobs).
-args = ["-p engine --test fork_typed_runtime --test typed_lockfree --test typed_ai_queries --test typed_archives --test typed_cell_refs --test typed_facegen_colours --test typed_facegen_coords --test typed_facegen_head --test typed_facegen_matrix"]
+args = ["-p engine --test fork_typed_runtime --test typed_lockfree --test typed_ai_queries --test typed_archives --test typed_cell_refs --test typed_facegen_colours --test typed_facegen_coords --test typed_facegen_matrix --test typed_facegen_head"]
 config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
 [[component.job]]
 name = "typed AI processes and forms"

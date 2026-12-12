@@ -1148,6 +1148,10 @@ pub struct Formatted {
 }
 
 impl Formatted {
+    /// The parameters after the format string's 20 that it read.
+    pub fn trailing(&self) -> &[Arg] {
+        &self.args
+    }
     fn int(&self, i: usize, default: u32) -> u32 {
         self.args
             .get(i)
