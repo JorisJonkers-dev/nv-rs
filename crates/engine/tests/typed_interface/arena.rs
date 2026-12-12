@@ -171,7 +171,7 @@ pub fn world(e: &mut Engine, seed: u32, callees: &[u32], without: &[u32]) {
     for &at in callees {
         // A family member is no stand-in: the family's native code runs there (a double over it
         // would run on one side only in a Diff of the family).
-        if without.contains(&at) || is_family_member(at) {
+        if without.contains(&at) || is_family_member(at) || KEPT_MEMBERS.contains(&at) {
             continue;
         }
         match at {
@@ -193,6 +193,11 @@ fn list_count_small(e: &mut Engine) {
         3u32.into_ret()
     });
 }
+
+/// Fork: the family's functions kept on their translations (`engine_typed::kept`) that the callee
+/// lists name. They are no members any more, but their translations run there on both sides, as
+/// the members' code did: a stand-in would replace the translation their own cases compare with.
+const KEPT_MEMBERS: &[u32] = &[0x0071_d0a0];
 
 /// Whether `addr` is a member of the interface family (the one these tests run).
 fn is_family_member(addr: u32) -> bool {
