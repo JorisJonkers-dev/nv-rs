@@ -2278,35 +2278,6 @@
     {
      "features": [],
      "kind": null,
-     "name": "nvse"
-    },
-    {
-     "features": [],
-     "kind": "dev",
-     "name": "fork-catalogue"
-    },
-    {
-     "features": [
-      "test-support"
-     ],
-     "kind": "dev",
-     "name": "nvse"
-    }
-   ],
-   "features": [],
-   "manifest_path": "/ws/crates/jg/Cargo.toml",
-   "name": "jg"
-  },
-  {
-   "dependencies": [
-    {
-     "features": [],
-     "kind": null,
-     "name": "engine-core"
-    },
-    {
-     "features": [],
-     "kind": null,
      "name": "fork-log"
     },
     {
