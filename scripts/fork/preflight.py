@@ -516,6 +516,11 @@ CHECKS = [
           "git restore --source origin/fork -- docs/fork/coverage docs/fork/COMPONENT-CENSUS.md "
           "docs/fork/EXTENDER-MOVE-INVENTORY.md scripts/fork/tests/fixtures/workspace-graph.json .fork/capabilities.json"
           "   (then commit)"),
+    Check("fixes-index", "Repository checks: Script self-tests (test_fixes_doc.py)",
+          script_check("scripts/fork/fixes_doc.py", "--check"),
+          "python3 -I scripts/fork/fixes_doc.py   (a branch with the old whole docs/FIXES.md: "
+          "python3 -I scripts/fork/move_entries.py <topic>)",
+          inputs=["docs/FIXES.md", "docs/fixes/*", "scripts/fork/fixes_doc.py"]),
     Check("frozen-lists", "no CI check: new entries go to the .d folders", check_frozen_lists,
           "move the new line into a file of its own: .fork/overlay-paths.d/<topic> or .fork/allowed-divergence.d/<change>"),
     Check("workflows", "Repository checks: Workflows (task lint:actions)", check_workflow_lint, "task lint:actions"),
@@ -632,8 +637,8 @@ CI_TO_PREFLIGHT = [
     (r"^Verify sync$", ["verify-sync"], ""),
     (r"Plan components", ["components"], ""),
     (r"^Build / Format$", ["fmt"], ""),
-    (r"^Repository checks$", ["data-gates", "integrity", "public-text", "inventory", "self-tests", "workflows",
-                              "secrets", "deny", "census", "coverage-reports"], ""),
+    (r"^Repository checks$", ["data-gates", "integrity", "public-text", "inventory", "self-tests", "fixes-index",
+                              "workflows", "secrets", "deny", "census", "coverage-reports"], ""),
     (r"^Progress counts$", ["progress", "coverage-reports"], ""),
     (r"repo-checks", ["hygiene-test"], ""),
     (r"^Layout window test$", ["layout"], ""),

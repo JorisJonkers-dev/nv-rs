@@ -18,6 +18,11 @@ that merge conflicts in a table, after it otherwise):
   `crates/nv-launcher/data/plain.d/TOPIC.tsv`, and the `FIXES` list's entries (crates/host/src/fixes.rs) -> a line
   `(AFTER.name, FIX)` of `PLACED` in `crates/host/src/fork_fixes.rs`. A row the branch removed is left alone and named.
 
+* a whole docs/FIXES.md (the branch edited the old document) is cut into docs/fixes/ (scripts/fork/fixes_doc.py
+  --split: each section into the file of its heading, a new one numbered after the one before it), and the index
+  is written again. With a merge conflict in docs/FIXES.md, take the branch's side first
+  (`git checkout --ours docs/FIXES.md` while merging origin/fork into it).
+
 `--keys` moves only those rows (table keys, plain keys, or FIXES entries as written); `--exact` compares with `--base`
 itself instead of its merge base with HEAD (the conversion compared with the upstream commit last replayed);
 `--tables-only` leaves the overlay list and the generated files alone.
@@ -30,6 +35,9 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fixes_doc  # noqa: E402
 
 FROZEN = ".fork/overlay-paths"
 FOLDER = ".fork/overlay-paths.d"
@@ -260,6 +268,11 @@ def move(root, topic, base, exact=False, keys=None, tables_only=False):
         old_text = git(root, "show", f"{fork}:{name}", check=False)
         if (root / name).exists() and old_text:
             done += split(root, topic, old_text, keys)
+    doc = root / fixes_doc.INDEX
+    if (root / fixes_doc.FOLDER).is_dir() and doc.exists() and fixes_doc.MARK not in doc.read_text(encoding="utf-8"):
+        done += fixes_doc.split(root, doc.read_text(encoding="utf-8")) or ["docs/FIXES.md: no section changed"]
+        doc.write_text(fixes_doc.index(root), encoding="utf-8")
+        done.append("docs/FIXES.md written again as the index of docs/fixes/")
     if tables_only:
         return done or ["nothing to move"]
     old = git(root, "show", f"{fork}:{FROZEN}").splitlines()
