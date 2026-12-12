@@ -2,7 +2,7 @@
 //! `trial FILE.dll...`: maps, binds, queries and loads plugin DLLs in a fresh engine and prints
 //! how far each got. Reads the files, writes nothing. Each file alone, or with `TRIAL_TOGETHER`
 //! all in one engine as xNVSE loads them (every file mapped, then queried, then loaded).
-//! `TRIAL_RUNTIME=DIR` supplies runtime DLLs, `TRIAL_ENTRY` runs entry points, `TRIAL_LIST`
+//! `TRIAL_RUNTIME=DIR` supplies runtime DLLs, `TRIAL_NO_ENTRY` skips entry points, `TRIAL_LIST`
 //! lists every missing import, `TRIAL_PATCHES` lists the writes into the game's code,
 //! `TRIAL_CODE=FalloutNV.exe` supplies the executable's code bytes.
 
@@ -16,7 +16,7 @@ fn fresh() -> Engine {
     e.map(0x0300_0000, 0x1_0000);
     nvse::table::install(&mut e);
     plugin_host::set_enabled(&mut e, true);
-    plugin_host::set_entry_points(&mut e, std::env::var_os("TRIAL_ENTRY").is_some());
+    plugin_host::set_entry_points(&mut e, std::env::var_os("TRIAL_NO_ENTRY").is_none());
     if let Ok(dir) = std::env::var("TRIAL_RUNTIME") {
         for f in std::fs::read_dir(dir).expect("runtime folder").flatten() {
             let name = f.file_name().to_string_lossy().into_owned();
