@@ -1,6 +1,7 @@
 # slaterain/nv-rs#1501 (Bipboop-beep): about 4,180 functions across the typed families; open upstream. Drop this block
 # when upstream merges it (the replay then stops on them as conflicts otherwise).
 crates/engine-typed/src/ai/playercharacter_p3.rs
+crates/engine/tests/fork_typed_native_4.rs
 crates/engine-typed/src/ai/playercharacter_p4.rs
 crates/engine-typed/src/ai/projectile.rs
 crates/engine-typed/src/anim_keys/colour_keys.rs
