@@ -1,14 +1,12 @@
 //! The scene job seam with real threads (`engine_core::real_threads`): a scene update posted before
 //! the camera and visibility passes runs on the `nv-scene` helper beside main, is joined before the
 //! frame draws, and does not allow a second post before the join. One scene helper per process, so
-//! this binary holds one run and one test.
+//! the test runs in a process of its own (`in_own_process!`).
 
 use engine_core::real_threads::{self, on_scene_helper};
 use engine_core::Engine;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::SeqCst};
-
-engine_core::assemble!();
 
 /// The word the scene update advances, in guest memory.
 const VALUE: u32 = 0x0300_0000;
@@ -18,6 +16,7 @@ static RAN: AtomicU32 = AtomicU32::new(0);
 
 #[test]
 fn with_real_threads_the_scene_update_runs_beside_main_and_joins() {
+    in_own_process!();
     let mut e = Engine::new();
     e.start_real_clock();
     real_threads::start(&mut e).expect("real threads on");

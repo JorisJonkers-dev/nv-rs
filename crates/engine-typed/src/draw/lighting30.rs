@@ -804,7 +804,8 @@ fn ftol(e: &mut Engine, word: u32) -> u32 {
 
 /// What the geometry set-up calls by address: the model matrix (`00c4c2d0`, the dispatch family's), the
 /// special set-ups of the pass types 0xe and 0xf (`00bbdda0`) and 0x1e0 and 0x1e1 (`00bbdcd0`,
-/// `00bbde20`); the camera's position (`00b71b40`) and the light's plane store (`00b71ad0`) are this family's.
+/// `00bbde20`); the camera's position (`00b71b40`), the light's plane store (`00b71ad0`) and the land values
+/// (`00bbde20`, [`land_lights`]) are this family's, so the address reaches the typed one.
 const SET_UP_DDA0: u32 = 0x00bb_dda0;
 const SET_UP_DCD0: u32 = 0x00bb_dcd0;
 const SET_UP_DE20: u32 = 0x00bb_de20;
@@ -1906,4 +1907,77 @@ pub fn pair_stages(e: &mut Engine, _this: Ptr, pass: u32) {
         let texture = packet::pair_texture(e, k);
         own::set_stage_texture(e, stage, texture);
     }
+}
+
+/// What [`land_lights`] writes: the land light words (`01200bf8` to `01200c14`), the three floats (`01200be8`,
+/// `01200bec`, `01200c18`), 1.0 at `01200c1c` and the fog values (`01200c28` to `01200c44`), all in group C's statics.
+const LAND_WORDS: u32 = 0x0120_0bf8;
+const LAND_FLOATS: u32 = 0x0120_0be8;
+const LAND_THIRD: u32 = 0x0120_0c18;
+const LAND_FOG: u32 = 0x0120_0c28;
+
+// Typed from 00bbde20
+/// Lighting 3.0's land values (its vtable `010ba0f8`'s slot at `010ba15c`), `thiscall(shader, flag, property, unread)`
+/// (the geometry set-up of the pass types 0x1e0 and 0x1e1 calls it by address with its geometry as the flag): with a
+/// property, its +0xdc block (when set) gives the words +0xc to +0x28 to `01200bf8`, the floats +0x4c and +0x50 to
+/// `01200be8` and +0x54 to `01200c18`, and 1.0 to `01200c1c`; the fog values `01200c28` to `01200c44` are cleared;
+/// with the flag set and the fog property of the fog index whose far (+0x30) or near (+0x2c) distance is not 0.0 (a
+/// NaN counts as not equal), they become its colour (+0x20 to +0x28, then 0.0) and the far distance, far less near,
+/// its +0x60 and 0.0. The statics are the draw's own and the fog the packet's (nv-rs#811: the translation wrote them in
+/// guest memory, main's on the drawing thread). The shadow light shader's twin is [`super::setups::land_values`].
+pub fn land_lights(e: &mut Engine, _this: Ptr<()>, flag: u32, property: u32, _unused: u32) {
+    use engine_core::x87::{x87_load32, x87_quiet_bits, x87_store32, x87_sub};
+    if property == 0 {
+        return;
+    }
+    let block = e.global::<u32>(property.wrapping_add(0xdc)); // own: main's object read in place (set at load)
+    if block != 0 {
+        for k in 0..8u32 {
+            let word = e.global::<u32>(block.wrapping_add(0xc + 4 * k)); // own: main's object read in place (set at load)
+            own::set_constant_word(e, LAND_WORDS + 4 * k, word);
+        }
+        // The three floats through an `FLD` and `FSTP` in the exe (a signalling NaN quieted); the words above plain.
+        let word = x87_quiet_bits(e.global::<u32>(block.wrapping_add(0x4c))); // own: main's object read in place (set at load)
+        own::set_constant_word(e, LAND_FLOATS, word);
+        let word = x87_quiet_bits(e.global::<u32>(block.wrapping_add(0x50))); // own: main's object read in place (set at load)
+        own::set_constant_word(e, LAND_FLOATS + 4, word);
+        let word = x87_quiet_bits(e.global::<u32>(block.wrapping_add(0x54))); // own: main's object read in place (set at load)
+        own::set_constant_word(e, LAND_THIRD, word);
+        own::set_constant_word(e, LAND_THIRD + 4, x87_store32(1.0));
+    }
+    for k in 0..8u32 {
+        own::set_constant_word(e, LAND_FOG + 4 * k, x87_store32(0.0));
+    }
+    if flag == 0 {
+        return;
+    }
+    let index = u32::from(packet::fog_index(e));
+    let fog: u32 = typed_call!(
+        super::FAMILY,
+        0x00b5_5520,
+        super::passes::fog_property(e, index)
+    );
+    if fog == 0 {
+        return;
+    }
+    let near = x87_load32(packet::fog_field(e, fog, 0x2c));
+    let far = x87_load32(packet::fog_field(e, fog, 0x30));
+    let power = x87_quiet_bits(packet::fog_field(e, fog, 0x60));
+    if far == 0.0 && near == 0.0 {
+        return;
+    }
+    let colour = [0x20u32, 0x24, 0x28].map(|at| packet::fog_field(e, fog, at));
+    let words = [
+        x87_store32(far),
+        x87_store32(x87_sub(far, near)),
+        power,
+        x87_store32(0.0),
+    ];
+    for (k, word) in (0u32..).zip(words) {
+        own::set_constant_word(e, LAND_FOG + 0x10 + 4 * k, word);
+    }
+    for (k, word) in (0u32..).zip(colour) {
+        own::set_constant_word(e, LAND_FOG + 4 * k, x87_quiet_bits(word));
+    }
+    own::set_constant_word(e, LAND_FOG + 0xc, x87_store32(0.0));
 }

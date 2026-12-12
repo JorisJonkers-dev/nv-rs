@@ -1242,6 +1242,8 @@ fn want_new_lighting(
         };
         // The pass slot before the interface (nv-rs#609): SMAA and the picture steps under the HUD.
         real::want_interface_slot();
+        // The HDR seam: the tone curve and the bloom's strength in the game's HDR step.
+        real::want_hdr_seam();
         real::want_lighting_switch(
             scene_light::read_now,
             start,

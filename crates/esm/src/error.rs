@@ -34,6 +34,8 @@ pub enum Error {
     MissingMaster { plugin: String, master: String },
     /// More plugins than the 255 the form ID scheme can address.
     TooManyPlugins { count: usize },
+    /// An active plugin carries the light-plugin flag, which New Vegas does not support.
+    LightPlugin { plugin: String },
     /// A problem with the Data folder as a whole.
     DataDir(String),
 }
@@ -80,6 +82,12 @@ impl fmt::Display for Error {
             Error::TooManyPlugins { count } => write!(
                 f,
                 "{count} plugins are active, but the game can only load 255"
+            ),
+            Error::LightPlugin { plugin } => write!(
+                f,
+                "{plugin} carries the light-plugin flag (0x200 in its header), which New Vegas \
+                 does not support: light plugins would need form ids the game does not have \
+                 (nv-rs#607); deactivate it or clear the flag"
             ),
             Error::DataDir(message) => f.write_str(message),
         }

@@ -40,6 +40,15 @@ pub mod msg {
     pub const SCRIPT_COMPILE: u32 = 21;
     pub const EVENT_LIST_DESTROYED: u32 = 22;
     pub const POST_QUERY_PLUGINS: u32 = 23;
+    pub const ON_FRAME_PRESENT: u32 = 24;
+    pub const RELOAD_CONFIG: u32 = 25;
+    pub const ON_REF_SET_3D: u32 = 26;
+    pub const ON_REF_UNSET_3D: u32 = 27;
+    pub const ON_REF_ATTACH: u32 = 28;
+    pub const ON_CELL_STATE_CHANGE: u32 = 29;
+    pub const ON_CELL_REFS_LOADED: u32 = 30;
+    pub const ON_NON_PERSISTENT_FORM_LOAD: u32 = 31;
+    pub const ON_NON_PERSISTENT_FORM_UNLOAD: u32 = 32;
 }
 
 /// A message as a listener gets it (`NVSEMessagingInterface::Message`): its type, its data (a

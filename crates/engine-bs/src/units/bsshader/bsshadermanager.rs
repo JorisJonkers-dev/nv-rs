@@ -1573,7 +1573,13 @@ pub fn fn_00b4f710(
                     e.set_global(PROFILE_SETTING_011F91BC, level);
                 }
             }
-            let copied = x87_quiet_bits(e.global::<u32>(FLOAT_SOURCE_010A9478));
+            // The depth bias (`FLD` at 00b4f932); with the depth range reversed LOD Flicker Fix's
+            // +0.00002 (fork: `shaders.reversed_depth`, nv-rs#533).
+            let copied = if engine_core::reversed_depth::wanted() {
+                engine_core::reversed_depth::DEPTH_BIAS.to_bits()
+            } else {
+                x87_quiet_bits(e.global::<u32>(FLOAT_SOURCE_010A9478))
+            };
             e.set_global(FLOAT_TARGET_01200458, copied);
             if (level as i32) < 2 {
                 let flags = e.global::<u32>(SHADER_FLAGS_011F91D8) & 0xffff_ffef;
@@ -5069,6 +5075,24 @@ mod b000s_tests {
         let mut e = rig();
         configure(&mut e, (0x300, 0x300), 0, OTHER, 0x200);
         assert_eq!(state(&e), (2, 2, 0x2f, 0, 0));
+    }
+
+    /// nv-rs#533: with the depth range reversed (`shaders.reversed_depth`) the depth bias is LOD Flicker
+    /// Fix's +0.00002 in place of the exe's -0.00002 at `010a9478`.
+    #[test]
+    fn fn_00b4f710_turns_the_depth_bias_round_when_reversed() {
+        let _on = engine_core::reversed_depth::for_this_thread(true);
+        let mut e = rig();
+        configure(&mut e, (0x300, 0x300), 0, ATI, 0x200);
+        assert_eq!(
+            e.global::<u32>(FLOAT_TARGET_01200458),
+            0.000_02f32.to_bits()
+        );
+        assert_eq!(
+            state(&e),
+            (6, 6, 0x2f, 1, 2),
+            "the rest as the game sets it"
+        );
     }
 
     #[test]

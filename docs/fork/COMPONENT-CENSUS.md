@@ -93,11 +93,11 @@ file. Runtime access counts from `NV_TOUCH` are a separate, private measurement.
 | interface | forms | ScriptLocals::m_pLocalList | 11 | 4 | `fn_005a8c90` at crates/engine-fallout-script/src/units/fallout_shared/tesscript.rs:721; `fn_005a94f0` at crates/engine-fallout-script/src/units/fallout_shared/tesscript.rs:1051 |
 | interface | forms | ScriptLocals::m_pMasterScript | 6 | 13 | `script_locals_construct` at crates/engine-fallout-script/src/units/fallout_shared/tesscript.rs:694; `script_locals_set_variable` at crates/engine-fallout-script/src/units/fallout_shared/tesscript.rs:946 |
 | interface | forms | ScriptLocals::m_pScriptEffectData | 11 | 13 | `script_locals_construct` at crates/engine-fallout-script/src/units/fallout_shared/tesscript.rs:695; `fn_005a8bc0` at crates/engine-fallout-script/src/units/fallout_shared/tesscript.rs:706 |
-| interface | forms | TESQuestStageItem::m_bHasLogEntry | 1 | 3 | `fn_0060d490` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:615; `fn_0060f520` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:806 |
-| interface | forms | TESQuestStageItem::m_fileOffset | 1 | 2 | `fn_0060f520` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:802; `tes_quest_stage_item_load` at crates/engine-fallout-script/src/units/fallout_shared/tesqueststage.rs:249 |
+| interface | forms | TESQuestStageItem::m_bHasLogEntry | 1 | 3 | `fn_0060d490` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:607; `fn_0060f520` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:798 |
+| interface | forms | TESQuestStageItem::m_fileOffset | 1 | 2 | `fn_0060f520` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:794; `tes_quest_stage_item_load` at crates/engine-fallout-script/src/units/fallout_shared/tesqueststage.rs:249 |
 | interface | forms | TESQuestStageItem::m_pLogDate | 6 | 6 | `fn_0060f5f0` at crates/engine-fallout-script/src/units/fallout_shared/run_0060f5f0.rs:35; `run` at crates/engine-fallout-script/src/units/fallout_shared/run_0060f5f0.rs:65 |
-| interface | forms | TESQuestStageItem::m_pNextQuest | 5 | 3 | `fn_0060f520` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:797; `tes_quest_stage_item_load` at crates/engine-fallout-script/src/units/fallout_shared/tesqueststage.rs:262 |
-| interface | forms | TESQuestStageItem::m_pOwner | 7 | 3 | `fn_0060f520` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:804; `fn_0060fa10` at crates/engine-fallout-script/src/units/fallout_shared/tesqueststage.rs:310 |
+| interface | forms | TESQuestStageItem::m_pNextQuest | 5 | 3 | `fn_0060f520` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:789; `tes_quest_stage_item_load` at crates/engine-fallout-script/src/units/fallout_shared/tesqueststage.rs:262 |
+| interface | forms | TESQuestStageItem::m_pOwner | 7 | 3 | `fn_0060f520` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:796; `fn_0060fa10` at crates/engine-fallout-script/src/units/fallout_shared/tesqueststage.rs:310 |
 | interface | forms | TESQuestTarget::m_pTargetRef | 8 | 5 | `fn_0060ff70` at crates/engine-fallout-script/src/units/fallout_shared/run_0060ff70.rs:23; `target_constructor_builds_members_and_clears_fields` at crates/engine-fallout-script/src/units/fallout_shared/run_0060ff70.rs:75 |
 | renderer | forms | TESFile::m_currentform | 1 | 0 | `form_version` at crates/engine-typed/src/magic/alchemy_item.rs:474 |
 | renderer | scene | BSFadeNode::m_kChildren_pBase | 1 | 1 | `fn_00b4ea20` at crates/engine-bs/src/units/bsshader/bsfadenode.rs:726; `update_selected_pass_records_the_time_without_fading` at crates/engine-bs/src/units/bsshader/bsfadenode.rs:1609 |
@@ -433,6 +433,6 @@ file. Runtime access counts from `NV_TOUCH` are a separate, private measurement.
 
 14292 accesses skipped: not cross-component, or their type has no owner.
 
-Scanned 6389 Rust source files under `crates/` (2225 with no declared reader).
+Scanned 6274 Rust source files under `crates/` (2108 with no declared reader).
 
 Skipped accesses by reader: ai: 263, audio: 154, forms: 960, havok: 1916, interface: 465, renderer: 615, scene: 9919.

@@ -77,7 +77,7 @@ every nightly fails the ratchet.
 
 Covered needs a pass on macOS too. On pull requests the macOS job tests only `fork-window`, `d3d9-wgpu` and
 `engine-platform`. On a push to `fork`, the schedule and a manual run it also tests the packages the catalogue tags
-(`nvse`, `jip`, `jg`, `showoff`, `ttw-nvse`, `fork-catalogue`, `fork-gfx`) into `test-macos-tagged.log` in the same
+(`nvse`, `jip`, `jg`, `showoff`, `ttw-nvse`, `anh-nvse`, `knvse`, `mcm`, `fork-catalogue`, `fork-gfx`) into `test-macos-tagged.log` in the same
 artifact, and the engine's test files that `covers.d/engine_typed.tsv` names into `test-macos-engine.log`. "Linux
 (tagged engine tests)" runs those engine test files on Linux into `test-linux-engine.log`, because the component jobs
 run the engine's test files on Windows only. Both use `scripts/fork/tagged-engine-tests.sh`: one build, then the test

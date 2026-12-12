@@ -1,0 +1,4 @@
+crates/engine-typed/src/draw/setups.rs  # the light rows 00b7c850 and 00b7cb00 typed through the draw packet (nv-rs#812)
+crates/engine-typed/src/draw/mod.rs  # registers the two light rows in the draw family (nv-rs#812)
+crates/engine/tests/typed_shader.rs  # the set-up tests run the typed light rows, or stand them in when they do not name the draw family (nv-rs#812)
+docs/FIXES.md  # the drawing thread paragraph names the light-row stop and its fix (nv-rs#812)

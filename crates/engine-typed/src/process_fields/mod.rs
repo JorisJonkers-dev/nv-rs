@@ -1,30 +1,40 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The `process_fields` family (`NV_TYPED=process_fields`): the one-field accessors of the actor
-//! process classes (`BaseProcess` > `LowProcess` > `MiddleLowProcess` > `MiddleHighProcess` >
-//! `HighProcess`, Xbox PDB) that the exe compiled into the Xbox PDB source unit `highprocess`, translated in
-//! `engine-fallout-ai`'s `highprocess.rs`. Each one reads or writes one field of `this` and calls
-//! nothing, so the family is a stage-1 family with no objects of its own.
+//! The `process_fields` family (`NV_TYPED=process_fields`): the actor process classes
+//! (`BaseProcess` > `LowProcess` > `MiddleLowProcess` > `MiddleHighProcess` > `HighProcess`, Xbox
+//! PDB) from the Xbox PDB source unit `highprocess` and the AI task manager's tasklet data classes
+//! from the unit `aitaskmanager`, translated in `engine-fallout-ai`'s `highprocess.rs` and
+//! `aitaskmanager.rs`.
 //!
-//! **Native.** The exe's order of work, which is one load or one store. A float field goes through
-//! the x87 as the exe moves it (`fld`, then `fstp` or the return in ST0), so a signalling NaN comes out
-//! quiet; a field the exe copies as a whole word (the radiation deltas, the iron sights byte with the
-//! byte after it) is copied as a word.
+//! - [`high_process`]: the one-field accessors, the flag byte of `LowProcess`, the combat timer,
+//!   the run-once package, the detection state and event save, load and resolve, and the actor
+//!   pathing queue's try-lock.
+//! - [`constructor`]: `HighProcess`'s constructor.
+//! - [`ai_task_manager`]: the tasklet data constructors and destructors, and the count, end and mob
+//!   messages around one AI pass.
 //!
-//! **Extenders.** No extender hooks or patches these addresses (`engine-core/data/overridable.tsv`),
-//! and no caller in this crate reaches them but by address.
+//! **Native.** The exe's order of work. A float field goes through the x87 as the exe moves it
+//! (`fld`, then `fstp` or the return in ST0), so a signalling NaN comes out quiet; a field the exe
+//! copies as a whole word (the radiation deltas, the iron sights byte with the byte after it) is
+//! copied as a word. Calls to typed functions go through `typed_call!`; the save buffer, the
+//! message queue and the other untyped callees stay `e.call`.
 //!
-//! **Which thread.** Main and the AI threads read and write process fields: [`Threads::Both`].
+//! **Extenders.** No extender hooks or patches these addresses (`engine-core/data/overridable.tsv`).
 //!
-//! The family is off by default: the fork types these accessors ahead of upstream (the native batch
-//! `ai-036`), and a fork family stays off until its gate, so `NV_TYPED=process_fields` turns it on.
+//! **Which thread.** Main and the AI threads run these: [`Threads::Both`].
+//!
+//! The family is off by default: the fork types these functions ahead of upstream (the native
+//! batches `ai-036` and `ai-015`), and a fork family stays off until its gate, so
+//! `NV_TYPED=process_fields` turns it on.
 
 use engine_core::ptr::Ptr;
 use engine_core::typed::{Family, FamilyId, Threads};
 use engine_core::{entry, AbiFn};
 
+pub mod ai_task_manager;
+pub mod constructor;
 pub mod high_process;
 
-/// This family's bit: what each `typed_call!` of it would name (its functions call nothing). Id 42:
+/// This family's bit: what each `typed_call!` of it names. Id 42:
 /// one no family of the fork or of upstream's open work uses.
 pub const FAMILY: FamilyId = FamilyId::new(42);
 
@@ -129,5 +139,54 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x008d_8700, high_process::set_force_next_update(Ptr, u8)),
         entry!(0x006e_c0d0, high_process::actor_pathing_queue_try_push(Ptr, Ptr) -> bool),
         entry!(0x006e_c390, high_process::actor_pathing_queue_try_pop(Ptr, Ptr) -> bool),
+        entry!(0x008d_6fc0, high_process::assign_detection_state(Ptr, Ptr)),
+        entry!(0x008d_7070, high_process::save_detection_state(Ptr, Ptr)),
+        entry!(0x008d_7140, high_process::load_detection_state(Ptr, Ptr)),
+        entry!(0x008d_7220, high_process::resolve_detection_actor(Ptr)),
+        entry!(0x008d_7270, high_process::save_detection_event(Ptr, Ptr)),
+        entry!(0x008d_72e0, high_process::load_detection_event(Ptr, Ptr)),
+        entry!(0x008d_7340, high_process::resolve_detection_event_reference(Ptr)),
+        entry!(0x008d_73b0, high_process::save_detection_object(Ptr, Ptr)),
+        entry!(0x008d_7420, high_process::load_detection_object(Ptr, Ptr)),
+        entry!(0x008d_74a0, high_process::resolve_detection_object_reference(Ptr)),
+        entry!(0x008d_7510, constructor::high_process_new(Ptr) -> Ptr),
+        entry!(0x008c_8190, ai_task_manager::end_message(Ptr) -> Ptr),
+        entry!(0x008c_82e0, ai_task_manager::mobile_object_tasklet_data_new(Ptr, u32) -> Ptr),
+        entry!(0x008c_8370, ai_task_manager::mobile_object_tasklet_data_delete(Ptr, u32) -> Ptr),
+        entry!(0x008c_83a0, ai_task_manager::drop_tasklet(Ptr)),
+        entry!(0x008c_82a0, ai_task_manager::detection_task_data_new(Ptr, u32) -> Ptr),
+        entry!(0x008c_8400, ai_task_manager::detection_task_data_delete(Ptr, u32) -> Ptr),
+        entry!(0x008c_8430, ai_task_manager::drop_detection_task_data(Ptr)),
+        entry!(0x008c_8450, ai_task_manager::detection_task_data_count(Ptr, u32)),
+        entry!(0x008c_8490, ai_task_manager::detection_task_data_end(Ptr, u32)),
+        entry!(0x008c_8830, ai_task_manager::animation_task_data_new(Ptr, u32) -> Ptr),
+        entry!(0x008c_8860, ai_task_manager::animation_task_data_delete(Ptr, u32) -> Ptr),
+        entry!(0x008c_8890, ai_task_manager::drop_animation_task_data(Ptr)),
+        entry!(0x008c_88b0, ai_task_manager::animation_task_data_count(Ptr, u32)),
+        entry!(0x008c_88e0, ai_task_manager::animation_task_data_end(Ptr, u32)),
+        entry!(0x008c_8910, ai_task_manager::animation_task_data_mob(Ptr, Ptr)),
+        entry!(0x008c_89a0, ai_task_manager::actor_update_task_data_new(Ptr, u32) -> Ptr),
+        entry!(0x008c_89d0, ai_task_manager::actor_update_task_data_delete(Ptr, u32) -> Ptr),
+        entry!(0x008c_8a00, ai_task_manager::drop_actor_update_task_data(Ptr)),
+        entry!(0x008c_8a20, ai_task_manager::actor_update_task_data_count(Ptr, u32)),
+        entry!(0x008c_8a50, ai_task_manager::actor_update_task_data_end(Ptr, u32)),
+        entry!(0x008c_8a70, ai_task_manager::actor_update_task_data_mob(Ptr, Ptr)),
+        entry!(0x008c_8ae0, ai_task_manager::package_update_task_data_new(Ptr, u32) -> Ptr),
+        entry!(0x008c_8b20, ai_task_manager::package_update_task_data_delete(Ptr, u32) -> Ptr),
+        entry!(0x008c_8b50, ai_task_manager::drop_package_update_task_data(Ptr)),
+        entry!(0x008c_8b70, ai_task_manager::package_update_task_data_count(Ptr, u32)),
+        entry!(0x008c_8bb0, ai_task_manager::set_byte_5f8(Ptr, u8)),
+        entry!(0x008c_8ff0, ai_task_manager::package_update_task_data_end(Ptr, u32)),
+        entry!(0x008c_9020, ai_task_manager::actors_script_task_data_new(Ptr, u32) -> Ptr),
+        entry!(0x008c_9050, ai_task_manager::actors_script_task_data_delete(Ptr, u32) -> Ptr),
+        entry!(0x008c_9080, ai_task_manager::drop_actors_script_task_data(Ptr)),
+        entry!(0x008c_90a0, ai_task_manager::actors_script_task_data_count(Ptr, u32)),
+        entry!(0x008c_90e0, ai_task_manager::actors_script_task_data_end(Ptr, u32)),
+        entry!(0x008c_9110, ai_task_manager::actors_script_task_data_mob(Ptr, Ptr)),
+        entry!(0x008c_9170, ai_task_manager::movement_task_data_new(Ptr, u32) -> Ptr),
+        entry!(0x008c_91a0, ai_task_manager::movement_task_data_delete(Ptr, u32) -> Ptr),
+        entry!(0x008c_91d0, ai_task_manager::drop_movement_task_data(Ptr)),
+        entry!(0x008c_91f0, ai_task_manager::movement_task_data_count(Ptr, u32)),
+        entry!(0x008c_9300, ai_task_manager::movement_task_data_end(Ptr, u32)),
     ]
 }

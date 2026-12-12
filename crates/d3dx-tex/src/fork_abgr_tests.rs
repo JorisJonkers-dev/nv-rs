@@ -2,10 +2,11 @@
 //! DDS files in A8B8G8R8 and X8B8G8R8 (nv-rs#823): D3DX reads them and, on a device that does not
 //! take them, makes A8R8G8B8 and X8R8G8B8 textures with the same channel values; a device that
 //! takes them keeps them. Either way the texture must hold the colours of the same pixels stored
-//! in A8R8G8B8 or X8R8G8B8, on every level.
+//! in A8R8G8B8 or X8R8G8B8, on every level. Through the crate's public loaders only, so a unit test of
+//! the crate (declared in `fork_modern_dds.rs`, the fork's other DDS formats).
 
-use d3dx_tex::{create_cube_texture_from_file_in_memory, create_texture_from_file_in_memory};
-use d3dx_tex::{Caps, Precision, Texture};
+use crate::{create_cube_texture_from_file_in_memory, create_texture_from_file_in_memory};
+use crate::{Caps, Precision, Texture};
 
 const A8R8G8B8: u32 = 21;
 const X8R8G8B8: u32 = 22;

@@ -1,0 +1,1 @@
+crates/jip/src/lib.rs  # `mod fork_command_tests` (test builds only): the fork's tests of built JIP LN commands upstream's tests do not run

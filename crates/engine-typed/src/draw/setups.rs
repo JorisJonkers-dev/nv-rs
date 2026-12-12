@@ -11,7 +11,7 @@ use crate::render::pass::property_clamp_mode;
 use crate::shader::{self, accumulator, state};
 use engine_core::ptr::Ptr;
 use engine_core::x87::{
-    x87_add, x87_div, x87_load32, x87_m32, x87_quiet_bits, x87_store32, x87_sub,
+    x87_add, x87_div, x87_load32, x87_m32, x87_mul, x87_quiet_bits, x87_store32, x87_sub,
 };
 use engine_core::{args, typed_call, Engine};
 
@@ -705,6 +705,331 @@ pub fn light_colour(e: &mut Engine, _this: Ptr) {
     // Through an `FLD` and `FSTP` in the exe: a signalling NaN quieted.
     let alpha = x87_quiet_bits(packet::pass_light_word(e, shadow, 0xd4));
     own::set_constant_word(e, LIGHT_ROW + 0xc, alpha);
+}
+
+/// The light vectors the light rows write and upload (`011fd9a8`, 0x10 bytes a light), the row of the light colours
+/// (`011fa0c0`, the ambient row's table, 0x10 bytes a light) and its row 2 (`011fa0e0`), which [`light_rows_far`] sets
+/// with exactly two lights. All in the shader statics: own state while a packet owns them.
+const LIGHT_VECTORS: u32 = 0x011f_d9a8;
+const COLOUR_ROWS: u32 = AMBIENT_ROW;
+const FAR_ROW: u32 = 0x011f_a0e0;
+/// The shadow scene nodes (`011f91c8`): the first one's camera position (+0x1e4) is added to each light's position.
+const SCENE_NODES: u32 = 0x011f_91c8;
+/// The exe's 9.0 (`01050c98`), 99.0 (`010af450`) and 30.0 (`01018f5c`), floats.
+const NINE: u32 = 0x0105_0c98;
+const NINETY_NINE: u32 = 0x010a_f450;
+const THIRTY: u32 = 0x0101_8f5c;
+
+/// A float copied through the x87 stack (`FLD dword`, `FSTP dword`): a signalling NaN comes out quiet.
+#[inline(always)]
+fn copied(word: u32) -> u32 {
+    x87_quiet_bits(word)
+}
+
+/// The rendered pass's light count (its byte +9, the packet's) less 1.0, as a float (`FILD`, `FSUB` 1.0).
+fn count_less_one(e: &Engine, rendering: u32) -> u32 {
+    let count = f64::from(packet::rendering_pass_byte9(e, rendering));
+    let one: f64 = e.global(ONE_DOUBLE);
+    x87_store32(x87_sub(count, one))
+}
+
+/// One light's colour as the light rows scale it: from the pass light (its scale +0xd0) and its light (`values`: the
+/// strength +0xc4, held to 1.0 without HDR, and the colour +0xd4 to +0xdc), (colour * strength) * scale per channel,
+/// each x87 step and float store in the exe's order and operand order; through the packet.
+fn scaled_colour(e: &Engine, light: u32, values: u32) -> [u32; 3] {
+    let mut strength = x87_load32(copied(packet::light_value_word(e, values, 0xc4)));
+    let one: f64 = e.global(ONE_DOUBLE);
+    // own: main's frame value, value packet B (as `light_colour` reads it).
+    if e.global::<u8>(HDR_ON) == 0 && strength > one {
+        strength = x87_load32(1.0f32.to_bits());
+    }
+    let scale_bits = copied(packet::pass_light_word(e, light, 0xd0));
+    let red = packet::light_value_word(e, values, 0xd4);
+    let green = packet::light_value_word(e, values, 0xd8);
+    let blue = packet::light_value_word(e, values, 0xdc);
+    let red_strength = x87_store32(x87_mul(x87_load32(red), strength));
+    let green_strength = x87_store32(x87_mul(x87_load32(green), strength));
+    let blue_strength = x87_store32(x87_mul(strength, x87_m32(blue)));
+    let scale = x87_load32(scale_bits);
+    [
+        x87_store32(x87_mul(x87_load32(red_strength), scale)),
+        x87_store32(x87_mul(scale, x87_m32(green_strength))),
+        x87_store32(x87_mul(scale, x87_m32(blue_strength))),
+    ]
+}
+
+/// Light `index` of the rendered pass (its lights +0xc) and its light (+0xf8): its position (+0x8c) plus the first
+/// scene node's camera position (+0x1e4), transformed by `matrix` (`D3DXVec3TransformCoord`), with its radius (+0xe0)
+/// over `scale` goes to the light vectors' row `index` and is uploaded as vertex constant 0x19 + index; the colour
+/// rows' row `index` takes the scaled colour and `fourth`. The pass, the lights and the node's position are the
+/// packet's, the rows the draw's own.
+fn light_row(e: &mut Engine, rendering: u32, index: u32, matrix: u32, scale: u32, fourth: u32) {
+    let light = packet::rendering_light(e, rendering, index);
+    let values = packet::pass_light_word(e, light, 0xf8);
+    let node = e.global::<u32>(SCENE_NODES); // own: not own state; the scene's node, set at load
+    e.with_stack(0x18, |e, frame| {
+        let frame = frame.addr();
+        let position = frame;
+        let transformed = frame + 0xc;
+        for axis in 0..3u32 {
+            let coordinate = x87_load32(packet::light_value_word(e, values, 0x8c + 4 * axis));
+            let offset = x87_m32(capture::word(e, node, 0x1e4 + 4 * axis));
+            e.set_global(
+                position + 4 * axis,
+                x87_store32(x87_add(coordinate, offset)),
+            ); // own: a local
+        }
+        crate::draw::thunks::call_vec3_transform_coord(e, transformed, position, matrix);
+        let radius = x87_load32(packet::light_value_word(e, values, 0xe0));
+        let range = x87_store32(x87_div(radius, x87_m32(scale)));
+        let row = LIGHT_VECTORS + index * 0x10; // own: written and uploaded through the accessors
+        for axis in 0..3u32 {
+            let value = copied(e.global::<u32>(transformed + 4 * axis)); // own: a local
+            own::set_constant_word(e, row + 4 * axis, value);
+        }
+        own::set_constant_word(e, row + 0xc, x87_quiet_bits(range));
+        let device = packet::pass_device(e);
+        own::device_vertex_constants(e, device, index + 0x19, row, 1); // own: uploaded through own_image
+    });
+    let colour = scaled_colour(e, light, values);
+    let row = COLOUR_ROWS + index * 0x10;
+    for (axis, value) in (0u32..).zip(colour) {
+        own::set_constant_word(e, row + 4 * axis, x87_quiet_bits(value));
+    }
+    own::set_constant_word(e, row + 0xc, fourth);
+}
+
+/// Vertex constant 0x19 from a local of four words: `first` three times, then `fourth`.
+fn upload_first_row(e: &mut Engine, first: u32, fourth: u32) {
+    e.with_stack(0x10, |e, constant| {
+        let constant = constant.addr();
+        for k in 0..3u32 {
+            e.set_global(constant + 4 * k, first); // own: a local
+        }
+        e.set_global(constant + 0xc, fourth); // own: a local
+        let device = packet::pass_device(e);
+        own::device_vertex_constants(e, device, 0x19, constant, 1);
+    });
+}
+
+/// Pixel entry `index` (`011fec30`) and whether it is switched on (+8), read back.
+fn pixel_entry(e: &Engine, index: u32) -> u32 {
+    capture::own_at::<u32>(e, PIXEL_ENTRIES + 4 * index)
+}
+
+// Typed from 00b7c850
+/// The light rows of the type 0xca set-up, `stdcall(matrix, scale)` (unnamed in the engine map,
+/// the shadow light shader's): vertex constant 0x19 becomes (9, 9, 9, n - 1) with n the rendered pass's light count
+/// (+9); pixel entry 2's register count (+0x20) n - 1, and pixel entry 7's when it is on. Lights 1 to n - 1 then each
+/// get their row ([`light_row`]) with n - 1 as the fourth colour word. The rendered pass, its lights and the node's
+/// camera position are the packet's; the rows, the entries' words and the uploads the draw's own (nv-rs#812: the
+/// translation read them in guest memory, so on the drawing thread it read main's pass). The set-ups still call it by
+/// address ([`setup_type_ca`]); with the family on the address is this function.
+pub fn light_rows(e: &mut Engine, matrix: u32, scale: u32) {
+    let rendering = packet::rendering_pass(e);
+    let less_one = count_less_one(e, rendering);
+    let nine = copied(e.global::<u32>(NINE));
+    upload_first_row(e, nine, x87_quiet_bits(less_one));
+    let count = u32::from(packet::rendering_pass_byte9(e, rendering)).wrapping_sub(1);
+    own::set_entry_word(e, pixel_entry(e, 2), 0x20, count);
+    let seventh = pixel_entry(e, 7);
+    if own::entry_is_enabled(e, seventh) {
+        own::set_entry_word(e, seventh, 0x20, count);
+    }
+    let fourth = x87_quiet_bits(count_less_one(e, rendering));
+    let lights = packet::rendering_pass_byte9(e, rendering);
+    for index in 1..lights {
+        light_row(e, rendering, u32::from(index), matrix, scale, fourth);
+    }
+}
+
+// Typed from 00b7cb00
+/// The light rows of the type 0xd1 set-up, `stdcall(matrix, scale, object)` (unnamed in the engine map,
+/// the shadow light shader's): vertex constant 0x19 becomes (99, 99, 99, the fade the rendered geometry's shader
+/// property answers from its slot 0x10c); pixel entry 2's register count max(2, n - 1) (signed) and pixel entry 7's
+/// n - 1 when it is on. Lights 1 to n - 1 each get their row ([`light_row`]): the first with n - 1 as the fourth colour
+/// word, the later ones with the object's float +0x38 (30.0 without an object). With exactly two lights row 2 of the
+/// colour rows (`011fa0e0`) becomes (0, 0, 0, that float). Read and written as [`light_rows`] (nv-rs#812: the
+/// translation's guest read of the rendered pass stopped the drawing thread's first posted frame).
+pub fn light_rows_far(e: &mut Engine, matrix: u32, scale: u32, object: u32) {
+    let rendering = packet::rendering_pass(e);
+    let geometry = packet::rendering_geometry(e);
+    let property = packet::shader_property(e, geometry);
+    let fade = if crate::slot_target(e, property, SLOT_FADE) == FADE {
+        f64::from(typed_call!(
+            FAMILY,
+            0x00b6_6b80,
+            property_fade(e, Ptr::new(property))
+        ))
+    } else {
+        e.vcall(property, SLOT_FADE, &[]).f64()
+    };
+    let fade = x87_store32(fade);
+    let ninety_nine = copied(e.global::<u32>(NINETY_NINE));
+    upload_first_row(e, ninety_nine, x87_quiet_bits(fade));
+    let lights = packet::rendering_pass_byte9(e, rendering);
+    let count = u32::from(lights).wrapping_sub(1);
+    let at_least_two = if (count as i32) < 2 { 2 } else { count };
+    own::set_entry_word(e, pixel_entry(e, 2), 0x20, at_least_two);
+    let seventh = pixel_entry(e, 7);
+    if own::entry_is_enabled(e, seventh) {
+        own::set_entry_word(e, seventh, 0x20, count);
+    }
+    // own: the object's float read in place (not in the packet), as every set-up reads a property's own words.
+    let far = if object != 0 {
+        copied(e.global::<u32>(object.wrapping_add(0x38)))
+    } else {
+        copied(e.global::<u32>(THIRTY))
+    };
+    let mut fourth = count_less_one(e, rendering);
+    for index in 1..lights {
+        light_row(
+            e,
+            rendering,
+            u32::from(index),
+            matrix,
+            scale,
+            x87_quiet_bits(fourth),
+        );
+        fourth = x87_quiet_bits(far);
+    }
+    if lights == 2 {
+        for k in 0..3u32 {
+            own::set_constant_word(e, FAR_ROW + 4 * k, 0);
+        }
+        own::set_constant_word(e, FAR_ROW + 0xc, x87_quiet_bits(far));
+    }
+}
+
+/// The texture the types 4 and 5 put on their first stage when the property's block names none (`011f952c`).
+const SHADOW_FALLBACK: u32 = 0x011f_952c;
+
+/// The pass the table gives for the rendering object's type (16 bits at +4): the pass table is own state.
+fn pass_of_type(e: &Engine, rendering: u32) -> u32 {
+    let kind = packet::pass_type(e, rendering);
+    capture::own_at::<u32>(e, PASSES.wrapping_add(kind.wrapping_mul(4)))
+}
+
+/// Stage `index` of `pass` (its stage array +0x24, filled at load).
+fn stage_of(e: &Engine, pass: u32, index: u32) -> u32 {
+    let stages = e.global::<u32>(pass.wrapping_add(0x24)); // own: the pass's stage array, set at load
+    e.global::<u32>(stages.wrapping_add(index.wrapping_mul(4))) // own: a stage object, set at load
+}
+
+// Typed from 00b7ad00
+/// The pass set-up `SetupGeometryConstants` runs for the pass types 4 and 5, `thiscall(shader, unread word, property,
+/// rendering object)` (unnamed in the engine map, the shadow light shader's): with a rendering object and a property
+/// whose +0xdc block is set, stage 0 of the type's pass (the table `011fdff8`) takes the block's +0x6c texture
+/// (`011f952c` when null) and the property's address modes; the alpha test goes on (`00b97ed0(1, 0)`) with the
+/// function 4 and the block's +0x70 as reference (`00b97f20`); the shader's slot 0x108 binds the stages and the pass
+/// becomes the current one. The stage, the render states and the current pass are the draw's own (nv-rs#811: the
+/// translation wrote them in guest memory, so on the drawing thread it wrote main's).
+pub fn pass_setup_shadow(e: &mut Engine, this: Ptr, _unused: u32, property: u32, rendering: u32) {
+    if rendering == 0 {
+        return;
+    }
+    let block = e.global::<u32>(property.wrapping_add(0xdc)); // own: main's object read in place (set at load)
+    let pass = pass_of_type(e, rendering);
+    if block == 0 {
+        return;
+    }
+    let texture = e.global::<u32>(block.wrapping_add(0x6c)); // own: main's object read in place (set at load)
+    let stage = stage_of(e, pass, 0);
+    let texture = if texture == 0 {
+        e.global::<u32>(SHADOW_FALLBACK) // own: a texture made at load
+    } else {
+        texture
+    };
+    own::set_stage_texture(e, stage, texture);
+    stage_modes(e, stage, property);
+    typed_call!(
+        shader::FAMILY,
+        0x00b9_7ed0,
+        state::set_alpha_test_enable(e, 1u8, 0u32)
+    );
+    let reference = e.global::<u32>(block.wrapping_add(0x70)); // own: main's object read in place (set at load)
+    typed_call!(
+        shader::FAMILY,
+        0x00b9_7f20,
+        state::set_alpha_function(e, 4u32, reference, 0u32)
+    );
+    super::speedtree::after_textures(e, this.addr());
+    own::set_current_pass(e, pass);
+}
+
+/// The object `00e7f7c0` answers (`thiscall`, `ECX` the current pass, not read: the render state cache `0126f728`),
+/// its slot 0x5c (`00e887d0`, the blend states) and slot 0x68 (`SetRenderState`).
+const PASS_TARGET: u32 = 0x00e7_f7c0;
+const SLOT_BLEND_STATES: u32 = 0x5c;
+const BLEND_STATES: u32 = 0x00e8_87d0;
+
+/// What `00e7f7c0` answers for the current pass (the draw's, read afresh as the exe passes it each time).
+fn pass_target(e: &mut Engine) -> u32 {
+    let pass = packet::current_pass(e);
+    e.call(PASS_TARGET, &args![pass]).u32()
+}
+
+// Typed from 00b7ce90
+/// The pass set-up `SetupGeometryConstants` runs for the pass types 0x250 and 0x251, `thiscall(shader, word,
+/// property, rendering object)` (unnamed in the engine map, the shadow light shader's): with a rendering object and a
+/// property whose +0xdc block is set, stage 0 of the type's pass (the table `011fdff8`) takes the property's texture 0
+/// (`00c03230`) and stage 1 the block's +8 texture (`011f952c` when null), each with the property's address modes;
+/// then, each time on the object `00e7f7c0` answers for the current pass (still the one before), the blend states
+/// (slot 0x5c) from the block's +0x5c and +0x60 and the render states 0xab and 0x17 (slot 0x68) from its +0x64 and
+/// +0x68; then the land values (`00b7ad80` with the word), the shader's slot 0x108, and the pass becomes the current
+/// one. Stages, render states, land values and the current pass are the draw's own (nv-rs#811, as
+/// [`pass_setup_shadow`]).
+pub fn pass_setup_special(e: &mut Engine, this: Ptr, word: u32, property: u32, rendering: u32) {
+    if rendering == 0 {
+        return;
+    }
+    let pass = pass_of_type(e, rendering);
+    let block = e.global::<u32>(property.wrapping_add(0xdc)); // own: main's object read in place (set at load)
+    if block == 0 {
+        return;
+    }
+    let first = stage_of(e, pass, 0);
+    let texture: u32 = typed_call!(
+        shader::FAMILY,
+        0x00c0_3230,
+        accumulator::texture_by_index(e, Ptr::new(property), 0u32)
+    );
+    own::set_stage_texture(e, first, texture);
+    stage_modes(e, first, property);
+    let texture = e.global::<u32>(block.wrapping_add(8)); // own: main's object read in place (set at load)
+    let second = stage_of(e, pass, 1);
+    let texture = if texture == 0 {
+        e.global::<u32>(SHADOW_FALLBACK) // own: a texture made at load
+    } else {
+        texture
+    };
+    own::set_stage_texture(e, second, texture);
+    stage_modes(e, second, property);
+    let object = pass_target(e);
+    let source = e.global::<u32>(block.wrapping_add(0x5c)); // own: main's object read in place (set at load)
+    let destination = e.global::<u32>(block.wrapping_add(0x60)); // own: main's object read in place (set at load)
+    if crate::slot_target(e, object, SLOT_BLEND_STATES) == BLEND_STATES {
+        typed_call!(
+            shader::FAMILY,
+            0x00e8_87d0,
+            state::set_blend_states(e, Ptr::new(object), source, destination, 0u32, 0u32)
+        );
+    } else {
+        e.vcall(
+            object,
+            SLOT_BLEND_STATES,
+            &args![source, destination, 0u32, 0u32],
+        );
+    }
+    for (render_state, offset) in [(0xabu32, 0x64u32), (0x17, 0x68)] {
+        let object = pass_target(e);
+        let value = e.global::<u32>(block.wrapping_add(offset)); // own: main's object read in place (set at load)
+        state::cache_render_state(e, object, render_state, value, 0, 0);
+    }
+    // A direct call in the translation as in the exe's own unit: the typed land values, not through the address.
+    land_values(e, this, word, property);
+    super::speedtree::after_textures(e, this.addr());
+    own::set_current_pass(e, pass);
 }
 
 /// The land values `00b7ad80` fills from a shader property's +0xdc block (`011fd8f4` to `011fd910`, `011fd85c`,

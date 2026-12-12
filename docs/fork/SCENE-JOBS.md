@@ -12,8 +12,8 @@ Real threads for this change stay off by default until the race campaign below p
 ## Tests that run anywhere
 
 ```
-flock ~/.cache/nv-workers/cargo.lock ~/.local/bin/capped 10G env CARGO_BUILD_JOBS=2 CARGO_TARGET_DIR=$HOME/.cache/cargo-targets/nv-rs-gw cargo test -p engine-core --test scene_jobs_stepped
-flock ~/.cache/nv-workers/cargo.lock ~/.local/bin/capped 10G env CARGO_BUILD_JOBS=2 CARGO_TARGET_DIR=$HOME/.cache/cargo-targets/nv-rs-gw cargo test -p engine-core --test scene_jobs_real
+flock ~/.cache/nv-workers/cargo.lock ~/.local/bin/capped 10G env CARGO_BUILD_JOBS=2 CARGO_TARGET_DIR=$HOME/.cache/cargo-targets/nv-rs-gw cargo test -p engine-core --test fork_seams scene_jobs_stepped
+flock ~/.cache/nv-workers/cargo.lock ~/.local/bin/capped 10G env CARGO_BUILD_JOBS=2 CARGO_TARGET_DIR=$HOME/.cache/cargo-targets/nv-rs-gw cargo test -p engine-core --test fork_seams scene_jobs_real
 ```
 
 The typed families the moved calls reach keep their `Diff::new` cases in the engine crate's `typed_dispatch`
