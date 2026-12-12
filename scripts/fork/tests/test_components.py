@@ -530,7 +530,8 @@ class RealMap(unittest.TestCase):
 
     def test_every_engine_test_file_is_in_a_job(self):
         m = real_model()
-        named = {t for c in m.comps["integration"]["job"] for run in c["args"] for t in m.flags(run, "--test")}
+        named = {t for c in m.comps["integration"]["job"] for run in c["args"] if "engine" in m.flags(run, "-p")
+                 for t in m.flags(run, "--test")}
         named |= {x for t in set(named) for x in m.aggregated("engine", t)}  # the files the fork's aggregate binaries compile
         optional = {o.split("/")[1] for c in m.comps["integration"]["job"] for o in c.get("optional_tests", []) if o.startswith("engine/")}
         self.assertEqual(named, m.tests_of("engine") - optional)
@@ -566,6 +567,19 @@ class RealMap(unittest.TestCase):
         m = model([c], meta, root=str(tmp))
         m.check()
         self.assertTrue(any("two aggregates" in e for e in m.errors), m.errors)
+
+    def test_one_aggregate_in_two_jobs_passes_the_check(self):
+        # The Linux job and the Windows aggregator both run host's private-input aggregate.
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / "crates" / "a" / "tests").mkdir(parents=True)
+        for f, text in (("x.rs", ""), ("fork_one.rs", '#[path = "x.rs"]\nmod x;\n')):
+            (tmp / "crates" / "a" / "tests" / f).write_text(text)
+        meta = workspace({"a": []})
+        c = comp("a", ["a"], job=[{"name": "one", "args": ["-p a --test fork_one"]}, {"name": "two", "args": ["-p a --test fork_one"]}])
+        m = model([c], meta, root=str(tmp))
+        m.check()
+        self.assertFalse(any("two aggregates" in e for e in m.errors), m.errors)
 
     def test_a_new_upstream_crate_fails_the_check(self):
         meta = real_graph()

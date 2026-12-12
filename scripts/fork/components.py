@@ -315,7 +315,7 @@ class Model:
                     named.setdefault(crate, set()).update(self.flags(run, "--test"))
                     for t in self.flags(run, "--test"):
                         for m in self.aggregated(crate, t):
-                            if m in via.setdefault(crate, {}):
+                            if via.setdefault(crate, {}).get(m, t) != t:
                                 self.errors.append(f"{name}: {crate}/tests/{m}.rs is in two aggregates ({via[crate][m]}, {t})")
                             via[crate][m] = t
         for crate, members in via.items():

@@ -366,8 +366,9 @@ name = "host, play-patch, viewer and scene run"
 # The tests of the program crates on Linux, on every pull request that reaches them. They ran only in the Windows
 # aggregator below, which runs in the nightly, a manual run and with the label ci:all-os (nv-rs#1243), so a pull request
 # could break a host test that fails on every system and `fork` saw it the next night (#1264, three host tests; lane
-# nightly-red). All four crates are in .fork/linux-ok.txt. The aggregator still runs them on Windows.
-args = ["-p host -p play-patch -p nv-viewer -p fork-scene-run"]
+# nightly-red). All four crates are in .fork/linux-ok.txt. The aggregator still runs them on Windows. host's targets are
+# named so its three private-input files build as one binary (crates/host/tests/fork_host_private.rs), not three.
+args = ["-p host --lib --test linux_saves --test thread_races --test thread_races_stepped --test thread_races_vanilla --test fork_host_private", "-p play-patch -p nv-viewer -p fork-scene-run"]
 [[component.job]]
 name = "aggregator: host, play-patch and viewer, doctests, and the engine tests that stay on Windows"
 # The host and Play build and the doctests stay on Windows (the Windows entry points are cfg(windows) code). The
@@ -375,7 +376,7 @@ name = "aggregator: host, play-patch and viewer, doctests, and the engine tests 
 # xinput_pad: XInput) and the eight tagged engine test files, whose Windows evidence the coverage catalogue's
 # ratchet needs (docs/fork/COVERAGE.md); the same files run on Linux in the typed jobs.
 os = "windows"
-args = ["-p host -p play-patch -p nv-viewer -p fork-scene-run", "-p engine --test water_clip_plane --test xinput_pad --test typed_ai_queries --test typed_archives --test typed_cell_refs --test typed_facegen_colours --test typed_facegen_coords --test typed_facegen_head --test typed_facegen_matrix --test typed_lockfree", "-p engine --doc"]
+args = ["-p host --lib --test linux_saves --test thread_races --test thread_races_stepped --test thread_races_vanilla --test fork_host_private", "-p play-patch -p nv-viewer -p fork-scene-run", "-p engine --test water_clip_plane --test xinput_pad --test typed_ai_queries --test typed_archives --test typed_cell_refs --test typed_facegen_colours --test typed_facegen_coords --test typed_facegen_head --test typed_facegen_matrix --test typed_lockfree", "-p engine --doc"]
 
 [[component]]
 name = "repo-checks"

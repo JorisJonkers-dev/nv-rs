@@ -67,6 +67,8 @@ IN_AGGREGATE = {
     ("engine", "backend_gap_diff"): "fork_engine_own",
     ("engine", "havok_bodies"): "fork_engine_own",
     ("engine", "real_scda"): "fork_engine_own",
+    ("host", "live_player_move"): "fork_host_private",
+    ("host", "static_initializers"): "fork_host_private",
 }
 
 
