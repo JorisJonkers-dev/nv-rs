@@ -77,3 +77,21 @@ jip's lookup reads the head through `bucket`; jip's setter goes through the stor
 set again in another case, lookups by `00853130` and `00483a00`, removals at the head, middle, tail and absent, clear, refill,
 destruction with items by the chain `00486c30` .. `00486dc0` and by `00483b80`) in stage 1, default, dual, K1 and K2 with the
 same checks as the form map's.
+
+## Acceptance evidence for the move (nv-rs#951)
+
+- **JIP's readers with the maps moved.** `jips_readers_answer_alike_with_the_maps_moved` (`typed_form_map.rs`) calls the readers
+  JIP's own crate cannot test with a typed family: `string_to_ref` (the editor id map's `editor_id_lookup_at`), `cosave::lookup_form`
+  (`map_entry`), `GetLoadedType` (`all_forms`, a walk of every bucket of the form map) and the light form's `SetEditorID`
+  (`gl_lights::set_editor_id`, which writes the table and the count). They run through the `jip` crate's `test-support`
+  feature (a dev-dependency of the `engine` crate) over both maps made by `create_registries`, filled, read, written,
+  removed from, cleared and destroyed, in stage 1, default, dual, K1 and K2: every answer is stage 1's, the table words hold
+  poison while the maps live, dual compares with 0 differences, nothing of the family is left in the slab. A reader that
+  reads the table word directly fails it: with `cosave::map_entry` changed to `e.mem.u32(map + 8)` the K1 run stops on the poison.
+- **The #945 guard.** The inventory (`scripts/fork/extender_move_inventory.py`) tracks the maps' bucket table (`NiTPointerMap::m_ppkHashTable`,
+  +0x8) as a moved field ("form maps" in `EXTENDER-MOVE-INVENTORY.md`); a built-in command that reads it directly fails
+  `--check`, a call of `form_map::bucket` does not (`test_the_form_maps_bucket_table_is_a_moved_field_and_a_planted_read_fails`).
+  Opcode bases and co-save ids are still asserted unchanged.
+- **Guest heap.** The form map's table is `0x2008d` buckets, 524,852 bytes; the editor id map's is `0xfa1` buckets, 16,004 bytes:
+  540,856 bytes of the guest heap that K2 (`formmap:freed`) does not allocate (K1 keeps stage 1's allocations, byte for byte,
+  as the lives in `typed_form_map.rs` assert). The measurement of a real run is below.

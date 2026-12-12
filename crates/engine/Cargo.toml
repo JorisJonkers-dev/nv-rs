@@ -46,3 +46,6 @@ esm = { path = "../esm" }
 nvse = { path = "../nvse" }
 # JohnnyGuitar's editor ids through the game's compile (`tests/jg_editor_ids_compile.rs`).
 johnnyguitar = { path = "../johnnyguitar" }
+# JIP LN's readers of the form map and the editor id map through the forms family's moved forms
+# (`tests/typed_form_map.rs`, nv-rs#951): its commands called through their records.
+jip = { path = "../jip", features = ["test-support"] }

@@ -155,6 +155,38 @@ class InventoryTests(unittest.TestCase):
             for part in ("lock-free maps", "interface manager", "+0x14", "`stolen`"):
                 self.assertIn(part, found[0])
 
+    def test_the_form_maps_bucket_table_is_a_moved_field_and_a_planted_read_fails(self):
+        table = next(f for f in inventory.FIELDS if f.family == "form maps")
+        self.assertTrue(table.moved)
+        self.assertEqual(table.offset, 0x08)
+        # Every built-in command reaches the maps' buckets through the family today.
+        self.assertEqual(inventory.problems(inventory.REPO), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            crate_file(
+                root,
+                "jip",
+                "commands.rs",
+                COMMANDS + "fn stolen(e: &Engine, map: u32) -> u32 {\n"
+                "    let table = e.get(Ptr::<NiTPointerMap>::new(map), NiTPointerMap::m_ppkHashTable);\n"
+                "    e.mem.u32(table + 4)\n"
+                "}\n",
+            )
+            found = inventory.problems(root, crates=("jip",))
+            self.assertEqual(len(found), 1)
+            for part in ("form maps", "bucket table", "+0x8", "`stolen`", "typed function"):
+                self.assertIn(part, found[0])
+            # The family's accessor, which finds the table of a moved map, is not a read.
+            crate_file(
+                root,
+                "jip",
+                "commands.rs",
+                COMMANDS + "fn stolen(e: &Engine, map: u32) -> u32 {\n"
+                "    form_map::bucket(e, map, 3)\n"
+                "}\n",
+            )
+            self.assertEqual(inventory.problems(root, crates=("jip",)), [])
+
     def test_a_scheduled_family_is_inventoried_without_failing(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

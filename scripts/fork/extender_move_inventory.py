@@ -34,7 +34,7 @@ REPO = Path(__file__).resolve().parents[2]
 OUT = REPO / "docs" / "fork" / "EXTENDER-MOVE-INVENTORY.md"
 
 # ADR-0014 names LockFreeMap as the pilot of the families that can really move; it goes first.
-FAMILY_ORDER = ("lock-free maps", "Havok", "forms", "cell references", "extra data", "geometry", "animation keys")
+FAMILY_ORDER = ("lock-free maps", "form maps", "Havok", "forms", "cell references", "extra data", "geometry", "animation keys")
 
 
 @dataclass(frozen=True)
@@ -65,6 +65,10 @@ FIELDS = (
     Field("lock-free maps", "buckets", "pBuckets", 0x0c, moved=True),
     Field("lock-free maps", "delete batch size", "iDeleteBatchSize", 0x10, moved=True),
     Field("lock-free maps", "interface manager", "pInterfaceManager", 0x14, moved=True),
+    # The forms family's maps (nv-rs#951): the form map 011c54c0 and the editor id map 011c54c8 (the
+    # layout of NiTPointerMap). The bucket table is the moved field; a reader reaches a bucket's head
+    # through `form_map::bucket` (engine-core `typed/form_map.rs`) or the family's typed functions.
+    Field("form maps", "bucket table", "NiTPointerMap::m_ppkHashTable", 0x08, moved=True),
     # Havok: bhkNiCollisionObject and hkpRigidBody fields (jip's havok_refs.rs).
     Field("Havok", "collision object", "COLLISION_OBJECT", 0x1c, aliases=("KEY_COLLISION_OBJECT",)),
     Field("Havok", "havok object", "HAVOK_OBJECT", 0x08),

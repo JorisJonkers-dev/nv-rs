@@ -759,4 +759,192 @@ mod forms {
             assert!(mine(&k2.slab_after).is_empty());
         }
     }
+
+    /// JIP LN's readers of the two maps, in every form of the family (nv-rs#951): what JIP's own
+    /// tests cannot reach, since its crate has no typed families. A map the family moved holds
+    /// poison in its table word, so a reader that still read the word directly would answer from
+    /// it: each answer below is the stage-1 answer in every form or the test fails.
+    ///
+    /// The readers: `string_to_ref` (`jip_fn_utility::editor_id_lookup_at`, the editor id map by
+    /// text), `cosave::lookup_form` (`map_entry`, the form map by id), `GetLoadedType` (`ln_fn_game_data`
+    /// `all_forms`, a walk of every bucket of the form map) and the light form's `SetEditorID`
+    /// (`gl_lights::set_editor_id`, which writes the editor id map's table and count).
+    mod readers {
+        use super::*;
+        use jip::test_support::{call, int_arg};
+
+        const MAP_NEW_NODE: u32 = 0x0043_a010;
+        const SET_EDITOR_ID_SLOT: u32 = 0x0102_9018;
+        const KEY_TYPE: u8 = 0x38;
+        const OTHER_TYPE: u8 = 0x28;
+
+        fn form(e: &mut Engine, kind: u8, id: u32) -> u32 {
+            let f = e.mem.alloc(0x100);
+            e.mem.set_u8(f + 4, kind);
+            e.mem.set_u32(f + 0xc, id);
+            f
+        }
+
+        /// Everything the readers answer at one look.
+        fn look(e: &mut Engine, ids: &[u32], texts: &[Vec<u8>], answers: &mut Vec<u32>) {
+            // The form map by id.
+            for id in ids.iter().step_by(3).chain(&[0x00ff_ff00, 5]) {
+                answers.push(jip::cosave::lookup_form(e, *id));
+            }
+            // Every form of a type, in the order of the buckets.
+            let (ok, array) = call(e, 0x224e, &[int_arg(i32::from(KEY_TYPE))]);
+            answers.push(ok);
+            let forms = jip::commands::jip_fn_aux_variable::array_values(e, array as u32)
+                .expect("an array");
+            answers.push(forms.len() as u32);
+            for data in forms {
+                answers.push(
+                    format!("{data:?}")
+                        .bytes()
+                        .fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b))),
+                );
+            }
+            // The editor id map by text (the answer is a form's id; the texts of other case too).
+            for text in texts {
+                answers.push(jip::commands::jip_fn_utility::string_to_ref(e, text));
+            }
+        }
+
+        fn readers_life(
+            spec: &str,
+        ) -> (Vec<u32>, bool, Option<(u64, u64)>, Vec<(u8, u16, u64, u64)>) {
+            let mut e = engine(spec);
+            jip::test_support::install_into(&mut e);
+            // KERNEL32 `GetCurrentThreadId`'s import slot, which the engine's allocator asks.
+            if !e.is_registered(0x00fd_f1bc) {
+                e.register(0x00fd_f1bc, |e, a| {
+                    let old = e.mem.u32(a[0]);
+                    if old == a[2] {
+                        e.mem.set_u32(a[0], a[1]);
+                    }
+                    ret(old)
+                });
+            }
+            if !e.is_registered(0x00fd_f1d0) {
+                e.register(0x00fd_f1d0, |_, _| ret(1));
+            }
+            // The node pool (`0043a010`, `form_map_support`) needs the exe's pool globals: a node
+            // of the guest heap in its place, as the other doubles make them.
+            e.register(MAP_NEW_NODE, |e, _| {
+                let item = e.call(OPERATOR_NEW, &[12]).u32();
+                ret(item)
+            });
+            let moved_form = spec.ends_with(":moved") || spec.ends_with(":freed");
+            let mut poison_held = true;
+            let mut answers = Vec::new();
+            // Forms and texts first, so their guest addresses do not depend on the form of the maps
+            // (K2 makes no table). The type the command walks, another, and ids that share buckets.
+            let mut ids: Vec<u32> = (0..48u32).map(|i| 0x0000_1000 + i * 0x10).collect();
+            ids.extend((0..8u32).map(|i| 0x0000_1000 + i * 0x10 + FORM_BUCKETS));
+            let forms: Vec<u32> = ids
+                .iter()
+                .enumerate()
+                .map(|(i, id)| form(&mut e, if i % 5 == 4 { OTHER_TYPE } else { KEY_TYPE }, *id))
+                .collect();
+            // Editor ids: the forms' names, in the case the map folds, and a text not there.
+            let names: Vec<String> = (0..24u32).map(|i| format!("Reader{i:02}")).collect();
+            let name_at: Vec<u32> = names.iter().map(|n| text(&mut e, n)).collect();
+            let light = form(&mut e, KEY_TYPE, 0x0000_2222);
+            let light_text = text(&mut e, "ReaderLamp");
+            // Both maps are made by `create_registries`; the array exists already.
+            e.mem.set_u32(FORM_LIST, 1);
+            e.call(0x0048_3a50, &[]);
+            let (form_map_at, editor_map_at) =
+                (e.mem.u32(FORM_MAP_GLOBAL), e.mem.u32(EDITOR_ID_MAP));
+            assert!(form_map_at != 0 && editor_map_at != 0, "both maps are made");
+            for (id, f) in ids.iter().zip(&forms) {
+                e.call(0x0084_4700, &[form_map_at, *id, *f]);
+            }
+            for (at, f) in name_at.iter().zip(&forms) {
+                e.call(MAP_SET_AT, &[editor_map_at, *at, *f]);
+            }
+            let mut texts: Vec<Vec<u8>> = names
+                .iter()
+                .map(|n| n.to_uppercase().into_bytes())
+                .collect();
+            texts.push(b"NoSuchReader".to_vec());
+            let table = |e: &Engine, map: u32| form_map::store(e, map);
+            let check = |e: &Engine, poison_held: &mut bool| {
+                if moved_form {
+                    for map in [e.mem.u32(FORM_MAP_GLOBAL), e.mem.u32(EDITOR_ID_MAP)] {
+                        if map != 0 {
+                            *poison_held &=
+                                e.mem.u32(map + TABLE) == poison(form_map::FAMILY, TABLE);
+                        }
+                    }
+                }
+            };
+            look(&mut e, &ids, &texts, &mut answers);
+            check(&e, &mut poison_held);
+            // `SetEditorID` of a light form: the table and count written through the family; then
+            // the new text is found by the reader, and the count is one more.
+            let counts = |e: &Engine| {
+                let s = table(e, editor_map_at);
+                form_map::count(e, s, editor_map_at)
+            };
+            answers.push(counts(&e));
+            let set_editor_id = e.mem.u32(SET_EDITOR_ID_SLOT);
+            assert_ne!(set_editor_id, 0, "JIP's SetEditorID is in the light class");
+            answers.push(e.call(set_editor_id, &[light, light_text]).u32());
+            answers.push(counts(&e));
+            answers.push(e.mem.cstr(e.mem.u32(light + 0xc8)).len() as u32);
+            answers.push(jip::commands::jip_fn_utility::string_to_ref(
+                &mut e,
+                b"readerlamp",
+            ));
+            check(&e, &mut poison_held);
+            // Removals (a head, a middle, a tail), then every item.
+            for id in [ids[0x10], ids[48 + 2], ids[48 + 5], 0x0300_0000] {
+                answers.push(e.call(0x0040_5430, &[form_map_at, id]).u32() & 0xff);
+            }
+            look(&mut e, &ids, &texts, &mut answers);
+            e.call(0x0043_8af0, &[form_map_at]);
+            e.call(0x0043_8af0, &[editor_map_at]);
+            look(&mut e, &ids, &texts, &mut answers);
+            check(&e, &mut poison_held);
+            // The registries' destruction (`00483b80`) takes both maps down.
+            e.mem.set_u32(FORM_LIST, 0);
+            e.call(0x0048_3b80, &[]);
+            let moved = e.moved();
+            (
+                answers,
+                poison_held,
+                moved.map(|m| m.dual.counts(form_map::FAMILY)),
+                moved.map_or(Vec::new(), |m| m.slab.census()),
+            )
+        }
+
+        #[test]
+        fn jips_readers_answer_alike_with_the_maps_moved() {
+            let stage1 = readers_life("formmap");
+            assert!(stage1.1);
+            assert!(stage1.0.len() > 100, "the readers answered");
+            assert!(
+                stage1.0.iter().any(|a| *a != 0),
+                "the readers found something"
+            );
+            for spec in ["", "formmap:dual", "formmap:moved", "formmap:freed"] {
+                let other = readers_life(spec);
+                assert_eq!(other.0, stage1.0, "{spec:?}: the readers' answers");
+                assert!(other.1, "{spec:?}: the table words held their poison");
+                if spec.ends_with(":moved") || spec.ends_with(":freed") {
+                    assert!(
+                        mine(&other.3).is_empty(),
+                        "{spec:?}: left in the slab: {:?}",
+                        mine(&other.3)
+                    );
+                }
+                if spec == "formmap:dual" {
+                    let (compared, differed) = other.2.expect("a dual run counts");
+                    assert!(compared > 100, "the dual run compared {compared} accesses");
+                    assert_eq!(differed, 0, "the dual run found differences");
+                }
+            }
+        }
+    }
 }
