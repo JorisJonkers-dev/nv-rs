@@ -20,18 +20,23 @@
 //! did without this crate.
 
 pub mod actions;
+pub mod additive;
 pub mod attributes;
 pub mod commands;
+pub mod extra;
 pub mod files;
 pub mod identity;
 pub mod loading;
 pub mod names;
+pub mod play;
 pub mod playing;
 pub mod priorities;
+pub mod queue;
 pub mod registry;
 pub mod seam;
 pub mod sequences;
 pub mod settings;
+pub mod switch;
 pub mod text_keys;
 
 use engine_core::prelude::*;
@@ -79,6 +84,9 @@ pub struct AnimState {
     pub variants: BTreeMap<SetId, Variant>,
     pub triple_index: u32,
     pub failed: BTreeSet<Vec<u8>>,
+    /// The sequences `QueueNextAnim` queued, with their full group, oldest first: each plays in
+    /// place of its group's next start (`ActorOverrides::queued`).
+    pub queued: Vec<(u16, u32)>,
 }
 
 /// A group watched for its polled conditions: the slot word its start was given and the set it
@@ -118,6 +126,27 @@ pub struct State {
     pub settings: settings::Values,
     /// `kNVSE.ini` was read (at the first use of a setting).
     pub settings_loaded: bool,
+    /// The script operations waiting for the main thread (`g_mainThreadQueue`; `queue`).
+    pub queue: Vec<queue::Op>,
+    /// The switch each animated node's Animation is making (`kAnimationExtraData::openSwitch`).
+    pub switches: BTreeMap<u32, switch::Open>,
+    /// What kNVSE keeps per sequence of a manager, by (manager, sequence)
+    /// (`SequenceExtraData`): its ease and its additive data.
+    pub sequences: BTreeMap<(u32, u32), switch::SequenceData>,
+    /// The manager each Animation had when kNVSE kept data for its sequences, so that the data
+    /// goes with the Animation.
+    pub managers: BTreeMap<u32, u32>,
+    /// The additive interpolators of a node, by (node, interpolator)
+    /// (`kBlendInterpolatorExtraData`'s items; `additive`).
+    pub interps: BTreeMap<(u32, u32), additive::Interp>,
+    /// The plays kNVSE tracks, by sequence (`g_timeTrackedAnims`; `extra`).
+    pub times: BTreeMap<u32, extra::AnimTime>,
+    /// The scripts of each custom animation group, by its lower-case name (`g_customAnimGroups`):
+    /// (script, clean-up script or 0).
+    pub custom_groups: BTreeMap<Vec<u8>, Vec<(u32, u32)>>,
+    /// The name of the sequence whose scripts run now (`g_globals.thisAnimScriptPath`), empty
+    /// outside them.
+    pub this_anim: Vec<u8>,
 }
 
 /// The counts the seams read without the shared slot's lock ([`Engine::ext_free`]): the first
@@ -127,6 +156,7 @@ pub struct Active {
     overrides: AtomicU32,
     cached: AtomicU32,
     watched: AtomicU32,
+    queued: AtomicU32,
 }
 
 impl Active {
@@ -143,6 +173,11 @@ impl Active {
     /// The count of groups watched every frame.
     pub fn watched(&self) -> u32 {
         self.watched.load(Ordering::Relaxed)
+    }
+
+    /// The count of sequences `QueueNextAnim` queued.
+    pub fn queued(&self) -> u32 {
+        self.queued.load(Ordering::Relaxed)
     }
 }
 
@@ -252,6 +287,9 @@ pub(crate) fn load_kf(e: &mut Engine, path: &[u8]) -> u32 {
 /// `ReloadOverrideFiles` (`kNVSEReset`): what every animation keeps forgotten, every set dropped
 /// (conditions' saved variables given back), every model let go, and the folders read again.
 pub fn reset(e: &mut Engine) {
+    // Every tracked play dropped first (`~AnimTime` eases out the plays it owns; no clean-up
+    // scripts run).
+    extra::drop_all(e);
     seam::forget(e, |_| true);
     let saved = {
         let s = e.ext::<State>();
@@ -261,6 +299,7 @@ pub fn reset(e: &mut Engine) {
         std::mem::take(&mut s.saved)
     };
     set_watched(e, 0);
+    sync_queued(e);
     for script in saved {
         unsave_condition(e, script);
     }
@@ -306,6 +345,19 @@ pub(crate) fn set_watched(e: &mut Engine, count: usize) {
     let count = u32::try_from(count).unwrap_or(u32::MAX);
     e.ext_free::<Active>()
         .watched
+        .store(count, Ordering::Relaxed);
+}
+
+pub(crate) fn sync_queued(e: &mut Engine) {
+    let count: usize = e
+        .ext::<State>()
+        .anims
+        .values()
+        .map(|a| a.queued.len())
+        .sum();
+    let count = u32::try_from(count).unwrap_or(u32::MAX);
+    e.ext_free::<Active>()
+        .queued
         .store(count, Ordering::Relaxed);
 }
 

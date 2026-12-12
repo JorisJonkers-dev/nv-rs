@@ -1,5 +1,5 @@
 ### Display vsync and frame limit
-- Files: `crates/d3d9-wgpu/src/vsync.rs` (new), `crates/d3d9-wgpu/src/window.rs` (`PresentPref::from_env`, `PresentPref::chosen`), `crates/d3d9-wgpu/src/lib.rs`, `crates/fork-gfx/src/builtin.rs`, `crates/host/src/fork_graphics.rs`
+- Files: `crates/d3d9-wgpu/src/vsync.rs` (new), `crates/d3d9-wgpu/src/window.rs` (`PresentPref::from_env`, `PresentPref::chosen`), `crates/d3d9-wgpu/src/lib.rs`, `crates/fork-gfx/src/builtin/`, `crates/host/src/fork_graphics.rs`
 - Upstream approach: the present mode comes from `NV_PRESENT` and the game's present interval; the frame limit from `iFrameLimit` and `NV_FPS_LIMIT`; neither is in the graphics settings
 - Fork approach: the graphics module `display` (nv-rs#833): `display.vsync` (game, on, fast, off) wins over `NV_PRESENT` when chosen and is read whenever the swap chain is configured; `display.frame_limit` (live) sets the uncapped step's limit when chosen; left at their original values, both keep the older keys' choice
 - Decision: keep

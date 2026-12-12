@@ -2232,7 +2232,7 @@
     },
     {
       "commands": {
-        "implemented": 41,
+        "implemented": 58,
         "implemented_names": [
           "SetWeaponAnimationPath",
           "SetActorAnimationPath",
@@ -2274,7 +2274,24 @@
           "RemoveAnimTextKey",
           "SetAnimDestFrame",
           "SetAnimCycleType",
-          "LoadAnimation"
+          "LoadAnimation",
+          "SetAnimTextKeys",
+          "ForcePlayIdle",
+          "PlayAnimationPath",
+          "PlayGroupAlt",
+          "ActivateAnim",
+          "DeactivateAnim",
+          "CrossFadeAnims",
+          "BlendToAnimFromPose",
+          "BlendToAnim",
+          "QueueNextAnim",
+          "IsAnimQueued",
+          "SetAnimAdditive",
+          "IsAnimAdditive",
+          "SetAnimAdditiveInterpsWeightMult",
+          "RegisterCustomAnimGroup",
+          "ThisAnim",
+          "ThisAnimDir"
         ],
         "total": 59
       },
