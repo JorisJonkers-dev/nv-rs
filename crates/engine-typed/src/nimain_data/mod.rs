@@ -75,6 +75,12 @@ pub(crate) fn add_viewer_string(e: &mut Engine, strings: u32, slot: u32, text: u
     );
 }
 
+/// The low 16 bits of `value`, as a 16-bit store of a word keeps them.
+pub(crate) fn low_u16(value: u32) -> u16 {
+    let [low, high, _, _] = value.to_le_bytes();
+    u16::from_le_bytes([low, high])
+}
+
 /// `NiStream`'s input (`m_pkIstr` +0x24C) and its `m_pfnRead` (+0x8), and its output
 /// (`m_pkOstr` +0x250) and its `m_pfnWrite` (+0xC).
 pub(crate) const READ: (u32, u32) = (0x24c, 8);
@@ -131,5 +137,30 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00a7_d550, viewer_strings::of_float(Ptr, f32) -> Ptr),
         entry!(0x00a7_d5a0, viewer_strings::of_pointer(Ptr, u32) -> Ptr),
         entry!(0x00a7_d5e0, viewer_strings::of_text(Ptr, Ptr) -> Ptr),
+        entry!(0x00a5_f090, properties::vertex_color_is_equal(Ptr, Ptr) -> bool),
+        entry!(0x00a5_f0d0, properties::vertex_color_source_string(Ptr, u32) -> Ptr),
+        entry!(0x00a5_f160, properties::vertex_color_lighting_string(Ptr, u32) -> Ptr),
+        entry!(0x00a5_f210, properties::vertex_color_create_clone(Ptr, Ptr) -> Ptr),
+        entry!(0x00a5_f280, properties::vertex_color_create() -> Ptr),
+        entry!(0x00a5_f2b0, properties::vertex_color_load_binary(Ptr, Ptr)),
+        entry!(0x00a5_f3a0, properties::vertex_color_viewer_strings(Ptr, Ptr)),
+        entry!(0x00a5_f480, properties::z_buffer_is_equal(Ptr, Ptr) -> bool),
+        entry!(0x00a5_f510, properties::z_buffer_create_clone(Ptr, Ptr) -> Ptr),
+        entry!(0x00a5_f580, properties::z_buffer_load_binary(Ptr, Ptr)),
+        entry!(0x00a5_f640, properties::z_buffer_viewer_strings(Ptr, Ptr)),
+        entry!(0x00a9_2020, extra_data::vector_is_equal(Ptr, Ptr) -> bool),
+        entry!(0x00a9_2070, extra_data::vector_rtti() -> Ptr),
+        entry!(0x00a9_2080, extra_data::vector_delete(Ptr, u32) -> Ptr),
+        entry!(0x00a9_20b0, extra_data::vector_create_clone(Ptr, Ptr) -> Ptr),
+        entry!(0x00a9_2110, extra_data::vector_load_binary(Ptr, Ptr)),
+        entry!(0x00a9_21f0, extra_data::vector_save_binary(Ptr, Ptr)),
+        entry!(0x00a9_2290, extra_data::vector_viewer_strings(Ptr, Ptr)),
+        entry!(0x00a8_9b00, extra_data::weights_is_equal(Ptr, Ptr) -> u32),
+        entry!(0x00a8_9b20, extra_data::weights_rtti() -> Ptr),
+        entry!(0x00a8_9b30, extra_data::weights_create_clone(Ptr, Ptr) -> Ptr),
+        entry!(0x00a8_9b80, extra_data::weights_create() -> Ptr),
+        entry!(0x00a8_9bb0, extra_data::weights_delete(Ptr, u32) -> Ptr),
+        entry!(0x00a8_9be0, extra_data::weights_load_binary(Ptr, Ptr)),
+        entry!(0x00a8_9c70, extra_data::weights_viewer_strings(Ptr, Ptr)),
     ]
 }

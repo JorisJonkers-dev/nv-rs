@@ -6,7 +6,11 @@
 
 use engine as _;
 
+#[path = "typed_nimain_data/extra_data.rs"]
+mod extra_data;
 #[path = "typed_nimain_data/misc.rs"]
 mod misc;
+#[path = "typed_nimain_data/properties.rs"]
+mod properties;
 #[path = "typed_nimain_data/viewer_strings.rs"]
 mod viewer_strings;
