@@ -637,11 +637,11 @@ CI_TO_PREFLIGHT = [
     (r"^Progress counts$", ["progress", "coverage-reports"], ""),
     (r"repo-checks", ["hygiene-test"], ""),
     (r"^Layout window test$", ["layout"], ""),
-    (r"PR title is a Conventional Commit|Commit messages", ["commits", "attribution"], ""),
+    (r"^PR text$|PR title is a Conventional Commit|Commit messages", ["commits", "attribution"], ""),
     (r"Agent Attribution Guard", ["attribution"], ""),
     (r"AGENTS\.md Lint", ["agents-md"], ""),
     (r"release-files", ["capabilities"], "and: cargo test -p release-files"),
-    (r"Upstream trailer|Progress-Drop", [], "the pull request's description: its Upstream: / Progress-Drop: line"),
+    (r"^PR text$|Upstream trailer|Progress-Drop", [], "the pull request's description: its Upstream: / Progress-Drop: line"),
     (r"Clippy", [], "cargo clippy -p <the touched crates> --all-targets --locked -- -D warnings"),
     (r"^Build / Component: |^macOS|^Facade crates|^Coverage", [], "cargo test -p <the component's crates> (compiles)"),
 ]

@@ -29,6 +29,15 @@ class MergeGroupTrigger(unittest.TestCase):
         self.assertIn("merge_group", triggers(text))
         self.assertRegex(text, r"merge_group:\n    types: \[checks_requested\]")
 
+    def test_the_text_check_is_one_job_and_runs_on_a_merge_group(self):
+        text = read("pr-text.yml")
+        self.assertEqual(triggers(text), ["pull_request", "merge_group"])
+        self.assertEqual(re.findall(r"^    name: (.+)$", text, re.MULTILINE), ["PR text"])
+        # Every check step is skipped in a merge group (no title or description there), so the job passes.
+        steps = re.findall(r"^      - (?:name: .+|uses: .+)\n        if: (.+)$", text, re.MULTILINE)
+        self.assertTrue(steps)
+        self.assertTrue(all("github.event_name" in s for s in steps), steps)
+
     def test_the_existing_triggers_stay(self):
         self.assertEqual(triggers(read("fork-ci.yml")),
                          ["pull_request", "merge_group", "push", "workflow_dispatch", "schedule"])

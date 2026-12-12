@@ -1,57 +1,63 @@
 # Fork-only (JorisJonkers-dev/nv-rs). The checks that read a pull request's TITLE or DESCRIPTION, in their own small
 # workflow so that editing either needs no run of the pipeline (fork-ci.yml, which runs for code changes only).
-# Each is a check of its own and none is named "Pipeline Complete". Pull requests are squash merged, so the title
-# becomes the commit on fork; the individual commit messages of the branch are not checked.
+# One job, the required check "PR text", with one step per check (each runs even when an earlier one failed, so one
+# failure hides no other). Pull requests are squash merged, so the title becomes the commit on fork; the individual
+# commit messages of the branch are not checked.
 #
-#   PR title is a Conventional Commit      the title (and the description) are conventional and credit no coding agent
-#   Upstream trailer in description        a replay pull request ends its description with the newest Upstream-Commit
-#   Progress-Drop in description           a count that goes down needs a `Progress-Drop: <reason>` line
+#   Title is a Conventional Commit     the title (and the description) are conventional and credit no coding agent
+#   Upstream trailer in description    a replay pull request ends its description with the newest Upstream-Commit
+#   Progress-Drop in description       a count that goes down needs a `Progress-Drop: <reason>` line
 #
+# In a merge queue (merge_group) the job reports success at once: a merge group has no title or description, and the
+# queue only takes a pull request whose own run of this check passed for its current text.
 name: PR text
 
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
+  merge_group:
+    types: [checks_requested]
 
 # A newer event of the pull request (a push or an edit of the title or description) cancels the older run: only the
 # newest text counts, and the queue of runners is what slows the pull requests down.
 concurrency:
-  group: pr-text-${{ github.event.pull_request.number }}
+  group: pr-text-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  title:
-    name: PR title is a Conventional Commit
+  text:
+    name: PR text
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 30
     steps:
+      - name: Merge group
+        if: ${{ github.event_name == 'merge_group' }}
+        run: echo "A merge group has no title or description; each pull request's own run of this check passed before it was queued."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ github.event_name == 'pull_request' }}
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ github.event_name == 'pull_request' }}
         with:
           repository: JorisJonkers-dev/github-workflows
           ref: v0.50.3
           path: .github-workflows
           persist-credentials: false
-      - name: Check the title and the description
+      - name: Title is a Conventional Commit
+        if: ${{ github.event_name == 'pull_request' }}
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: python3 .github-workflows/scripts/pr_title_check.py
-
-  upstream-trailer:
-    name: Upstream trailer in description
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
       # A pull request that replays upstream commits ends its description with the newest Upstream-Commit trailer, so a
       # squash merge (its message is the description) keeps the replay point (scripts/fork/sync_trailer.py).
-      - name: The replay point survives the merge
+      - name: Upstream trailer in description
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
@@ -60,18 +66,9 @@ jobs:
           set -euo pipefail
           printf '%s\n' "$BODY" >"$RUNNER_TEMP/pr-body.md"
           python3 -I scripts/fork/sync_trailer.py "$BASE" "$HEAD" "$RUNNER_TEMP/pr-body.md"
-
-  progress:
-    name: Progress-Drop in description
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
       # The same count check as "Progress counts" in fork-ci.yml, with the description's Progress-Drop line applied.
-      - name: Check the counts
+      - name: Progress-Drop in description
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           BODY: ${{ github.event.pull_request.body }}
