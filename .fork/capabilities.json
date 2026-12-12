@@ -2232,9 +2232,13 @@
     },
     {
       "commands": {
-        "implemented": 1,
+        "implemented": 5,
         "implemented_names": [
-          "SetActorAnimationPath"
+          "SetWeaponAnimationPath",
+          "SetActorAnimationPath",
+          "kNVSEReset",
+          "CopyAnimationsToForm",
+          "GetDirectoryFiles"
         ],
         "total": 59
       },

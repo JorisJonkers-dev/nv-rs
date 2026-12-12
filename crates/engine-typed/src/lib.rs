@@ -48,6 +48,7 @@ pub mod navmesh_edges;
 pub mod particles;
 pub mod pathing;
 pub mod process;
+pub mod process_fields;
 pub mod render;
 pub mod s36e3734a7b8ae1e9;
 pub mod s680707dea67c970e;
@@ -119,7 +120,7 @@ macro_rules! image {
 /// its tests read (a family left out here is never registered; the repository hygiene test
 /// `every_declared_family_is_provided` finds a `pub static .. : Family` of any crate that no list
 /// or `provide` call names).
-pub static FAMILIES: [&engine_core::typed::Family; 44] = [
+pub static FAMILIES: [&engine_core::typed::Family; 45] = [
     &crate::lockfree::LOCKFREE,
     &crate::culling::CULLING,
     &crate::pathing::PATHING,
@@ -162,6 +163,7 @@ pub static FAMILIES: [&engine_core::typed::Family; 44] = [
     &crate::f0086a830::F0086A830,
     &crate::f004a4020::F004A4020,
     &crate::s680707dea67c970e::S680707DEA67C970E,
+    &crate::process_fields::PROCESS_FIELDS,
     &crate::magic::MAGIC,
     &crate::distant_terrain::DISTANT_TERRAIN,
 ];
@@ -189,7 +191,7 @@ mod tests {
     use engine_core::typed::{parse_switch, Family, Mode};
 
     /// This crate's families, in the order `units::funcs` provides them.
-    fn families() -> [&'static Family; 44] {
+    fn families() -> [&'static Family; 45] {
         crate::FAMILIES
     }
 

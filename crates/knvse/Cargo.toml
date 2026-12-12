@@ -1,7 +1,7 @@
 [package]
 name = "knvse"
 version = "0.1.0"
-description = "kNVSE built in: the animation-path override store, its seams in the animation code and SetActorAnimationPath; its other commands follow, written from public documentation"
+description = "kNVSE built in: the override folders and sets, their seams in the animation code and the script commands, translated from the plugin's source"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,8 @@ rust-version.workspace = true
 [dependencies]
 engine-core = { path = "../engine-core" }
 nvse = { path = "../nvse" }
+# The JSON files of the override folder (kNVSE reads them with nlohmann::json).
+serde_json = "1"
 
 [dev-dependencies]
 # The coverage catalogue's ids: tests say which commands they prove (docs/fork/CATALOGUE.md).
