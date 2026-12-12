@@ -1,0 +1,10 @@
+crates/host/src/game_ini.rs  # TABLE is fork_tables::GAME_INI: game_ini.tsv with the fork's game_ini.d/ rows (one hook line)
+crates/game-profile/src/game_ini.rs  # TABLE is fork_tables::GAME_INI (one hook line)
+crates/nv-launcher/src/settings.rs  # TABLE is fork_tables::GAME_INI; PLAIN is the fork's plain.d/ rows and upstream's MAIN_PLAIN (hook lines)
+crates/host/src/fixes.rs  # FIXES is upstream's list (UPSTREAM_FIXES) with fork_fixes::PLACED merged in (hook lines)
+crates/host/Cargo.toml  # the fork-tables dependency
+crates/game-profile/Cargo.toml  # the fork-tables dependency
+crates/nv-launcher/Cargo.toml  # the fork-tables dependency
+scripts/game-ini-sections.sh  # reads the merged table (cargo run -p fork-tables -- game_ini)
+Cargo.toml  # crates/fork-tables member
+Cargo.lock  # fork-tables

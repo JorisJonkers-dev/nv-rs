@@ -10,6 +10,8 @@ rust-version.workspace = true
 # Logging: levels, a JSON file, soft stops (docs/fork/LOGGING.md).
 fork-log = { path = "../fork-log" }
 fork-hitch = { path = "../fork-hitch" }
+# The fork's rows of game_ini.tsv (docs/fork/divergence.d/fork-rows-of-upstream-tables.md).
+fork-tables = { path = "../fork-tables" }
 # The profile files' sections and lines (first_profile.rs; Play.exe's own code), on every system for
 # its tests; only Linux and macOS write with it.
 game-profile = { path = "../game-profile" }

@@ -1,0 +1,2 @@
+# Rows of draw-items for crates/host/data/game_ini.tsv (docs/fork/DIVERGENCE.md, "Fork rows of upstream tables").
+nv-rs Display	sDrawItems	NV_DRAW_ITEMS	0	0 = the world drawn as the original draws it (the default); 1 = the world's still lit objects drawn again from records the renderer keeps while nothing about them changes (being tested: no gain yet; beside the game's drawing thread, which is on by default, it does nothing); check = both ways in one run, for the engineers' picture proof (slower).

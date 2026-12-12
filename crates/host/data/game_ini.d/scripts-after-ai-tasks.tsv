@@ -1,0 +1,3 @@
+# Rows of scripts-after-ai-tasks for crates/host/data/game_ini.tsv (docs/fork/DIVERGENCE.md, "Fork rows of upstream tables").
+#after	bCellEntryWait
+nv-rs Fixes	bScriptsAfterAITasks	NV_SCRIPTS_AFTER_AI_TASKS	1	Scripts after the AI tasks: the frame's object and quest scripts wait for the AI threads' work of the frame (the physics step among it), as they come after it on the original's hardware, so an object or quest script moving an object can no longer meet the physics step and freeze or stop the game (scripts run at other points of the frame, such as JohnnyGuitar NVSE's render events, still run beside it).
