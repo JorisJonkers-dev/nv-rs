@@ -4,7 +4,7 @@
 //! code; a function the engine map does not name is named for the field it writes.
 
 use super::FAMILY;
-use crate::{ai, dispatch};
+use crate::{ai, cell_refs, crt, dispatch, forms, pathing, save};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::x87::x87_quiet_bits;
@@ -674,4 +674,271 @@ pub fn actor_pathing_queue_try_push(e: &mut Engine, this: Ptr, message: Ptr) -> 
 /// the queue's try-lock.
 pub fn actor_pathing_queue_try_pop(e: &mut Engine, this: Ptr, message: Ptr) -> bool {
     try_locked_vcall(e, this, 0x18, message)
+}
+
+/// A form's cast through the C runtime's `__RTDynamicCast` (`00ec43fb`) from `TESForm` to the
+/// class whose type descriptor is at `target`; null for null.
+fn form_cast(e: &mut Engine, form_id: u32, target: u32) -> u32 {
+    let form = typed_call!(
+        forms::FAMILY,
+        0x0048_39c0,
+        forms::tesform::form_by_id(e, form_id)
+    );
+    typed_call!(
+        crt::FAMILY,
+        0x00ec_43fb,
+        crt::rtti::rt_dyn_cast(e, form, 0, TYPE_TES_FORM, target, 0)
+    )
+}
+
+/// The type descriptors `form_cast` casts between: `TESForm`, `Actor`, `TESObjectREFR` and
+/// `TESObjectSTAT`.
+const TYPE_TES_FORM: u32 = 0x0118_3028;
+const TYPE_ACTOR: u32 = 0x0118_46d4;
+const TYPE_TES_OBJECT_REFR: u32 = 0x0118_41cc;
+const TYPE_TES_OBJECT_STAT: u32 = 0x0118_6568;
+
+/// The form ID in the word at `slot` replaced with the `TESObjectREFR` it names, or null, and that
+/// reference marked targeted.
+fn resolve_targeted_reference(e: &mut Engine, slot: u32) {
+    let form_id = e.mem.u32(slot);
+    let reference = if form_id == 0 {
+        0
+    } else {
+        form_cast(e, form_id, TYPE_TES_OBJECT_REFR)
+    };
+    e.mem.set_u32(slot, reference);
+    if reference != 0 {
+        typed_call!(
+            cell_refs::FAMILY,
+            0x0056_4db0,
+            cell_refs::refr_lifecycle::set_targeted(e, reference, 1)
+        );
+    }
+}
+
+/// `-FLT_MAX`'s magnitude, the float at `01087820`.
+const MAX_FLOAT: u32 = 0x0108_7820;
+
+// Typed from 008d6fc0
+/// `DetectionState`'s assignment (unnamed in the engine map): the actor (+0x0), detection level
+/// (+0x4), line of sight (+0x1e), level (+0x8), 360 view (+0x1c), combat (+0x1d), detected event
+/// level (+0x20) and evaluated (+0x1f) copied from `source`; the last detected position (+0xc)
+/// and the time stamp (+0x18) only when the source's time stamp is more than `-FLT_MAX` (not for
+/// a NaN).
+pub fn assign_detection_state(e: &mut Engine, this: Ptr, source: Ptr) {
+    let (to, from) = (this.addr(), source.addr());
+    for (offset, bytes) in [
+        (0x00, 4),
+        (0x04, 4),
+        (0x1e, 1),
+        (0x08, 4),
+        (0x1c, 1),
+        (0x1d, 1),
+        (0x20, 4),
+        (0x1f, 1),
+    ] {
+        if bytes == 4 {
+            let value = e.mem.u32(from.wrapping_add(offset));
+            e.mem.set_u32(to.wrapping_add(offset), value);
+        } else {
+            let value = e.mem.u8(from.wrapping_add(offset));
+            e.mem.set_u8(to.wrapping_add(offset), value);
+        }
+    }
+    let stamp = typed_call!(
+        pathing::FAMILY,
+        0x006a_7f50,
+        pathing::search::first_float(e, Ptr::new(from.wrapping_add(0x18)))
+    );
+    if -f64::from(e.global::<f32>(MAX_FLOAT)) < stamp {
+        for offset in [0x0c, 0x10, 0x14, 0x18] {
+            let value = e.mem.u32(from.wrapping_add(offset));
+            e.mem.set_u32(to.wrapping_add(offset), value);
+        }
+    }
+}
+
+/// The save buffer's byte writer (`00865e50`): buffer, source, count, 0.
+const SAVE_BYTES: u32 = 0x0086_5e50;
+/// The load buffer's byte reader (`00864980`): buffer, destination, count.
+const LOAD_BYTES: u32 = 0x0086_4980;
+/// The load buffer's form ID reader into a word (`008648e0`): buffer, destination.
+const LOAD_FORM_ID_INTO: u32 = 0x0086_48e0;
+/// The load buffer's form ID reader (`008648a0`): buffer; the form ID.
+const LOAD_FORM_ID: u32 = 0x0086_48a0;
+/// `CombatTimeStamp::SaveGame` (`009a5f90`) and its load (`009a5ff0`): stamp, buffer.
+const TIME_STAMP_SAVE: u32 = 0x009a_5f90;
+const TIME_STAMP_LOAD: u32 = 0x009a_5ff0;
+
+/// `count` bytes at `this + offset` written to the save buffer.
+fn save_bytes(e: &mut Engine, buffer: Ptr, this: Ptr, offset: u32, count: u32) {
+    let at = this.addr().wrapping_add(offset);
+    e.call(SAVE_BYTES, &[buffer.addr(), at, count, 0]);
+}
+
+/// `count` bytes read from the load buffer to `this + offset`.
+fn load_bytes(e: &mut Engine, buffer: Ptr, this: Ptr, offset: u32, count: u32) {
+    let at = this.addr().wrapping_add(offset);
+    e.call(LOAD_BYTES, &[buffer.addr(), at, count]);
+}
+
+/// The form ID of the form `form` written to the save buffer.
+fn save_form_id(e: &mut Engine, buffer: Ptr, form: u32) {
+    typed_call!(
+        save::FAMILY,
+        0x0086_5df0,
+        save::refs::save_form_id(e, buffer, Ptr::new(form), 0)
+    );
+}
+
+// Typed from 008d7070
+/// `DetectionState::SaveGame`: the actor's form ID, the detection level as a byte (copied to a
+/// local), the level word, the last detected position, the time stamp, then combat, line of
+/// sight, 360 view, the detected event level and evaluated. The level's byte is its low byte.
+pub fn save_detection_state(e: &mut Engine, this: Ptr, buffer: Ptr) {
+    let actor = word(e, this, 0x00);
+    save_form_id(e, buffer, actor);
+    let level = e.mem.u8(this.addr().wrapping_add(0x04));
+    e.with_stack(4, |e, local| {
+        e.mem.set_u8(local.addr(), level);
+        e.call(SAVE_BYTES, &[buffer.addr(), local.addr(), 1, 0]);
+    });
+    save_bytes(e, buffer, this, 0x08, 4);
+    save_bytes(e, buffer, this, 0x0c, 0x0c);
+    e.call(
+        TIME_STAMP_SAVE,
+        &[this.addr().wrapping_add(0x18), buffer.addr()],
+    );
+    save_bytes(e, buffer, this, 0x1e, 1);
+    save_bytes(e, buffer, this, 0x1c, 1);
+    save_bytes(e, buffer, this, 0x1d, 1);
+    save_bytes(e, buffer, this, 0x20, 4);
+    save_bytes(e, buffer, this, 0x1f, 1);
+}
+
+// Typed from 008d7140
+/// `DetectionState::LoadGame`: the reverse of `SaveGame`. The actor word takes the form ID
+/// (resolved later), the level byte is sign-extended into the level, and evaluated is read only
+/// from a save of version 8 or later (the buffer's virtual slot 0, its low byte).
+pub fn load_detection_state(e: &mut Engine, this: Ptr, buffer: Ptr) {
+    e.call(LOAD_FORM_ID_INTO, &[buffer.addr(), this.addr()]);
+    let level = e.with_stack(4, |e, local| {
+        e.mem.set_u8(local.addr(), 0);
+        e.call(LOAD_BYTES, &[buffer.addr(), local.addr(), 1]);
+        e.mem.u8(local.addr())
+    });
+    set_word(
+        e,
+        this,
+        0x04,
+        i32::from(level.cast_signed()).cast_unsigned(),
+    );
+    load_bytes(e, buffer, this, 0x08, 4);
+    load_bytes(e, buffer, this, 0x0c, 0x0c);
+    e.call(
+        TIME_STAMP_LOAD,
+        &[this.addr().wrapping_add(0x18), buffer.addr()],
+    );
+    load_bytes(e, buffer, this, 0x1e, 1);
+    load_bytes(e, buffer, this, 0x1c, 1);
+    load_bytes(e, buffer, this, 0x1d, 1);
+    load_bytes(e, buffer, this, 0x20, 4);
+    if e.vcall(buffer.addr(), 0, &[]).u8() >= 8 {
+        load_bytes(e, buffer, this, 0x1f, 1);
+    }
+}
+
+// Typed from 008d7220
+/// A `DetectionState`'s actor resolved after a load (unnamed in the engine map): the form ID in
+/// the word `this` points to replaced with the `Actor` that form is, or null.
+pub fn resolve_detection_actor(e: &mut Engine, this: Ptr) {
+    let form_id = word(e, this, 0);
+    let actor = if form_id == 0 {
+        0
+    } else {
+        form_cast(e, form_id, TYPE_ACTOR)
+    };
+    set_word(e, this, 0, actor);
+}
+
+// Typed from 008d7270
+/// `DetectionEvent::SaveGame`: the action value (+0x0), the location (+0x4), the time stamp
+/// (+0x10), the event type (+0x14) and the reference's (+0x18) form ID.
+pub fn save_detection_event(e: &mut Engine, this: Ptr, buffer: Ptr) {
+    save_bytes(e, buffer, this, 0x00, 4);
+    save_bytes(e, buffer, this, 0x04, 0x0c);
+    e.call(
+        TIME_STAMP_SAVE,
+        &[this.addr().wrapping_add(0x10), buffer.addr()],
+    );
+    save_bytes(e, buffer, this, 0x14, 4);
+    let reference = word(e, this, 0x18);
+    save_form_id(e, buffer, reference);
+}
+
+// Typed from 008d72e0
+/// `DetectionEvent`'s load (unnamed in the engine map): the reverse of its `SaveGame`; the
+/// reference's form ID lands in the reference word (+0x18).
+pub fn load_detection_event(e: &mut Engine, this: Ptr, buffer: Ptr) {
+    load_bytes(e, buffer, this, 0x00, 4);
+    load_bytes(e, buffer, this, 0x04, 0x0c);
+    e.call(
+        TIME_STAMP_LOAD,
+        &[this.addr().wrapping_add(0x10), buffer.addr()],
+    );
+    load_bytes(e, buffer, this, 0x14, 4);
+    e.call(
+        LOAD_FORM_ID_INTO,
+        &[buffer.addr(), this.addr().wrapping_add(0x18)],
+    );
+}
+
+// Typed from 008d7340
+/// A `DetectionEvent`'s reference resolved after a load (unnamed in the engine map): the form ID
+/// in its reference word (+0x18) replaced with the `TESObjectREFR`, or null; a reference found is
+/// marked targeted.
+pub fn resolve_detection_event_reference(e: &mut Engine, this: Ptr) {
+    resolve_targeted_reference(e, this.addr().wrapping_add(0x18));
+}
+
+/// The base part's save (`006dc890`) and load (`006dc910`) of the object `008d73b0` saves.
+const BASE_SAVE: u32 = 0x006d_c890;
+const BASE_LOAD: u32 = 0x006d_c910;
+
+// Typed from 008d73b0
+/// A save (unnamed in the engine map) of an object whose base part `006dc890` saves: then the
+/// words at +0x24 and +0x2c, and the form IDs of the forms at +0x28 and +0x30.
+pub fn save_detection_object(e: &mut Engine, this: Ptr, buffer: Ptr) {
+    e.call(BASE_SAVE, &[this.addr(), buffer.addr()]);
+    save_bytes(e, buffer, this, 0x24, 4);
+    save_bytes(e, buffer, this, 0x2c, 4);
+    let first = word(e, this, 0x28);
+    save_form_id(e, buffer, first);
+    let second = word(e, this, 0x30);
+    save_form_id(e, buffer, second);
+}
+
+// Typed from 008d7420
+/// The load matching `008d73b0` (unnamed in the engine map): the base part (`006dc910`), the
+/// words at +0x24 and +0x2c, the form read by ID and cast to `TESObjectSTAT` into +0x28, and the
+/// form ID of the one at +0x30 into its word.
+pub fn load_detection_object(e: &mut Engine, this: Ptr, buffer: Ptr) {
+    e.call(BASE_LOAD, &[this.addr(), buffer.addr()]);
+    load_bytes(e, buffer, this, 0x24, 4);
+    load_bytes(e, buffer, this, 0x2c, 4);
+    let form_id = e.call(LOAD_FORM_ID, &[buffer.addr()]).u32();
+    let form = form_cast(e, form_id, TYPE_TES_OBJECT_STAT);
+    set_word(e, this, 0x28, form);
+    e.call(
+        LOAD_FORM_ID_INTO,
+        &[buffer.addr(), this.addr().wrapping_add(0x30)],
+    );
+}
+
+// Typed from 008d74a0
+/// The reference resolve of the object `008d7420` loads (unnamed in the engine map): as
+/// `008d7340` for its word at +0x30.
+pub fn resolve_detection_object_reference(e: &mut Engine, this: Ptr) {
+    resolve_targeted_reference(e, this.addr().wrapping_add(0x30));
 }

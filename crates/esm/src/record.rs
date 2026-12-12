@@ -16,6 +16,9 @@ pub const GROUP_HEADER_LEN: usize = 24;
 pub mod flags {
     /// On the TES4 header: this file is a master (.esm).
     pub const MASTER: u32 = 0x0000_0001;
+    /// On the TES4 header: the light-plugin flag of later games (Skyrim Special Edition's ESL),
+    /// which New Vegas does not have; plugins converted from those games may carry it.
+    pub const LIGHT: u32 = 0x0000_0200;
     pub const DELETED: u32 = 0x0000_0020;
     /// On placed references.
     pub const PERSISTENT: u32 = 0x0000_0400;

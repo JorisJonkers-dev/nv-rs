@@ -37,12 +37,16 @@ pub struct PluginHeader {
     pub master_sizes: Vec<Option<u64>>,
     /// Whether the header's master flag is set (normally true for .esm files).
     pub is_master: bool,
+    /// Whether the header carries the light-plugin flag ([`flags::LIGHT`]), which New Vegas
+    /// does not support.
+    pub is_light: bool,
 }
 
 impl PluginHeader {
     fn from_subrecords(subrecords: &[Subrecord], record_flags: u32) -> Self {
         let mut header = PluginHeader {
             is_master: record_flags & flags::MASTER != 0,
+            is_light: record_flags & flags::LIGHT != 0,
             ..Default::default()
         };
         for sub in subrecords {
@@ -158,6 +162,16 @@ impl Plugin {
             by_form_id,
             group_count: walk.groups,
         })
+    }
+
+    /// The records this plugin adds (its own form ids: the top byte at or past the end of its
+    /// master list, as `TESFile::ReadFormHeader` reads them), as opposed to those it overrides.
+    pub fn new_records(&self) -> usize {
+        let own = self.header().masters.len() as u32;
+        self.records()
+            .iter()
+            .filter(|r| r.header.kind != sig::TES4 && r.header.form_id.0 >> 24 >= own)
+            .count()
     }
 
     pub fn header(&self) -> &PluginHeader {

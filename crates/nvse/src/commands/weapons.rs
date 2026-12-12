@@ -512,7 +512,20 @@ float_setters! {
     set_aim_arc => AIM_ARC;
     set_limb_damage_mult => LIMB_DAMAGE_MULT;
     set_sight_usage => SIGHT_USAGE;
-    set_regen_rate => REGEN_RATE;
+}
+
+// Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), Commands_Inventory.cpp:
+// Cmd_SetWeaponRegenRate_Execute: unlike the other float setters, the result is 1 once the
+// weapon has the rate (0 for no weapon).
+fn set_regen_rate(e: &mut Engine, w: &[u32]) -> Ret {
+    let a = CommandArgs::new(w);
+    a.set_result(e, 0.0);
+    let (value, weapon) = float_and_weapon(e, &a);
+    if weapon != 0 {
+        e.mem.set_f32(weapon + field::REGEN_RATE, value);
+        a.set_result(e, 1.0);
+    }
+    handled(true)
 }
 
 // Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), Commands_Inventory.cpp: the integer

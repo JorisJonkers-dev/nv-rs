@@ -1,7 +1,8 @@
 //! The thread-race row under the stepped host (the #414 reviewer's demonstration, kept as a test):
 //! a time slice that ends at the map look-up the row makes under its lock. Before the fix the main
 //! thread's first call then waited on its OS thread for that lock while the holder waited for the
-//! engine (a hang: this test stops the process with code 86 after 10 s). `control` runs the same
+//! engine (a hang: this test stops its process with code 86 after 10 s, so it runs in a process of its own,
+//! `in_own_process!`). `control` runs the same
 //! steps on the translation alone, first.
 
 use engine::prelude::*;
@@ -122,6 +123,7 @@ fn stepped(with_row: bool) {
 /// One test: the two runs share the manager static and the process exit on a hang.
 #[test]
 fn stepped_turn_ends_inside_the_map_lock() {
+    in_own_process!();
     stepped(false);
     stepped(true);
 }

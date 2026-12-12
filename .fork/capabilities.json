@@ -1925,7 +1925,7 @@
     },
     {
       "commands": {
-        "implemented": 29,
+        "implemented": 41,
         "implemented_names": [
           "SetWeaponAnimationPath",
           "SetActorAnimationPath",
@@ -1955,7 +1955,19 @@
           "GetAnimInterpPriority",
           "SetAnimInterpPriority",
           "CopyAnimPriorities",
-          "EraseCurrentAnimAction"
+          "EraseCurrentAnimAction",
+          "ForceStopIdle",
+          "CreateIdleAnimForm",
+          "EjectWeapon",
+          "ForceFireWeapon",
+          "GetPlayingAnimBySequenceType",
+          "GetAnimationAttributes",
+          "GetAnimationsByAnimGroup",
+          "AddAnimTextKey",
+          "RemoveAnimTextKey",
+          "SetAnimDestFrame",
+          "SetAnimCycleType",
+          "LoadAnimation"
         ],
         "total": 59
       },

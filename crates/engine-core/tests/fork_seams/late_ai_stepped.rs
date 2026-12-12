@@ -3,7 +3,7 @@
 //! its poster joins, takes the poster's x87 control word and virtual clock, and leaves the same
 //! calls, guest bytes and stop stack as the inline body. The inputs are made here: registered
 //! stand-ins for the tasks, not game files or a recording. The helper is one per process and belongs
-//! to the run that first posts, so this binary holds one engine and one test.
+//! to the run that first posts, so the test runs in a process of its own (`in_own_process!`).
 
 use engine_core::late_ai::{self, LateAiBody};
 use engine_core::real_threads::on_havok_helper;
@@ -12,8 +12,6 @@ use engine_core::{args, Engine, Ptr, Ret};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-
-engine_core::assemble!();
 
 const FIRST: u32 = 0x0096_c240;
 const INNER: u32 = 0x0096_c250;
@@ -82,6 +80,7 @@ fn stop_text(payload: Box<dyn std::any::Any + Send>) -> String {
 
 #[test]
 fn the_job_keeps_the_call_order_words_clock_bytes_and_stop_of_the_inline_body() {
+    in_own_process!();
     let mut e = Engine::new();
     e.repeatable = true;
     e.map(VALUE, 0x2000);
