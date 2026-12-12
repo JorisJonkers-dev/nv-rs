@@ -65,6 +65,34 @@ fn read(root: &Path, rel: &str) -> Result<String, String> {
     std::fs::read_to_string(root.join(rel)).map_err(|e| format!("{rel}: {e}"))
 }
 
+/// The graphics atlas's files, each without its tests, joined: `crates/fork-gfx/src/atlas.rs` and
+/// every file under `crates/fork-gfx/src/builtin/` (one per module, `post` one per setting).
+fn atlas_texts(root: &Path) -> Result<String, String> {
+    fn walk(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(&p, out);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push(p);
+            }
+        }
+    }
+    let mut text = d3d9::without_tests(&read(root, "crates/fork-gfx/src/atlas.rs")?).to_string();
+    let mut files = Vec::new();
+    walk(&root.join("crates/fork-gfx/src/builtin"), &mut files);
+    files.sort();
+    for f in files {
+        let t = std::fs::read_to_string(&f).map_err(|e| format!("{}: {e}", f.display()))?;
+        text.push('\n');
+        text.push_str(d3d9::without_tests(&t));
+    }
+    Ok(text)
+}
+
 fn d3d9(root: &Path, sources: &Path) -> Result<D3d9, String> {
     let h = |p: &str| pins::read(sources, "d3d9-headers", p);
     let methods = d3d9::device_methods(&h("mingw-w64-headers/include/d3d9.h")?)?;
@@ -131,7 +159,7 @@ pub fn measure(inp: &Inputs) -> Result<Progress, String> {
     let caps = json::parse(&read(inp.root, ".fork/capabilities.json")?)?;
     let extenders = extenders::all(inp.root, inp.sources, &caps)?;
     let list = features::read_list(&read(inp.root, "docs/fork/graphics-features.tsv")?)?;
-    let decls = features::read_declarations(&read(inp.root, "crates/fork-gfx/src/atlas.rs")?);
+    let decls = features::read_declarations(&atlas_texts(inp.root)?);
     let tests = extenders::test_texts(inp.root, "crates");
     let features = features::classify(&list, &decls, &tests)?;
     Ok(Progress {
