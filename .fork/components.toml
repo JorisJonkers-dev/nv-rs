@@ -316,7 +316,7 @@ config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.en
 name = "typed runtime: process, cells, HUD, facegen and save"
 # The five runtime jobs of the old split measured 9.5 to 16 minutes of tests each (run 45675930207, typed_process
 # 390 s of the longest; run 45652900290, about 9.5 min of tests each for the facegen and save jobs).
-args = ["-p engine --test fork_typed_runtime --test typed_lockfree"]
+args = ["-p engine --test fork_typed_runtime --test typed_lockfree --test typed_ai_queries --test typed_archives --test typed_cell_refs --test typed_facegen_colours --test typed_facegen_coords --test typed_facegen_head --test typed_facegen_matrix"]
 config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
 [[component.job]]
 name = "typed AI processes and forms"

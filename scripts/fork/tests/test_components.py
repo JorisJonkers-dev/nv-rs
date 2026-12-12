@@ -11,6 +11,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -501,6 +502,17 @@ class RealMap(unittest.TestCase):
         self.assertEqual(m.aggregated("engine", "typed_crt"), set())  # only fork_* targets aggregate
         got = {e["name"] for e in m.plan(False, ["crates/engine/tests/typed_crt/stat.rs"])["include"] if e["component"] == "integration"}
         self.assertEqual(got, {"Component: integration / typed geometry, animation and the CRT (Linux)"})
+
+    def test_no_file_the_catalogue_tags_is_in_an_aggregate(self):
+        # tally reads a tagged test's result as `crates/engine/tests/<file>.rs::<test>` from the log: inside an aggregate
+        # the log names the aggregate and the test gains the file as prefix, so the evidence would be lost.
+        m = real_model()
+        tagged = set()
+        for f in (REPO / ".fork" / "catalogue" / "covers.d").glob("*.tsv"):
+            tagged |= {x for x in re.findall(r"crates/engine/tests/(\w+)\.rs::", f.read_text())}
+        members = {x for j in m.comps["integration"]["job"] for run in j["args"] for t in m.flags(run, "--test") for x in m.aggregated("engine", t)}
+        self.assertTrue(tagged)
+        self.assertEqual(tagged & members, set())
 
     def test_a_file_in_two_aggregates_fails_the_check(self):
         tmp = Path(tempfile.mkdtemp())

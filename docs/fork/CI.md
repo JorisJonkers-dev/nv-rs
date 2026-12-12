@@ -143,7 +143,8 @@ each in a process of its own; the aggregate links once and runs all its tests in
   the aggregate builds in 21 s and its 799 tests run in 13 s.
 - **What stays a binary of its own:** a file that names `crate::` (12 files, among them typed_geometry, typed_pathing,
   typed_trees, typed_magic): inside an aggregate, `crate` is the aggregate, not the file; and typed_lockfree, which runs
-  one of its tests again in a child process by its exact name (`forms::race_child`). The non-typed engine tests stay
+  one of its tests again in a child process by its exact name (`forms::race_child`); and the files the coverage catalogue
+  tags (`.fork/catalogue/covers.d`), whose results `tally ingest --libtest` reads by file and test name. The non-typed engine tests stay
   binaries too (several test process-wide publication and pools), and so do typed_shader, typed_interface (sharded) and
   typed_havok, each alone in its job.
 - **Test names** gain the file as prefix (`typed_crt::stat::...`); `.fork/linux-skip.txt` matches by substring, so its
