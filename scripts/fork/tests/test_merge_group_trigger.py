@@ -29,14 +29,23 @@ class MergeGroupTrigger(unittest.TestCase):
         self.assertIn("merge_group", triggers(text))
         self.assertRegex(text, r"merge_group:\n    types: \[checks_requested\]")
 
-    def test_the_text_check_is_one_job_and_runs_on_a_merge_group(self):
+    def test_the_text_checks_keep_the_rulesets_names_and_run_on_a_merge_group(self):
         text = read("pr-text.yml")
         self.assertEqual(triggers(text), ["pull_request", "merge_group"])
-        self.assertEqual(re.findall(r"^    name: (.+)$", text, re.MULTILINE), ["PR text"])
-        # Every check step is skipped in a merge group (no title or description there), so the job passes.
-        steps = re.findall(r"^      - (?:name: .+|uses: .+)\n        if: (.+)$", text, re.MULTILINE)
-        self.assertTrue(steps)
-        self.assertTrue(all("github.event_name" in s for s in steps), steps)
+        # The ruleset on `fork` requires these three names; each job checks only its own rule.
+        self.assertEqual(re.findall(r"^    name: (.+)$", text, re.MULTILINE),
+                         ["PR title is a Conventional Commit", "Upstream trailer in description",
+                          "Progress-Drop in description"])
+        jobs = re.split(r"^  [a-z-]+:\n", text.split("\njobs:\n", 1)[1], flags=re.MULTILINE)[1:]
+        self.assertEqual(len(jobs), 3)
+        for job in jobs:
+            steps = re.findall(r"^      - (?:name: .+|uses: .+)\n        if: (.+)$", job, re.MULTILINE)
+            # One step passes a merge group (no title or description there); every other step needs the pull request.
+            self.assertEqual([s for s in steps if "merge_group" in s], ["${{ github.event_name == 'merge_group' }}"])
+            checks = [s for s in steps if "merge_group" not in s]
+            self.assertTrue(checks, job)
+            self.assertTrue(all(s == "${{ github.event_name == 'pull_request' }}" for s in checks), checks)
+            self.assertEqual(len(re.findall(r"^      - ", job, re.MULTILINE)), len(steps), job)
 
     def test_the_existing_triggers_stay(self):
         self.assertEqual(triggers(read("fork-ci.yml")),

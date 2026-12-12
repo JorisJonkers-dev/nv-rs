@@ -124,7 +124,8 @@ of every merge, which is never cancelled, and Test impact on a pull request that
   separate post-merge run. That is worth it only if more than about 3 pull requests merge per hour. It also needs
   `on: merge_group` in the PR text workflow, whose three checks are required. Not enabled.
 - **PR text in one job.** Its three jobs are separate required checks (their names are in the ruleset). Merging them
-  saves 2 slot starts per pull-request event, but needs the ruleset changed at the same time.
+  saves 2 slot starts per pull-request event, but needs the ruleset changed at the same time. Waits for the owner's
+  ruleset change; until then the three jobs stay (each also runs on `merge_group`).
 
 ## Committed generated files and the merge with `fork` (2026-12-12)
 

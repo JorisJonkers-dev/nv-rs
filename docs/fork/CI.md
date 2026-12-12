@@ -335,19 +335,21 @@ part of the pipeline.
   A title or description edit does not start this workflow at all (see below), so only the run of the commits ever
   creates a `Pipeline Complete` check run.
 - **Title and description checks (`pr-text.yml`, workflow "PR text"):** run on opened, edited, synchronize and
-  reopened, in about a minute (the progress check builds a small tool), and wait for nothing. One job, the check
-  `PR text`, with one step per check: `Title is a Conventional Commit` (the title and the description are conventional
-  and credit no coding agent), `Upstream trailer in description` (a replay pull request ends its description with the
-  newest `Upstream-Commit:` or `Upstream-Late-Commit:` line, `scripts/fork/sync_trailer.py`) and `Progress-Drop in
-  description` (a count that goes down needs a `Progress-Drop: <reason>` line). Every step runs even when an earlier
-  one failed. The pipeline's own `Progress counts` job only reports a drop.
+  reopened, in about a minute (the progress check builds a small tool), and wait for nothing. Three jobs, each a
+  required check of the ruleset under its own name and each failing only on its own rule: `PR title is a Conventional
+  Commit` (the title and the description are conventional and credit no coding agent), `Upstream trailer in
+  description` (a replay pull request ends its description with the newest `Upstream-Commit:` or `Upstream-Late-Commit:`
+  line, `scripts/fork/sync_trailer.py`) and `Progress-Drop in description` (a count that goes down needs a
+  `Progress-Drop: <reason>` line). One job with one name (`PR text`) would save two runner starts per event; it waits
+  for the owner to change the ruleset's required checks with it. The pipeline's own `Progress counts` job only
+  reports a drop.
   Individual commit messages are not checked: pull requests are squash merged, so the title is the commit on fork.
   The exception is an upstream sync pull request (branch `sync/*`), which is merged by rebase so every replayed commit
   lands as it is: the pipeline's `Commit messages (sync branches)` job checks them, and is skipped for every other branch.
 - **Merge queue:** both workflows that give a required check run on `merge_group` too. The pipeline runs its builds
-  for the merge group's commits (BASE is the queue's base); "PR text" reports success at once in a merge group (it has
-  no title or description; the pull request's own run passed before it was queued). The required checks for a queue
-  are `Pipeline Complete` and `PR text`.
+  for the merge group's commits (BASE is the queue's base); each "PR text" job reports success at once in a merge
+  group (it has no title or description; the pull request's own run passed before it was queued). The required checks for a
+  queue are `Pipeline Complete` and the three text checks.
 - **Changing the base branch** neither starts the pipeline nor the text checks' rebuild. The ruleset does not turn on
   "require branches to be up to date before merging", so a retarget can keep a green `Pipeline Complete` from the old
   base. Turning that setting on makes GitHub ask for a fresh run after the base moves.
