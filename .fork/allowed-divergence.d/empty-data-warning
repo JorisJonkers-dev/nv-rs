@@ -1,0 +1,1 @@
+crates/engine-platform/src/files.rs  # a plugin or archive of 0 bytes the game opens is named once (fork_platform::note_opened): a damaged installation stopped in frame 0 without a word
