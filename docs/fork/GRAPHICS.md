@@ -468,8 +468,38 @@ says so once in the log and the present runs them. The schema names the slot `be
 Tests: `the_interface_starts_point_comes_right_before_the_interface` (the frame calls the point after the HUD's update, right
 before `Interface::Click`, before the present), `the_steps_run_before_the_interface_only_on_the_back_buffer`,
 `a_frame_runs_the_steps_once`, `the_word_is_no_direct3d_transform_and_no_other_port_word`. Owed: a frame recording that
-shows the back buffer bound at `00870417` (the install here is damaged, see the pull request). Tone mapping and bloom
-strength need the second seam, inside the HDR step before its combine pass; not built yet.
+shows the back buffer bound at `00870417` (the install here is damaged, see the pull request).
+
+The HDR seam (`crates/d3d9-wgpu/src/hdr_combine.rs`): the HDR step's last pass is the pixel shader
+`ISHDRBLENDINSHADERCIN.pso` (sub-effect 3), or `ISHDRBLENDINSHADERCINAM.pso` (sub-effect 4, chosen by the byte at
+`012005a2`), read from the game's shader packages (`sdp-convert`). Its textures are the chain's target (the effect's
+texture 0), `Src0` (`s0`: `T3`, the bloom, the bright part stepped down and blurred, its alpha the light it was adapted
+to), `DestBlend` (`s1`: the scene, `pTextures[1]`) and the adapted light (`s2`, not read by either shader); its
+constants are set by the effect's parameter update (`00bae560`): `HDRParam` `c1` (`.x` from the effect's data +0x10),
+the image-space modifier's cinematic values `c19`..`c22` (copied from the manager's constants block) and `c23`
+(`UseAlphaMask`). Per pixel it works out `m = max(bloom.a, c1.x)` and `x = scene * c1.x / m + max(bloom * 0.5 / m, 0)`:
+the scene scaled down where the adapted light is above `c1.x`, and half the bloom added. Then it grades `x`: saturation
+about the luminance (`c19.x`, weights 0.299, 0.587, 0.114), tint (`c20`), brightness and contrast (`c19.w`, `c19.z`
+about `c19.y`) and fade (`c22`); `CINAM` keeps the scene where its alpha is 0 and blends by `c23.w` elsewhere; alpha is
+`c2.z`. There is no tone curve: `x` goes to the target as it is and an 8-bit target clips it at 1. The bloom's
+strength is the constant 0.5 of the shader.
+
+The port's point (`engine_core::world_drawn::hdr_combine`) runs right before that pass's render in `00badb90` (saying
+which shader) and right after it. On wgpu runs, while a tone curve or bloom strength other than the game's is chosen,
+the platform records the seam's word there (`engine_platform::d3d9real::want_hdr_seam`; otherwise nothing, so a run
+without them is the run it was); the device then draws the pass itself, the game's maths above with the port's two
+values (the bloom term times `post.bloom`, `x` through the `post.tonemap` curve before the grade), on the textures and
+constants the game bound, and leaves the game's draw out. A pass it cannot take (several targets, a multisampled
+target, blending on, an input missing or a cube) is the game's, said once in the log. Differences from the game's pass
+when the port draws it: the scene is read at the pixel and the bloom between its four nearest texels at the same place
+in the frame, where the game samples at its vertex shader's texture coordinates (`v1` plus the half-texel offsets it
+sets), so the bloom may sit up to half a bloom texel apart. The schema names the seam `in_hdr_step`
+(`Insertion::InHdrStep`). Tests: `the_hdr_seam_brackets_the_last_pass_only` (engine-bs: right before and right after
+the last pass, once each, with the shader's byte), `the_original_pass_is_the_game_s_shader` and the other maths tests,
+`the_shader_draws_the_pass_as_this_module_works_it_out` (the WGSL against the Rust maths on the GPU, every curve, three
+bloom strengths, with and without the grade and the mask), `the_seam_draws_only_where_it_can`. Owed in the game: the
+picture with each curve (the install here is damaged). The HDR step runs only with the byte at `011f941e` set; with it
+off neither value has an effect.
 
 ## Scripted runs
 

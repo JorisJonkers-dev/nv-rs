@@ -103,6 +103,9 @@ pub enum Insertion {
     /// Right after the world is drawn, inside the game's HDR chain (where ambient occlusion and the
     /// sun shadows hook in today: the marker `SetTransform` after `world_drawn`).
     AfterWorld,
+    /// Inside the game's HDR step, in place of its last pass (the scene, the bloom and the adapted
+    /// light combined and graded): the HDR seam, where a tone curve and the bloom's strength go.
+    InHdrStep,
     /// After the game's image space (its HDR step), before its HUD and menus (nv-rs#609: the
     /// frame's point before `Interface::Click`); a frame that does not reach it with the back buffer
     /// bound runs the pass at the present instead.
@@ -115,6 +118,7 @@ impl Insertion {
     pub fn name(self) -> &'static str {
         match self {
             Insertion::AfterWorld => "after_world",
+            Insertion::InHdrStep => "in_hdr_step",
             Insertion::BeforeInterface => "before_interface",
             Insertion::AtPresent => "at_present",
         }

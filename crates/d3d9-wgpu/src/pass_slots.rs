@@ -5,6 +5,8 @@
 //!
 //! - [`Slot::AfterWorld`]: the world is in the scene target, nothing after it yet
 //!   (`engine_core::world_drawn`); the ambient occlusion and the sun shadows run there.
+//! - Inside the game's HDR step, its last pass (no slot of this list: the device draws that pass
+//!   itself while a tone curve or bloom strength is chosen, [`crate::hdr_combine`]).
 //! - [`Slot::BeforeInterface`]: the game's image space (its HDR step with it) has made the finished
 //!   3D frame and the HUD and menus are not drawn yet (`engine_core::world_drawn::interface_starts`,
 //!   before `Interface::Click` at `00870417`). The platform records [`BEFORE_INTERFACE_STATE`] there

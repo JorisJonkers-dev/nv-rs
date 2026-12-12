@@ -79,6 +79,41 @@ pub fn interface_starts_installed() -> bool {
     INTERFACE_STARTS.get().is_some()
 }
 
+static HDR_COMBINE: OnceLock<fn(&mut Engine, HdrCombine)> = OnceLock::new();
+
+/// Where [`hdr_combine`] is called: right before the HDR step's last pass, or right after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HdrCombine {
+    /// The pass is next; `alpha_mask` is the byte `012005a2` that chose its shader (sub-effect 4,
+    /// `ISHDRBLENDINSHADERCINAM`, over 3, `ISHDRBLENDINSHADERCIN`).
+    Starts { alpha_mask: bool },
+    /// The pass is drawn.
+    Ends,
+}
+
+/// Runs `f` at [`hdr_combine`] from now on, in every engine of the run (the first call wins).
+pub fn install_hdr_combine(f: fn(&mut Engine, HdrCombine)) {
+    let _ = HDR_COMBINE.set(f);
+}
+
+/// A fourth port-added point (the HDR seam, docs/fork/GRAPHICS.md "Pass slots"): the HDR
+/// image-space step (`ImageSpaceEffectHDR::Render`, `00badb90`) has made its bloom and adapted
+/// light and its last pass, the one that combines the scene, the bloom and the adapted light into
+/// the chain's target and grades it (the cinematic values), is next ([`HdrCombine::Starts`]) or
+/// drawn ([`HdrCombine::Ends`]). The tone curve and the bloom's strength are in that pass. Not
+/// installed: one load and a branch.
+#[inline]
+pub fn hdr_combine(e: &mut Engine, at: HdrCombine) {
+    if let Some(f) = HDR_COMBINE.get() {
+        f(e, at);
+    }
+}
+
+/// Whether a function is installed at [`hdr_combine`].
+pub fn hdr_combine_installed() -> bool {
+    HDR_COMBINE.get().is_some()
+}
+
 /// Whether a function is installed at [`world_drawn`] (the platform's tests of what installs it).
 pub fn world_drawn_installed() -> bool {
     HOOK.get().is_some()
