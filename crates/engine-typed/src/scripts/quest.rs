@@ -677,7 +677,11 @@ pub fn fn_0060c290(e: &mut Engine, first: u32, last: u32, destination: u32) -> u
 /// list `005d43e0` gives, up to an empty slot, `005ec5d0` on the item with 3 when `005a5e70`
 /// answers true for it and 2 otherwise.
 pub fn fn_0060c950(e: &mut Engine, this: Ptr<TESQuest>, _unused_1: u32) {
-    let mut node = typed_call!(FAMILY, 0x005d_43e0, commands::p6::fn_005d43e0(e, this.addr()));
+    let mut node = typed_call!(
+        FAMILY,
+        0x005d_43e0,
+        commands::p6::fn_005d43e0(e, this.addr())
+    );
     while node != 0 {
         let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
         if e.mem.u32(slot) == 0 {

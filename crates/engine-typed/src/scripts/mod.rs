@@ -56,10 +56,10 @@ use engine_core::{entry, AbiFn};
 
 pub mod commands;
 pub mod condition;
-pub mod dialogue;
 pub mod conditions;
 pub mod conditions_p2;
 pub mod conditions_p2b;
+pub mod dialogue;
 pub mod expression;
 pub mod messages;
 pub mod numbers;

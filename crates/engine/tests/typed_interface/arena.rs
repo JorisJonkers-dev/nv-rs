@@ -214,7 +214,11 @@ pub fn world(e: &mut Engine, seed: u32, callees: &[u32], without: &[u32]) {
     for &at in callees {
         // A family member is no stand-in: the family's native code runs there (a double over it
         // would run on one side only in a Diff of the family).
-        if without.contains(&at) || members.contains(&at) || is_family_member(at) || KEPT_MEMBERS.contains(&at) {
+        if without.contains(&at)
+            || members.contains(&at)
+            || is_family_member(at)
+            || KEPT_MEMBERS.contains(&at)
+        {
             continue;
         }
         match at {
