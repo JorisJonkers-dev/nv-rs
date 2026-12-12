@@ -39,7 +39,7 @@ Map provenance:
 | open | 0 | 0.0% |
 | **all** | **69488** | |
 
-**11188** functions have a typed version in an engine crate (`// Typed from <addr>`, docs/ENGINE_CRATE.md "Typed code"); they count among the translated.
+**11190** functions have a typed version in an engine crate (`// Typed from <addr>`, docs/ENGINE_CRATE.md "Typed code"); they count among the translated.
 
 Translation totals count engine-crate markers, not complete behavior; a marker outside the engine crates counts as `traced`. **5944** engine functions
 have explicit incomplete markers and remain `partial` in the task queue.
@@ -6026,16 +6026,16 @@ One state per function (the `state` column of `--tsv`). A typed marker makes `ty
 | State | Functions |
 | --- | ---: |
 | open | 21755 |
-| translated | 36545 |
-| typed | 11188 |
+| translated | 36543 |
+| typed | 11190 |
 | reference-verified | 0 |
 | moved | 0 |
 | retired | 0 |
 
 | Reference level | Functions |
 | --- | ---: |
-| none | 58300 |
-| translation | 11188 |
+| none | 58298 |
+| translation | 11190 |
 | translation and backend | 0 |
 
 No rejected function has a failure class recorded.
@@ -6052,7 +6052,7 @@ Largest first. `Named` counts functions with an Xbox PDB (or, in the runtime lib
 | fallout/ai | 4849 | 1475 | 1888 | 4849 | 592 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | fallout/interface | 2645 | 991 | 1247 | 2645 | 738 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | (unplaced) | 2436 | 476 | 1 | 2434 | 401 | 0 | 0 | 2 | 0 | 0 | 99.9% |
-| BSShader | 1996 | 686 | 350 | 1996 | 385 | 0 | 0 | 0 | 0 | 0 | 100.0% |
+| BSShader | 1996 | 686 | 350 | 1996 | 387 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | fallout shared/pathfinding | 1788 | 365 | 452 | 1788 | 1588 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | NiMain | 1722 | 273 | 1134 | 1722 | 223 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | BSHavok | 1634 | 317 | 1134 | 1634 | 51 | 0 | 0 | 0 | 0 | 0 | 100.0% |
