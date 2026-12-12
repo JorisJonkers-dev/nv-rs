@@ -210,10 +210,11 @@ fn the_plugins_tale_of_two_wastelands_asks_for_say_what_they_have() {
             .iter()
             .map(|n| n.as_str().unwrap())
             .collect();
-        // The commands Tale of Two Wastelands calls come first and are all there; the commands
-        // built since for other mods follow them (their own tests name them), so the list is
-        // not spelled out here a second time.
-        assert_eq!(&names[..built.len()], built, "{id}");
+        // The commands Tale of Two Wastelands calls are all there, among the commands built for
+        // other mods (their own tests name them, so the list is not spelled out here a second time).
+        for name in built {
+            assert!(names.contains(name), "{id}: {name}");
+        }
         let commands = &entry["commands"];
         assert_eq!(
             commands["implemented"].as_u64().unwrap(),

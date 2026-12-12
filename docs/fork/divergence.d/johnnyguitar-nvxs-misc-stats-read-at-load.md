@@ -1,0 +1,7 @@
+### JohnnyGuitar's misc stats read from the earlier fork crate's NVXS record
+- Files: `crates/johnnyguitar/src/cosave_nvxs.rs` and its tests (fork-owned), `crates/johnnyguitar/src/cosave.rs` (`load`: the `NVXS` record kept aside and read after the section when it has no `JGMS` record), `crates/johnnyguitar/src/systems/misc_stats.rs` (`set_made`)
+- Upstream approach: upstream has no `NVXS` record: slaterain/nv-rs#1464's co-save reads JohnnyGuitar's own `JGMS` record and carries every other record unread. Upstream never shipped the fork's `crates/jg`, so its saves hold no `NVXS` record
+- Fork approach: the fork's earlier `crates/jg` saved the extra misc stats under JohnnyGuitar's opcode base as `NVXS` version 1 (u32 count, u32 name length, name, i32 value). At a load with no `JGMS` record, those values go to the stats made, as a `JGMS` record's would; the `NVXS` record is not carried, so the next save writes `JGMS`
+- Decision: keep while saves made with the fork's `crates/jg` (before the switch to `crates/johnnyguitar`) may still be loaded; when upstream merges slaterain/nv-rs#1464, keep the three hooks as the fork's only edits of those files
+- Reason: without it a fork save loses every JohnnyGuitar counter (Tale of Two Wastelands' stats among them) on the first load after the switch
+- Evidence: `cosave::nvxs::tests::an_nvxs_only_save_gives_its_counters`, `a_jgms_only_save_reads_as_before`, `jgms_wins_over_nvxs`, `a_bad_nvxs_record_gives_nothing`; the layout is `crates/jg/src/cosave.rs`'s `encode_stats`

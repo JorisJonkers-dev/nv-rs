@@ -32,18 +32,18 @@ file. Runtime access counts from `NV_TOUCH` are a separate, private measurement.
 | Reader | Owner | Field | Reads | Writes | Example functions |
 | --- | --- | --- | ---: | ---: | --- |
 | ai | scene | BSPlayerDistanceCheckController::m_pkTarget | 2 | 4 | `bs_player_distance_check_controller_update` at crates/engine-fallout-ai/src/units/fallout_ai/bsplayerdistancecheckcontroller.rs:132; `bs_player_distance_check_controller_target_is_required_type` at crates/engine-fallout-ai/src/units/fallout_ai/bsplayerdistancecheckcontroller.rs:162 |
-| ai | scene | NiCloningProcess::m_cAppendChar | 1 | 1 | `fn_004ad0c0` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:1988; `a_cloning_process_builds_its_two_maps` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:5904 |
-| ai | scene | NiCloningProcess::m_eCopyType | 1 | 1 | `fn_004ad0c0` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:1986; `a_cloning_process_builds_its_two_maps` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:5903 |
-| ai | scene | NiCloningProcess::m_fScale_x | 1 | 1 | `fn_004ad240` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:2023; `the_scaled_cloning_process_sets_the_scale_vector` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:5927 |
-| ai | scene | NiCloningProcess::m_fScale_y | 2 | 1 | `fn_004ad240` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:2022; `the_scaled_cloning_process_sets_the_scale_vector` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:5928 |
-| ai | scene | NiCloningProcess::m_fScale_z | 1 | 1 | `fn_004ad240` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:2021; `the_scaled_cloning_process_sets_the_scale_vector` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:5929 |
+| ai | scene | NiCloningProcess::m_cAppendChar | 1 | 1 | `fn_004ad0c0` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:1988; `a_cloning_process_builds_its_two_maps` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:5931 |
+| ai | scene | NiCloningProcess::m_eCopyType | 1 | 1 | `fn_004ad0c0` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:1986; `a_cloning_process_builds_its_two_maps` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:5930 |
+| ai | scene | NiCloningProcess::m_fScale_x | 1 | 1 | `fn_004ad240` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:2023; `the_scaled_cloning_process_sets_the_scale_vector` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:5954 |
+| ai | scene | NiCloningProcess::m_fScale_y | 2 | 1 | `fn_004ad240` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:2022; `the_scaled_cloning_process_sets_the_scale_vector` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:5955 |
+| ai | scene | NiCloningProcess::m_fScale_z | 1 | 1 | `fn_004ad240` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:2021; `the_scaled_cloning_process_sets_the_scale_vector` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:5956 |
 | ai | scene | NiCloningProcess::m_pkCloneMap | 3 | 3 | `fn_004ad0c0` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:1977; `fn_004ad1d0` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:2008 |
 | ai | scene | NiCloningProcess::m_pkProcessMap | 3 | 3 | `fn_004ad0c0` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:1984; `fn_004ad1d0` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:2012 |
 | ai | scene | NiControllerManager::m_bCumulative | 1 | 0 | `ni_controller_manager_get_accum_root` at crates/engine-fallout-cell/src/units/fallout_shared/animation.rs:2256 |
 | ai | scene | NiControllerManager::m_kActiveSequences | 1 | 0 | `ni_controller_manager_deactivate_all` at crates/engine-fallout-cell/src/units/fallout_shared/animation.rs:1763 |
-| ai | scene | NiControllerManager::m_kSequenceArray | 3 | 0 | `ni_controller_manager_get_accum_root` at crates/engine-fallout-cell/src/units/fallout_shared/animation.rs:2257; `fn_00495d00` at crates/engine-fallout-cell/src/units/fallout_shared/animation.rs:4847 |
-| forms | havok | BhkRigidBodyCinfo::m_collisionFilterInfo | 2 | 0 | `tes_object_refr_init_havok_for_placeable_water` at crates/engine-fallout-cell/src/units/fallout_shared/tesobjectrefr_p3.rs:1494 |
-| forms | havok | BhkRigidBodyCinfo::m_shape | 2 | 0 | `tes_object_refr_init_havok_for_placeable_water` at crates/engine-fallout-cell/src/units/fallout_shared/tesobjectrefr_p3.rs:1459 |
+| ai | scene | NiControllerManager::m_kSequenceArray | 3 | 0 | `ni_controller_manager_get_accum_root` at crates/engine-fallout-cell/src/units/fallout_shared/animation.rs:2257; `fn_00495d00` at crates/engine-fallout-cell/src/units/fallout_shared/animation.rs:4849 |
+| forms | havok | BhkRigidBodyCinfo::m_collisionFilterInfo | 2 | 0 | `tes_object_refr_init_havok_for_placeable_water` at crates/engine-fallout-cell/src/units/fallout_shared/tesobjectrefr_p3.rs:1526 |
+| forms | havok | BhkRigidBodyCinfo::m_shape | 2 | 0 | `tes_object_refr_init_havok_for_placeable_water` at crates/engine-fallout-cell/src/units/fallout_shared/tesobjectrefr_p3.rs:1491 |
 | forms | havok | HavokError::m_disabledAssertIds | 5 | 0 | `havok_error_havok_error` at crates/engine-fallout-env/src/units/fallout_shared_havok/havokstream.rs:410; `havok_error_set_enabled` at crates/engine-fallout-env/src/units/fallout_shared_havok/havokstream.rs:427 |
 | forms | havok | HavokError::m_disabledReports | 4 | 0 | `fn_00625b40` at crates/engine-fallout-env/src/units/fallout_shared_havok/havokstream.rs:658; `havok_error_is_report_enabled` at crates/engine-fallout-env/src/units/fallout_shared_havok/havokstream.rs:701 |
 | forms | havok | HkFileLine::m_file | 4 | 0 | `fn_00625bf0` at crates/engine-fallout-env/src/units/fallout_shared_havok/havokstream.rs:684; `havok_error_is_report_enabled` at crates/engine-fallout-env/src/units/fallout_shared_havok/havokstream.rs:717 |
@@ -58,30 +58,30 @@ file. Runtime access counts from `NV_TOUCH` are a separate, private measurement.
 | forms | havok | HkpWorldRayCastInput::m_to | 2 | 0 | `fn_004a3cc0` at crates/engine-fallout-cell/src/units/fallout_shared/run_004a3c20.rs:234; `fn_004a3f40` at crates/engine-fallout-cell/src/units/fallout_shared/run_004a3c20.rs:315 |
 | forms | havok | HkpWorldRayCastOutput::m_rootCollidable | 3 | 0 | `fn_004a3d00` at crates/engine-fallout-cell/src/units/fallout_shared/run_004a3c20.rs:224; `world_output_constructor_clears_the_root_collidable` at crates/engine-fallout-cell/src/units/fallout_shared/run_004a3c20.rs:808 |
 | forms | renderer | ExtraSpecialRenderFlags::m_fNodeMaxFadeDistance | 3 | 1 | `extra_special_render_flags_compare` at crates/engine-fallout-cell/src/units/fallout_shared/extradataobjects_p3.rs:142; `extra_special_render_flags_copy` at crates/engine-fallout-cell/src/units/fallout_shared/extradataobjects_p3.rs:161 |
-| forms | renderer | VertexDistMapItem::m_key | 3 | 1 | `fn_004b9a20` at crates/engine-fallout-forms/src/units/fallout_shared/globalfunc.rs:3593; `fn_004b9b20` at crates/engine-fallout-forms/src/units/fallout_shared/globalfunc.rs:3628 |
-| forms | renderer | VertexDistMapItem::m_pkNext | 3 | 1 | `fn_004b9a20` at crates/engine-fallout-forms/src/units/fallout_shared/globalfunc.rs:3600; `fn_004b9b20` at crates/engine-fallout-forms/src/units/fallout_shared/globalfunc.rs:3640 |
-| forms | renderer | VertexDistMapItem::m_val_word_0 | 2 | 2 | `fn_004b9a20` at crates/engine-fallout-forms/src/units/fallout_shared/globalfunc.rs:3595; `fn_004b9b20` at crates/engine-fallout-forms/src/units/fallout_shared/globalfunc.rs:3631 |
-| forms | renderer | VertexDistMapItem::m_val_word_1 | 2 | 2 | `fn_004b9a20` at crates/engine-fallout-forms/src/units/fallout_shared/globalfunc.rs:3596; `fn_004b9b20` at crates/engine-fallout-forms/src/units/fallout_shared/globalfunc.rs:3632 |
-| forms | renderer | VertexDistMapItem::m_val_word_2 | 2 | 2 | `fn_004b9a20` at crates/engine-fallout-forms/src/units/fallout_shared/globalfunc.rs:3597; `fn_004b9b20` at crates/engine-fallout-forms/src/units/fallout_shared/globalfunc.rs:3633 |
+| forms | renderer | VertexDistMapItem::m_key | 3 | 1 | `fn_004b9a20` at crates/engine-fallout-forms/src/units/fallout_shared/globalfunc.rs:3637; `fn_004b9b20` at crates/engine-fallout-forms/src/units/fallout_shared/globalfunc.rs:3672 |
+| forms | renderer | VertexDistMapItem::m_pkNext | 3 | 1 | `fn_004b9a20` at crates/engine-fallout-forms/src/units/fallout_shared/globalfunc.rs:3644; `fn_004b9b20` at crates/engine-fallout-forms/src/units/fallout_shared/globalfunc.rs:3684 |
+| forms | renderer | VertexDistMapItem::m_val_word_0 | 2 | 2 | `fn_004b9a20` at crates/engine-fallout-forms/src/units/fallout_shared/globalfunc.rs:3639; `fn_004b9b20` at crates/engine-fallout-forms/src/units/fallout_shared/globalfunc.rs:3675 |
+| forms | renderer | VertexDistMapItem::m_val_word_1 | 2 | 2 | `fn_004b9a20` at crates/engine-fallout-forms/src/units/fallout_shared/globalfunc.rs:3640; `fn_004b9b20` at crates/engine-fallout-forms/src/units/fallout_shared/globalfunc.rs:3676 |
+| forms | renderer | VertexDistMapItem::m_val_word_2 | 2 | 2 | `fn_004b9a20` at crates/engine-fallout-forms/src/units/fallout_shared/globalfunc.rs:3641; `fn_004b9b20` at crates/engine-fallout-forms/src/units/fallout_shared/globalfunc.rs:3677 |
 | forms | scene | BSScrapMap::m_ppkHashTable | 0 | 2 | `bs_scrap_map_bs_scrap_map` at crates/engine-fallout-cell/src/units/fallout_shared/tesobjectcell_p4.rs:446; `fn_005596e0` at crates/engine-fallout-cell/src/units/fallout_shared/tesobjectcell_p4.rs:474 |
 | forms | scene | BSScrapMap::m_uiCount | 0 | 1 | `fn_005596e0` at crates/engine-fallout-cell/src/units/fallout_shared/tesobjectcell_p4.rs:475 |
 | forms | scene | BSScrapMap::m_uiHashSize | 0 | 2 | `bs_scrap_map_bs_scrap_map` at crates/engine-fallout-cell/src/units/fallout_shared/tesobjectcell_p4.rs:439; `fn_005596e0` at crates/engine-fallout-cell/src/units/fallout_shared/tesobjectcell_p4.rs:476 |
 | forms | scene | BSTreeManager::m_bForceFullLOD | 4 | 0 | `bs_tree_manager_bs_tree_manager` at crates/engine-fallout-env/src/units/unplaced/run_00664440.rs:128; `constructor_builds_the_properties_and_the_map` at crates/engine-fallout-env/src/units/unplaced/run_00664440.rs:420 |
 | forms | scene | CExpression::m_ExpressionError | 15 | 6 | `expression_construct` at crates/engine-fallout-forms/src/units/fallout_shared/expression.rs:21; `expression_set_error` at crates/engine-fallout-forms/src/units/fallout_shared/expression.rs:143 |
-| forms | scene | NiAVObject::m_kWorldBound | 1 | 0 | `fn_004b2960` at crates/engine-fallout-forms/src/units/fallout_shared/globalfunc.rs:1049 |
+| forms | scene | NiAVObject::m_kWorldBound | 1 | 0 | `fn_004b2960` at crates/engine-fallout-forms/src/units/fallout_shared/globalfunc.rs:1057 |
 | forms | scene | NiTLargePrimitiveArray::m_pBase | 3 | 2 | `fn_00863d60` at crates/engine-fallout-forms/src/units/fallout_shared/tessaveloadgame_p2.rs:1813; `fn_00863db0` at crates/engine-fallout-forms/src/units/fallout_shared/tessaveloadgame_p2.rs:1832 |
 | forms | scene | NiTLargePrimitiveArray::m_uiESize | 2 | 4 | `fn_00863db0` at crates/engine-fallout-forms/src/units/fallout_shared/tessaveloadgame_p2.rs:1839; `construct_large_array` at crates/engine-fallout-forms/src/units/fallout_shared/tessaveloadgame_p2.rs:2021 |
 | forms | scene | NiTLargePrimitiveArray::m_uiGrowBy | 2 | 1 | `construct_large_array` at crates/engine-fallout-forms/src/units/fallout_shared/tessaveloadgame_p2.rs:2019; `the_array_constructors_allocate_unless_the_size_is_zero` at crates/engine-fallout-forms/src/units/fallout_shared/tessaveloadgame_p2.rs:4277 |
 | forms | scene | NiTLargePrimitiveArray::m_uiMaxSize | 2 | 1 | `construct_large_array` at crates/engine-fallout-forms/src/units/fallout_shared/tessaveloadgame_p2.rs:2018; `the_array_constructors_allocate_unless_the_size_is_zero` at crates/engine-fallout-forms/src/units/fallout_shared/tessaveloadgame_p2.rs:4276 |
 | forms | scene | NiTLargePrimitiveArray::m_uiSize | 4 | 5 | `fn_00863d90` at crates/engine-fallout-forms/src/units/fallout_shared/tessaveloadgame_p2.rs:1823; `fn_00863db0` at crates/engine-fallout-forms/src/units/fallout_shared/tessaveloadgame_p2.rs:1834 |
-| havok | scene | Ctl::m_currentState | 3 | 3 | `bhk_character_controller_update_state` at crates/engine-havok/src/units/bshavok/bhkcharactercontroller.rs:680; `update_character_state` at crates/engine-havok/src/units/bshavok/bhkcharactercontroller.rs:4988 |
-| havok | scene | Ctl::m_stateManager | 1 | 1 | `update_character_state` at crates/engine-havok/src/units/bshavok/bhkcharactercontroller.rs:4989; `move_in_state_four_sets_the_position` at crates/engine-havok/src/units/bshavok/bhkcharactercontroller.rs:8455 |
-| havok | scene | Ctl::m_supportedState | 3 | 0 | `check_support` at crates/engine-havok/src/units/bshavok/bhkcharactercontroller.rs:5456; `move_on_unchanged_ground_keeps_still` at crates/engine-havok/src/units/bshavok/bhkcharactercontroller.rs:8552 |
-| havok | scene | Ctl::m_surfaceVelocity | 1 | 0 | `move_controller` at crates/engine-havok/src/units/bshavok/bhkcharactercontroller.rs:5155 |
+| havok | scene | Ctl::m_currentState | 3 | 3 | `bhk_character_controller_update_state` at crates/engine-havok/src/units/bshavok/bhkcharactercontroller.rs:680; `update_character_state` at crates/engine-havok/src/units/bshavok/bhkcharactercontroller.rs:4989 |
+| havok | scene | Ctl::m_stateManager | 1 | 1 | `update_character_state` at crates/engine-havok/src/units/bshavok/bhkcharactercontroller.rs:4990; `move_in_state_four_sets_the_position` at crates/engine-havok/src/units/bshavok/bhkcharactercontroller.rs:8456 |
+| havok | scene | Ctl::m_supportedState | 3 | 0 | `check_support` at crates/engine-havok/src/units/bshavok/bhkcharactercontroller.rs:5457; `move_on_unchanged_ground_keeps_still` at crates/engine-havok/src/units/bshavok/bhkcharactercontroller.rs:8553 |
+| havok | scene | Ctl::m_surfaceVelocity | 1 | 0 | `move_controller` at crates/engine-havok/src/units/bshavok/bhkcharactercontroller.rs:5156 |
 | havok | scene | NiTLargeArray::m_pBase | 14 | 3 | `blend_key_array_remove_all` at crates/engine-havok/src/units/bshavok/bhkblendcontroller.rs:212; `set_at_in_frame` at crates/engine-havok/src/units/bshavok/bhkblendcontroller.rs:254 |
 | havok | scene | NiTLargeArray::m_uiESize | 12 | 6 | `blend_key_array_remove_all` at crates/engine-havok/src/units/bshavok/bhkblendcontroller.rs:220; `set_at_in_frame` at crates/engine-havok/src/units/bshavok/bhkblendcontroller.rs:249 |
-| havok | scene | NiTLargeArray::m_uiGrowBy | 1 | 1 | `fn_00c9b1a0` at crates/engine-havok/src/units/bshavok/bhkblendcontroller.rs:788; `fill_array` at crates/engine-havok/src/units/bshavok/bhkblendcontroller.rs:1661 |
-| havok | scene | NiTLargeArray::m_uiMaxSize | 8 | 2 | `blend_key_array_set_size` at crates/engine-havok/src/units/bshavok/bhkblendcontroller.rs:494; `fn_00c9b1a0` at crates/engine-havok/src/units/bshavok/bhkblendcontroller.rs:787 |
+| havok | scene | NiTLargeArray::m_uiGrowBy | 1 | 1 | `fn_00c9b1a0` at crates/engine-havok/src/units/bshavok/bhkblendcontroller.rs:793; `fill_array` at crates/engine-havok/src/units/bshavok/bhkblendcontroller.rs:1666 |
+| havok | scene | NiTLargeArray::m_uiMaxSize | 8 | 2 | `blend_key_array_set_size` at crates/engine-havok/src/units/bshavok/bhkblendcontroller.rs:494; `fn_00c9b1a0` at crates/engine-havok/src/units/bshavok/bhkblendcontroller.rs:792 |
 | havok | scene | NiTLargeArray::m_uiSize | 14 | 5 | `blend_key_array_remove_all` at crates/engine-havok/src/units/bshavok/bhkblendcontroller.rs:207; `set_at_in_frame` at crates/engine-havok/src/units/bshavok/bhkblendcontroller.rs:246 |
 | havok | scene | TriStripsShape::m_entries | 2 | 1 | `fn_00ca4780` at crates/engine-havok/src/units/bshavok/run_00ca45b0.rs:44; `fn_00ca45b0` at crates/engine-havok/src/units/bshavok/run_00ca45b0.rs:64 |
 | havok | scene | TriStripsShape::m_radius | 1 | 1 | `fn_00ca45b0` at crates/engine-havok/src/units/bshavok/run_00ca45b0.rs:100; `setup` at crates/engine-havok/src/units/bshavok/run_00ca45b0.rs:160 |
@@ -90,122 +90,330 @@ file. Runtime access counts from `NV_TOUCH` are a separate, private measurement.
 | havok | scene | TriStripsShape::m_scale_y | 1 | 1 | `fn_00ca45b0` at crates/engine-havok/src/units/bshavok/run_00ca45b0.rs:110; `setup` at crates/engine-havok/src/units/bshavok/run_00ca45b0.rs:157 |
 | havok | scene | TriStripsShape::m_scale_z | 1 | 1 | `fn_00ca45b0` at crates/engine-havok/src/units/bshavok/run_00ca45b0.rs:111; `setup` at crates/engine-havok/src/units/bshavok/run_00ca45b0.rs:158 |
 | interface | forms | ScriptLocals::m_pActionList | 19 | 3 | `fn_005a8c00` at crates/engine-fallout-script/src/units/fallout_shared/tesscript.rs:715; `fn_005a8d20` at crates/engine-fallout-script/src/units/fallout_shared/tesscript.rs:730 |
-| interface | forms | ScriptLocals::m_pLocalList | 11 | 4 | `fn_005a8c90` at crates/engine-fallout-script/src/units/fallout_shared/tesscript.rs:721; `fn_005a94f0` at crates/engine-fallout-script/src/units/fallout_shared/tesscript.rs:1050 |
-| interface | forms | ScriptLocals::m_pMasterScript | 6 | 13 | `script_locals_construct` at crates/engine-fallout-script/src/units/fallout_shared/tesscript.rs:694; `script_locals_set_variable` at crates/engine-fallout-script/src/units/fallout_shared/tesscript.rs:945 |
+| interface | forms | ScriptLocals::m_pLocalList | 11 | 4 | `fn_005a8c90` at crates/engine-fallout-script/src/units/fallout_shared/tesscript.rs:721; `fn_005a94f0` at crates/engine-fallout-script/src/units/fallout_shared/tesscript.rs:1051 |
+| interface | forms | ScriptLocals::m_pMasterScript | 6 | 13 | `script_locals_construct` at crates/engine-fallout-script/src/units/fallout_shared/tesscript.rs:694; `script_locals_set_variable` at crates/engine-fallout-script/src/units/fallout_shared/tesscript.rs:946 |
 | interface | forms | ScriptLocals::m_pScriptEffectData | 11 | 13 | `script_locals_construct` at crates/engine-fallout-script/src/units/fallout_shared/tesscript.rs:695; `fn_005a8bc0` at crates/engine-fallout-script/src/units/fallout_shared/tesscript.rs:706 |
-| interface | forms | TESQuestStageItem::m_bHasLogEntry | 1 | 3 | `fn_0060d490` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:607; `fn_0060f520` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:798 |
-| interface | forms | TESQuestStageItem::m_fileOffset | 1 | 2 | `fn_0060f520` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:794; `tes_quest_stage_item_load` at crates/engine-fallout-script/src/units/fallout_shared/tesqueststage.rs:249 |
+| interface | forms | TESQuestStageItem::m_bHasLogEntry | 1 | 3 | `fn_0060d490` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:615; `fn_0060f520` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:806 |
+| interface | forms | TESQuestStageItem::m_fileOffset | 1 | 2 | `fn_0060f520` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:802; `tes_quest_stage_item_load` at crates/engine-fallout-script/src/units/fallout_shared/tesqueststage.rs:249 |
 | interface | forms | TESQuestStageItem::m_pLogDate | 6 | 6 | `fn_0060f5f0` at crates/engine-fallout-script/src/units/fallout_shared/run_0060f5f0.rs:35; `run` at crates/engine-fallout-script/src/units/fallout_shared/run_0060f5f0.rs:65 |
-| interface | forms | TESQuestStageItem::m_pNextQuest | 5 | 3 | `fn_0060f520` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:789; `tes_quest_stage_item_load` at crates/engine-fallout-script/src/units/fallout_shared/tesqueststage.rs:262 |
-| interface | forms | TESQuestStageItem::m_pOwner | 7 | 3 | `fn_0060f520` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:796; `fn_0060fa10` at crates/engine-fallout-script/src/units/fallout_shared/tesqueststage.rs:310 |
+| interface | forms | TESQuestStageItem::m_pNextQuest | 5 | 3 | `fn_0060f520` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:797; `tes_quest_stage_item_load` at crates/engine-fallout-script/src/units/fallout_shared/tesqueststage.rs:262 |
+| interface | forms | TESQuestStageItem::m_pOwner | 7 | 3 | `fn_0060f520` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:804; `fn_0060fa10` at crates/engine-fallout-script/src/units/fallout_shared/tesqueststage.rs:310 |
 | interface | forms | TESQuestTarget::m_pTargetRef | 8 | 5 | `fn_0060ff70` at crates/engine-fallout-script/src/units/fallout_shared/run_0060ff70.rs:23; `target_constructor_builds_members_and_clears_fields` at crates/engine-fallout-script/src/units/fallout_shared/run_0060ff70.rs:75 |
+| renderer | forms | TESFile::m_currentform | 1 | 0 | `form_version` at crates/engine-typed/src/magic/alchemy_item.rs:474 |
 | renderer | scene | BSFadeNode::m_kChildren_pBase | 1 | 1 | `fn_00b4ea20` at crates/engine-bs/src/units/bsshader/bsfadenode.rs:726; `update_selected_pass_records_the_time_without_fading` at crates/engine-bs/src/units/bsshader/bsfadenode.rs:1609 |
 | renderer | scene | BSFadeNode::m_kChildren_usSize | 1 | 1 | `fn_00b4ea20` at crates/engine-bs/src/units/bsshader/bsfadenode.rs:724; `update_selected_pass_records_the_time_without_fading` at crates/engine-bs/src/units/bsshader/bsfadenode.rs:1610 |
 | renderer | scene | BSFadeNode::m_kWorldBound | 3 | 1 | `bs_fade_node_on_visible` at crates/engine-bs/src/units/bsshader/bsfadenode.rs:669; `bs_fade_node_check_fade_radius` at crates/engine-bs/src/units/bsshader/bsfadenode.rs:808 |
 | renderer | scene | BSFadeNode::m_uFlags | 24 | 17 | `bs_fade_node_construct` at crates/engine-bs/src/units/bsshader/bsfadenode.rs:336; `bs_fade_node_create_clone` at crates/engine-bs/src/units/bsshader/bsfadenode.rs:464 |
 | renderer | scene | BSFogProperty::m_fDepth | 1 | 1 | `bs_fog_property_bs_fog_property` at crates/engine-bs/src/units/bsshader/bsfogproperty.rs:60; `constructor_sets_the_vtables_colour_plane_and_distances` at crates/engine-bs/src/units/bsshader/bsfogproperty.rs:162 |
 | renderer | scene | BSFogProperty::m_uFlags | 1 | 1 | `bs_fog_property_bs_fog_property` at crates/engine-bs/src/units/bsshader/bsfogproperty.rs:59; `constructor_sets_the_vtables_colour_plane_and_distances` at crates/engine-bs/src/units/bsshader/bsfogproperty.rs:161 |
-| renderer | scene | GeometryData::m_bSaveVertexData | 2 | 0 | `reads_bytes` at crates/engine-typed/src/geometry/lifecycle.rs:161; `save_binary` at crates/engine-typed/src/geometry/lifecycle.rs:357 |
+| renderer | scene | BSTreeManager::m_bForceFullLOD | 0 | 1 | `construct` at crates/engine-typed/src/scene/tree_manager.rs:253 |
+| renderer | scene | CBillboardLeaf::m_cBinormal | 1 | 0 | `construct` at crates/engine-typed/src/speedtree/billboardleaf.rs:113 |
+| renderer | scene | CBillboardLeaf::m_cNormal | 1 | 0 | `construct` at crates/engine-typed/src/speedtree/billboardleaf.rs:111 |
+| renderer | scene | CBillboardLeaf::m_cTangent | 1 | 0 | `construct` at crates/engine-typed/src/speedtree/billboardleaf.rs:112 |
+| renderer | scene | CBillboardLeaf::m_fWindWeight | 1 | 3 | `construct` at crates/engine-typed/src/speedtree/billboardleaf.rs:121; `assign` at crates/engine-typed/src/speedtree/billboardleaf.rs:228 |
+| renderer | scene | CBillboardLeaf::m_lColor | 2 | 4 | `construct` at crates/engine-typed/src/speedtree/billboardleaf.rs:108; `assign` at crates/engine-typed/src/speedtree/billboardleaf.rs:221 |
+| renderer | scene | CBillboardLeaf::m_nWindGroup | 1 | 3 | `construct` at crates/engine-typed/src/speedtree/billboardleaf.rs:122; `assign` at crates/engine-typed/src/speedtree/billboardleaf.rs:230 |
+| renderer | scene | CBillboardLeaf::m_ucAngleIndex | 1 | 3 | `construct` at crates/engine-typed/src/speedtree/billboardleaf.rs:107; `assign` at crates/engine-typed/src/speedtree/billboardleaf.rs:219 |
+| renderer | scene | CBillboardLeaf::m_ucColorScale | 2 | 3 | `construct` at crates/engine-typed/src/speedtree/billboardleaf.rs:109; `assign` at crates/engine-typed/src/speedtree/billboardleaf.rs:223 |
+| renderer | scene | CBillboardLeaf::m_ucTextureIndex | 1 | 3 | `construct` at crates/engine-typed/src/speedtree/billboardleaf.rs:120; `assign` at crates/engine-typed/src/speedtree/billboardleaf.rs:226 |
+| renderer | scene | CFrondEngine::m_bEnabled | 3 | 0 | `construct` at crates/engine-typed/src/speedtree/frondengine.rs:451; `enabled` at crates/engine-typed/src/speedtree/frondengine.rs:543 |
+| renderer | scene | CFrondEngine::m_eFrondType | 4 | 0 | `construct` at crates/engine-typed/src/speedtree/frondengine.rs:447; `parse` at crates/engine-typed/src/speedtree/frondengine.rs:571 |
+| renderer | scene | CFrondEngine::m_fLargeRetentionPercent | 1 | 0 | `parse` at crates/engine-typed/src/speedtree/frondengine.rs:649 |
+| renderer | scene | CFrondEngine::m_fMaxSurfaceAreaPercent | 4 | 0 | `construct` at crates/engine-typed/src/speedtree/frondengine.rs:458; `parse` at crates/engine-typed/src/speedtree/frondengine.rs:619 |
+| renderer | scene | CFrondEngine::m_fMinSurfaceAreaPercent | 2 | 0 | `construct` at crates/engine-typed/src/speedtree/frondengine.rs:459; `parse` at crates/engine-typed/src/speedtree/frondengine.rs:629 |
+| renderer | scene | CFrondEngine::m_fReductionFuzziness | 2 | 0 | `construct` at crates/engine-typed/src/speedtree/frondengine.rs:460; `parse` at crates/engine-typed/src/speedtree/frondengine.rs:639 |
+| renderer | scene | CFrondEngine::m_nLevel | 3 | 0 | `construct` at crates/engine-typed/src/speedtree/frondengine.rs:450; `level` at crates/engine-typed/src/speedtree/frondengine.rs:537 |
+| renderer | scene | CFrondEngine::m_nMinCrossSegments | 3 | 0 | `construct` at crates/engine-typed/src/speedtree/frondengine.rs:463; `parse` at crates/engine-typed/src/speedtree/frondengine.rs:665 |
+| renderer | scene | CFrondEngine::m_nMinLengthSegments | 3 | 0 | `construct` at crates/engine-typed/src/speedtree/frondengine.rs:462; `parse` at crates/engine-typed/src/speedtree/frondengine.rs:657 |
+| renderer | scene | CFrondEngine::m_nNumBlades | 6 | 0 | `construct` at crates/engine-typed/src/speedtree/frondengine.rs:448; `parse` at crates/engine-typed/src/speedtree/frondengine.rs:579 |
+| renderer | scene | CFrondEngine::m_nNumLodLevels | 7 | 0 | `construct` at crates/engine-typed/src/speedtree/frondengine.rs:457; `parse` at crates/engine-typed/src/speedtree/frondengine.rs:609 |
+| renderer | scene | CFrondEngine::m_nProfileSegments | 7 | 0 | `construct` at crates/engine-typed/src/speedtree/frondengine.rs:449; `parse` at crates/engine-typed/src/speedtree/frondengine.rs:592 |
+| renderer | scene | CFrondEngine::m_pGeometry | 27 | 0 | `construct` at crates/engine-typed/src/speedtree/frondengine.rs:435; `compute` at crates/engine-typed/src/speedtree/frondengine.rs:1111 |
+| renderer | scene | CFrondEngine::m_pLightingEngine | 4 | 0 | `construct` at crates/engine-typed/src/speedtree/frondengine.rs:436; `compute` at crates/engine-typed/src/speedtree/frondengine.rs:1112 |
+| renderer | scene | CFrondEngine::m_pProfile | 8 | 0 | `construct` at crates/engine-typed/src/speedtree/frondengine.rs:481; `destruct` at crates/engine-typed/src/speedtree/frondengine.rs:500 |
+| renderer | scene | CIdvBezierSpline::m_fMax | 2 | 0 | `cidv_bezier_spline_evaluate` at crates/engine-typed/src/speedtree/spline.rs:487; `cidv_bezier_spline_parse` at crates/engine-typed/src/speedtree/spline.rs:531 |
+| renderer | scene | CIdvBezierSpline::m_fMin | 2 | 0 | `cidv_bezier_spline_evaluate` at crates/engine-typed/src/speedtree/spline.rs:486; `cidv_bezier_spline_parse` at crates/engine-typed/src/speedtree/spline.rs:530 |
+| renderer | scene | CIdvBezierSpline::m_fVariance | 3 | 0 | `cidv_bezier_spline_evaluate` at crates/engine-typed/src/speedtree/spline.rs:490; `cidv_bezier_spline_parse` at crates/engine-typed/src/speedtree/spline.rs:532 |
+| renderer | scene | CIdvBezierSpline::m_vControlPointTangentLengths | 3 | 0 | `cidv_bezier_spline_constructor` at crates/engine-typed/src/speedtree/spline.rs:264; `fn_00b377c0` at crates/engine-typed/src/speedtree/spline.rs:344 |
+| renderer | scene | CIdvBezierSpline::m_vControlPointTangents | 3 | 0 | `cidv_bezier_spline_constructor` at crates/engine-typed/src/speedtree/spline.rs:256; `fn_00b377c0` at crates/engine-typed/src/speedtree/spline.rs:336 |
+| renderer | scene | CIdvBezierSpline::m_vControlPoints | 3 | 0 | `cidv_bezier_spline_constructor` at crates/engine-typed/src/speedtree/spline.rs:249; `fn_00b377c0` at crates/engine-typed/src/speedtree/spline.rs:329 |
+| renderer | scene | CIdvBezierSpline::m_vEvenlySpacedPoints | 3 | 0 | `cidv_bezier_spline_constructor` at crates/engine-typed/src/speedtree/spline.rs:273; `fn_00b377c0` at crates/engine-typed/src/speedtree/spline.rs:353 |
+| renderer | scene | CIdvBezierSpline::m_vSplinePoints | 3 | 0 | `cidv_bezier_spline_constructor` at crates/engine-typed/src/speedtree/spline.rs:279; `fn_00b377c0` at crates/engine-typed/src/speedtree/spline.rs:359 |
+| renderer | scene | CIndexedGeometry::m_bManualLighting | 0 | 1 | `construct` at crates/engine-typed/src/speedtree/geometry_storage.rs:353 |
+| renderer | scene | CIndexedGeometry::m_bRetainTexCoords | 0 | 1 | `construct` at crates/engine-typed/src/speedtree/geometry_storage.rs:348 |
+| renderer | scene | CIndexedGeometry::m_bValid | 0 | 1 | `construct` at crates/engine-typed/src/speedtree/geometry_storage.rs:356 |
+| renderer | scene | CIndexedGeometry::m_bVertexWeighting | 0 | 1 | `construct` at crates/engine-typed/src/speedtree/geometry_storage.rs:352 |
+| renderer | scene | CIndexedGeometry::m_eWindMethod | 0 | 1 | `construct` at crates/engine-typed/src/speedtree/geometry_storage.rs:357 |
+| renderer | scene | CIndexedGeometry::m_nNumLodLevels | 4 | 1 | `construct` at crates/engine-typed/src/speedtree/geometry_storage.rs:358; `join_strips` at crates/engine-typed/src/speedtree/geometry_storage.rs:483 |
+| renderer | scene | CIndexedGeometry::m_nStripCounter | 0 | 1 | `construct` at crates/engine-typed/src/speedtree/geometry_storage.rs:361 |
+| renderer | scene | CIndexedGeometry::m_nVertexCounter | 3 | 1 | `construct` at crates/engine-typed/src/speedtree/geometry_storage.rs:359; `remap_texture_coords` at crates/engine-typed/src/speedtree/strip_vectors.rs:308 |
+| renderer | scene | CIndexedGeometry::m_nVertexCounterLodLevel | 0 | 1 | `construct` at crates/engine-typed/src/speedtree/geometry_storage.rs:360 |
+| renderer | scene | CIndexedGeometry::m_nVertexSize | 0 | 1 | `construct` at crates/engine-typed/src/speedtree/geometry_storage.rs:355 |
+| renderer | scene | CIndexedGeometry::m_pVertexWindComputed | 0 | 1 | `construct` at crates/engine-typed/src/speedtree/geometry_storage.rs:354 |
+| renderer | scene | CIndexedGeometry::m_pWindEngine | 0 | 1 | `construct` at crates/engine-typed/src/speedtree/geometry_storage.rs:351 |
+| renderer | scene | CIndexedGeometry::m_vOrigTexCoords0 | 1 | 0 | `remap_texture_coords` at crates/engine-typed/src/speedtree/strip_vectors.rs:320 |
+| renderer | scene | CIndexedGeometry::m_vTexIndices0 | 1 | 0 | `remap_texture_coords` at crates/engine-typed/src/speedtree/strip_vectors.rs:307 |
+| renderer | scene | CLeafGeometry::m_bManualLighting | 2 | 1 | `construct` at crates/engine-typed/src/speedtree/frond_leaf_geometry.rs:2097; `build_lods` at crates/engine-typed/src/speedtree/frond_leaf_geometry.rs:3157 |
+| renderer | scene | CLeafGeometry::m_bVertexWeighting | 3 | 1 | `construct` at crates/engine-typed/src/speedtree/frond_leaf_geometry.rs:2098; `transform` at crates/engine-typed/src/speedtree/frond_leaf_geometry.rs:2213 |
+| renderer | scene | CLeafGeometry::m_pLeafDimensions | 7 | 2 | `construct` at crates/engine-typed/src/speedtree/frond_leaf_geometry.rs:2106; `transform` at crates/engine-typed/src/speedtree/frond_leaf_geometry.rs:2200 |
+| renderer | scene | CLeafGeometry::m_pLeafOrigins | 5 | 2 | `construct` at crates/engine-typed/src/speedtree/frond_leaf_geometry.rs:2107; `set_leaf_data` at crates/engine-typed/src/speedtree/frond_leaf_geometry.rs:2319 |
+| renderer | scene | CLeafGeometry::m_pLeafTexCoords | 0 | 1 | `construct` at crates/engine-typed/src/speedtree/frond_leaf_geometry.rs:2103 |
+| renderer | scene | CLeafGeometry::m_pLeafVertexes | 3 | 1 | `construct` at crates/engine-typed/src/speedtree/frond_leaf_geometry.rs:2102; `build_corners` at crates/engine-typed/src/speedtree/frond_leaf_geometry.rs:2480 |
+| renderer | scene | CLeafGeometry::m_pLods | 13 | 2 | `construct` at crates/engine-typed/src/speedtree/frond_leaf_geometry.rs:2109; `invalidate` at crates/engine-typed/src/speedtree/frond_leaf_geometry.rs:2178 |
+| renderer | scene | CLeafGeometry::m_pTimeOffsets | 0 | 1 | `construct` at crates/engine-typed/src/speedtree/frond_leaf_geometry.rs:2101 |
+| renderer | scene | CLeafGeometry::m_pVertexProgramTable | 0 | 2 | `construct` at crates/engine-typed/src/speedtree/frond_leaf_geometry.rs:2104; `set_leaf_data` at crates/engine-typed/src/speedtree/frond_leaf_geometry.rs:2345 |
+| renderer | scene | CLeafGeometry::m_pWindEngine | 3 | 1 | `construct` at crates/engine-typed/src/speedtree/frond_leaf_geometry.rs:2099; `build_corners` at crates/engine-typed/src/speedtree/frond_leaf_geometry.rs:2483 |
+| renderer | scene | CLeafGeometry::m_usNumLods | 7 | 2 | `construct` at crates/engine-typed/src/speedtree/frond_leaf_geometry.rs:2108; `invalidate` at crates/engine-typed/src/speedtree/frond_leaf_geometry.rs:2182 |
+| renderer | scene | CLeafGeometry::m_usNumRockingGroups | 5 | 2 | `construct` at crates/engine-typed/src/speedtree/frond_leaf_geometry.rs:2100; `set_leaf_data` at crates/engine-typed/src/speedtree/frond_leaf_geometry.rs:2299 |
+| renderer | scene | CLeafGeometry::m_usNumTextures | 7 | 2 | `construct` at crates/engine-typed/src/speedtree/frond_leaf_geometry.rs:2105; `transform` at crates/engine-typed/src/speedtree/frond_leaf_geometry.rs:2224 |
+| renderer | scene | CLightingEngine::m_eLeafLightingMethod | 1 | 0 | `compute_leaf_lighting` at crates/engine-typed/src/speedtree/lightingengine.rs:138 |
+| renderer | scene | CLightingEngine::m_eStaticLightingStyle | 4 | 0 | `compute_leaf_lighting` at crates/engine-typed/src/speedtree/lightingengine.rs:139 |
+| renderer | scene | CSpeedTreeRT::m_b360Billboard | 1 | 0 | `get_geometry` at crates/engine-typed/src/speedtree/geometry.rs:154 |
+| renderer | scene | CSpeedTreeRT::m_bHorizontalBillboard | 2 | 0 | `get_billboard_geometry` at crates/engine-typed/src/speedtree/geometry.rs:881; `set_horizontal_billboard_corners` at crates/engine-typed/src/speedtree/tree_file.rs:1004 |
+| renderer | scene | CSpeedTreeRT::m_bTreeComputed | 11 | 1 | `delete_frond_geometry` at crates/engine-typed/src/speedtree/geometry.rs:40; `set_geometry_wind_method` at crates/engine-typed/src/speedtree/speedtreert.rs:295 |
+| renderer | scene | CSpeedTreeRT::m_eLeafLodMethod | 3 | 2 | `get_leaf_geometry_at_lod` at crates/engine-typed/src/speedtree/geometry.rs:624; `get_leaf_geometry` at crates/engine-typed/src/speedtree/geometry.rs:721 |
+| renderer | scene | CSpeedTreeRT::m_nBranchWindLevel | 0 | 1 | `load_tree_from_memory` at crates/engine-typed/src/speedtree/speedtreert.rs:1250 |
+| renderer | scene | CSpeedTreeRT::m_nFrondLevel | 0 | 1 | `load_tree_from_memory` at crates/engine-typed/src/speedtree/speedtreert.rs:1255 |
+| renderer | scene | CSpeedTreeRT::m_pBranchGeometry | 15 | 1 | `get_branch_geometry` at crates/engine-typed/src/speedtree/geometry.rs:458; `compute_self_shadow_tex_coords` at crates/engine-typed/src/speedtree/geometry.rs:1228 |
+| renderer | scene | CSpeedTreeRT::m_pCollisionObjects | 5 | 1 | `compute` at crates/engine-typed/src/speedtree/speedtreert.rs:586; `collision_object_count` at crates/engine-typed/src/speedtree/tree_file.rs:597 |
+| renderer | scene | CSpeedTreeRT::m_pEmbeddedTexCoords | 10 | 1 | `get_billboard_geometry` at crates/engine-typed/src/speedtree/geometry.rs:871; `compute_self_shadow_tex_coords` at crates/engine-typed/src/speedtree/geometry.rs:1261 |
+| renderer | scene | CSpeedTreeRT::m_pEngine | 21 | 0 | `engine_branch_geometry_float` at crates/engine-typed/src/speedtree/speedtreert.rs:277; `compute` at crates/engine-typed/src/speedtree/speedtreert.rs:434 |
+| renderer | scene | CSpeedTreeRT::m_pFrondEngine | 7 | 0 | `compute` at crates/engine-typed/src/speedtree/speedtreert.rs:432; `load_tree_from_memory` at crates/engine-typed/src/speedtree/speedtreert.rs:1101 |
+| renderer | scene | CSpeedTreeRT::m_pFrondGeometry | 16 | 1 | `delete_frond_geometry` at crates/engine-typed/src/speedtree/geometry.rs:41; `get_frond_geometry` at crates/engine-typed/src/speedtree/geometry.rs:483 |
+| renderer | scene | CSpeedTreeRT::m_pInstanceData | 4 | 1 | `delete_frond_geometry` at crates/engine-typed/src/speedtree/geometry.rs:42; `construct_instance` at crates/engine-typed/src/speedtree/speedtreert.rs:398 |
+| renderer | scene | CSpeedTreeRT::m_pInstanceList | 1 | 0 | `construct_instance` at crates/engine-typed/src/speedtree/speedtreert.rs:369 |
+| renderer | scene | CSpeedTreeRT::m_pInstanceRefCount | 4 | 0 | `delete_frond_geometry` at crates/engine-typed/src/speedtree/geometry.rs:43; `construct_instance` at crates/engine-typed/src/speedtree/speedtreert.rs:387 |
+| renderer | scene | CSpeedTreeRT::m_pLeafGeometry | 10 | 0 | `call_leaf_geometry` at crates/engine-typed/src/speedtree/geometry.rs:537; `get_leaf_geometry` at crates/engine-typed/src/speedtree/geometry.rs:696 |
+| renderer | scene | CSpeedTreeRT::m_pLeafLodSizeFactors | 3 | 1 | `get_leaf_lod_size_adjustments` at crates/engine-typed/src/speedtree/geometry.rs:1195 |
+| renderer | scene | CSpeedTreeRT::m_pLightingEngine | 10 | 0 | `compute` at crates/engine-typed/src/speedtree/speedtreert.rs:451; `load_tree_from_memory` at crates/engine-typed/src/speedtree/speedtreert.rs:1058 |
+| renderer | scene | CSpeedTreeRT::m_pProjectedShadow | 6 | 2 | `compute_self_shadow_tex_coords` at crates/engine-typed/src/speedtree/geometry.rs:1230; `compute` at crates/engine-typed/src/speedtree/speedtreert.rs:660 |
+| renderer | scene | CSpeedTreeRT::m_pSimpleBillboard | 1 | 0 | `get_billboard_geometry` at crates/engine-typed/src/speedtree/geometry.rs:864 |
+| renderer | scene | CSpeedTreeRT::m_pTreeSizes | 8 | 0 | `get_billboard_geometry` at crates/engine-typed/src/speedtree/geometry.rs:859; `compute_self_shadow_tex_coords` at crates/engine-typed/src/speedtree/geometry.rs:1238 |
+| renderer | scene | CSpeedTreeRT::m_pUserData | 1 | 1 | `tree_user_data_word` at crates/engine-typed/src/speedtree/speedtreert.rs:1932; `parse_user_data` at crates/engine-typed/src/speedtree/tree_file.rs:983 |
+| renderer | scene | CSpeedTreeRT::m_pWindEngine | 16 | 0 | `set_geometry_wind_method` at crates/engine-typed/src/speedtree/speedtreert.rs:297; `compute` at crates/engine-typed/src/speedtree/speedtreert.rs:485 |
+| renderer | scene | CSpeedTreeRT::m_ucTargetAlphaValue | 6 | 0 | crates/engine-typed/src/speedtree/geometry.rs:298; `get_geometry_record` at crates/engine-typed/src/speedtree/geometry.rs:409 |
+| renderer | scene | CSpeedTreeRT::m_usNum360Billboards | 1 | 0 | `get_billboards_360` at crates/engine-typed/src/speedtree/geometry.rs:947 |
+| renderer | scene | CSpeedTreeRT::m_usNumFrondLodLevels | 1 | 1 | `compute` at crates/engine-typed/src/speedtree/speedtreert.rs:461; `frond_lod_count` at crates/engine-typed/src/speedtree/speedtreert.rs:1938 |
+| renderer | scene | CTreeFileAccess::m_nIndex | 1 | 1 | `read_byte` at crates/engine-typed/src/speedtree/billboardleaf.rs:484 |
+| renderer | scene | CTreeFileAccess::m_vMemoryFirst | 2 | 0 | `read_byte` at crates/engine-typed/src/speedtree/billboardleaf.rs:486 |
+| renderer | scene | CTreeFileAccess::m_vMemoryLast | 1 | 0 | `read_byte` at crates/engine-typed/src/speedtree/billboardleaf.rs:487 |
+| renderer | scene | CVec::m_afData0 | 0 | 2 | `cvec_from_two` at crates/engine-typed/src/speedtree/spline.rs:1098; `cvec_from_five` at crates/engine-typed/src/speedtree/spline.rs:1120 |
+| renderer | scene | CVec::m_afData1 | 0 | 2 | `cvec_from_two` at crates/engine-typed/src/speedtree/spline.rs:1099; `cvec_from_five` at crates/engine-typed/src/speedtree/spline.rs:1121 |
+| renderer | scene | CVec::m_afData2 | 0 | 2 | `cvec_from_two` at crates/engine-typed/src/speedtree/spline.rs:1102; `cvec_from_five` at crates/engine-typed/src/speedtree/spline.rs:1122 |
+| renderer | scene | CVec::m_afData3 | 0 | 2 | `cvec_from_two` at crates/engine-typed/src/speedtree/spline.rs:1101; `cvec_from_five` at crates/engine-typed/src/speedtree/spline.rs:1123 |
+| renderer | scene | CVec::m_afData4 | 0 | 2 | `cvec_from_two` at crates/engine-typed/src/speedtree/spline.rs:1100; `cvec_from_five` at crates/engine-typed/src/speedtree/spline.rs:1124 |
+| renderer | scene | CVec::m_nSize | 7 | 2 | `cvec_from_two` at crates/engine-typed/src/speedtree/spline.rs:1103; `cvec_from_five` at crates/engine-typed/src/speedtree/spline.rs:1125 |
+| renderer | scene | GeometryData::m_bSaveVertexData | 2 | 0 | `reads_bytes` at crates/engine-typed/src/geometry/lifecycle.rs:160; `save_binary` at crates/engine-typed/src/geometry/lifecycle.rs:353 |
 | renderer | scene | GeometryData::m_pkBuffData | 1 | 0 | `pack_untransformed` at crates/engine-typed/src/geometry/pack.rs:767 |
-| renderer | scene | GeometryData::m_pkColor | 8 | 4 | `replace` at crates/engine-typed/src/geometry/data.rs:65; `set_data` at crates/engine-typed/src/geometry/data.rs:150 |
-| renderer | scene | GeometryData::m_pkNormal | 15 | 7 | `replace` at crates/engine-typed/src/geometry/data.rs:64; `set_data` at crates/engine-typed/src/geometry/data.rs:133 |
-| renderer | scene | GeometryData::m_pkTexture | 7 | 4 | `replace` at crates/engine-typed/src/geometry/data.rs:66; `set_data` at crates/engine-typed/src/geometry/data.rs:149 |
-| renderer | scene | GeometryData::m_pkVertex | 10 | 4 | `replace` at crates/engine-typed/src/geometry/data.rs:63; `set_data` at crates/engine-typed/src/geometry/data.rs:132 |
-| renderer | scene | GeometryData::m_spAdditionalGeomData | 4 | 1 | `save_binary` at crates/engine-typed/src/geometry/lifecycle.rs:407; `destruct` at crates/engine-typed/src/geometry/lifecycle.rs:434 |
-| renderer | scene | GeometryData::m_usDataFlags | 15 | 7 | `replace` at crates/engine-typed/src/geometry/data.rs:104; `set_data` at crates/engine-typed/src/geometry/data.rs:148 |
-| renderer | scene | GeometryData::m_usDirtyFlags | 1 | 0 | `save_binary` at crates/engine-typed/src/geometry/lifecycle.rs:405 |
-| renderer | scene | GeometryData::m_usVertices | 20 | 3 | `replace` at crates/engine-typed/src/geometry/data.rs:84; `set_data` at crates/engine-typed/src/geometry/data.rs:131 |
-| renderer | scene | NiAVObject::m_kLocal | 2 | 0 | `update_world_transform` at crates/engine-typed/src/culling/update.rs:51 |
-| renderer | scene | NiAVObject::m_kName | 2 | 0 | `append_virtual` at crates/engine-typed/src/culling/process.rs:281 |
-| renderer | scene | NiAVObject::m_kWorld | 3 | 0 | `update_world_transform` at crates/engine-typed/src/culling/update.rs:48; `geometry_update_world_bound` at crates/engine-typed/src/culling/update.rs:219 |
-| renderer | scene | NiAVObject::m_kWorldBound | 19 | 0 | `process` at crates/engine-typed/src/culling/compound.rs:110; `do_culling` at crates/engine-typed/src/culling/process.rs:82 |
-| renderer | scene | NiAVObject::m_pkParent | 1 | 0 | `update_world_transform` at crates/engine-typed/src/culling/update.rs:49 |
-| renderer | scene | NiAVObject::m_spCollisionObject | 1 | 0 | `update_world_data` at crates/engine-typed/src/culling/update.rs:75 |
-| renderer | scene | NiAVObject::m_uFlags | 13 | 3 | `bs_process` at crates/engine-typed/src/culling/process.rs:213; `fade_culler_process` at crates/engine-typed/src/culling/process.rs:395 |
+| renderer | scene | GeometryData::m_pkColor | 8 | 4 | `replace` at crates/engine-typed/src/geometry/data.rs:68; `set_data` at crates/engine-typed/src/geometry/data.rs:153 |
+| renderer | scene | GeometryData::m_pkNormal | 15 | 7 | `replace` at crates/engine-typed/src/geometry/data.rs:67; `set_data` at crates/engine-typed/src/geometry/data.rs:136 |
+| renderer | scene | GeometryData::m_pkTexture | 7 | 4 | `replace` at crates/engine-typed/src/geometry/data.rs:69; `set_data` at crates/engine-typed/src/geometry/data.rs:152 |
+| renderer | scene | GeometryData::m_pkVertex | 10 | 4 | `replace` at crates/engine-typed/src/geometry/data.rs:66; `set_data` at crates/engine-typed/src/geometry/data.rs:135 |
+| renderer | scene | GeometryData::m_spAdditionalGeomData | 4 | 1 | `save_binary` at crates/engine-typed/src/geometry/lifecycle.rs:403; `destruct` at crates/engine-typed/src/geometry/lifecycle.rs:430 |
+| renderer | scene | GeometryData::m_usDataFlags | 15 | 7 | `replace` at crates/engine-typed/src/geometry/data.rs:107; `set_data` at crates/engine-typed/src/geometry/data.rs:151 |
+| renderer | scene | GeometryData::m_usDirtyFlags | 1 | 0 | `save_binary` at crates/engine-typed/src/geometry/lifecycle.rs:401 |
+| renderer | scene | GeometryData::m_usVertices | 20 | 3 | `replace` at crates/engine-typed/src/geometry/data.rs:87; `set_data` at crates/engine-typed/src/geometry/data.rs:134 |
+| renderer | scene | Ni2DBuffer::m_spRendererData | 6 | 3 | `destruct` at crates/engine-typed/src/render/buffer_2d.rs:86; `allocate_built` at crates/engine-typed/src/render/buffer_2d.rs:99 |
+| renderer | scene | Ni2DBuffer::m_uiHeight | 0 | 4 | `allocate_built` at crates/engine-typed/src/render/buffer_2d.rs:98; `construct` at crates/engine-typed/src/render/buffer_2d.rs:182 |
+| renderer | scene | Ni2DBuffer::m_uiWidth | 0 | 4 | `allocate_built` at crates/engine-typed/src/render/buffer_2d.rs:97; `construct` at crates/engine-typed/src/render/buffer_2d.rs:181 |
+| renderer | scene | NiAVObject::m_kLocal | 2 | 0 | `update_world_transform` at crates/engine-typed/src/culling/update.rs:49 |
+| renderer | scene | NiAVObject::m_kName | 2 | 0 | `append_virtual` at crates/engine-typed/src/culling/process.rs:298 |
+| renderer | scene | NiAVObject::m_kWorld | 3 | 0 | `update_world_transform` at crates/engine-typed/src/culling/update.rs:46; `geometry_update_world_bound` at crates/engine-typed/src/culling/update.rs:228 |
+| renderer | scene | NiAVObject::m_kWorldBound | 19 | 0 | `process` at crates/engine-typed/src/culling/compound.rs:106; `do_culling` at crates/engine-typed/src/culling/process.rs:80 |
+| renderer | scene | NiAVObject::m_pkParent | 1 | 0 | `update_world_transform` at crates/engine-typed/src/culling/update.rs:47 |
+| renderer | scene | NiAVObject::m_spCollisionObject | 1 | 0 | `update_world_data` at crates/engine-typed/src/culling/update.rs:73 |
+| renderer | scene | NiAVObject::m_uFlags | 13 | 3 | `bs_process` at crates/engine-typed/src/culling/process.rs:230; `fade_culler_process` at crates/engine-typed/src/culling/process.rs:563 |
 | renderer | scene | NiAdditionalGeometryData::m_pkDataStreamEntries | 0 | 1 | `ni_additional_geometry_data_ni_additional_geometry_data_ov2` at crates/engine-bs/src/units/bsshader/particleshader.rs:332 |
 | renderer | scene | NiAdditionalGeometryData::m_uiD3DStream | 0 | 1 | `ni_additional_geometry_data_ni_additional_geometry_data_ov2` at crates/engine-bs/src/units/bsshader/particleshader.rs:343 |
 | renderer | scene | NiAdditionalGeometryData::m_uiDataStreamCount | 0 | 1 | `ni_additional_geometry_data_ni_additional_geometry_data_ov2` at crates/engine-bs/src/units/bsshader/particleshader.rs:317 |
 | renderer | scene | NiAdditionalGeometryData::m_uiRevID | 0 | 1 | `ni_additional_geometry_data_ni_additional_geometry_data_ov2` at crates/engine-bs/src/units/bsshader/particleshader.rs:314 |
 | renderer | scene | NiAdditionalGeometryData::m_usVertexCount | 0 | 1 | `ni_additional_geometry_data_ni_additional_geometry_data_ov2` at crates/engine-bs/src/units/bsshader/particleshader.rs:311 |
-| renderer | scene | NiBound::m_fRadius | 20 | 6 | `which_side` at crates/engine-typed/src/culling/bound.rs:39; `merge` at crates/engine-typed/src/culling/bound.rs:70 |
+| renderer | scene | NiBSplineData::m_pafControlPoints | 2 | 1 | `scalar_deleting_destructor` at crates/engine-typed/src/animation/bspline_data.rs:128; `load_binary` at crates/engine-typed/src/animation/bspline_data.rs:165 |
+| renderer | scene | NiBSplineData::m_pasCompactControlPoints | 2 | 1 | `scalar_deleting_destructor` at crates/engine-typed/src/animation/bspline_data.rs:131; `load_binary` at crates/engine-typed/src/animation/bspline_data.rs:182 |
+| renderer | scene | NiBSplineData::m_uiCompactControlPointCount | 8 | 0 | `is_equal` at crates/engine-typed/src/animation/bspline_data.rs:114; `load_binary` at crates/engine-typed/src/animation/bspline_data.rs:172 |
+| renderer | scene | NiBSplineData::m_uiControlPointCount | 8 | 0 | `is_equal` at crates/engine-typed/src/animation/bspline_data.rs:112; `load_binary` at crates/engine-typed/src/animation/bspline_data.rs:155 |
+| renderer | scene | NiBSplineInterpolator::m_fEndTime | 5 | 2 | `get_active_time_range` at crates/engine-typed/src/animation/bspline_interpolator.rs:227; `is_equal` at crates/engine-typed/src/animation/bspline_interpolator.rs:322 |
+| renderer | scene | NiBSplineInterpolator::m_fStartTime | 5 | 2 | `get_active_time_range` at crates/engine-typed/src/animation/bspline_interpolator.rs:225; `is_equal` at crates/engine-typed/src/animation/bspline_interpolator.rs:319 |
+| renderer | scene | NiBSplineInterpolator::m_spBasisData | 8 | 1 | `get_control_point_count` at crates/engine-typed/src/animation/bspline_interpolator.rs:270; `register_streamables` at crates/engine-typed/src/animation/bspline_interpolator.rs:298 |
+| renderer | scene | NiBSplineInterpolator::m_spData | 9 | 1 | `get_control_point_count` at crates/engine-typed/src/animation/bspline_interpolator.rs:265; `register_streamables` at crates/engine-typed/src/animation/bspline_interpolator.rs:294 |
+| renderer | scene | NiBinaryStream::m_pfnRead | 4 | 0 | `read_stream` at crates/engine-typed/src/animation/controller_sequence.rs:602; `transfer` at crates/engine-typed/src/animation/string_palette.rs:77 |
+| renderer | scene | NiBinaryStream::m_pfnWrite | 3 | 0 | `write_stream` at crates/engine-typed/src/animation/controller_sequence.rs:585; `transfer` at crates/engine-typed/src/animation/string_palette.rs:79 |
+| renderer | scene | NiBinaryStream::m_uiAbsoluteCurrentPos | 6 | 6 | `write_stream` at crates/engine-typed/src/animation/controller_sequence.rs:589; `read_stream` at crates/engine-typed/src/animation/controller_sequence.rs:606 |
+| renderer | scene | NiBound::m_fRadius | 21 | 6 | `which_side` at crates/engine-typed/src/culling/bound.rs:39; `merge` at crates/engine-typed/src/culling/bound.rs:70 |
 | renderer | scene | NiBound::m_kCenter | 15 | 0 | `which_side` at crates/engine-typed/src/culling/bound.rs:37; `merge` at crates/engine-typed/src/culling/bound.rs:64 |
-| renderer | scene | NiCullingProcess::m_kFrustum | 1 | 0 | `set_frustum` at crates/engine-typed/src/culling/process.rs:299 |
-| renderer | scene | NiCullingProcess::m_kPlanes | 6 | 0 | `cull` at crates/engine-typed/src/culling/compact.rs:379; `planes` at crates/engine-typed/src/culling/par.rs:632 |
-| renderer | scene | NiCullingProcess::m_pkCamera | 2 | 1 | `set_frustum` at crates/engine-typed/src/culling/process.rs:295; `bs_process_scene` at crates/engine-typed/src/culling/process.rs:332 |
-| renderer | scene | NiCullingProcess::m_pkVisibleSet | 2 | 2 | `bs_process_scene` at crates/engine-typed/src/culling/process.rs:338 |
-| renderer | scene | NiFrustum::m_bOrtho | 1 | 0 | `frustum_planes_set` at crates/engine-typed/src/culling/planes.rs:110 |
-| renderer | scene | NiFrustum::m_fBottom | 3 | 0 | `frustum_planes_set` at crates/engine-typed/src/culling/planes.rs:117 |
-| renderer | scene | NiFrustum::m_fFar | 1 | 0 | `frustum_planes_set` at crates/engine-typed/src/culling/planes.rs:107 |
-| renderer | scene | NiFrustum::m_fLeft | 3 | 0 | `frustum_planes_set` at crates/engine-typed/src/culling/planes.rs:111 |
-| renderer | scene | NiFrustum::m_fNear | 1 | 0 | `frustum_planes_set` at crates/engine-typed/src/culling/planes.rs:105 |
-| renderer | scene | NiFrustum::m_fRight | 3 | 0 | `frustum_planes_set` at crates/engine-typed/src/culling/planes.rs:113 |
-| renderer | scene | NiFrustum::m_fTop | 3 | 0 | `frustum_planes_set` at crates/engine-typed/src/culling/planes.rs:115 |
-| renderer | scene | NiFrustumPlanes::m_uiActivePlanes | 14 | 7 | `cull` at crates/engine-typed/src/culling/compact.rs:382; `active_state` at crates/engine-typed/src/culling/compound.rs:72 |
-| renderer | scene | NiGeometry::m_PropertyState | 6 | 0 | `register_object` at crates/engine-typed/src/shader/accumulator.rs:363; `render_pass` at crates/engine-typed/src/shader/batch.rs:467 |
-| renderer | scene | NiGeometry::m_kWorld | 1 | 0 | `render_skinned` at crates/engine-typed/src/shader/batch.rs:695 |
-| renderer | scene | NiGeometry::m_kWorldBound | 2 | 0 | `register_by_kind` at crates/engine-typed/src/shader/accumulator.rs:292; crates/engine-typed/src/shader/batch.rs:891 |
-| renderer | scene | NiGeometry::m_spModelData | 4 | 0 | `geometry_update_world_bound` at crates/engine-typed/src/culling/update.rs:232; `render_standard` at crates/engine-typed/src/shader/batch.rs:569 |
-| renderer | scene | NiGeometry::m_spShader | 4 | 0 | `register_object` at crates/engine-typed/src/shader/accumulator.rs:351; `render_pass` at crates/engine-typed/src/shader/batch.rs:454 |
-| renderer | scene | NiGeometry::m_spSkinInstance | 3 | 0 | `geometry_update_world_bound` at crates/engine-typed/src/culling/update.rs:220; `register_object` at crates/engine-typed/src/shader/accumulator.rs:344 |
-| renderer | scene | NiGeometryBufferData::m_ppkVBInfo | 1 | 0 | `has_streams` at crates/engine-typed/src/shader/state.rs:800 |
-| renderer | scene | NiGeometryBufferData::m_uiStreamCount | 1 | 0 | `has_streams` at crates/engine-typed/src/shader/state.rs:796 |
-| renderer | scene | NiGeometryData::m_kBound | 1 | 0 | `geometry_update_world_bound` at crates/engine-typed/src/culling/update.rs:234 |
-| renderer | scene | NiGeometryData::m_pkBuffData | 2 | 0 | `render_standard` at crates/engine-typed/src/shader/batch.rs:575; `add_object_to_group` at crates/engine-typed/src/shader/state.rs:839 |
-| renderer | scene | NiGeometryData::m_usDirtyFlags | 1 | 1 | `render_skinned` at crates/engine-typed/src/shader/batch.rs:745 |
-| renderer | scene | NiMatrix3::m_pEntry | 1 | 0 | `make_matrix` at crates/engine-typed/src/shader/accumulator.rs:534 |
-| renderer | scene | NiNode::m_pBase | 6 | 0 | `children_of` at crates/engine-typed/src/culling/par.rs:728; `node_update_world_bound` at crates/engine-typed/src/culling/update.rs:307 |
-| renderer | scene | NiNode::m_usESize | 1 | 0 | `multibound_node_on_visible` at crates/engine-typed/src/culling/visible.rs:184 |
-| renderer | scene | NiNode::m_usMaxSize | 2 | 0 | `read_children_ahead` at crates/engine-typed/src/culling/visible.rs:103; `node` at crates/engine-typed/src/culling/visible.rs:280 |
-| renderer | scene | NiNode::m_usSize | 5 | 0 | `object_begins` at crates/engine-typed/src/culling/probe.rs:365; `node_update_world_bound` at crates/engine-typed/src/culling/update.rs:303 |
-| renderer | scene | NiPSysAgeDeathModifier::m_bSpawnOnDeath | 1 | 0 | `age_death_in` at crates/engine-typed/src/particles/modifiers.rs:405 |
-| renderer | scene | NiPSysAgeDeathModifier::m_pkSpawnModifier | 2 | 0 | `age_death_in` at crates/engine-typed/src/particles/modifiers.rs:406 |
-| renderer | scene | NiPSysBombModifier::m_eDecayType | 1 | 0 | crates/engine-typed/src/particles/modifiers.rs:238 |
-| renderer | scene | NiPSysBombModifier::m_eSymmType | 1 | 0 | crates/engine-typed/src/particles/modifiers.rs:249 |
-| renderer | scene | NiPSysBombModifier::m_fDecay | 2 | 0 | crates/engine-typed/src/particles/modifiers.rs:240; crates/engine-typed/src/particles/modifiers.rs:299 |
-| renderer | scene | NiPSysBombModifier::m_fDeltaV | 1 | 0 | crates/engine-typed/src/particles/modifiers.rs:309 |
-| renderer | scene | NiPSysBombModifier::m_kBombAxis | 1 | 0 | `bomb` at crates/engine-typed/src/particles/modifiers.rs:132 |
-| renderer | scene | NiPSysBombModifier::m_pkBombObj | 1 | 0 | `bomb` at crates/engine-typed/src/particles/modifiers.rs:135 |
+| renderer | scene | NiControllerSequence::m_eCycleType | 3 | 1 | `ni_controller_sequence_is_equal` at crates/engine-typed/src/animation/controller_sequence.rs:1067; `fn_00a32fa0` at crates/engine-typed/src/animation/controller_sequence.rs:2601 |
+| renderer | scene | NiControllerSequence::m_eState | 10 | 4 | `fn_00a30880` at crates/engine-typed/src/animation/controller_sequence.rs:703; `ni_controller_sequence_process_clone` at crates/engine-typed/src/animation/controller_sequence.rs:2034 |
+| renderer | scene | NiControllerSequence::m_kAccumRootName | 3 | 0 | `ni_controller_sequence_is_equal` at crates/engine-typed/src/animation/controller_sequence.rs:1093; `fn_00a32c70` at crates/engine-typed/src/animation/controller_sequence.rs:2493 |
+| renderer | scene | NiControllerSequence::m_kName | 2 | 0 | `ni_controller_sequence_is_equal` at crates/engine-typed/src/animation/controller_sequence.rs:986 |
+| renderer | scene | NiControllerSequence::m_pkAccumRoot | 2 | 1 | `fn_00a31910` at crates/engine-typed/src/animation/controller_sequence.rs:1573; `attach_item` at crates/engine-typed/src/animation/controller_sequence.rs:2453 |
+| renderer | scene | NiControllerSequence::m_pkIDTagArray | 15 | 1 | `ni_controller_sequence_get_object_name_at` at crates/engine-typed/src/animation/controller_sequence.rs:669; `ni_controller_sequence_register_streamables` at crates/engine-typed/src/animation/controller_sequence.rs:935 |
+| renderer | scene | NiControllerSequence::m_pkInterpArray | 32 | 1 | `ni_controller_sequence_get_object_name_at` at crates/engine-typed/src/animation/controller_sequence.rs:661; `fn_00a30880` at crates/engine-typed/src/animation/controller_sequence.rs:710 |
+| renderer | scene | NiControllerSequence::m_pkOwner | 15 | 1 | `ni_controller_sequence_is_equal` at crates/engine-typed/src/animation/controller_sequence.rs:1079; `insert_controller_after_owner` at crates/engine-typed/src/animation/controller_sequence.rs:1352 |
+| renderer | scene | NiControllerSequence::m_pkPartnerSequence | 0 | 2 | `fn_00a350d0` at crates/engine-typed/src/animation/controller_sequence.rs:3698; `fn_00a351d0` at crates/engine-typed/src/animation/controller_sequence.rs:3790 |
+| renderer | scene | NiControllerSequence::m_spTextKeys | 7 | 0 | `fn_00a30ab0` at crates/engine-typed/src/animation/controller_sequence.rs:740; `ni_controller_sequence_register_streamables` at crates/engine-typed/src/animation/controller_sequence.rs:948 |
+| renderer | scene | NiControllerSequence::m_uiArrayGrowBy | 3 | 0 | `ni_controller_sequence_is_equal` at crates/engine-typed/src/animation/controller_sequence.rs:1001; `fn_00a32330` at crates/engine-typed/src/animation/controller_sequence.rs:1937 |
+| renderer | scene | NiControllerSequence::m_uiArraySize | 27 | 1 | `fn_00a30880` at crates/engine-typed/src/animation/controller_sequence.rs:707; `ni_controller_sequence_register_streamables` at crates/engine-typed/src/animation/controller_sequence.rs:921 |
+| renderer | scene | NiCullingProcess::m_kFrustum | 2 | 0 | `set_frustum` at crates/engine-typed/src/culling/process.rs:316; `process_new` at crates/engine-typed/src/culling/process.rs:357 |
+| renderer | scene | NiCullingProcess::m_kPlanes | 8 | 0 | `cull` at crates/engine-typed/src/culling/compact.rs:379; `planes` at crates/engine-typed/src/culling/par.rs:632 |
+| renderer | scene | NiCullingProcess::m_pkCamera | 2 | 4 | `set_frustum` at crates/engine-typed/src/culling/process.rs:312; `process_new` at crates/engine-typed/src/culling/process.rs:374 |
+| renderer | scene | NiCullingProcess::m_pkVisibleSet | 4 | 5 | `process_new` at crates/engine-typed/src/culling/process.rs:373; `process_scene` at crates/engine-typed/src/culling/process.rs:412 |
+| renderer | scene | NiFrustum::m_bOrtho | 1 | 0 | `frustum_planes_set` at crates/engine-typed/src/culling/planes.rs:122 |
+| renderer | scene | NiFrustum::m_fBottom | 3 | 0 | `frustum_planes_set` at crates/engine-typed/src/culling/planes.rs:129 |
+| renderer | scene | NiFrustum::m_fFar | 1 | 0 | `frustum_planes_set` at crates/engine-typed/src/culling/planes.rs:119 |
+| renderer | scene | NiFrustum::m_fLeft | 3 | 0 | `frustum_planes_set` at crates/engine-typed/src/culling/planes.rs:123 |
+| renderer | scene | NiFrustum::m_fNear | 1 | 0 | `frustum_planes_set` at crates/engine-typed/src/culling/planes.rs:117 |
+| renderer | scene | NiFrustum::m_fRight | 3 | 0 | `frustum_planes_set` at crates/engine-typed/src/culling/planes.rs:125 |
+| renderer | scene | NiFrustum::m_fTop | 3 | 0 | `frustum_planes_set` at crates/engine-typed/src/culling/planes.rs:127 |
+| renderer | scene | NiFrustumPlanes::m_uiActivePlanes | 15 | 8 | `cull` at crates/engine-typed/src/culling/compact.rs:382; `active_state` at crates/engine-typed/src/culling/compound.rs:68 |
+| renderer | scene | NiGeometry::m_PropertyState | 6 | 0 | `register_object` at crates/engine-typed/src/shader/accumulator.rs:365; `render_pass` at crates/engine-typed/src/shader/batch.rs:464 |
+| renderer | scene | NiGeometry::m_kWorld | 1 | 0 | `render_skinned` at crates/engine-typed/src/shader/batch.rs:804 |
+| renderer | scene | NiGeometry::m_kWorldBound | 2 | 0 | `register_by_kind` at crates/engine-typed/src/shader/accumulator.rs:294; crates/engine-typed/src/shader/batch.rs:1000 |
+| renderer | scene | NiGeometry::m_spModelData | 4 | 0 | `geometry_update_world_bound` at crates/engine-typed/src/culling/update.rs:241; `render_standard` at crates/engine-typed/src/shader/batch.rs:592 |
+| renderer | scene | NiGeometry::m_spShader | 5 | 0 | `register_object` at crates/engine-typed/src/shader/accumulator.rs:353; `render_pass` at crates/engine-typed/src/shader/batch.rs:451 |
+| renderer | scene | NiGeometry::m_spSkinInstance | 3 | 0 | `geometry_update_world_bound` at crates/engine-typed/src/culling/update.rs:229; `register_object` at crates/engine-typed/src/shader/accumulator.rs:346 |
+| renderer | scene | NiGeometryBufferData::m_ppkVBInfo | 1 | 0 | `has_streams` at crates/engine-typed/src/shader/state.rs:925 |
+| renderer | scene | NiGeometryBufferData::m_uiStreamCount | 1 | 0 | `has_streams` at crates/engine-typed/src/shader/state.rs:921 |
+| renderer | scene | NiGeometryData::m_kBound | 1 | 0 | `geometry_update_world_bound` at crates/engine-typed/src/culling/update.rs:243 |
+| renderer | scene | NiGeometryData::m_pkBuffData | 2 | 0 | `render_standard` at crates/engine-typed/src/shader/batch.rs:598; `add_object_to_group` at crates/engine-typed/src/shader/state.rs:964 |
+| renderer | scene | NiGeometryData::m_usDirtyFlags | 1 | 1 | `render_skinned` at crates/engine-typed/src/shader/batch.rs:854 |
+| renderer | scene | NiMatrix3::m_pEntry | 1 | 0 | `make_matrix` at crates/engine-typed/src/shader/accumulator.rs:549 |
+| renderer | scene | NiMemStream::m_bFreeze | 1 | 2 | `destruct` at crates/engine-typed/src/crt/ni_mem_stream.rs:84; `take_buffer` at crates/engine-typed/src/crt/ni_mem_stream.rs:101 |
+| renderer | scene | NiMemStream::m_bUserMemory | 2 | 1 | `destruct` at crates/engine-typed/src/crt/ni_mem_stream.rs:82; `write_body` at crates/engine-typed/src/crt/ni_mem_stream.rs:139 |
+| renderer | scene | NiMemStream::m_pBuffer | 6 | 2 | `destruct` at crates/engine-typed/src/crt/ni_mem_stream.rs:85; `take_buffer` at crates/engine-typed/src/crt/ni_mem_stream.rs:100 |
+| renderer | scene | NiMemStream::m_pfnRead | 0 | 2 | `set_endian_swap` at crates/engine-typed/src/crt/ni_mem_stream.rs:281; `construct` at crates/engine-typed/src/crt/ni_mem_stream.rs:302 |
+| renderer | scene | NiMemStream::m_pfnWrite | 0 | 2 | `set_endian_swap` at crates/engine-typed/src/crt/ni_mem_stream.rs:282; `construct` at crates/engine-typed/src/crt/ni_mem_stream.rs:303 |
+| renderer | scene | NiMemStream::m_uiAbsoluteCurrentPos | 0 | 1 | `seek` at crates/engine-typed/src/crt/ni_mem_stream.rs:116 |
+| renderer | scene | NiMemStream::m_uiAllocSize | 2 | 2 | `seek` at crates/engine-typed/src/crt/ni_mem_stream.rs:112; `write_body` at crates/engine-typed/src/crt/ni_mem_stream.rs:142 |
+| renderer | scene | NiMemStream::m_uiEnd | 3 | 2 | `write_body` at crates/engine-typed/src/crt/ni_mem_stream.rs:152; `copy_out` at crates/engine-typed/src/crt/ni_mem_stream.rs:182 |
+| renderer | scene | NiMemStream::m_uiPos | 6 | 4 | `seek` at crates/engine-typed/src/crt/ni_mem_stream.rs:110; `write_body` at crates/engine-typed/src/crt/ni_mem_stream.rs:143 |
+| renderer | scene | NiMemStream::m_vtable | 0 | 2 | `destruct` at crates/engine-typed/src/crt/ni_mem_stream.rs:83; `construct` at crates/engine-typed/src/crt/ni_mem_stream.rs:298 |
+| renderer | scene | NiNode::m_pBase | 6 | 0 | `children_of` at crates/engine-typed/src/culling/par.rs:728; `node_update_world_bound` at crates/engine-typed/src/culling/update.rs:316 |
+| renderer | scene | NiNode::m_usESize | 1 | 0 | `multibound_node_on_visible` at crates/engine-typed/src/culling/visible.rs:207 |
+| renderer | scene | NiNode::m_usMaxSize | 2 | 0 | `read_children_ahead` at crates/engine-typed/src/culling/visible.rs:103; `node` at crates/engine-typed/src/culling/visible.rs:303 |
+| renderer | scene | NiNode::m_usSize | 5 | 0 | `object_begins` at crates/engine-typed/src/culling/probe.rs:365; `node_update_world_bound` at crates/engine-typed/src/culling/update.rs:312 |
+| renderer | scene | NiPSysAgeDeathModifier::m_bSpawnOnDeath | 1 | 0 | `age_death_in` at crates/engine-typed/src/particles/modifiers.rs:401 |
+| renderer | scene | NiPSysAgeDeathModifier::m_pkSpawnModifier | 2 | 0 | `age_death_in` at crates/engine-typed/src/particles/modifiers.rs:402 |
+| renderer | scene | NiPSysBombModifier::m_eDecayType | 1 | 0 | crates/engine-typed/src/particles/modifiers.rs:234 |
+| renderer | scene | NiPSysBombModifier::m_eSymmType | 1 | 0 | crates/engine-typed/src/particles/modifiers.rs:245 |
+| renderer | scene | NiPSysBombModifier::m_fDecay | 2 | 0 | crates/engine-typed/src/particles/modifiers.rs:236; crates/engine-typed/src/particles/modifiers.rs:295 |
+| renderer | scene | NiPSysBombModifier::m_fDeltaV | 1 | 0 | crates/engine-typed/src/particles/modifiers.rs:305 |
+| renderer | scene | NiPSysBombModifier::m_kBombAxis | 1 | 0 | `bomb` at crates/engine-typed/src/particles/modifiers.rs:128 |
+| renderer | scene | NiPSysBombModifier::m_pkBombObj | 1 | 0 | `bomb` at crates/engine-typed/src/particles/modifiers.rs:131 |
 | renderer | scene | NiPSysBoundUpdateModifier::m_pkSkipBounds | 6 | 1 | `clear_bound` at crates/engine-typed/src/particles/modifiers.rs:623; `set_update_skip` at crates/engine-typed/src/particles/modifiers.rs:635 |
 | renderer | scene | NiPSysBoundUpdateModifier::m_sUpdateSkip | 3 | 1 | `set_update_skip` at crates/engine-typed/src/particles/modifiers.rs:636; `bound_update_in` at crates/engine-typed/src/particles/modifiers.rs:703 |
 | renderer | scene | NiPSysBoundUpdateModifier::m_usUpdateCount | 4 | 3 | `bound_update_in` at crates/engine-typed/src/particles/modifiers.rs:687 |
 | renderer | scene | NiPSysData::m_kBound | 1 | 0 | `bound_update_in` at crates/engine-typed/src/particles/modifiers.rs:682 |
-| renderer | scene | NiPSysData::m_pfRadii | 2 | 0 | `bound_update_in` at crates/engine-typed/src/particles/modifiers.rs:718 |
-| renderer | scene | NiPSysData::m_pfRotationAngles | 1 | 0 | `rotation_in` at crates/engine-typed/src/particles/modifiers.rs:491 |
-| renderer | scene | NiPSysData::m_pfRotationSpeeds | 2 | 0 | `remove_particle` at crates/engine-typed/src/particles/modifiers.rs:461; `rotation_in` at crates/engine-typed/src/particles/modifiers.rs:495 |
-| renderer | scene | NiPSysData::m_pfSizes | 3 | 0 | `grow_fade_in` at crates/engine-typed/src/particles/modifiers.rs:612; `bound_update_in` at crates/engine-typed/src/particles/modifiers.rs:717 |
-| renderer | scene | NiPSysData::m_pkColor | 1 | 0 | `simple_color_in` at crates/engine-typed/src/particles/modifiers.rs:857 |
-| renderer | scene | NiPSysData::m_pkParticleInfo | 7 | 0 | crates/engine-typed/src/particles/modifiers.rs:224; `position` at crates/engine-typed/src/particles/modifiers.rs:342 |
-| renderer | scene | NiPSysData::m_pkVertex | 3 | 0 | crates/engine-typed/src/particles/modifiers.rs:231; `position` at crates/engine-typed/src/particles/modifiers.rs:350 |
-| renderer | scene | NiPSysData::m_usActive | 13 | 0 | `bomb` at crates/engine-typed/src/particles/modifiers.rs:136; `position` at crates/engine-typed/src/particles/modifiers.rs:344 |
-| renderer | scene | NiPSysData::m_usVertices | 1 | 0 | `bound_update_in` at crates/engine-typed/src/particles/modifiers.rs:704 |
+| renderer | scene | NiPSysData::m_pfRadii | 3 | 0 | `emit_particles_in` at crates/engine-typed/src/particles/emitters.rs:190; `bound_update_in` at crates/engine-typed/src/particles/modifiers.rs:718 |
+| renderer | scene | NiPSysData::m_pfRotationAngles | 3 | 0 | `rotation_initialize_in` at crates/engine-typed/src/particles/emitters.rs:385; `rotation_in` at crates/engine-typed/src/particles/modifiers.rs:491 |
+| renderer | scene | NiPSysData::m_pfRotationSpeeds | 3 | 0 | `rotation_initialize_in` at crates/engine-typed/src/particles/emitters.rs:402; `remove_particle` at crates/engine-typed/src/particles/modifiers.rs:461 |
+| renderer | scene | NiPSysData::m_pfSizes | 4 | 0 | `emit_particles_in` at crates/engine-typed/src/particles/emitters.rs:191; `grow_fade_in` at crates/engine-typed/src/particles/modifiers.rs:612 |
+| renderer | scene | NiPSysData::m_pkColor | 2 | 0 | `emit_particles_in` at crates/engine-typed/src/particles/emitters.rs:189; `simple_color_in` at crates/engine-typed/src/particles/modifiers.rs:857 |
+| renderer | scene | NiPSysData::m_pkParticleInfo | 8 | 0 | `emit_particles_in` at crates/engine-typed/src/particles/emitters.rs:217; crates/engine-typed/src/particles/modifiers.rs:220 |
+| renderer | scene | NiPSysData::m_pkRotationAxes | 1 | 0 | `rotation_initialize_in` at crates/engine-typed/src/particles/emitters.rs:353 |
+| renderer | scene | NiPSysData::m_pkVertex | 4 | 0 | `emit_particles_in` at crates/engine-typed/src/particles/emitters.rs:188; crates/engine-typed/src/particles/modifiers.rs:227 |
+| renderer | scene | NiPSysData::m_pucTextureIndices | 1 | 0 | `emit_particles_in` at crates/engine-typed/src/particles/emitters.rs:192 |
+| renderer | scene | NiPSysData::m_ucSubTextureOffsetCount | 1 | 0 | `emit_particles_in` at crates/engine-typed/src/particles/emitters.rs:193 |
+| renderer | scene | NiPSysData::m_usActive | 19 | 4 | `add_particle` at crates/engine-typed/src/particles/data.rs:78; `resolve_added` at crates/engine-typed/src/particles/data.rs:108 |
+| renderer | scene | NiPSysData::m_usAddedParticlesBase | 5 | 3 | `add_particle` at crates/engine-typed/src/particles/data.rs:79; `resolve_added` at crates/engine-typed/src/particles/data.rs:109 |
+| renderer | scene | NiPSysData::m_usNumAddedParticles | 3 | 4 | `add_particle` at crates/engine-typed/src/particles/data.rs:75; `resolve_added` at crates/engine-typed/src/particles/data.rs:111 |
+| renderer | scene | NiPSysData::m_usVertices | 2 | 0 | `add_particle` at crates/engine-typed/src/particles/data.rs:76; `bound_update_in` at crates/engine-typed/src/particles/modifiers.rs:704 |
 | renderer | scene | NiPSysGrowFadeModifier::m_fBaseScale | 2 | 0 | `grow_fade_in` at crates/engine-typed/src/particles/modifiers.rs:568 |
 | renderer | scene | NiPSysGrowFadeModifier::m_fFadeTime | 1 | 0 | `grow_fade_in` at crates/engine-typed/src/particles/modifiers.rs:590 |
 | renderer | scene | NiPSysGrowFadeModifier::m_fGrowTime | 1 | 0 | `grow_fade_in` at crates/engine-typed/src/particles/modifiers.rs:581 |
 | renderer | scene | NiPSysGrowFadeModifier::m_usFadeGeneration | 1 | 0 | `grow_fade_in` at crates/engine-typed/src/particles/modifiers.rs:591 |
 | renderer | scene | NiPSysGrowFadeModifier::m_usGrowGeneration | 1 | 0 | `grow_fade_in` at crates/engine-typed/src/particles/modifiers.rs:582 |
-| renderer | scene | NiPSysModifier::m_pkTarget | 2 | 0 | `bomb` at crates/engine-typed/src/particles/modifiers.rs:141; `age_death_in` at crates/engine-typed/src/particles/modifiers.rs:420 |
-| renderer | scene | NiParticleSystem::m_bResetSystem | 1 | 1 | `do_update_system` at crates/engine-typed/src/particles/system.rs:196 |
-| renderer | scene | NiParticleSystem::m_fLastTime | 2 | 2 | `do_update_system` at crates/engine-typed/src/particles/system.rs:197 |
-| renderer | scene | NiParticleSystem::m_kModifierList | 1 | 0 | `do_update_system` at crates/engine-typed/src/particles/system.rs:209 |
-| renderer | scene | NiPlane::m_fConstant | 3 | 2 | `plane_distance` at crates/engine-typed/src/culling/bound.rs:25; `set_plane` at crates/engine-typed/src/culling/planes.rs:71 |
-| renderer | scene | NiPlane::m_kNormal | 4 | 0 | `set_plane` at crates/engine-typed/src/culling/planes.rs:64; `fade_culler_process` at crates/engine-typed/src/culling/process.rs:403 |
-| renderer | scene | NiQuaternion::m_fW | 1 | 0 | crates/engine-typed/src/anim_keys/quaternion.rs:24 |
-| renderer | scene | NiQuaternion::m_fX | 1 | 0 | crates/engine-typed/src/anim_keys/quaternion.rs:25 |
-| renderer | scene | NiQuaternion::m_fY | 1 | 0 | crates/engine-typed/src/anim_keys/quaternion.rs:26 |
-| renderer | scene | NiQuaternion::m_fZ | 1 | 0 | crates/engine-typed/src/anim_keys/quaternion.rs:27 |
-| renderer | scene | NiSkinInstance::m_spSkinPartition | 2 | 0 | `render_skinned` at crates/engine-typed/src/shader/batch.rs:666; `add_object_to_group` at crates/engine-typed/src/shader/state.rs:824 |
-| renderer | scene | NiSkinPartition::m_pkPartitions | 2 | 0 | `render_skinned` at crates/engine-typed/src/shader/batch.rs:671; `add_object_to_group` at crates/engine-typed/src/shader/state.rs:827 |
-| renderer | scene | NiSkinPartition::m_uiPartitions | 2 | 0 | `render_skinned` at crates/engine-typed/src/shader/batch.rs:673; `add_object_to_group` at crates/engine-typed/src/shader/state.rs:831 |
-| renderer | scene | NiTimeController::m_fHiKeyTime | 0 | 2 | `update_ctlr` at crates/engine-typed/src/particles/system.rs:73 |
-| renderer | scene | NiTimeController::m_fLastTime | 2 | 1 | `update_ctlr` at crates/engine-typed/src/particles/system.rs:97 |
-| renderer | scene | NiTimeController::m_fLoKeyTime | 0 | 2 | `update_ctlr` at crates/engine-typed/src/particles/system.rs:71 |
-| renderer | scene | NiTimeController::m_fScaledTime | 1 | 0 | `update_ctlr` at crates/engine-typed/src/particles/system.rs:125 |
-| renderer | scene | NiTimeController::m_pkTarget | 2 | 0 | `update_ctlr` at crates/engine-typed/src/particles/system.rs:77 |
-| renderer | scene | NiTimeController::m_spNext | 1 | 0 | `update_ctlr` at crates/engine-typed/src/particles/system.rs:93 |
-| renderer | scene | NiTimeController::m_uFlags | 1 | 1 | `update_ctlr` at crates/engine-typed/src/particles/system.rs:74 |
-| renderer | scene | NiTransform::m_Rotate | 4 | 0 | `frustum_planes_set` at crates/engine-typed/src/culling/planes.rs:91; `bound_update` at crates/engine-typed/src/culling/update.rs:143 |
-| renderer | scene | NiTransform::m_Translate | 3 | 0 | `frustum_planes_set` at crates/engine-typed/src/culling/planes.rs:97; crates/engine-typed/src/culling/update.rs:115 |
-| renderer | scene | NiTransform::m_fScale | 10 | 2 | crates/engine-typed/src/culling/update.rs:113; `bound_update` at crates/engine-typed/src/culling/update.rs:156 |
+| renderer | scene | NiPSysModifier::m_pkTarget | 2 | 0 | `bomb` at crates/engine-typed/src/particles/modifiers.rs:137; `age_death_in` at crates/engine-typed/src/particles/modifiers.rs:416 |
+| renderer | scene | NiParticleSystem::m_bResetSystem | 1 | 1 | `do_update_system` at crates/engine-typed/src/particles/system.rs:194 |
+| renderer | scene | NiParticleSystem::m_fLastTime | 2 | 2 | `do_update_system` at crates/engine-typed/src/particles/system.rs:195 |
+| renderer | scene | NiParticleSystem::m_kModifierList | 1 | 0 | `do_update_system` at crates/engine-typed/src/particles/system.rs:207 |
+| renderer | scene | NiPlane::m_fConstant | 3 | 2 | `plane_distance` at crates/engine-typed/src/culling/bound.rs:25; `set_plane` at crates/engine-typed/src/culling/planes.rs:83 |
+| renderer | scene | NiPlane::m_kNormal | 4 | 0 | `set_plane` at crates/engine-typed/src/culling/planes.rs:76; `fade_culler_process` at crates/engine-typed/src/culling/process.rs:571 |
+| renderer | scene | NiQuaternion::m_fW | 2 | 1 | crates/engine-typed/src/anim_keys/quaternion.rs:42; `unit_inverse` at crates/engine-typed/src/anim_keys/quaternion.rs:260 |
+| renderer | scene | NiQuaternion::m_fX | 2 | 0 | crates/engine-typed/src/anim_keys/quaternion.rs:43; `unit_inverse` at crates/engine-typed/src/anim_keys/quaternion.rs:262 |
+| renderer | scene | NiQuaternion::m_fY | 2 | 0 | crates/engine-typed/src/anim_keys/quaternion.rs:44; `unit_inverse` at crates/engine-typed/src/anim_keys/quaternion.rs:262 |
+| renderer | scene | NiQuaternion::m_fZ | 2 | 0 | crates/engine-typed/src/anim_keys/quaternion.rs:45; `unit_inverse` at crates/engine-typed/src/anim_keys/quaternion.rs:262 |
+| renderer | scene | NiRotData::m_eType | 8 | 2 | `is_equal` at crates/engine-typed/src/animation/rot_data.rs:134; `scalar_deleting_destructor` at crates/engine-typed/src/animation/rot_data.rs:166 |
+| renderer | scene | NiRotData::m_pkKeys | 6 | 2 | `is_equal` at crates/engine-typed/src/animation/rot_data.rs:143; `scalar_deleting_destructor` at crates/engine-typed/src/animation/rot_data.rs:163 |
+| renderer | scene | NiRotData::m_ucKeySize | 4 | 3 | `is_equal` at crates/engine-typed/src/animation/rot_data.rs:135; `replace_anim` at crates/engine-typed/src/animation/rot_data.rs:194 |
+| renderer | scene | NiRotData::m_uiNumKeys | 7 | 2 | `is_equal` at crates/engine-typed/src/animation/rot_data.rs:133; `replace_anim` at crates/engine-typed/src/animation/rot_data.rs:195 |
+| renderer | scene | NiSequence::m_pcName | 1 | 3 | `ni_sequence_load_binary` at crates/engine-typed/src/animation/sequence_native.rs:238; `fn_00a478f0` at crates/engine-typed/src/animation/sequence_native.rs:296 |
+| renderer | scene | NiSequence::m_spTextKeys | 3 | 3 | `fn_00a478f0` at crates/engine-typed/src/animation/sequence_native.rs:344; `ni_sequence_link_object` at crates/engine-typed/src/animation/sequence_native.rs:407 |
+| renderer | scene | NiSequence::m_uiTextKeyReference | 0 | 1 | `fn_00a47bd0` at crates/engine-typed/src/animation/sequence_native.rs:507 |
+| renderer | scene | NiSkinInstance::m_spSkinPartition | 2 | 0 | `render_skinned` at crates/engine-typed/src/shader/batch.rs:775; `add_object_to_group` at crates/engine-typed/src/shader/state.rs:949 |
+| renderer | scene | NiSkinPartition::m_pkPartitions | 2 | 0 | `render_skinned` at crates/engine-typed/src/shader/batch.rs:780; `add_object_to_group` at crates/engine-typed/src/shader/state.rs:952 |
+| renderer | scene | NiSkinPartition::m_uiPartitions | 2 | 0 | `render_skinned` at crates/engine-typed/src/shader/batch.rs:782; `add_object_to_group` at crates/engine-typed/src/shader/state.rs:956 |
+| renderer | scene | NiStringPalette::m_pcBuffer | 4 | 2 | `is_equal` at crates/engine-typed/src/animation/string_palette.rs:135; `create` at crates/engine-typed/src/animation/string_palette.rs:170 |
+| renderer | scene | NiStringPalette::m_uiAllocatedSize | 5 | 1 | `is_equal` at crates/engine-typed/src/animation/string_palette.rs:125; `create` at crates/engine-typed/src/animation/string_palette.rs:171 |
+| renderer | scene | NiStringPalette::m_uiEndOfBuffer | 5 | 1 | `is_equal` at crates/engine-typed/src/animation/string_palette.rs:127; `create` at crates/engine-typed/src/animation/string_palette.rs:172 |
+| renderer | scene | NiStringPalette::m_vtable | 0 | 2 | `create` at crates/engine-typed/src/animation/string_palette.rs:169; `scalar_deleting_destructor` at crates/engine-typed/src/animation/string_palette.rs:186 |
+| renderer | scene | NiTextKeyExtraData::m_pKeys | 11 | 4 | `register_streamables` at crates/engine-typed/src/animation/text_key_extra.rs:203; `create` at crates/engine-typed/src/animation/text_key_extra.rs:237 |
+| renderer | scene | NiTextKeyExtraData::m_uiNumKeys | 11 | 3 | `register_streamables` at crates/engine-typed/src/animation/text_key_extra.rs:202; `create` at crates/engine-typed/src/animation/text_key_extra.rs:236 |
+| renderer | scene | NiTimeController::m_fHiKeyTime | 1 | 2 | `update_keyed` at crates/engine-typed/src/particles/emitter_ctlr.rs:846; `update_ctlr` at crates/engine-typed/src/particles/system.rs:67 |
+| renderer | scene | NiTimeController::m_fLastTime | 4 | 2 | `update_in` at crates/engine-typed/src/particles/emitter_ctlr.rs:517; `update_ctlr` at crates/engine-typed/src/particles/system.rs:91 |
+| renderer | scene | NiTimeController::m_fLoKeyTime | 1 | 2 | `update_keyed` at crates/engine-typed/src/particles/emitter_ctlr.rs:847; `update_ctlr` at crates/engine-typed/src/particles/system.rs:65 |
+| renderer | scene | NiTimeController::m_fScaledTime | 3 | 2 | `update_in` at crates/engine-typed/src/particles/emitter_ctlr.rs:531; `bool_ctlr_update` at crates/engine-typed/src/particles/emitter_ctlr.rs:876 |
+| renderer | scene | NiTimeController::m_pkTarget | 12 | 0 | `update_in` at crates/engine-typed/src/particles/emitter_ctlr.rs:521; `update_posed` at crates/engine-typed/src/particles/emitter_ctlr.rs:634 |
+| renderer | scene | NiTimeController::m_spNext | 1 | 0 | `update_ctlr` at crates/engine-typed/src/particles/system.rs:87 |
+| renderer | scene | NiTimeController::m_uFlags | 3 | 1 | `update_in` at crates/engine-typed/src/particles/emitter_ctlr.rs:528; `bool_ctlr_update` at crates/engine-typed/src/particles/emitter_ctlr.rs:874 |
+| renderer | scene | NiTransform::m_Rotate | 4 | 0 | `frustum_planes_set` at crates/engine-typed/src/culling/planes.rs:103; `bound_update` at crates/engine-typed/src/culling/update.rs:141 |
+| renderer | scene | NiTransform::m_Translate | 3 | 0 | `frustum_planes_set` at crates/engine-typed/src/culling/planes.rs:109; crates/engine-typed/src/culling/update.rs:113 |
+| renderer | scene | NiTransform::m_fScale | 10 | 2 | crates/engine-typed/src/culling/update.rs:111; `bound_update` at crates/engine-typed/src/culling/update.rs:154 |
+| renderer | scene | NiTransformInterpolator::m_fScale | 0 | 1 | `set_pose_value` at crates/engine-typed/src/animation/transform_controller.rs:368 |
+| renderer | scene | NiTransformInterpolator::m_spData | 3 | 0 | `set_pose_value` at crates/engine-typed/src/animation/transform_controller.rs:359 |
+| renderer | scene | SIdvBranchInfo::m_bRandomTCoordOffset | 0 | 1 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:83 |
+| renderer | scene | SIdvBranchInfo::m_bSTileAbsolute | 0 | 2 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:81; `parse` at crates/engine-typed/src/speedtree/branchinfo.rs:392 |
+| renderer | scene | SIdvBranchInfo::m_bTTileAbsolute | 0 | 2 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:82; `parse` at crates/engine-typed/src/speedtree/branchinfo.rs:396 |
+| renderer | scene | SIdvBranchInfo::m_fFirstBranch | 1 | 1 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:76; `parse` at crates/engine-typed/src/speedtree/branchinfo.rs:382 |
+| renderer | scene | SIdvBranchInfo::m_fFlareBalance | 0 | 1 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:87 |
+| renderer | scene | SIdvBranchInfo::m_fFrequency | 1 | 1 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:78; `parse` at crates/engine-typed/src/speedtree/branchinfo.rs:384 |
+| renderer | scene | SIdvBranchInfo::m_fLastBranch | 1 | 1 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:77; `parse` at crates/engine-typed/src/speedtree/branchinfo.rs:383 |
+| renderer | scene | SIdvBranchInfo::m_fLengthDistance | 0 | 1 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:101 |
+| renderer | scene | SIdvBranchInfo::m_fLengthExponent | 0 | 1 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:104 |
+| renderer | scene | SIdvBranchInfo::m_fLengthVariance | 0 | 1 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:103 |
+| renderer | scene | SIdvBranchInfo::m_fRadialDistance | 0 | 1 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:98 |
+| renderer | scene | SIdvBranchInfo::m_fRadialExponent | 0 | 1 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:96 |
+| renderer | scene | SIdvBranchInfo::m_fRadialInfluence | 0 | 1 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:89 |
+| renderer | scene | SIdvBranchInfo::m_fRadialInfluenceVariance | 0 | 1 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:93 |
+| renderer | scene | SIdvBranchInfo::m_fRadialVariance | 0 | 1 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:100 |
+| renderer | scene | SIdvBranchInfo::m_fSTile | 1 | 1 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:79; `parse` at crates/engine-typed/src/speedtree/branchinfo.rs:385 |
+| renderer | scene | SIdvBranchInfo::m_fSegmentPackingExponent | 0 | 1 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:85 |
+| renderer | scene | SIdvBranchInfo::m_fTTile | 1 | 1 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:80; `parse` at crates/engine-typed/src/speedtree/branchinfo.rs:386 |
+| renderer | scene | SIdvBranchInfo::m_fTwist | 0 | 1 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:84 |
+| renderer | scene | SIdvBranchInfo::m_nCrossSectionSegments | 0 | 2 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:73; `parse` at crates/engine-typed/src/speedtree/branchinfo.rs:365 |
+| renderer | scene | SIdvBranchInfo::m_nNumFlares | 0 | 1 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:86 |
+| renderer | scene | SIdvBranchInfo::m_nSegments | 0 | 2 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:74; `parse` at crates/engine-typed/src/speedtree/branchinfo.rs:373 |
+| renderer | scene | SIdvBranchInfo::m_pAngleProfile | 3 | 1 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:113; `destructor` at crates/engine-typed/src/speedtree/branchinfo.rs:171 |
+| renderer | scene | SIdvBranchInfo::m_pDisturbance | 3 | 1 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:105; `destructor` at crates/engine-typed/src/speedtree/branchinfo.rs:166 |
+| renderer | scene | SIdvBranchInfo::m_pFlexibility | 4 | 1 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:107; `destructor` at crates/engine-typed/src/speedtree/branchinfo.rs:163 |
+| renderer | scene | SIdvBranchInfo::m_pFlexibilityScale | 3 | 1 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:108; `destructor` at crates/engine-typed/src/speedtree/branchinfo.rs:164 |
+| renderer | scene | SIdvBranchInfo::m_pGravity | 4 | 1 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:106; `destructor` at crates/engine-typed/src/speedtree/branchinfo.rs:165 |
+| renderer | scene | SIdvBranchInfo::m_pLength | 4 | 1 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:109; `destructor` at crates/engine-typed/src/speedtree/branchinfo.rs:170 |
+| renderer | scene | SIdvBranchInfo::m_pRadius | 4 | 1 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:110; `destructor` at crates/engine-typed/src/speedtree/branchinfo.rs:168 |
+| renderer | scene | SIdvBranchInfo::m_pRadiusScale | 4 | 1 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:111; `destructor` at crates/engine-typed/src/speedtree/branchinfo.rs:169 |
+| renderer | scene | SIdvBranchInfo::m_pStartAngle | 4 | 1 | `construct` at crates/engine-typed/src/speedtree/branchinfo.rs:112; `destructor` at crates/engine-typed/src/speedtree/branchinfo.rs:167 |
+| renderer | scene | SIdvLeafInfo::m_bDimming | 0 | 1 | `parse_in_frame` at crates/engine-typed/src/speedtree/leafinfo.rs:603 |
+| renderer | scene | SIdvLeafInfo::m_eCollisionType | 0 | 1 | `parse_in_frame` at crates/engine-typed/src/speedtree/leafinfo.rs:595 |
+| renderer | scene | SIdvLeafInfo::m_fBlossomDistance | 0 | 1 | `parse_in_frame` at crates/engine-typed/src/speedtree/leafinfo.rs:568 |
+| renderer | scene | SIdvLeafInfo::m_fBlossomWeighting | 0 | 1 | `parse_in_frame` at crates/engine-typed/src/speedtree/leafinfo.rs:577 |
+| renderer | scene | SIdvLeafInfo::m_fDimmingScalar | 0 | 1 | `parse_in_frame` at crates/engine-typed/src/speedtree/leafinfo.rs:607 |
+| renderer | scene | SIdvLeafInfo::m_fSpacingTolerance | 0 | 1 | `parse_in_frame` at crates/engine-typed/src/speedtree/leafinfo.rs:591 |
+| renderer | scene | SIdvLeafInfo::m_nBlossomLevel | 0 | 1 | `parse_in_frame` at crates/engine-typed/src/speedtree/leafinfo.rs:573 |
+| renderer | scene | SIdvLeafInfo::m_nNumLeafLodLevels | 2 | 0 | `init_tables` at crates/engine-typed/src/speedtree/leafinfo.rs:192 |
+| renderer | scene | SIdvLeafInfo::m_nNumRockingGroups | 3 | 0 | `init_tables` at crates/engine-typed/src/speedtree/leafinfo.rs:139 |
+| renderer | scene | SIdvLeafInfo::m_nNumTextures | 0 | 1 | `init_tables` at crates/engine-typed/src/speedtree/leafinfo.rs:138 |
+| renderer | scene | SIdvLeafInfo::m_pLeafTexCoords | 0 | 1 | `init_tables` at crates/engine-typed/src/speedtree/leafinfo.rs:181 |
+| renderer | scene | SIdvLeafInfo::m_pLeafVertexes | 2 | 1 | `init_tables` at crates/engine-typed/src/speedtree/leafinfo.rs:200 |
+| renderer | scene | SIdvLeafInfo::m_pTimeOffsets | 1 | 1 | `init_tables` at crates/engine-typed/src/speedtree/leafinfo.rs:147 |
+| renderer | scene | SIdvLeafInfo::m_vLeafTextures | 1 | 0 | `parse_textures` at crates/engine-typed/src/speedtree/leafinfo.rs:507 |
+| renderer | scene | SIdvLeafTexture::m_bBlossom | 0 | 2 | `construct_texture` at crates/engine-typed/src/speedtree/leafinfo.rs:238; `parse_texture` at crates/engine-typed/src/speedtree/leafinfo.rs:412 |
+| renderer | scene | SIdvLeafTexture::m_cColor | 1 | 0 | `construct_texture` at crates/engine-typed/src/speedtree/leafinfo.rs:239 |
+| renderer | scene | SIdvLeafTexture::m_cOrigin | 1 | 0 | `construct_texture` at crates/engine-typed/src/speedtree/leafinfo.rs:250 |
+| renderer | scene | SIdvLeafTexture::m_cSize | 1 | 0 | `construct_texture` at crates/engine-typed/src/speedtree/leafinfo.rs:254 |
+| renderer | scene | SIdvLeafTexture::m_cSizeUsed | 1 | 0 | `construct_texture` at crates/engine-typed/src/speedtree/leafinfo.rs:258 |
+| renderer | scene | SIdvLeafTexture::m_fColorVariance | 0 | 2 | `construct_texture` at crates/engine-typed/src/speedtree/leafinfo.rs:244; `parse_texture` at crates/engine-typed/src/speedtree/leafinfo.rs:417 |
+| renderer | scene | SLodGeometry::m_bValid | 0 | 1 | `construct_lod` at crates/engine-typed/src/speedtree/frond_leaf_geometry.rs:2054 |
+| renderer | scene | SLodGeometry::m_pOrigCenterCoords | 0 | 1 | `construct_lod` at crates/engine-typed/src/speedtree/frond_leaf_geometry.rs:2055 |
+| renderer | scene | STreeInstanceData::m_pParent | 0 | 1 | `construct_instance` at crates/engine-typed/src/speedtree/speedtreert.rs:400 |
 | scene | renderer | NiD3DPass::m_bRendererOwned | 1 | 1 | `fn_00e80190` at crates/engine-gamebryo/src/units/nixenonrenderer/nid3dpass.rs:114; `fn_00e800f0` at crates/engine-gamebryo/src/units/nixenonrenderer/nid3dpass.rs:467 |
 | scene | renderer | NiD3DPass::m_bSoftwareVP | 1 | 3 | `fn_00e80190` at crates/engine-gamebryo/src/units/nixenonrenderer/nid3dpass.rs:135; `fn_00e800f0` at crates/engine-gamebryo/src/units/nixenonrenderer/nid3dpass.rs:466 |
 | scene | renderer | NiD3DPass::m_kStages_m_pBase | 6 | 3 | `ni_d3d_pass_set_stage` at crates/engine-gamebryo/src/units/nixenonrenderer/nid3dpass.rs:208; `fn_00e7fea0` at crates/engine-gamebryo/src/units/nixenonrenderer/nid3dpass.rs:680 |
@@ -223,8 +431,8 @@ file. Runtime access counts from `NV_TOUCH` are a separate, private measurement.
 | scene | renderer | TextureTransform::m_bMatrixDirty | 0 | 3 | `fn_00a88cd0` at crates/engine-gamebryo/src/units/nimain/run_00a88c60.rs:156; `fn_00a88f00` at crates/engine-gamebryo/src/units/nimain/run_00a88c60.rs:225 |
 | scene | renderer | TextureTransform::m_eMethod | 3 | 2 | `fn_00a88cd0` at crates/engine-gamebryo/src/units/nimain/run_00a88c60.rs:86; `fn_00a88eb0` at crates/engine-gamebryo/src/units/nimain/run_00a88c60.rs:192 |
 
-14009 accesses skipped: not cross-component, or their type has no owner.
+14292 accesses skipped: not cross-component, or their type has no owner.
 
-Scanned 5256 Rust source files under `crates/` (1710 with no declared reader).
+Scanned 6389 Rust source files under `crates/` (2225 with no declared reader).
 
-Skipped accesses by reader: ai: 263, audio: 154, forms: 961, havok: 1916, interface: 465, renderer: 347, scene: 9903.
+Skipped accesses by reader: ai: 263, audio: 154, forms: 960, havok: 1916, interface: 465, renderer: 615, scene: 9919.
