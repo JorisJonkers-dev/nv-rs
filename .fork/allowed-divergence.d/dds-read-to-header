@@ -1,0 +1,3 @@
+crates/d3dx-tex/src/dds.rs  # byte_len and DDS_HEADER_LEN: the bytes a DDS header describes (slaterain/nv-rs#1514, open upstream)
+crates/d3dx-tex/src/lib.rs  # re-exports byte_len and DDS_HEADER_LEN (slaterain/nv-rs#1514)
+crates/engine-platform/src/d3dx.rs  # file_bytes: the D3DX file calls and the ahead translation read a DDS no further than its header describes (slaterain/nv-rs#1514)
