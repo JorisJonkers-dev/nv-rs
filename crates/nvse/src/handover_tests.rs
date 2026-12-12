@@ -213,5 +213,9 @@ fn a_late_ai_job_on_the_havok_helper_hands_its_message_over_without_a_deadlock()
         Err(mpsc::RecvTimeoutError::Disconnected) => panic!("the frame stopped (above)"),
     };
     let heard: Vec<(u32, u32, Vec<u32>)> = got.into_iter().map(|(k, l, w, _)| (k, l, w)).collect();
-    assert_eq!(heard, [(28, 4, vec![REF])], "the attach message, once, on main");
+    assert_eq!(
+        heard,
+        [(28, 4, vec![REF])],
+        "the attach message, once, on main"
+    );
 }
