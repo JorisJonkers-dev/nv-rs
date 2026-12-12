@@ -86,3 +86,8 @@ status = "implemented"
 id = "aa"
 title = "Anti-aliasing"
 status = "implemented"
+
+[[item]]
+id = "hdr_tonemap"
+title = "Tone mapping"
+status = "implemented"

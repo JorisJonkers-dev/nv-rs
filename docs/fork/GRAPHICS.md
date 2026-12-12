@@ -329,6 +329,7 @@ pictures take the stepped one. Every wgpu backend (Vulkan, Direct3D 12, Metal).
 | `grain` | 0 to 1 | 0 (every preset) | live |
 | `chromatic` | 0 to 1 | 0 (every preset) | live |
 | `smaa` | `off`, `low`, `medium`, `high`, `ultra` | `off` (every preset) | live |
+| `tonemap` | `game`, `neutral`, `aces`, `reinhard` | `game` (every preset) | live |
 
 `sharpen` (nv-rs#643): contrast-adaptive sharpening adapted from AMD FidelityFX CAS 1.0 (`ffx_cas.h`, the path without
 scaling; MIT, AMD's notice in the source file). Per colour channel, the pixel is pushed away from its four direct
@@ -375,6 +376,22 @@ Tests: the lookup textures against iryoku's, the area of a split pixel, the edge
 against that rule texel for texel at `low` and `ultra`, a shallow staircase blended only along its edge and within its two
 sides at every level, and a picture without edges left byte for byte. Cost: three full-screen passes (edges, weights with up
 to 2 x 32 search reads where edges are, blend) while on; not measured with `nv-rs-scene bench` (the pull request says why).
+
+`tonemap` (nv-rs#715, nv-rs#610, atlas `hdr-tonemap`; `crates/d3d9-wgpu/src/hdr_combine.rs`) is no step on the finished
+frame: it goes into the game's HDR step, at the HDR seam (see "Pass slots" below), on the colour the step works out
+from the scene, the adapted light and the bloom, before the step's own grade (the image-space modifier's saturation,
+tint, brightness, contrast and fade) and before the target clips it. The game has no curve there (`game`, the default):
+everything above 1 is cut off. `neutral` is Khronos' PBR Neutral tone mapper (its published specification: compression
+from 0.76, desaturation 0.15; colours below the knee only lose the black offset of up to 0.04); `aces` is Krzysztof
+Narkowicz' fit of the ACES film curve, `x (2.51 x + 0.03) / (x (2.43 x + 0.59) + 0.14)` clamped to 0..1, applied to the
+step's colour as it is (no exposure factor of the port's); `reinhard` is `x / (1 + x)` per channel. The curves were made
+for linear light; the step's colour is the game's own, display-encoded values scaled by its exposure, and is used as it
+is (no evidence what the game's step works in). They therefore change the whole picture, not the highlights only:
+`reinhard` maps 1 to 0.5, so it is darker. With the game's HDR off (the byte at `011f941e`, `bDoHighDynamicRange`) the
+setting has no effect. Tests: the curves' maths (black stays black, each rises toward white, PBR Neutral keeps the darks
+and compresses peaks under 1), the pass with each curve on the GPU against the Rust maths within 1.5 8-bit steps, the
+presets (`game` in every one) and the host's reading. Owed: the picture in the game; cost: one full-screen pass in place
+of the game's while a curve is chosen, not measured with `nv-rs-scene bench` (the pull request says why).
 
 Tests (`present_fx.rs`): the maths in Rust (a flat patch stays flat, a soft step gets steeper and stays in 0..1, a
 neighbourhood spanning black to white is unchanged, 0 is the game's pixel), and the shader on the machine's GPU against

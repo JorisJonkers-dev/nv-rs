@@ -24,6 +24,7 @@ pub static ATLAS: &[(&str, &[&str])] = &[
     ("shaders.loose", &["shader-path"]),
     ("world.fog", &["fog"]),
     ("post.smaa", &["aa"]),
+    ("post.tonemap", &["hdr-tonemap"]),
 ];
 
 #[cfg(test)]

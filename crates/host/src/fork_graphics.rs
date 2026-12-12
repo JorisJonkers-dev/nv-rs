@@ -142,6 +142,8 @@ pub struct Levels {
     pub fog: f32,
     /// `post.smaa` (set while the game runs too).
     pub smaa: d3d9_wgpu::smaa::Quality,
+    /// `post.tonemap` (set while the game runs too): the HDR seam's values.
+    pub hdr: d3d9_wgpu::hdr_combine::Params,
 }
 
 /// The light balance's shares as `f32` bits (the original's), read by the sky's sun light once a
@@ -297,6 +299,7 @@ pub fn apply(mut choice: Choice, r: &Resolved) -> (Choice, Levels) {
             )
             .expect("the schema's options"),
             present_fx: present_fx(r.module("post").expect("built in")),
+            hdr: hdr(r.module("post").expect("built in")),
             vsync: d3d9_wgpu::vsync::Vsync::parse(display.choice("vsync")),
         },
     )
@@ -313,6 +316,14 @@ fn present_fx(m: &fork_gfx::ModuleSettings) -> d3d9_wgpu::present_fx::Params {
         vignette: m.slider("vignette") as f32,
         grain: m.slider("grain") as f32,
         chromatic: m.slider("chromatic") as f32,
+    }
+}
+
+/// The `post` module's values as the HDR seam takes them (`d3d9_wgpu::hdr_combine`).
+fn hdr(m: &fork_gfx::ModuleSettings) -> d3d9_wgpu::hdr_combine::Params {
+    d3d9_wgpu::hdr_combine::Params {
+        curve: d3d9_wgpu::hdr_combine::Curve::parse(m.choice("tonemap")),
+        bloom: 1.0,
     }
 }
 
@@ -383,6 +394,7 @@ pub fn start(
     engine::placed_reflections::set(levels.placed_reflections);
     engine::fog_distance::set(levels.fog);
     d3d9_wgpu::smaa::set(levels.smaa);
+    d3d9_wgpu::hdr_combine::set(levels.hdr);
     d3d9_wgpu::format::precise_targets::set(levels.precise_targets);
     d3d9_wgpu::format::precise_depth::set(levels.precise_depth);
     d3d9_wgpu::format::dither::set(levels.dither);
@@ -452,6 +464,7 @@ pub fn session(
             engine::placed_reflections::set(l.placed_reflections);
             engine::fog_distance::set(l.fog);
             d3d9_wgpu::smaa::set(l.smaa);
+            d3d9_wgpu::hdr_combine::set(l.hdr);
             d3d9_wgpu::present_fx::set(l.present_fx);
             // The frame limit applies from the next frame; the present mode at the swap chain's
             // next configuration.
@@ -594,6 +607,7 @@ mod tests {
             loose_shaders: false,
             fog: 1.0,
             smaa: d3d9_wgpu::smaa::Quality::Off,
+            hdr: d3d9_wgpu::hdr_combine::Params::ORIGINAL,
             present_fx: d3d9_wgpu::present_fx::Params::ORIGINAL,
             vsync: None,
         }
@@ -869,6 +883,27 @@ mod tests {
         assert_eq!(smaa(&[("NV_GFX_PRESET", "modern")]), Quality::Off);
         assert_eq!(smaa(&[("NV_GFX", "post.smaa=ultra")]), Quality::Ultra);
         assert_eq!(smaa(&[("NV_GFX", "post.smaa=low")]), Quality::Low);
+    }
+
+    #[test]
+    fn the_tone_curve_is_the_game_s_unless_chosen() {
+        use d3d9_wgpu::hdr_combine::Curve;
+        let curve = |pairs: &[(&str, &str)]| {
+            let r = resolve_at(&read(env(pairs), None).unwrap(), &Place::default());
+            apply(Choice::vanilla(), &r).1.hdr.curve
+        };
+        assert_eq!(curve(&[]), Curve::Original, "the game's pass by default");
+        assert_eq!(curve(&[("NV_GFX_PRESET", "modern")]), Curve::Original);
+        assert_eq!(curve(&[("NV_GFX_PRESET", "performance")]), Curve::Original);
+        assert_eq!(
+            curve(&[("NV_GFX", "post.tonemap=neutral")]),
+            Curve::PbrNeutral
+        );
+        assert_eq!(curve(&[("NV_GFX", "post.tonemap=aces")]), Curve::Aces);
+        assert_eq!(
+            curve(&[("NV_GFX", "post.tonemap=reinhard")]),
+            Curve::Reinhard
+        );
     }
 
     #[test]
