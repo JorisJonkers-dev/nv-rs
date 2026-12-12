@@ -8,6 +8,8 @@
 //!   radius, life span, planar angle and its variance).
 //! - [`emitters`]: `NiPSysEmitter`, the volume emitter's object setter and `NiPSysCylinderEmitter`.
 //! - [`ctlr_data`]: `NiPSysEmitterCtlrData`, the emitter controller's old key data.
+//! - [`data`]: `NiPSysData`, the particle system's data (and `NiParticlesData`'s active count).
+//! - [`color_modifier`]: `NiPSysColorModifier`.
 //!
 //! **Why a family of its own.** These are `NiParticle` classes, not the `NiMain` classes of
 //! [`crate::nimain_data`], and the update half of the particle systems is upstream's `particles`
@@ -35,8 +37,10 @@ use engine_core::typed::{Family, FamilyId, Threads};
 use engine_core::x87::x87_quiet_bits;
 use engine_core::{args, entry, typed_call, AbiFn, Engine};
 
+pub mod color_modifier;
 pub mod controllers;
 pub mod ctlr_data;
+pub mod data;
 pub mod emitters;
 
 /// This family's bit: what each `typed_call!` of it names. Id 208, a fork number
@@ -90,6 +94,30 @@ pub(crate) fn viewer_word(e: &mut Engine, strings: u32, label: u32, value: u32) 
         nimain_data::FAMILY,
         0x00a7_d510,
         nimain_data::viewer_strings::of_unsigned(e, Ptr::new(label), value)
+    )
+    .addr();
+    add_text(e, strings, text);
+}
+
+/// `NiGetViewerString` of `label` and the 16-bit `value` (`00a7d490`, typed in `nimain_data`),
+/// added at the array's end.
+pub(crate) fn viewer_u16(e: &mut Engine, strings: u32, label: u32, value: u16) {
+    let text = typed_call!(
+        nimain_data::FAMILY,
+        0x00a7_d490,
+        nimain_data::viewer_strings::of_unsigned_short(e, Ptr::new(label), value)
+    )
+    .addr();
+    add_text(e, strings, text);
+}
+
+/// `NiGetViewerString` of `label` and the pointer `value` (`00a7d5a0`, typed in `nimain_data`),
+/// added at the array's end.
+pub(crate) fn viewer_pointer(e: &mut Engine, strings: u32, label: u32, value: u32) {
+    let text = typed_call!(
+        nimain_data::FAMILY,
+        0x00a7_d5a0,
+        nimain_data::viewer_strings::of_pointer(e, Ptr::new(label), value)
     )
     .addr();
     add_text(e, strings, text);
@@ -201,5 +229,29 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00c2_bc90, ctlr_data::load_binary(Ptr, Ptr)),
         entry!(0x00c2_bdf0, ctlr_data::save_binary(Ptr, Ptr)),
         entry!(0x00c2_bf00, ctlr_data::viewer_strings(Ptr, Ptr)),
+        entry!(0x00a7_5f00, data::register_streamables(Ptr, Ptr) -> bool),
+        entry!(0x00a7_b7d0, data::link_object(Ptr, Ptr)),
+        entry!(0x00a9_67e0, data::set_active_vertex_count(Ptr, u16)),
+        entry!(0x00a9_68a0, data::replace_rotations(Ptr, u32)),
+        entry!(0x00a9_68c0, data::replace_rotation_axes(Ptr, u32)),
+        entry!(0x00a9_68e0, data::replace_sub_texture_offsets(Ptr, u32, u8)),
+        entry!(0x00c2_4da0, data::stream_creator() -> Ptr),
+        entry!(0x00c2_4de0, data::is_equal(Ptr, Ptr) -> bool),
+        entry!(0x00c2_4ef0, data::destruct(Ptr)),
+        entry!(0x00c2_4f20, data::copy_members(Ptr, Ptr, Ptr)),
+        entry!(0x00c2_5280, data::scalar_deleting_destructor(Ptr, u32) -> Ptr),
+        entry!(0x00c2_52d0, data::create_clone(Ptr, Ptr) -> Ptr),
+        entry!(0x00c2_5340, data::load_binary(Ptr, Ptr)),
+        entry!(0x00c2_5560, data::save_binary(Ptr, Ptr)),
+        entry!(0x00c2_55b0, data::get_viewer_strings(Ptr, Ptr)),
+        entry!(0x00c2_cfb0, color_modifier::update(Ptr, f32, Ptr)),
+        entry!(0x00c2_d0d0, color_modifier::is_equal(Ptr, Ptr) -> bool),
+        entry!(0x00c2_d100, color_modifier::set_color_data(Ptr, u32)),
+        entry!(0x00c2_d170, color_modifier::rtti() -> Ptr),
+        entry!(0x00c2_d180, color_modifier::stream_creator() -> Ptr),
+        entry!(0x00c2_d1c0, color_modifier::link_object(Ptr, Ptr)),
+        entry!(0x00c2_d1f0, color_modifier::scalar_deleting_destructor(Ptr, u32) -> Ptr),
+        entry!(0x00c2_d240, color_modifier::create_clone(Ptr, Ptr) -> Ptr),
+        entry!(0x00c2_d2a0, color_modifier::get_viewer_strings(Ptr, Ptr)),
     ]
 }
