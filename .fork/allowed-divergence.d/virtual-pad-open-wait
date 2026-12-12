@@ -1,0 +1,1 @@
+crates/engine-platform/src/xinput/linux/tests.rs  # the virtual pad waits until its event node can be opened, not until it exists (slaterain/nv-rs#1468, open upstream; drop when upstream merges it)

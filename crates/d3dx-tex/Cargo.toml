@@ -7,6 +7,8 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+# Fork: a large level's bands on the asset services pool (src/fork_bands.rs, docs/fork/ASSET-POOL.md).
+fork-assets = { path = "../fork-assets" }
 
 [features]
 # Truncating arithmetic in software on x86-64 too (it is what other targets use); for checking

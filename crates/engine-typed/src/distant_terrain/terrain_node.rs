@@ -1355,8 +1355,9 @@ fn update_segments(
     );
 }
 
-/// `NiNode` child count and child at an index.
-const NODE_CHILD_COUNT: u32 = 0x0045_3470;
+/// `NiNode` child array's used length (`0043b480`, its +0xA: empty slots count, the bound
+/// `0045bc00` checks) and child at an index.
+const NODE_CHILD_SLOTS: u32 = 0x0043_b480;
 const NODE_CHILD_AT: u32 = 0x0045_bc00;
 
 /// Fork (`.fork/allowed-divergence.d/distant-block-all-shapes`): the segmented shapes of a
@@ -1374,8 +1375,10 @@ fn later_block_shapes(e: &mut Engine, block: u32, first: u32) -> Vec<Ptr> {
     if node == 0 || node == first {
         return out;
     }
-    let count = e.call(NODE_CHILD_COUNT, &args![node]).u32();
-    for index in 0..count {
+    // Over the used length: the shapes after an empty slot are reached too (`00453470`'s count of
+    // the non-empty children would stop short).
+    let slots = u32::from(e.call(NODE_CHILD_SLOTS, &args![node]).u16());
+    for index in 0..slots {
         let child = e.call(NODE_CHILD_AT, &args![node, index]).u32();
         if child == 0 || child == first || e.vcall(child, 0xc, &args![]).u32() != 0 {
             continue;

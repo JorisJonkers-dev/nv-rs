@@ -13,6 +13,12 @@ on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
 
+# A newer event of the pull request (a push or an edit of the title or description) cancels the older run: only the
+# newest text counts, and the queue of runners is what slows the pull requests down.
+concurrency:
+  group: pr-text-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

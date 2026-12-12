@@ -79,6 +79,18 @@ class Selection(unittest.TestCase):
         impact = good_map(jobs={"ca": {"files": ["crates/a/src/x.rs"]}, "cb": {"files": ["crates/b/src/y.rs"]}})
         self.assertEqual(self.names(["crates/a/src/x.rs"], impact)[0], ["ca"])
 
+    def test_a_binary_moved_to_another_job_keeps_selecting_by_the_map(self):
+        # The map records each test binary's files; a job renamed or given another job's binary is judged by the binaries it
+        # runs now, whichever job measured them.
+        impact = good_map(jobs={"ca": {"files": ["crates/a/src/x.rs"], "binaries": {"--locked -p a": ["crates/a/src/x.rs"]}},
+                                "old name": {"files": ["crates/b/src/y.rs"], "binaries": {"--locked -p b": ["crates/b/src/y.rs"]}}})
+        self.assertEqual(self.names(["crates/b/src/y.rs"], impact)[0], ["cb"])
+        self.assertEqual(self.names(["crates/a/src/x.rs"], impact)[0], ["ca"])
+
+    def test_a_job_with_a_binary_the_map_does_not_know_selects_by_crate(self):
+        impact = good_map(jobs={"ca": {"files": ["crates/a/src/x.rs"], "binaries": {"--locked -p a": ["crates/a/src/x.rs"]}}})
+        self.assertEqual(self.names(["crates/a/src/x.rs"], impact)[0], ["ca", "cb"])  # cb's binary is unknown: by crate
+
     def test_the_fallbacks_select_by_crate(self):
         impact = good_map(jobs={"ca": {"files": ["crates/a/src/x.rs", "crates/a/src/mac.rs", "crates/a/src/win.rs", "crates/a/src/gone.rs"]},
                                 "cb": {"files": ["crates/b/src/y.rs"]}})
@@ -86,10 +98,32 @@ class Selection(unittest.TestCase):
         (self.tmp / "crates" / "a" / "src" / "new.rs").write_text("fn n() {}\n")
         for f in ("crates/a/src/new.rs",  # a new file: not in the map
                   "crates/a/src/types.rs",  # no job executes it
-                  "crates/a/src/mac.rs",  # defines a macro
-                  "crates/a/src/win.rs"):  # cfg(windows)
+                  "crates/a/src/mac.rs"):  # defines a macro
             self.assertEqual(self.names([f], impact)[0], by_crate, f)
         self.assertEqual(self.names(["crates/a/src/gone.rs"], impact, exists=lambda f: False)[0], by_crate)  # deleted or renamed
+
+    def test_a_file_with_a_platform_cfg_selects_the_linux_jobs_by_the_map(self):
+        # The map is measured on Linux: what the cfg leaves out of the Linux build cannot change a Linux test.
+        impact = good_map(jobs={"ca": {"files": ["crates/a/src/x.rs", "crates/a/src/win.rs"]}, "cb": {"files": ["crates/b/src/y.rs"]}})
+        got, plan = self.names(["crates/a/src/win.rs"], impact)
+        self.assertEqual(got, ["ca"])
+        self.assertEqual(plan["impact"]["linux_only_files"], 1)
+
+    def test_a_file_with_a_platform_cfg_selects_the_windows_jobs_by_crate(self):
+        meta = workspace({"a": [], "b": ["a"]})
+        # Not in linux-ok: a Windows job each (a pull request that runs Windows leaves the informational Linux twin out).
+        m = model([comp("ca", ["a"], runs_on="both"), comp("cb", ["b"], ["ca"], runs_on="both")], meta, root=str(self.tmp))
+        impact = good_map(jobs={"ca": {"files": ["crates/a/src/x.rs", "crates/a/src/win.rs"]}, "cb": {"files": ["crates/b/src/y.rs"]}})
+        inc = m.plan(False, ["crates/a/src/win.rs"], True, False, impact)["include"]
+        self.assertEqual(sorted((e["component"], e["os"]) for e in inc),
+                         [("ca", "windows-latest"), ("cb", "windows-latest")])
+        # A file without one selects the Windows jobs by the map, as before.
+        inc = m.plan(False, ["crates/b/src/y.rs"], True, False, impact)["include"]
+        self.assertEqual(sorted((e["component"], e["os"]) for e in inc), [("cb", "windows-latest")])
+
+    def test_a_linux_job_the_map_does_not_know_is_selected_by_the_crate_of_a_platform_file(self):
+        impact = good_map(jobs={"ca": {"files": ["crates/a/src/win.rs"]}})
+        self.assertEqual(self.names(["crates/a/src/win.rs"], impact)[0], ["ca", "cb"])
 
     def test_cargo_and_toolchain_changes_run_everything(self):
         for f in ("Cargo.lock", "rust-toolchain.toml"):

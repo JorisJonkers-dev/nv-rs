@@ -230,6 +230,16 @@ scene targets are already float and the setting changes little (under 0.2 % of t
 matters with HDR off. Needs 16-bit normalised formats on the card (the setting is ignored, with a log line, without them).
 Costs twice the video memory of those targets. Read when the game makes its targets, so it applies from the next start.
 
+`precise_depth` (nv-rs#831, `d3d9_wgpu::format::deep`): the game makes its depth surfaces `D24S8` (and `D24X8`, and
+`INTZ` where it reads depth). wgpu's `Depth24Plus` formats behind them are 32-bit float on some cards (most AMD cards,
+Apple) and true 24-bit on others, so far land, roads and LOD seams can z-fight differently by card. With the setting on,
+those formats are made `Depth32Float` and `Depth32FloatStencil8` on every card, as DXVK's `d3d9.useD32forD24` does; the
+game still sees its own format. The depth bias keeps the scale the layer uses for 32-bit float depth (2^23 steps per
+unit, as DXVK does). This is the depth precision part of the plan's far-view behaviour (atlas `far-behave`); the reversed
+depth of LOD Flicker Fix (nv-rs#533) is not built. Needs 32-bit float depth with stencil on the card (ignored, with a log
+line, without it). Costs the depth surfaces' extra bytes (up to twice) where the card had true 24-bit depth; nothing
+where it was float already. Applies from the next start.
+
 `dither` (nv-rs#830, `d3d9_wgpu::dither`): the bands that stay with `precise_targets` come from the last step, where the
 game's final pass (its HDR tone map, or the image-space passes) writes the frame into the 8-bit back buffer. With the
 setting on, the back buffers are kept in 16 bits per channel too (the game still sees its own format), and at `Present` one
@@ -246,6 +256,7 @@ them). Costs one full-screen pass per frame and twice the back buffer's video me
 | --- | --- | --- | --- |
 | `anisotropy` | `game` (the game's sampler states), `x2`, `x4`, `x8`, `x16` | `game` (`modern`: `x16`) | live |
 | `precise_targets` | `false`, `true` | `false` (`modern`: `false`) | next start |
+| `precise_depth` | `false`, `true` | `false` (`modern`: `false`) | next start |
 | `dither` | `false`, `true` | `false` (`modern`: `true`) | next start |
 ### Water (`water`)
 
@@ -276,6 +287,78 @@ Cost: one more scene pass into a reflection target while placed water is in rang
 Lake Mead on the plain game (`nv-rs-scene bench`, 1280x720 offscreen, five passes of 400 frames) two runs each of `game`
 and `high` gave 203 and 139 against 230 and 191 average fps: the spread between runs of one setting is larger than any
 difference, so the cost is not resolved by that bench.
+
+### Picture (`post`)
+
+Steps on the finished frame at the present (`crates/d3d9-wgpu/src/present_fx.rs`), before the dithered last step
+(`textures.dither`) and before the port's own overlays (F10, F11). Not in the original game. With every value at 0 the
+step is left out and the frame is the game's, byte for byte; nothing is drawn. The game draws its HUD and menus into the
+same frame, so the steps reach them too: there is no point yet between the game's image-space passes and its interface
+(nv-rs#609). What the game reads back of its back buffer is its own frame; the window, `NV_SHOT` and the scene tool's
+pictures take the stepped one. Every wgpu backend (Vulkan, Direct3D 12, Metal).
+
+| Setting | Values | Original | Applies |
+| --- | --- | --- | --- |
+| `sharpen` | 0 to 1 | 0 (every preset) | live |
+| `exposure` | -2 to 2 stops | 0 (every preset) | live |
+| `warmth` | -1 (cooler) to 1 (warmer) | 0 (every preset) | live |
+| `saturation` | 0 (grey) to 2 | 1 (every preset) | live |
+| `contrast` | 0.5 to 1.5 | 1 (every preset) | live |
+| `vignette` | 0 to 1 | 0 (every preset) | live |
+| `grain` | 0 to 1 | 0 (every preset) | live |
+
+`sharpen` (nv-rs#643): contrast-adaptive sharpening adapted from AMD FidelityFX CAS 1.0 (`ffx_cas.h`, the path without
+scaling; MIT, AMD's notice in the source file). Per colour channel, the pixel is pushed away from its four direct
+neighbours, `(sum of the four * w + pixel) / (1 + 4 w)`, with `w = -sqrt(amp) / mix(8, 5, s)` and `amp` the room the
+3x3 neighbourhood leaves to black and white (`min(min, 2 - max) / max` over the cross plus the whole 3x3): soft detail
+gains, a neighbourhood that already spans black to white is left as it is. The setting `s` is both CAS's sharpness and
+the share of the result over the game's pixel, so the change grows from nothing at 0. Alpha is the game's.
+
+The colour grade (`exposure`, `warmth`, `saturation`, `contrast`; nv-rs#665) comes after sharpening, per pixel. The frame
+holds the game's display values (sRGB-encoded), so the first three work on linear light (the sRGB curve, IEC 61966-2-1)
+and go back through it: exposure is a gain of `2^stops`; warmth a gain of `1 + 0.1 w` on red and `1 - 0.1 w` on blue (a
+plain white-balance tilt, not a colour temperature model); saturation moves each channel from the pixel's Rec. 709
+luminance by its factor, so the brightness stays. Contrast then works on the display value, `(v - 0.5) * k + 0.5`. Each
+result is clamped to 0..1. With all four at their original values the grade is left out (the bytes are the game's);
+tests: the grade's maths, and the shader against it on a synthetic picture, within one 8-bit step, alone and after
+sharpening.
+
+The film effects (`vignette`, `grain`) come last. The vignette darkens the linear light by `1 - 0.5 v r^4`, `r` the distance
+from the middle of the frame with the corners at 1 (the width's share follows the frame's shape): the middle stays, the
+corners lose up to half their light at 1. The grain adds one value to the three display channels, `n * 0.1 g * 4 l (1 - l)`:
+`n` in `-0.5..0.5` an integer scramble of the pixel's place and the frame's number, `l` the pixel's Rec. 709 luma, so it
+averages to nothing, spares black and white (the HUD's white text, black bars) and is strongest in the middle tones. It
+changes every frame, and the same frame number gives the same grain in every run. Tests: the vignette's gains (the middle
+1, the corners 0.5 at 1, in linear light), the grain's mean, range and clean ends, and the shader against the maths
+alone and after sharpening and grading.
+
+Tests (`present_fx.rs`): the maths in Rust (a flat patch stays flat, a soft step gets steeper and stays in 0..1, a
+neighbourhood spanning black to white is unchanged, 0 is the game's pixel), and the shader on the machine's GPU against
+that maths on a synthetic picture (within one 8-bit step at 0.3 and 1, byte-identical at 0, alpha untouched).
+Cost: one full-screen pass of nine texel reads per pixel while `sharpen` is above 0; not yet measured with
+`nv-rs-scene bench` (the pull request says why).
+### Display (`display`)
+
+How frames reach the screen (nv-rs#833); the picture is not changed. Each setting left at its original value keeps the
+run's older keys as they were: `NV_PRESENT` and the game's present interval for the present mode
+(`crates/d3d9-wgpu/src/window.rs`), `iFrameLimit` in `[nv-rs Display]` of `Fallout.ini` and `NV_FPS_LIMIT` for the
+limit (`crates/host/src/fixes.rs`). A value set here wins over them, as the module settings win over the older AO and
+shadow keys.
+
+| Setting | Values | Original | Applies |
+| --- | --- | --- | --- |
+| `vsync` | `game` (the game's interval and `NV_PRESENT`; off Windows the newest frame at each refresh), `on` (wgpu `Fifo`: wait for the refresh), `fast` (`Mailbox`: the newest finished frame at each refresh; `Fifo` where the surface lacks it), `off` (`Immediate`: each frame at once, may tear; `AutoNoVsync` where the surface lacks it) | `game` | next start (also whenever the swap chain is configured again: the window sized, lost or back) |
+| `frame_limit` | 0 (none) to 360 frames a second | 0 (the run's own limit) | live |
+
+`frame_limit` sets the limit the uncapped step waits for (`host::uncap`, the main timer's step): under the `vanilla` fixes
+preset the game keeps its own pacing and the limit has no effect, as `iFrameLimit` has none there. In a menu the lower of
+this limit and `MenuFrameLimit` holds; loading screens are not limited. The present mode is `d3d9_wgpu::vsync`, read by the
+window's swap chain each time it is configured.
+
+Tests: `the_vsync_setting_picks_the_present_mode` (each choice and its fallback on a surface without that mode),
+`the_display_settings_replace_the_older_keys_only_when_set` (nothing set keeps the run's limit and mode; a set limit wins,
+0 included), `the_display_is_the_game_s_unless_chosen` (every preset keeps both).
+Not measured in the game (the pull request says why); the setting adds no work to a frame.
 
 ### Shaders (`shaders`)
 
