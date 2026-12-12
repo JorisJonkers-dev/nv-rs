@@ -3,12 +3,13 @@
 //!
 //! It runs the code of a plugin DLL: the integer instruction set of 32-bit user code (the common
 //! 80386 opcodes plus `movzx`, `movsx`, `imul`, `setcc`, `cmovcc`, `bswap`, string moves) with exact
-//! flags. Not built yet, each answering [`Stop::BadOpcode`] with the bytes at the instruction: SSE and
-//! SSE2 (the profile's heavy plugins use `movss`, `movsd`, `movups`, `xorps`, `cvtdq2pd` and about
-//! thirty more), x87 (`fld`, `fstp`, `fmul`, `fadd`: engine-core's x87 model is to be reused),
-//! `lock`-prefixed and `cmpxchg` instructions, `cpuid`, segment-prefixed accesses (`fs:`), 16-bit
-//! arithmetic outside `mov`, `rcl` and `rcr`, and `bt`/`bsf`/`bsr`. Nothing here is taken from a
-//! plugin's code or from an emulator; it is written from the Intel manual's instruction semantics.
+//! flags, and ([`ext`]) `lock`, `cmpxchg`, `cmpxchg8b`, `xadd`, the bit tests and scans, `shld`,
+//! `shrd`, `rcl`, `rcr`, byte and word multiply and divide, the flag-register moves, `cpuid` and
+//! `rdtsc`, and ([`fpu`]) the x87 on engine-core's x87 model. Not built yet, each answering
+//! [`Stop::BadOpcode`] with the bytes at the instruction: SSE and SSE2 (the profile's heavy
+//! plugins use `movss`, `movsd`, `movups`, `xorps`, `cvtdq2pd` and about thirty more), which
+//! `cpuid` says are not there. Nothing here is taken from a plugin's code or from an
+//! emulator; it is written from the Intel manual's instruction semantics.
 
 use engine_core::prelude::*;
 
@@ -112,6 +113,10 @@ pub struct Cpu {
     /// The step count at which the running call's budget ends ([`Cpu::run`]); each round of a
     /// repeated string instruction counts as a step against it.
     pub(crate) limit: u64,
+    /// The `eflags` ID bit (21), which a program toggles to learn that `cpuid` is there.
+    pub id: bool,
+    /// The x87 registers and status ([`fpu`]).
+    pub fpu: fpu::Fpu,
 }
 
 #[derive(Clone, Copy)]
@@ -447,7 +452,8 @@ impl Cpu {
                 }
                 ((s >> n.min(63)) as u32) & m
             }
-            _ => return Err(Stop::Missing("rcl/rcr".into())),
+            2 | 3 => return Ok(self.rotate_carry(op == 2, v, count, size)),
+            _ => unreachable!("a shift group has eight operations"),
         };
         self.set_szp(r, size);
         Ok(r)
@@ -484,6 +490,9 @@ impl Cpu {
         loop {
             match op {
                 0x66 => size = 2,
+                // `lock`: one instruction runs whole before any other code, so every locked
+                // operation is atomic as it is.
+                0xf0 => {}
                 0xf2 | 0xf3 => rep = op as u8,
                 0x2e | 0x3e | 0x26 | 0x36 => {}
                 0x64 => fs = true,
@@ -661,7 +670,9 @@ impl Cpu {
             0x90 => {}
             0x91..=0x97 => {
                 let n = (op & 7) as usize;
-                self.r.swap(EAX, n);
+                let (a, b) = (self.reg(EAX, size), self.reg(n, size));
+                self.set_reg(EAX, size, b);
+                self.set_reg(n, size, a);
             }
             0x98 => {
                 if size == 2 {
@@ -672,11 +683,30 @@ impl Cpu {
                 }
             }
             0x99 => {
-                self.r[EDX] = if self.r[EAX] & 0x8000_0000 != 0 {
+                let v = if self.reg(EAX, size) & sign_bit(size) != 0 {
                     u32::MAX
                 } else {
                     0
                 };
+                self.set_reg(EDX, size, v);
+            }
+            0x9c => {
+                let v = self.eflags();
+                self.push(e, v)?;
+            }
+            0x9d => {
+                let v = self.pop(e)?;
+                self.set_eflags(v);
+            }
+            0x9e => {
+                // sahf: SF, ZF, PF and CF from ah (AF is not kept).
+                let ah = self.reg(4, 1);
+                let keep = self.eflags() & !0xff;
+                self.set_eflags(keep | ah);
+            }
+            0x9f => {
+                let v = self.eflags() & 0xff;
+                self.set_reg(4, 1, v);
             }
             0xa4 | 0xa5 | 0xaa | 0xab => {
                 let sz = if op & 1 == 0 { 1 } else { size };
@@ -815,6 +845,9 @@ impl Cpu {
                 self.r[EBP] = self.pop(e)?;
             }
             0xcc => return Err(self.bad(e, start)),
+            0xd8..=0xdf => self.step_fpu(e, op, start)?,
+            // fwait: no exception is ever pending (they are masked).
+            0x9b => {}
             0xe8 => {
                 let d = self.f32(e)?;
                 let ret = self.eip;
@@ -892,9 +925,15 @@ impl Cpu {
                             self.r[EAX] = q as u32;
                         }
                     }
-                    _ => return Err(self.bad(e, start)),
+                    _ => {
+                        let src = self.get(e, m.loc, sz)?;
+                        self.muldiv_small(m.reg, src, sz, start)?;
+                    }
                 }
             }
+            0xf5 => self.cf = !self.cf,
+            0xf8 => self.cf = false,
+            0xf9 => self.cf = true,
             0xfc => self.df = false,
             0xfd => self.df = true,
             0xfe | 0xff => {
@@ -972,7 +1011,10 @@ impl Cpu {
                         let n = (op2 & 7) as usize;
                         self.r[n] = self.r[n].swap_bytes();
                     }
-                    _ => return Err(self.bad(e, start)),
+                    _ => match self.step_0f_ext(e, op2, size, start) {
+                        Some(r) => r?,
+                        None => return Err(self.bad(e, start)),
+                    },
                 }
             }
             _ => return Err(self.bad(e, start)),
@@ -1015,6 +1057,11 @@ impl Cpu {
         }
     }
 }
+
+#[path = "x86_ext.rs"]
+mod ext;
+#[path = "x86_fpu.rs"]
+pub mod fpu;
 
 #[cfg(test)]
 #[path = "x86_string_tests.rs"]
