@@ -77,9 +77,16 @@ def backend_commands(root=REPO):
     `--ignored` alone would leave their ordinary cases out.
     """
     text = (root / ".fork" / "components.toml").read_text(encoding="utf-8")
-    targets = sorted(set(re.findall(r"--test (typed_[a-z_]+)", text)))
+    targets = sorted(set(re.findall(r"--test ((?:fork_)?typed_[a-z0-9_]+)", text)))
     if not targets:
         raise RuntimeError("no typed family suites in .fork/components.toml")
+    # A fork aggregate (crates/engine/tests/fork_typed_*.rs) compiles several family suites as its modules.
+    members = {}
+    for target in targets:
+        if target.startswith("fork_"):
+            source = (root / "crates" / "engine" / "tests" / f"{target}.rs").read_text(encoding="utf-8")
+            for name in re.findall(r'#\[path = "(typed_[a-z0-9_]+)\.rs"\]\s*mod \1;', source):
+                members[name] = target
     extra = {"NV_BACKEND_LIBRARY": os.environ.get("NV_BACKEND_LIBRARY", "")}
     ordinary = ("cargo", "test", "-p", "engine")
     for target in targets:
@@ -92,6 +99,15 @@ def backend_commands(root=REPO):
             argv += ("--test", target)
         commands.append(("gated typed families against the backend",
                          argv + ("--", "--ignored", "--nocapture"), extra))
+    # A gated suite inside an aggregate runs its ignored tests by the module's name only, not the other modules'.
+    by_aggregate = {}
+    for _, crate, target in DATA_TARGETS:
+        if crate == "engine" and target in members:
+            by_aggregate.setdefault(members[target], []).append(target)
+    for aggregate, suites in sorted(by_aggregate.items()):
+        commands.append((f"gated typed families in {aggregate} against the backend",
+                         ("cargo", "test", "-p", "engine", "--test", aggregate, "--", "--ignored", "--nocapture")
+                         + tuple(f"{suite}::" for suite in sorted(suites)), extra))
     # The translations that are really incomplete, run on the backend itself (nv-rs#930).
     commands.append(("real gaps on the backend",
                      ("cargo", "test", "-p", "engine-core", "--lib", "typed::backend_gaps",
