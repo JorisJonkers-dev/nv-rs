@@ -50,6 +50,7 @@ pub mod memstats;
 mod perf;
 pub mod precompile;
 mod prepare;
+pub mod present_fx;
 pub mod ramp;
 pub mod scene_light;
 pub mod shader_cache;

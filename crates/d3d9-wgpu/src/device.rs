@@ -1625,6 +1625,9 @@ pub struct Device {
     /// first use, again when the back buffer's size changes).
     dither: Option<(wgpu::RenderPipeline, wgpu::BindGroupLayout)>,
     dithered: Option<(wgpu::Texture, wgpu::TextureView)>,
+    /// The port's picture steps at `Present` ([`crate::present_fx`], the graphics module `post`):
+    /// made at their first use; while every value is the original's nothing is drawn.
+    present_fx: Option<crate::present_fx::Step>,
     #[allow(clippy::type_complexity)]
     gamma_resolves:
         Map<(wgpu::TextureFormat, u32, bool), (wgpu::RenderPipeline, wgpu::BindGroupLayout)>,
@@ -2561,6 +2564,7 @@ impl Device {
             ramp_layout: None,
             dither: None,
             dithered: None,
+            present_fx: None,
             gamma_resolves: Map::default(),
             depth_parts: Map::default(),
             clears: Map::default(),
@@ -12620,14 +12624,45 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         );
     }
 
-    /// `Present` of the stream's `frame` (numbered as the forwarding layer's captures are).
-    /// The 8-bit frame of a 16-bit back buffer `b` ([`crate::dither`]), drawn now; `None` for an
-    /// 8-bit back buffer (the setting off), which is shown as it is.
-    fn dithered_frame(&mut self, b: &Surf) -> Option<(wgpu::Texture, wgpu::TextureView)> {
-        if !format::is_precise(&b.format) {
+    /// The back buffer `b` through the port's picture steps ([`crate::present_fx`]), drawn now into
+    /// a frame of its size and format; `None` while every value is the original's (the frame is
+    /// shown as the game drew it, and nothing is drawn).
+    fn present_fx_frame(&mut self, b: &Surf) -> Option<(wgpu::Texture, wgpu::TextureView)> {
+        let p = crate::present_fx::get();
+        if p.is_original() {
             return None;
         }
         let source = b.view.clone()?;
+        let tex = b.tex.as_ref()?;
+        let size = (tex.texture.width(), tex.texture.height());
+        let format = tex.texture.format();
+        let mut step = self
+            .present_fx
+            .take()
+            .unwrap_or_else(|| crate::present_fx::Step::new(&self.device, format));
+        self.end_pass();
+        let span = self.span_begin(Kind::Copies);
+        let device = self.device.clone();
+        let encoder = self.encoder();
+        let out = step.draw(&device, encoder, &source, size, format, p);
+        self.span_end(span);
+        self.present_fx = Some(step);
+        Some(out)
+    }
+
+    /// `Present` of the stream's `frame` (numbered as the forwarding layer's captures are).
+    /// The 8-bit frame of a 16-bit back buffer `b` ([`crate::dither`]), drawn now from `from` (the
+    /// picture steps' frame, else the back buffer itself); `None` for an 8-bit back buffer (the
+    /// setting off), which is shown as it is.
+    fn dithered_frame(
+        &mut self,
+        b: &Surf,
+        from: Option<wgpu::TextureView>,
+    ) -> Option<(wgpu::Texture, wgpu::TextureView)> {
+        if !format::is_precise(&b.format) {
+            return None;
+        }
+        let source = from.or_else(|| b.view.clone())?;
         let size = b.tex.as_ref().map_or((b.width, b.height), |t| {
             (t.texture.width(), t.texture.height())
         });
@@ -12763,9 +12798,15 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         }
         let frame = u64::from(frame);
         let back = self.back_buffers.first().and_then(|&h| self.surface_of(h));
-        // A 16-bit back buffer ([`crate::dither`]) is turned into the 8-bit frame first: the
-        // window's frame and the captures below read that one.
-        let shown = back.as_ref().and_then(|b| self.dithered_frame(b));
+        // The port's picture steps ([`crate::present_fx`]) first, on the finished frame; then a
+        // 16-bit back buffer ([`crate::dither`]) is turned into the 8-bit frame: the window's frame
+        // and the captures below read the last of them.
+        let fx = back.as_ref().and_then(|b| self.present_fx_frame(b));
+        let dithered = back
+            .as_ref()
+            .and_then(|b| self.dithered_frame(b, fx.as_ref().map(|(_, v)| v.clone())));
+        let was_dithered = dithered.is_some();
+        let shown = dithered.or(fx);
         let shot = match (&mut self.shots, &back) {
             (Some(s), Some(_)) => s.take(frame),
             _ => false,
@@ -12804,8 +12845,9 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                 },
             );
             self.span_end(copy_span);
-            // The dithered frame is B8G8R8A8, as the game's back buffer.
-            let format = if shown.is_some() {
+            // The dithered frame is B8G8R8A8, as the game's back buffer; the picture steps'
+            // frame has the back buffer's own format.
+            let format = if was_dithered {
                 format::format(d3dfmt::A8R8G8B8).unwrap_or(b.format)
             } else {
                 b.format

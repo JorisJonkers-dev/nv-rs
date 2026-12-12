@@ -36,3 +36,13 @@ status = "implemented"
 id = "aniso"
 title = "Texture filtering"
 status = "implemented"
+
+[[item]]
+id = "sharpen"
+title = "Sharpening"
+status = "implemented"
+
+[[item]]
+id = "color_grade"
+title = "Colour grading"
+status = "implemented"
