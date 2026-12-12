@@ -10,6 +10,7 @@
 //! actor bases, factions, classes, challenges, reputations and the
 //! references' initial data).
 
+pub mod compare;
 pub mod decode;
 pub mod inventory_source;
 mod pipe;
