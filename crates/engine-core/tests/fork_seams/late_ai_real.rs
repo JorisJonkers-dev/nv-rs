@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The late AI tasks on a worker with real threads (nv-rs#940): with `NV_LATE_AI=1` the body runs on
 //! a helper while main waits, and its writes are visible when the call returns. A diagnostic keeps
-//! the body on the caller. The stand-ins and guest words are made here; one run per process, so this
-//! binary holds one run.
+//! the body on the caller. The stand-ins and guest words are made here; one run per process, so the
+//! test runs in a process of its own (`in_own_process!`).
 
 use engine_core::late_ai::{self, LateAiBody};
 use engine_core::real_threads;
 use engine_core::units::crt::x87_control_word;
 use engine_core::{args, Engine, Ptr, Ret};
 use std::sync::{Mutex, OnceLock};
-
-engine_core::assemble!();
 
 const TASK: u32 = 0x0096_c240;
 const VALUE: u32 = 0x0300_0200;
@@ -61,6 +59,7 @@ fn run(e: &mut Engine) -> Vec<Call> {
 
 #[test]
 fn the_job_runs_on_a_helper_with_real_threads_and_keeps_its_words() {
+    in_own_process!();
     CALLER
         .set(
             std::thread::current()

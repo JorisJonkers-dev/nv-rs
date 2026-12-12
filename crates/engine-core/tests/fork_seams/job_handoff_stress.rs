@@ -5,7 +5,7 @@
 //! docs/fork/SCENE-JOBS.md and docs/fork/LATE-AI-JOBS.md). Each round checks both directions of each
 //! hand-off: the job reads what main wrote before the post, and main reads what the job wrote after
 //! the join. A lost wake-up hangs the run, a missing ordering shows a stale word. One scene helper
-//! and one pool per process, so this binary holds one run and one test.
+//! and one pool per process, so the test runs in a process of its own (`in_own_process!`).
 //!
 //! `NV_STRESS_ROUNDS` sets the rounds (2000 by default).
 
@@ -13,8 +13,6 @@ use engine_core::late_ai::{self, LateAiBody};
 use engine_core::real_threads::{self, on_scene_helper};
 use engine_core::{args, Engine, Ptr, Ret};
 use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
-
-engine_core::assemble!();
 
 /// Main's word for the round, written before the scene post.
 const ROUND: u32 = 0x0300_0000;
@@ -69,6 +67,7 @@ fn late_body(e: &mut Engine, this: Ptr) {
 
 #[test]
 fn the_scene_and_late_jobs_hand_their_words_over_in_every_round() {
+    in_own_process!();
     let mut e = Engine::new();
     e.start_real_clock();
     e.map(ROUND, 0x3000);
