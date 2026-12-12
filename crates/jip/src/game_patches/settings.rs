@@ -87,6 +87,10 @@ pub fn read(e: &mut Engine) -> Switches {
         // A copy that is there but cannot be read: no later place is looked at (the seam's rule).
         Err(_) => None,
     };
+    // Its keys the engine does not honour, named once in the log (#508).
+    if let Some(t) = &text {
+        nvse::plugin_ini::report(e, "jip_nvse.ini", t);
+    }
     switches(&section(text.as_deref().unwrap_or(&[]), b"GamePatches"))
 }
 

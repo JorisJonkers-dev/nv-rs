@@ -1351,13 +1351,13 @@ mod interpreter {
 
     #[test]
     fn an_instruction_not_built_names_its_address_and_bytes() {
-        // paddb mm0, mm0: the MMX register forms are not built.
-        let (_, r) = run(&[0x0f, 0xfc, 0xc0, 0x90], |_| {});
+        // pshufb mm0, mm0: SSSE3 is not built.
+        let (_, r) = run(&[0x0f, 0x38, 0x00, 0xc0], |_| {});
         assert!(
             matches!(
                 r,
                 Err(Stop::BadOpcode {
-                    bytes: [0x0f, 0xfc, 0xc0, 0x90],
+                    bytes: [0x0f, 0x38, 0x00, 0xc0],
                     ..
                 })
             ),
@@ -1534,11 +1534,11 @@ mod interpreter {
     }
 }
 
-/// `IsProcessorFeaturePresent` answers as `cpuid` does: SSE, SSE2 and SSE3 there, MMX not.
+/// `IsProcessorFeaturePresent` answers as `cpuid` does: MMX, SSE, SSE2 and SSE3 there, 3DNow not.
 #[test]
 fn processor_features_follow_cpuid() {
     let mut e = engine();
-    for (feature, there) in [(2, 1), (3, 0), (6, 1), (8, 1), (10, 1), (13, 1), (23, 0)] {
+    for (feature, there) in [(2, 1), (3, 1), (6, 1), (8, 1), (10, 1), (13, 1), (23, 0)] {
         assert_eq!(
             k32_feature(&mut e, &[feature]),
             Ok(there),

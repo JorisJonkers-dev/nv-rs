@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# The x86 core's further integer instructions (features/plugins.toml), proven by tests in crates/plugin-host/src/x86_ext_tests.rs, x86_fpu_tests.rs and x86_sse_tests.rs, and the math runtime by crt_math_tests.rs.
+# The x86 core's further integer instructions (features/plugins.toml), proven by tests in crates/plugin-host/src/x86_ext_tests.rs, x86_fpu_tests.rs, x86_sse_tests.rs and x86_mmx_tests.rs, and the math runtime by crt_math_tests.rs.
 # A row names an item only when the test runs it and asserts its result.
 test	covers
 crates/plugin-host/src/x86_ext_tests.rs::lock_cmpxchg_succeeds_and_fails	features.plugins.locked_ops
@@ -39,3 +39,7 @@ crates/plugin-host/src/x86_sse_tests.rs::sse3_instructions	features.plugins.sse
 crates/plugin-host/src/x86_sse_tests.rs::reciprocal_approximations	features.plugins.sse
 crates/plugin-host/src/x86_sse_tests.rs::maskmovdqu_writes_the_masked_bytes	features.plugins.sse
 crates/plugin-host/src/x86_sse_tests.rs::fxsave_and_fxrstor_round_trip	features.plugins.sse
+crates/plugin-host/src/x86_mmx_tests.rs::moves_arithmetic_and_the_x87_alias	features.plugins.mmx
+crates/plugin-host/src/x86_mmx_tests.rs::packs_shifts_shuffles_and_words	features.plugins.mmx
+crates/plugin-host/src/x86_mmx_tests.rs::moves_and_conversions_with_xmm	features.plugins.mmx
+crates/plugin-host/src/x86_mmx_tests.rs::masked_and_non_temporal_stores	features.plugins.mmx

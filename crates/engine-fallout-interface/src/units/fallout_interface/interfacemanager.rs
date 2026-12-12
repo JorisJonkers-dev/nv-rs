@@ -6442,6 +6442,9 @@ fn reset_render_pass(e: &mut Engine) {
     fn_00714bf0(e, 0);
     fn_00714c20(e, 0);
     e.call(RENDER_STATE_00714C40, &args![0u32]);
+    // The seam at this call (`0x007147C4`, ADR-0016): the script extender's present message for
+    // the loading screen's present (inside the interface's native section with NV_NATIVE_DRAW).
+    e.site(0x0071_47c4, &[]);
     e.call(RENDER_PASS_RESET, &args![]);
     let renderer = e.call(RENDERER_GET, &args![]).u32();
     let state = e.call(RENDERER_STATE_OBJECT, &args![renderer]).u32();

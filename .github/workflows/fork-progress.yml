@@ -1,13 +1,16 @@
-# Fork-only. Keeps the progress pictures (docs/media/fork-progress-*.svg), their summary (docs/media/fork-progress.json)
-# and the function ledger (docs/LEDGER.md) up to date with the code (docs/fork/PROGRESS.md): after every push to the fork
-# branch the generators count again, and when a count, a picture or the ledger changed, one commit with those files only
-# goes onto the branch, marked [skip ci]. Nothing
+# Fork-only. Keeps the progress pictures (docs/media/fork-progress-*.svg), their summary (docs/media/fork-progress.json),
+# the function ledger (docs/LEDGER.md) and the two reports generated from all of crates/ (the component census,
+# docs/fork/COMPONENT-CENSUS.md, and the extender move inventory, docs/fork/EXTENDER-MOVE-INVENTORY.md) up to date with
+# the code (docs/fork/PROGRESS.md, docs/fork/CI.md "Generated reports"): after every push to the fork branch the
+# generators run again, and when one of those files changed, one commit with those files only goes onto the branch,
+# marked [skip ci]. Pull requests do not carry the two reports: a committed file that lists every source file goes
+# stale as soon as another pull request merges. Nothing
 # changed means nothing is committed. The pull-request side (the same generator in check mode, and the rule that a count
 # may not go down without a reason) is the "Progress counts" job of the pipeline (fork-ci.yml).
 #
 # Two jobs, so the token never meets the repository's code:
-# - `count` builds and runs the generators, with no token, and hands on the seven files as an artifact;
-# - `commit` makes a fresh checkout, runs no code of the repository, copies exactly the seven files named below (a fixed
+# - `count` builds and runs the generators, with no token, and hands on the nine files as an artifact;
+# - `commit` makes a fresh checkout, runs no code of the repository, copies exactly the nine files named below (a fixed
 #   list, not one the generator prints), and commits and pushes them with the token of the fork's progress App
 #   (raul-progress-bot: contents write, metadata read; a bypass actor on the "Fork line" ruleset only;
 #   scripts/fork/setup-progress-bot.py). Git hooks are off for that commit and push.
@@ -30,13 +33,12 @@ permissions:
 env:
   # The only files the bot may commit (scripts/fork/progress: OUTPUTS).
   # The generated reports (fork-ci.yml, REPORT_FILES): the only files another bot commit may put between
-  # the counted commit and the branch head. The census is regenerated and committed with the coverage
-  # reports, so a progress commit replayed on top of that commit must not mistake it for a newer change.
+  # the counted commit and the branch head, so a progress commit replayed on top of that commit must not mistake it
+  # for a newer change.
   REPORT_FILES: >-
     docs/fork/coverage/FEATURES.md
     docs/fork/coverage/tally-report.json
     docs/fork/coverage/tally.svg
-    docs/fork/COMPONENT-CENSUS.md
   PROGRESS_FILES: >-
     docs/media/fork-progress.json
     docs/media/fork-progress-engine.svg
@@ -45,6 +47,8 @@ env:
     docs/media/fork-progress-extenders.svg
     docs/media/fork-progress-features.svg
     docs/LEDGER.md
+    docs/fork/COMPONENT-CENSUS.md
+    docs/fork/EXTENDER-MOVE-INVENTORY.md
 
 jobs:
   count:
@@ -70,8 +74,13 @@ jobs:
           "${tool[@]}" fetch --sources "$RUNNER_TEMP/pins"
           "${tool[@]}" generate --sources "$RUNNER_TEMP/pins" --ledger "$RUNNER_TEMP/ledger.tsv"
           "${tool[@]}" check --sources "$RUNNER_TEMP/pins" --ledger "$RUNNER_TEMP/ledger.tsv" >>"$GITHUB_STEP_SUMMARY"
+          # The two reports read every file of crates/. The census's paths are explicit because CARGO_MANIFEST_DIR is
+          # baked into a cached binary.
+          cargo run --locked --quiet --manifest-path research/component-census/Cargo.toml -- \
+            --root "$PWD" --components "$PWD/research/component-census/components.tsv" --out "$PWD/docs/fork/COMPONENT-CENSUS.md"
+          python3 -I scripts/fork/extender_move_inventory.py --out docs/fork/EXTENDER-MOVE-INVENTORY.md >/dev/null
 
-      # Only the seven files may change; anything else stops the run.
+      # Only the nine files may change; anything else stops the run.
       - name: What changed
         id: diff
         run: |
@@ -99,6 +108,8 @@ jobs:
           path: |
             docs/media/fork-progress*
             docs/LEDGER.md
+            docs/fork/COMPONENT-CENSUS.md
+            docs/fork/EXTENDER-MOVE-INVENTORY.md
           retention-days: 3
 
   commit:
@@ -152,7 +163,7 @@ jobs:
             echo "Nothing to commit." >>"$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          "${git[@]}" commit --quiet -m "chore(progress): update the progress pictures and the function ledger [skip ci]"
+          "${git[@]}" commit --quiet -m "chore(progress): update the progress pictures, the function ledger and the generated reports [skip ci]"
           remote="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           head="$("${git[@]}" ls-remote "$remote" refs/heads/fork | cut -f1)"
           if [ "$head" != "$GITHUB_SHA" ]; then

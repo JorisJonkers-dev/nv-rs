@@ -7,7 +7,10 @@
 //! `shrd`, `rcl`, `rcr`, byte and word multiply and divide, the flag-register moves, `cpuid` and
 //! `rdtsc`, ([`fpu`]) the x87 on engine-core's x87 model, and ([`sse`]) SSE and SSE2 (the
 //! profile's heavy plugins use `movss`, `movsd`, `movups`, `xorps`, `cvtdq2pd` and about thirty
-//! more). What is not built answers [`Stop::BadOpcode`] with the bytes at the instruction.
+//! more) with the MMX register forms. What is not built answers
+//! [`Stop::BadOpcode`] with the bytes at the instruction. A fault (an unmapped address, a divide
+//! error, a misaligned SSE operand) goes to the host first ([`Bridge::fault`]), which raises it
+//! through the plugin's exception handlers.
 //! Nothing here is taken from a plugin's code or from an emulator; it is written from the Intel
 //! manual's instruction semantics.
 
@@ -48,18 +51,40 @@ pub enum Stop {
     Divide { eip: u32 },
     /// A 16-byte SSE memory operand that must be aligned and is not (the processor faults).
     Misaligned { addr: u32, eip: u32 },
-    /// A C++ exception no handler of the call caught: the object, its throw information, its
-    /// type's name (with `what()` for a `std::exception`), and the registration node to go on
-    /// searching from (0: the thread's chain as it is; else a frame whose catch block threw).
+    /// A C++ exception no handler caught: the object, its throw information and its type's name
+    /// (with `what()` for a `std::exception`).
     Thrown {
         object: u32,
         info: u32,
         name: String,
-        from: u32,
     },
-    /// A C++ frame handler found the catch: the thread goes on at `cont` in the frame whose
-    /// registration node is `node` ([`crate::cxx_eh`]). Never seen outside the host.
-    Caught { node: u32, cont: u32 },
+    /// An exception `RaiseException` raised that no handler took: its code and the address it was
+    /// raised at.
+    Raised { code: u32, eip: u32 },
+    /// A handler took an exception and the thread goes on elsewhere, in the frame whose stack
+    /// holds `esp` (maybe an outer call's: [`crate::seh`]). Never seen outside the host.
+    Resume(Box<Resume>),
+}
+
+/// Where a thread goes on after a handler took an exception: `esp`, `ebp`, `eip`, the head of
+/// the registration chain, and, when they come along (a context, or code that moved its stack
+/// out of its own call), every other register; else the call that goes on keeps its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Resume {
+    pub esp: u32,
+    pub ebp: u32,
+    pub eip: u32,
+    pub head: u32,
+    pub all: Option<Regs>,
+}
+
+/// The registers and state of a thread that move with a [`Resume`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Regs {
+    pub r: [u32; 8],
+    pub eflags: u32,
+    pub fpu: fpu::Fpu,
+    pub sse: sse::Sse,
 }
 
 impl std::fmt::Display for Stop {
@@ -90,9 +115,17 @@ impl std::fmt::Display for Stop {
             Stop::Exit => write!(f, "asked the process to end"),
             Stop::Divide { eip } => write!(f, "divide error at {eip:#010x}"),
             Stop::Thrown { name, .. } => write!(f, "C++ exception {name} not caught"),
-            Stop::Caught { node, cont } => {
-                write!(f, "C++ catch going on at {cont:#010x} (frame {node:#010x})")
+            Stop::Raised { code, eip } => {
+                write!(
+                    f,
+                    "exception {code:#010x} raised at {eip:#010x} not handled"
+                )
             }
+            Stop::Resume(t) => write!(
+                f,
+                "going on at {:#010x} with esp {:#010x}, outside the plugin call",
+                t.eip, t.esp
+            ),
             Stop::Misaligned { addr, eip } => write!(
                 f,
                 "16-byte operand at {addr:#010x} not aligned at {eip:#010x}"
@@ -108,6 +141,13 @@ type R<T> = Result<T, Stop>;
 /// the host's and the call is done (the return address popped); `None` says run it as code.
 pub trait Bridge {
     fn at(&mut self, e: &mut Engine, cpu: &mut Cpu, eip: u32) -> Option<R<()>>;
+
+    /// The instruction at `at` faulted (`stop`: [`Stop::FaultAt`], [`Stop::Divide`] or
+    /// [`Stop::Misaligned`]): `Ok` when a handler took it and `cpu` goes on where it says; else
+    /// the stop that ends the run. The default: no handler.
+    fn fault(&mut self, _e: &mut Engine, _cpu: &mut Cpu, _at: u32, stop: Stop) -> R<()> {
+        Err(stop)
+    }
 }
 
 /// The registers and flags of one thread of plugin code.
@@ -141,6 +181,10 @@ pub struct Cpu {
     pub fpu: fpu::Fpu,
     /// The `xmm` registers and `mxcsr` ([`sse`]).
     pub sse: sse::Sse,
+    /// The top of the running call's own stack (0: none): code that moves `esp` above it has left
+    /// the call for an outer frame (an exception handler going on at its continuation), and the
+    /// run ends with [`Stop::Resume`] for the call that holds that frame.
+    pub(crate) frame_top: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -1073,15 +1117,59 @@ impl Cpu {
             }
             self.steps += 1;
             let at = self.eip;
-            self.step(e).map_err(|s| match s {
-                Stop::Fault { addr, write } => Stop::FaultAt {
-                    addr,
-                    write,
-                    eip: at,
-                },
-                other => other,
-            })?;
+            match self.step(e) {
+                Ok(()) => {
+                    if self.frame_top != 0 && self.r[ESP] > self.frame_top && self.eip != stop_at {
+                        return Err(Stop::Resume(Box::new(self.left_frame(e))));
+                    }
+                }
+                Err(Stop::Fault { addr, write }) => {
+                    let s = Stop::FaultAt {
+                        addr,
+                        write,
+                        eip: at,
+                    };
+                    bridge.fault(e, self, at, s)?;
+                }
+                Err(s @ (Stop::Divide { .. } | Stop::Misaligned { .. })) => {
+                    bridge.fault(e, self, at, s)?;
+                }
+                Err(s) => return Err(s),
+            }
         }
+    }
+
+    /// The state of code that left its call's stack, to go on in the outer call that holds it.
+    fn left_frame(&self, e: &Engine) -> Resume {
+        Resume {
+            esp: self.r[ESP],
+            ebp: self.r[EBP],
+            eip: self.eip,
+            head: e.mem.u32(self.fs_base),
+            all: Some(self.regs()),
+        }
+    }
+
+    pub(crate) fn regs(&self) -> Regs {
+        Regs {
+            r: self.r,
+            eflags: self.eflags(),
+            fpu: self.fpu.clone(),
+            sse: self.sse.clone(),
+        }
+    }
+
+    /// Goes on as `t` says.
+    pub(crate) fn resume(&mut self, t: &Resume) {
+        if let Some(all) = &t.all {
+            self.r = all.r;
+            self.set_eflags(all.eflags);
+            self.fpu = all.fpu.clone();
+            self.sse = all.sse.clone();
+        }
+        self.r[ESP] = t.esp;
+        self.r[EBP] = t.ebp;
+        self.eip = t.eip;
     }
 }
 

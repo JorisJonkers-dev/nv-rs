@@ -6,6 +6,7 @@ Run: python3 -I -m unittest discover -s scripts/fork/tests -v      (no network, 
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from dataclasses import replace
 from pathlib import Path
 
@@ -25,8 +26,20 @@ COMMANDS = "pub static COMMANDS: Handlers = &[(0x01, stolen),];\n"
 
 
 class InventoryTests(unittest.TestCase):
-    def test_the_committed_inventory_matches_a_fresh_generation(self):
-        self.assertEqual(inventory.check(inventory.REPO), [])
+    def test_the_repository_keeps_the_pins_and_reads_no_moved_field(self):
+        # Not the committed file: another pull request's merge moves the source lines it names, so fork's progress
+        # bot regenerates it (fork-progress.yml) and only --rules runs on a pull request.
+        self.assertEqual(inventory.rules(inventory.REPO), [])
+
+    def test_check_notices_a_stale_inventory_and_rules_do_not(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = root / "docs" / "fork" / "EXTENDER-MOVE-INVENTORY.md"
+            out.parent.mkdir(parents=True)
+            out.write_text("an older inventory\n")
+            with mock.patch.object(inventory, "OUT", out):
+                self.assertTrue(any("is stale" in p for p in inventory.check(root)))
+                self.assertFalse(any("is stale" in p for p in inventory.rules(root)))
 
     def test_the_inventory_is_generated_for_every_family(self):
         doc = inventory.generate(inventory.REPO)

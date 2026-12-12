@@ -3,40 +3,39 @@
 //! `__CxxFrameHandler3` (and its older names) as host functions over the plugin's own exception
 //! tables, written from the documented x86 layout of Visual C++'s exception data (`FuncInfo`,
 //! the unwind and try-block maps, `HandlerType`, `ThrowInfo`, `CatchableType`) and the Windows
-//! exception dispatch it rides on (the `fs:[0]` registration chain, `EXCEPTION_RECORD`).
+//! exception dispatch it rides on ([`crate::seh`]).
 //!
-//! A throw walks the thread's registration chain from `fs:[0]` as the system's dispatcher does,
-//! calling each frame's handler (the plugin's own code: the `mov eax, FuncInfo; jmp
-//! __CxxFrameHandler3` thunk, with any cookie check in it, runs in the interpreter) with the
-//! `0xE06D7363` record. The frame handler of a frame whose try block encloses the frame's state
-//! and has a catch of the thrown type (by type name, `catch (...)` for any) unwinds the frames
-//! above (each handler called again with the unwinding flag, destructors run by each frame's
-//! unwind map), unwinds its own frame to the try block, builds the catch object (by reference,
-//! a plain copy, or the copy constructor), runs the catch block, destroys the exception object
-//! and goes on at the address the catch block answers, with `esp` and `ebp` of that frame. A
-//! `throw;` in a catch block throws the exception being handled again, from that frame on.
+//! A throw raises the `0xE06D7363` exception through the shared dispatcher, which calls each
+//! registration's handler (the plugin's own code: the `mov eax, FuncInfo; jmp
+//! __CxxFrameHandler3` thunk, with any cookie check in it, runs in the interpreter) from `fs:[0]`
+//! outward, across nested calls into plugin code. The frame handler of a frame whose try block
+//! encloses the frame's state and has a catch of the thrown type (by type name, `catch (...)` for
+//! any) unwinds the frames above (`RtlUnwind`: each handler called again with the unwinding flag,
+//! destructors run by each frame's unwind map, the frames of nested calls too), unwinds its own
+//! frame to the try block, builds the catch object (by reference, a plain copy, or the copy
+//! constructor), runs the catch block, destroys the exception object and goes on at the address
+//! the catch block answers, with `esp` and `ebp` of that frame, in the call whose stack holds it.
+//! A `throw;` in a catch block throws the exception being handled again; a new throw out of a
+//! catch block destroys the one it ends.
 //!
-//! The search stops at the registration the call into the plugin found (each call from the
-//! host is a boundary): a throw nothing in the call catches stops that call
-//! ([`Stop::Thrown`], with the type's name and a `std::exception`'s text) and the plugin is
-//! marked failed, as an uncaught exception would end the process. Not built (they stop the
-//! call): a plugin that links the C++ runtime into itself (its `_CxxThrowException` raises
-//! through `RaiseException`, not provided), structured exceptions (`__try`, `/EHa` catches of
-//! them), exception specifications and `noexcept` termination, and an exception thrown out of
-//! a destructor during unwinding.
+//! A throw nothing catches stops the outermost call ([`Stop::Thrown`], with the type's name and
+//! a `std::exception`'s text) and the plugin is marked failed, as an uncaught exception would end
+//! the process. A plugin that links the C++ runtime into itself throws through `RaiseException`
+//! and handles with its own frame handler, both through [`crate::seh`]. Not built (they stop the
+//! call): exception specifications and `noexcept` termination, and an exception thrown out of a
+//! destructor during unwinding.
 
 use super::*;
+use crate::seh::{plugin, rd, set_chain_head, wr, NONCONTINUABLE};
+use crate::x86::Resume;
 
 /// The exception code of a C++ throw (`'msc' | 0xE0000000`) and the magic numbers of the
 /// throw's parameters and of `FuncInfo`'s three versions.
-const CXX_CODE: u32 = 0xE06D_7363;
+pub(crate) const CXX_CODE: u32 = 0xE06D_7363;
 const MAGIC_FIRST: u32 = 0x1993_0520;
 const MAGIC_LAST: u32 = 0x1993_0522;
-/// `EXCEPTION_NONCONTINUABLE`, and `EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND`.
-const NONCONTINUABLE: u32 = 1;
+/// `EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND`.
 const UNWINDING: u32 = 2 | 4;
-/// The registration chain's end.
-const CHAIN_END: u32 = 0xffff_ffff;
 /// `HandlerType::adjectives`: catch by reference.
 const HT_REFERENCE: u32 = 8;
 /// `CatchableType::properties`: a scalar type, catch only by reference, a virtual base.
@@ -44,13 +43,19 @@ const CT_SIMPLE: u32 = 1;
 const CT_BY_REFERENCE_ONLY: u32 = 2;
 const CT_VIRTUAL_BASE: u32 = 4;
 
-/// The C++ exceptions of the running calls.
+/// The exceptions of the running calls.
 #[derive(Default)]
 pub(crate) struct Eh {
     /// The registration chain's head as each call from the host found it (innermost last).
     pub(crate) floors: Vec<u32>,
     /// The exceptions whose catch blocks run (innermost last): (object, throw information).
     current: Vec<(u32, u32)>,
+    /// The C++ exception raised last, while it is the one being dispatched (none after another
+    /// kind was raised).
+    pub(crate) raised: Option<(u32, u32)>,
+    /// A continuation on its way out of nested calls to the call that holds its frame
+    /// ([`crate::seh::settle`]).
+    pub(crate) resume: Option<Resume>,
 }
 
 /// The `vcruntime140` functions of this file: (function, argument words, stdcall).
@@ -67,24 +72,6 @@ pub(crate) fn lookup(dll: &str, name: &str) -> Option<(CpuFn, u32, bool)> {
     }
 }
 
-fn rd(e: &Engine, a: u32) -> Result<u32, Stop> {
-    let mut b = [0u8; 4];
-    e.mem.try_read(a, &mut b).map_err(|_| Stop::Fault {
-        addr: a,
-        write: false,
-    })?;
-    Ok(u32::from_le_bytes(b))
-}
-
-fn wr(e: &mut Engine, a: u32, v: u32) -> Result<(), Stop> {
-    e.mem
-        .try_write(a, &v.to_le_bytes())
-        .map_err(|_| Stop::Fault {
-            addr: a,
-            write: true,
-        })
-}
-
 fn copy(e: &mut Engine, to: u32, from: u32, n: u32) -> Result<(), Stop> {
     let mut b = vec![0u8; n as usize];
     e.mem.try_read(from, &mut b).map_err(|_| Stop::Fault {
@@ -95,20 +82,6 @@ fn copy(e: &mut Engine, to: u32, from: u32, n: u32) -> Result<(), Stop> {
         addr: to,
         write: true,
     })
-}
-
-fn chain_head(e: &mut Engine) -> u32 {
-    let teb = thread::thread_block(e);
-    e.mem.u32(teb + thread::EXCEPTION_LIST)
-}
-
-fn set_chain_head(e: &mut Engine, node: u32) {
-    let teb = thread::thread_block(e);
-    e.mem.set_u32(teb + thread::EXCEPTION_LIST, node);
-}
-
-fn plugin(e: &mut Engine) -> usize {
-    state(e).running.last().copied().unwrap_or(0)
 }
 
 /// A type descriptor's name (`.?AVruntime_error@std@@`).
@@ -128,7 +101,7 @@ fn catchable(e: &Engine, info: u32) -> Result<Vec<u32>, Stop> {
 
 /// The stop of a throw nothing caught: the thrown type's name, and the text of a
 /// `std::exception` (its `_What` pointer at offset 4).
-fn uncaught(e: &Engine, object: u32, info: u32, from: u32) -> Stop {
+pub(crate) fn uncaught(e: &Engine, object: u32, info: u32) -> Stop {
     let types = catchable(e, info).unwrap_or_default();
     let names: Vec<String> = types
         .iter()
@@ -143,16 +116,12 @@ fn uncaught(e: &Engine, object: u32, info: u32, from: u32) -> Stop {
             }
         }
     }
-    Stop::Thrown {
-        object,
-        info,
-        name,
-        from,
-    }
+    Stop::Thrown { object, info, name }
 }
 
 /// `_CxxThrowException(object, info)` (stdcall); both null: `throw;`, the exception being
-/// handled again.
+/// handled again. Raised as `RaiseException(0xE06D7363, EXCEPTION_NONCONTINUABLE, 3, ...)` from
+/// the call's site.
 fn throw(e: &mut Engine, cpu: &mut Cpu, a: &[u32]) -> Result<Option<u32>, Stop> {
     let (object, info) = if a[0] == 0 && a[1] == 0 {
         state(e).eh.current.last().copied().ok_or_else(|| {
@@ -161,86 +130,21 @@ fn throw(e: &mut Engine, cpu: &mut Cpu, a: &[u32]) -> Result<Option<u32>, Stop> 
     } else {
         (a[0], a[1])
     };
-    dispatch(e, cpu, object, info, 0)?;
+    state(e).eh.raised = Some((object, info));
+    let sp = cpu.r[ESP];
+    let ret = rd(e, sp)?;
+    let params = [MAGIC_FIRST, object, info];
+    seh::raise(
+        e,
+        cpu,
+        CXX_CODE,
+        NONCONTINUABLE,
+        &params,
+        ret,
+        ret,
+        sp.wrapping_add(12),
+    )?;
     Ok(None)
-}
-
-/// Looks for the handler of a throw in the registration chain from `from` (0: `fs:[0]`) down to
-/// the running call's boundary, as the system's dispatcher does; a catch moves `cpu` on to the
-/// catch's continuation. Nothing catches: [`Stop::Thrown`].
-pub(crate) fn dispatch(
-    e: &mut Engine,
-    cpu: &mut Cpu,
-    object: u32,
-    info: u32,
-    from: u32,
-) -> Result<(), Stop> {
-    let rec = e.mem.alloc(0x50);
-    let r = search(e, cpu, rec, object, info, from);
-    e.mem.free(rec);
-    r
-}
-
-fn search(
-    e: &mut Engine,
-    cpu: &mut Cpu,
-    rec: u32,
-    mut object: u32,
-    mut info: u32,
-    from: u32,
-) -> Result<(), Stop> {
-    let floor = state(e).eh.floors.last().copied().unwrap_or(CHAIN_END);
-    let mut node = if from != 0 { from } else { chain_head(e) };
-    loop {
-        write_record(e, rec, object, info)?;
-        if node == floor || node == CHAIN_END || node == 0 {
-            return Err(uncaught(e, object, info, 0));
-        }
-        let handler = rd(e, node + 4)?;
-        let p = plugin(e);
-        match call_guest(e, p, handler, &[rec, node, 0, 0]) {
-            // ExceptionContinueSearch.
-            Ok(1) => node = rd(e, node)?,
-            Ok(v) => {
-                return Err(Stop::Missing(format!(
-                    "a handler that answered {v} to a C++ exception (continue execution)"
-                )))
-            }
-            Err(Stop::Caught { node, cont }) => {
-                // The frame's esp as its prologue saved it (`[ebp - 0x10]`), its ebp, its
-                // registration the chain's head again.
-                cpu.r[ESP] = rd(e, node.wrapping_sub(4))?;
-                cpu.r[EBP] = node + 0xc;
-                cpu.eip = cont;
-                set_chain_head(e, node);
-                return Ok(());
-            }
-            // A catch block threw (again): the search goes on from its frame.
-            Err(Stop::Thrown {
-                object: o,
-                info: i,
-                from: f,
-                ..
-            }) if f != 0 => {
-                // The frames above it were unwound before its catch block ran.
-                set_chain_head(e, f);
-                object = o;
-                info = i;
-                node = f;
-            }
-            Err(x) => return Err(x),
-        }
-    }
-}
-
-/// The `EXCEPTION_RECORD` of a C++ throw: code, flags, no chained record, no address, three
-/// parameters (the magic number, the object, the throw information).
-fn write_record(e: &mut Engine, rec: u32, object: u32, info: u32) -> Result<(), Stop> {
-    let words = [CXX_CODE, NONCONTINUABLE, 0, 0, 3, MAGIC_FIRST, object, info];
-    for (i, w) in words.iter().enumerate() {
-        wr(e, rec + 4 * i as u32, *w)?;
-    }
-    Ok(())
 }
 
 /// `FuncInfo` as the frame handler reads it.
@@ -294,7 +198,7 @@ fn frame_handler(e: &mut Engine, cpu: &mut Cpu, a: &[u32]) -> Result<Option<u32>
         for h in 0..catches {
             let ht = handlers + 16 * h;
             if let Some(ct) = matching(e, ht, info)? {
-                let r = catch_it(e, rec, node, &fi, (low, high), ht, ct, object, info);
+                let r = catch_it(e, rec, a[2], node, &fi, (low, high), ht, ct, object, info);
                 return r.map(|_| None);
             }
         }
@@ -348,11 +252,12 @@ fn unwind_to(e: &mut Engine, node: u32, fi: &FuncInfo, target: i32) -> Result<()
 }
 
 /// A catch: the frames above unwound, this one unwound to the try, the catch object built, the
-/// catch block run, the exception object destroyed; then [`Stop::Caught`] to the dispatcher.
+/// catch block run, the exception object destroyed; then [`Stop::Resume`] to its continuation.
 #[allow(clippy::too_many_arguments)]
 fn catch_it(
     e: &mut Engine,
     rec: u32,
+    ctx: u32,
     node: u32,
     fi: &FuncInfo,
     (low, high): (i32, i32),
@@ -361,18 +266,10 @@ fn catch_it(
     object: u32,
     info: u32,
 ) -> Result<(), Stop> {
-    // The frames above this one, each handler called with the unwinding flag (RtlUnwind).
+    // The frames above this one, each handler called with the unwinding flag (RtlUnwind), in
+    // this call and in the nested calls between.
     let flags = rd(e, rec + 4)?;
-    wr(e, rec + 4, flags | 2)?;
-    let mut n = chain_head(e);
-    while n != node && n != CHAIN_END && n != 0 {
-        let next = rd(e, n)?;
-        let handler = rd(e, n + 4)?;
-        set_chain_head(e, next);
-        let p = plugin(e);
-        call_guest(e, p, handler, &[rec, n, 0, 0])?;
-        n = next;
-    }
+    seh::unwind(e, rec, ctx, node)?;
     wr(e, rec + 4, flags)?;
     set_chain_head(e, node);
     unwind_to(e, node, fi, low)?;
@@ -386,27 +283,38 @@ fn catch_it(
     match r {
         Ok(cont) => {
             destroy(e, object, info)?;
-            Err(Stop::Caught { node, cont })
+            // The frame's esp as its prologue saved it (`[ebp - 0x10]`), its ebp, its
+            // registration the chain's head again.
+            Err(Stop::Resume(Box::new(Resume {
+                esp: rd(e, node.wrapping_sub(4))?,
+                ebp: node + 0xc,
+                eip: cont,
+                head: node,
+                all: None,
+            })))
         }
-        // The catch block threw: a new exception ends this one; `throw;` goes on with it.
-        Err(Stop::Thrown {
-            object: o,
-            info: i,
-            name,
-            from: 0,
-        }) => {
-            if o != object {
+        // The catch block threw and another catch took that one, or nothing did: a new
+        // exception ends this one; `throw;` goes on with it.
+        Err(x @ (Stop::Resume(_) | Stop::Thrown { .. })) => {
+            if state(e).eh.raised.map(|r| r.0) != Some(object) {
                 destroy(e, object, info)?;
             }
-            Err(Stop::Thrown {
-                object: o,
-                info: i,
-                name,
-                from: node,
-            })
+            Err(x)
         }
         Err(x) => Err(x),
     }
+}
+
+/// A C++ exception an `__except` block takes: its object destroyed ([`crate::seh`]).
+pub(crate) fn destroy_raised(e: &mut Engine, rec: u32) -> Result<(), Stop> {
+    if rd(e, rec + 16)? < 3 || !(MAGIC_FIRST..=MAGIC_LAST).contains(&rd(e, rec + 20)?) {
+        return Ok(());
+    }
+    let (object, info) = (rd(e, rec + 24)?, rd(e, rec + 28)?);
+    if object != 0 && info != 0 {
+        destroy(e, object, info)?;
+    }
+    Ok(())
 }
 
 /// `ThrowInfo::pmfnUnwind`, the thrown object's destructor (`thiscall`), when it has one.

@@ -242,3 +242,33 @@ fn the_file_is_read_at_the_first_use() {
         0.0
     );
 }
+
+/// The plugin INI table (#508) has a row for each setting, ignored while its feature is not
+/// built; a synthetic `kNVSE.ini` with a known key and an unknown one names both in the log
+/// once, and the known key's value is read.
+#[test]
+fn the_plugin_ini_table_holds_every_setting() {
+    for s in SETTINGS {
+        let row = nvse::plugin_ini::find("kNVSE.ini", s.section, s.key)
+            .unwrap_or_else(|| panic!("{} {}", s.section, s.key));
+        let want = if s.built {
+            nvse::plugin_ini::Treatment::Honoured
+        } else {
+            nvse::plugin_ini::Treatment::Ignored
+        };
+        assert_eq!(row.treatment, want, "{}", s.key);
+    }
+    let rows = nvse::plugin_ini::rows();
+    assert_eq!(
+        rows.iter().filter(|r| r.file == "kNVSE.ini").count(),
+        SETTINGS.len()
+    );
+    let text = b"[General]\r\niConsoleLogLevel=2\r\nbNotAKey=1\r\n";
+    let lines = nvse::plugin_ini::audit("kNVSE.ini", text);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines[0].starts_with("kNVSE.ini: [General] iConsoleLogLevel is ignored"));
+    assert!(lines[1].contains("bNotAKey is not a key the engine knows"));
+    let mut v = Values::default();
+    v.load_ini(text);
+    assert_eq!(v.number(index("iConsoleLogLevel")), 2.0);
+}

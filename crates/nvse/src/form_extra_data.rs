@@ -13,7 +13,12 @@
 //! ([`Calls`], given once its interfaces exist); with no plugin host nothing calls in here.
 //!
 //! The store is one for the game, shared by every thread's engine (a form may go on a loading
-//! thread, as in xNVSE, where the removal hooks run on whatever thread destroys the form).
+//! thread, as in xNVSE, where the removal hooks run on whatever thread destroys the form). The
+//! data leave the maps at once on any thread; the plugin's `OnRemoval` and `DeleteThis` are plugin
+//! code, which runs only on the main thread, so for a form gone on another thread they are handed
+//! over and run at the main thread's next safe point ([`deliver`], from [`crate::handover`]), in
+//! the order the forms went. A plugin hears of such a removal up to a frame later than xNVSE's
+//! would, on the main thread; the form's address it is given may be freed by then.
 
 use engine_core::prelude::*;
 use std::collections::HashMap;
@@ -55,6 +60,17 @@ pub struct Store {
     /// How many forms have data, of both kinds: a form that goes is looked up only when some do.
     forms: AtomicUsize,
     calls: Mutex<Option<Calls>>,
+    /// The data of forms gone on another thread, for the main thread to tell and release.
+    gone: Mutex<Vec<Gone>>,
+    gone_len: AtomicUsize,
+}
+
+/// A form's data taken off on a thread that cannot run plugin code: the current kind's, the
+/// legacy kind's, and why the form went.
+struct Gone {
+    form: u32,
+    why: u32,
+    data: [Vec<u32>; 2],
 }
 
 impl Store {
@@ -284,27 +300,65 @@ pub fn get_all(e: &mut Engine, form: u32, out: u32, legacy: bool) -> u32 {
 // Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), FormExtraData.cpp: Hooks::RemoveForm and
 // FormExtraDataMap::RemoveForForm.
 /// The form goes (`reason`: destroyed or trashed): all its data leave both maps, each of the
-/// current kind told, then released.
+/// current kind told, then released; on a thread other than the main one, told and released at
+/// the main thread's next safe point ([`deliver`]).
 pub fn remove_for_form(e: &mut Engine, form: u32, why: u32) {
     if e.ext_free::<Store>().forms.load(Ordering::Relaxed) == 0 {
         return;
     }
-    for legacy in [false, true] {
-        let taken = {
-            let store = e.ext_free::<Store>();
-            let mut maps = store.maps();
-            let taken = maps[usize::from(legacy)].remove(&form).unwrap_or_default();
-            store.recount(&maps);
-            taken
-        };
-        if !legacy {
-            for &obj in &taken {
-                virt(e, obj, ON_REMOVAL, &[form, why]);
-            }
-        }
-        for obj in taken {
-            release(e, obj);
-        }
+    let data = {
+        let store = e.ext_free::<Store>();
+        let mut maps = store.maps();
+        let data = [
+            maps[0].remove(&form).unwrap_or_default(),
+            maps[1].remove(&form).unwrap_or_default(),
+        ];
+        store.recount(&maps);
+        data
+    };
+    if data.iter().all(Vec::is_empty) {
+        return;
+    }
+    let gone = Gone { form, why, data };
+    if crate::handover::on_main_thread(e) {
+        tell_and_release(e, gone);
+    } else {
+        let store = e.ext_free::<Store>();
+        let mut list = store.gone.lock().unwrap_or_else(|p| p.into_inner());
+        list.push(gone);
+        store.gone_len.store(list.len(), Ordering::Release);
+    }
+}
+
+/// The main thread's safe point: the data of the forms gone on other threads since, told and
+/// released, oldest first (main thread only).
+pub fn deliver(e: &mut Engine) {
+    if !crate::handover::on_main_thread(e) {
+        return;
+    }
+    let store = e.ext_free::<Store>();
+    if store.gone_len.load(Ordering::Acquire) == 0 {
+        return;
+    }
+    let list: Vec<Gone> = {
+        let mut list = store.gone.lock().unwrap_or_else(|p| p.into_inner());
+        store.gone_len.store(0, Ordering::Release);
+        list.drain(..).collect()
+    };
+    for gone in list {
+        tell_and_release(e, gone);
+    }
+}
+
+/// xNVSE's order per kind: the current kind's data each told (`OnRemoval`), then released; then
+/// the legacy kind's released.
+fn tell_and_release(e: &mut Engine, gone: Gone) {
+    let [current, legacy] = gone.data;
+    for &obj in &current {
+        virt(e, obj, ON_REMOVAL, &[gone.form, gone.why]);
+    }
+    for obj in current.into_iter().chain(legacy) {
+        release(e, obj);
     }
 }
 
