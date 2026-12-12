@@ -64,7 +64,7 @@ pub const CURATED: &[(&str, Class, &str, u32, &str)] = &[
     ("hdpipboy.dll", Class::FeatureMissing, "High Resolution Screens", 529, "the Pip-Boy screen at a higher resolution (#529)"),
     ("highreswaterdepth.dll", Class::FeatureMissing, "High Resolution Water Fog", 530, "water depth fog at a higher resolution (#530)"),
     ("lod fixes.dll", Class::FeatureMissing, "LOD Fixes and Improvements - NVSE", 532, "the LOD behaviours the plugin changes (#532)"),
-    ("lodflickerfix.dll", Class::FeatureMissing, "LOD Flicker Fix - NVSE", 533, "distant land does not flicker (#533)"),
+    ("lodflickerfix.dll", Class::EngineHasFix, "LOD Flicker Fix - NVSE", 533, "the graphics setting shaders.reversed_depth (with shaders.loose; off by default)"),
     ("mobilepipboylight.dll", Class::FeatureMissing, "Mobile Pip-Boy Light - NVSE", 534, "the Pip-Boy light as the plugin makes it (#534)"),
     ("moonlightnvse.dll", Class::FeatureMissing, "MoonlightNVSE", 537, "the night lighting the plugin changes (#537)"),
     ("newvegasreloaded.dll", Class::FeatureMissing, "NVR", 540, "the renderer replacement and its effects (#540)"),

@@ -24,6 +24,7 @@ pub static ATLAS: &[(&str, &[&str])] = &[
     ("shaders.loose", &["shader-path"]),
     ("world.fog", &["fog"]),
     ("post.smaa", &["aa"]),
+    ("shaders.reversed_depth", &["far-behave"]),
 ];
 
 #[cfg(test)]
