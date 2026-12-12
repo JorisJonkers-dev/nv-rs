@@ -433,7 +433,8 @@ with the call sites checked in the exe's instructions. Addresses are FalloutNV.e
 The frame (`0086ff70`) picks the world or the menu frame (`008706b0`). The world frame (`00870bd0`, its variant `00870a00`)
 borrows the scene target (`00872f50`), draws the world (`00873200`; the port's `engine_core::world_drawn` point follows,
 where the ambient occlusion and the sun shadows run: `Insertion::AfterWorld`), then the water groups, the first-person arms
-(`00875110`) and the water pass (`00875e40`). When the scene's image space is on (the gate `008709f0`), the main scene
+(`00875110`) and the depth pass for depth of field (`00875e40`: the accumulator's depth groups 0xb and 0xc into a
+rendered texture cleared to white, through `00b65550`/`00b64a00`; earlier notes called it the water pass). When the scene's image space is on (the gate `008709f0`), the main scene
 image space (`00875fd0`, call site `008710e4`) runs the effect chain (`00b55ac0`, its only caller at `00876136`):
 `00b97900` walks the image-space manager's effects in index order, each one that is active drawn by `00b97550` from the
 chain's source into its target, source and target swapped after each. The menu frame (`008707c0`) and the variant reach the

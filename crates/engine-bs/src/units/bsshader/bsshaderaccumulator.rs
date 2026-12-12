@@ -1622,8 +1622,9 @@ pub fn bs_shader_accumulator_render_alpha_geometry(
 /// Unnamed in the engine map (thiscall, `RET 0xC`: three words, the third
 /// never read): `00b64a00(first, second)`.
 ///
-/// Port-added (PR 3.2): its one caller is the frame's water pass (`00875e40`, after the first
-/// person: the water surfaces drawn from the accumulator's water group), so the draw is one native
+/// Port-added (PR 3.2): its one caller is the frame's depth pass for depth of field (`00875e40`,
+/// after the first person: groups 0xb and 0xc, the depth passes `00b64020` registers, drawn by
+/// `00b64a00`; the native section keeps its older name, the water's), so the draw is one native
 /// section of the water when the run asks for them (`NV_NATIVE_DRAW`;
 /// `engine_core::native_draw::pass`).
 pub fn fn_00b65550(
