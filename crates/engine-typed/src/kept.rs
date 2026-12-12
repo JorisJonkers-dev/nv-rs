@@ -23,6 +23,7 @@ pub const KEPT_ON_TRANSLATIONS: &[u32] = &[
     0x0059_4dc0, // VATS value lines printed only from the console (PRINTS_ONLY_FROM_CONSOLE)
     0x0059_4e40, // the same
     0x005c_bf80, // Lock 0 stores level 0 and Tweaks' console line (LOCK_COMMAND)
+    0x0060_caf0, // TESQuest::SetFailed asks JohnnyGuitar's quest-failed seam (0x60CB5A) before the name
     0x0063_6020, // the setting's lower moon path (sun::moon_tilt_bits)
     0x006b_6580, // the navmesh info map's forms through form_array::slot
     0x006b_8490, // a teleport door's destination without the call (NAV_MESH_TELEPORT_DOOR)
@@ -85,6 +86,7 @@ pub const KEPT_ON_TRANSLATIONS: &[u32] = &[
     0x009b_a660, // the missile's depth settings (COMBAT_MISSILE_DEPTH_SETTINGS)
     0x009b_ab20, // the same
     0x009b_abe0, // the same
+    0x009b_af50, // the muzzle flash's model refresh asks JohnnyGuitar's DisabledMuzzleFlashLights seam (0x9BAFED)
 ];
 
 /// A family's entries without [`KEPT_ON_TRANSLATIONS`].

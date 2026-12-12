@@ -72,7 +72,7 @@ pub static SCRIPTS: Family = Family {
     past_gate: true,
     threads: Threads::Both,
     stage2: false,
-    funcs,
+    funcs: || crate::kept::registered(funcs()),
 };
 
 /// The family's functions, by exe address.

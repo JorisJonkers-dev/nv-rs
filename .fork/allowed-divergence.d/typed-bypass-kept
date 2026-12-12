@@ -34,3 +34,4 @@ crates/engine-typed/src/ai/actor_step.rs  # a call of a function kept on the for
 crates/engine-typed/src/ai/actor_dismember.rs  # a call of a function kept on the fork's translation goes by address (slaterain/nv-rs#1498)
 crates/engine-typed/src/ai/actor_p3.rs  # a call of a function kept on the fork's translation goes by address (slaterain/nv-rs#1498)
 crates/engine-typed/src/ai/character.rs  # a call of a function kept on the fork's translation goes by address (slaterain/nv-rs#1498)
+crates/engine-typed/src/scripts/mod.rs  # the family registers its entries without the functions kept on the fork's translations (kept.rs) (slaterain/nv-rs#1517)
