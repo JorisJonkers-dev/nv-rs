@@ -1,18 +1,15 @@
-This crate is an original implementation for nv-rs of two script commands of the NVSE plugin
-AnhNVSE (DLL file name AnhNVSE.dll). It contains no code of the plugin and no decompiled code,
-and none was read for it: it is written from public behaviour only.
+This crate builds AnhNVSE (AnhNVSE.dll, version 1.3.0, PluginInfo::version 130), the NVSE plugin by
+anhatthezoo, into nv-rs. Its 46 script commands are translated into Rust from the plugin's source,
+https://github.com/anhatthezoo/AnhNVSE at commit b9d79b2942b5c2d99349936915725cd43d34acc4 (read
+2026-12-12), which is published under the GNU General Public License version 3; this crate is
+GPL-3.0-only. No C++ of the plugin is included; each translated function names its source file and
+function.
 
-Sources used (2026-11-25):
-- what each command does, its parameters and its result: the GECK Wiki pages GetQuestCompletedAlt
-  and Sv_PadStart (Internet Archive copies; the pages state no licence of their own). No example
-  text of a page is copied;
-- the opcodes: the compiled scripts of the owner's installed Main And Pause Menus Overhaul.esm
-  (the opcode u16 in each SCDA whose SCTX calls the command, read only): GetQuestCompletedAlt
-  0x3604 (66 of 66 calls), Sv_PadStart 0x361b (all calls); the plugin's block starts at 0x3600;
-- the name the mods ask for: the same mod's script asks `IsPluginInstalled "AnhNVSE"`;
-- the engine's own data: a quest's flag byte (TESQuest +0x3C; completed 0x02 as the game's
-  GetQuestCompleted reads it, failed 0x40), and xNVSE's string variables.
+Credits: AnhNVSE is written by anhatthezoo. Its Algohol vector and quaternion code (the copy xNVSE
+carries) and its scene-graph lookup (written after JIP LN NVSE's, by jazzisparis) are credited in
+the source as there.
 
-Not known, so not claimed: the plugin's other commands, their number and the version the
-plugin hands xNVSE. The built-in therefore does not answer "installed" (IsPluginInstalled
-"AnhNVSE" stays 0); only the two commands answer at their opcodes.
+The first two commands, GetQuestCompletedAlt and Sv_PadStart, were first written from the GECK Wiki
+pages of the same names and the opcodes of the owner's compiled scripts
+(provenance/01-quest-completed-and-pad-start.md); they were checked against the source above, and
+GetQuestCompletedAlt's alternative name GetQuestSucceeded was added from it.
