@@ -66,3 +66,8 @@ status = "implemented"
 id = "frame_pacing"
 title = "Frame limiter and pacing"
 status = "implemented"
+
+[[item]]
+id = "shader_path"
+title = "Replacement-shader path"
+status = "implemented"

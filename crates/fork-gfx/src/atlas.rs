@@ -20,6 +20,7 @@ pub static ATLAS: &[(&str, &[&str])] = &[
     ("post.grain", &["cinematic"]),
     ("display.vsync", &["present-mode"]),
     ("display.frame_limit", &["frame-pacing"]),
+    ("shaders.loose", &["shader-path"]),
 ];
 
 #[cfg(test)]

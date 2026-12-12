@@ -1,0 +1,8 @@
+crates/engine-core/data/overridable.tsv  # 008705d0 overridable by the scripts-after-AI-tasks row (slaterain/nv-rs#1497, open upstream)
+crates/engine-core/src/units/platform.rs  # wait_without_taking, the semaphore wait the row uses (slaterain/nv-rs#1497)
+crates/engine-fallout-ai/src/units/fallout_ai/run_008c7790.rs  # wait_for_threads_leaving_their_counts beside 008c7990 (slaterain/nv-rs#1497)
+crates/engine-fallout-misc/src/units/fallout_misc/main_p2.rs  # fn_008705d0_scripts_after_ai_tasks and its tests (slaterain/nv-rs#1497)
+crates/host/data/game_ini.tsv  # bScriptsAfterAITasks (slaterain/nv-rs#1497)
+crates/host/src/fixes.rs  # the SCRIPTS_AFTER_AI_TASKS row (slaterain/nv-rs#1497)
+crates/nv-launcher/src/settings.rs  # the row's launcher text (slaterain/nv-rs#1497)
+distribution/nv-rs-sections.ini  # bScriptsAfterAITasks, regenerated (slaterain/nv-rs#1497)

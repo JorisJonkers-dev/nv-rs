@@ -18,7 +18,7 @@
 //! the allocator's table allocation and free, and the `CalcRefFrame` helpers (the exe's own
 //! geometry and matrix functions).
 
-use crate::native::{float_precision, Real};
+use crate::native::{float_precision, Double, Real, Single};
 use engine_core::ptr::Ptr;
 use engine_core::x87::{x87_quiet_bits, x87_store32};
 use engine_core::{args, Engine};
@@ -817,9 +817,9 @@ fn calc_ref_frame_in<R: Real>(
 pub fn calc_ref_frame(e: &mut Engine, this: Ptr, first: u32, second: u32, ratio: f32, matrix: Ptr) {
     let (this, matrix) = (this.addr(), matrix.addr());
     if float_precision() {
-        calc_ref_frame_in::<f32>(e, this, first, second, ratio, matrix);
+        calc_ref_frame_in::<Single>(e, this, first, second, ratio, matrix);
     } else {
-        calc_ref_frame_in::<f64>(e, this, first, second, ratio, matrix);
+        calc_ref_frame_in::<Double>(e, this, first, second, ratio, matrix);
     }
 }
 

@@ -56,7 +56,7 @@ pub const CURATED: &[(&str, Class, &str, u32, &str)] = &[
     ("depthresolve.dll", Class::FeatureMissing, "Depth Resolve - NVSE", 520, "a readable depth buffer for effects (#520)"),
     ("dof-fix.dll", Class::FeatureMissing, "Depth of Field Fix", 521, "the depth-of-field effect as fixed (#521)"),
     ("externalemittancefix.dll", Class::FeatureMissing, "External Emittance Fix", 523, "lights objects emit outside (#523)"),
-    ("fallout shader loader.dll", Class::FeatureMissing, "Shader Loader - NVSE", 524, "replacement shaders from the mods' Shaders folders (#524)"),
+    ("fallout shader loader.dll", Class::EngineHasFix, "Shader Loader - NVSE", 524, "the graphics setting shaders.loose (Data\\Shaders\\Loose first; off by default)"),
     ("alpha fixes.dll", Class::FeatureMissing, "Fallout Alpha Rendering Tweaks", 525, "alpha blending as the plugin sets it (#525)"),
     ("fogculling.dll", Class::FeatureMissing, "Fog-based Object Culling", 526, "objects hidden in dense fog are not drawn (#526)"),
     ("highreslocalmaps.dll", Class::FeatureMissing, "High Res Local Maps", 527, "local map textures at higher resolution (#527)"),

@@ -13507,6 +13507,16 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             .map(|t| t.texture.usage())
     }
 
+    /// The samples per pixel of a surface's texture (tests): a request above what the adapter
+    /// offers gets the largest count it offers ([`Device::sample_count`]), so a test of a count's
+    /// samples reads the count the surface got (nv-rs#198: lavapipe offers 4x at most).
+    pub fn surface_samples(&self, surface: Handle) -> Option<u32> {
+        self.surface_of(surface)?
+            .tex
+            .as_ref()
+            .map(|t| t.texture.sample_count())
+    }
+
     /// One line: the game's textures by D3D format, largest first: count, MB on the card, how
     /// many have one level only, how many are as big as 1024 or more on a side.
     fn textures_by_format(&self) -> String {

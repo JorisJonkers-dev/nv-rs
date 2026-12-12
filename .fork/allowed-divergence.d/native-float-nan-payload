@@ -45,3 +45,5 @@ crates/engine-typed/src/animation/sequence_update.rs  # native float maths gives
 crates/engine-typed/src/animation/accum.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009); drop when upstream does the same
 crates/engine-typed/src/animation/transform.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009); drop when upstream does the same
 crates/engine-typed/src/game_update/player_steps.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009); drop when upstream does the same
+crates/engine-typed/src/animation/bspline_color.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009) and the x86's indefinite on aarch64; drop when upstream does the same
+crates/engine-typed/src/animation/path_interp.rs  # native float maths gives the x87's NaN at every optimisation level (nv-rs#1009) and the x86's indefinite on aarch64; drop when upstream does the same
