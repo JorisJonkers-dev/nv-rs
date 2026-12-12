@@ -1,6 +1,7 @@
 # What the fork changes in upstream-owned code
 
-Upstream is an input the fork imports; the fork wins only on the paths of `.fork/overlay-paths`. Every other difference
+Upstream is an input the fork imports; the fork wins only on the paths of `.fork/overlay-paths` (and
+`.fork/overlay-paths.d/`: a new fork-only path is a file of its own there, never a line in the old list). Every other difference
 is listed in `.fork/allowed-divergence` (and `.fork/allowed-divergence.d/`) and recorded with its reason and the
 upstream change that would make it unnecessary: one file per record in [`divergence.d/`](divergence.d/), and the
 older table below. A sync or a worker checks these first: when upstream now does the thing, drop the fork's edit, the

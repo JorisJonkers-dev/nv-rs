@@ -1274,6 +1274,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "fork-tables"
+version = "0.1.0"
+
+[[package]]
 name = "fork-window"
 version = "0.1.0"
 dependencies = [
@@ -1328,6 +1332,9 @@ version = "0.1.0"
 [[package]]
 name = "game-profile"
 version = "0.1.0"
+dependencies = [
+ "fork-tables",
+]
 
 [[package]]
 name = "gethostname"
@@ -1488,6 +1495,7 @@ dependencies = [
  "fork-gfx",
  "fork-hitch",
  "fork-log",
+ "fork-tables",
  "game-folders",
  "game-profile",
  "jip",
@@ -1941,6 +1949,7 @@ dependencies = [
  "arboard",
  "bsa",
  "ds-mix",
+ "fork-tables",
  "game-folders",
  "game-profile",
  "mod-install",

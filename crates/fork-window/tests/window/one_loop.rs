@@ -5,6 +5,7 @@
 #[cfg(all(unix, not(target_os = "macos")))]
 #[test]
 fn a_monitor_query_then_windows_in_one_process() {
+    in_own_process!();
     if std::env::var_os("NV_WINDOW_SMOKE").is_none() {
         eprintln!("skipped: NV_WINDOW_SMOKE is not set");
         return;

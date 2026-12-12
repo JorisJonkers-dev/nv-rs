@@ -54,12 +54,35 @@ def model(cfg_components, meta, rules=(), root="/nonexistent", **kw):
     return m
 
 
+def real_graph(cache=[]):  # noqa: B006 (a cache on purpose)
+    """The workspace graph the tests of the real map read: made from this checkout with `cargo metadata` when cargo is
+    there (so a pull request that adds a crate tests its own graph and carries no regenerated file), else the stored one,
+    which the progress bot rewrites on fork after every merge (fork-progress.yml)."""
+    if not cache:
+        try:
+            out = subprocess.run(["cargo", "metadata", "--format-version", "1", "--no-deps", "--locked"], cwd=REPO,
+                                 capture_output=True, text=True, timeout=300, check=True).stdout
+            cache.append(json.dumps(components.reduce_metadata(json.loads(out))))
+        except (OSError, subprocess.SubprocessError, ValueError):
+            cache.append(FIXTURE.read_text(encoding="utf-8"))
+    return json.loads(cache[0])
+
+
+def graph_file(cache=[]):  # noqa: B006 (a cache on purpose)
+    """real_graph() in a file, for the command-line tests: a pull request that adds a crate passes its own graph."""
+    if not cache:
+        fd, path = tempfile.mkstemp(suffix=".json")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(real_graph(), fh)
+        cache.append(path)
+    return cache[0]
+
+
 def real_model(**kw):
     with open(REPO / ".fork" / "components.toml", "rb") as fh:
         cfg = components.tomllib.load(fh)
-    with open(FIXTURE, encoding="utf-8") as fh:
-        meta = json.load(fh)
-    m = components.Model(cfg, meta, root=str(REPO), overlay=components.read_list(REPO / ".fork" / "overlay-paths"),
+    meta = real_graph()
+    m = components.Model(cfg, meta, root=str(REPO), overlay=components.read_lists(REPO / ".fork" / "overlay-paths"),
                          linux_ok=kw.get("linux_ok", components.read_list(REPO / ".fork" / "linux-ok.txt")))
     m.check()
     return m
@@ -171,6 +194,34 @@ class Jobs(unittest.TestCase):
         m = model([comp("c", ["big", "small"], job=jobs)], self.meta, root=str(self.tmp))
         self.assertEqual(m.errors, [])
         self.assertIn("-p big --test one --test two --test dir --test later", m.entries("c")[0]["script"])
+
+    def test_a_job_that_takes_unlisted_tests_runs_every_file_no_job_names(self):
+        # A new test file needs no line in the map: the job that takes the crate's unlisted tests runs it.
+        jobs = [{"name": "named", "args": ["-p big --test one"]},
+                {"name": "rest", "args": ["-p small", "-p big --test dir"], "unlisted_tests": ["big"]}]
+        m = model([comp("c", ["big", "small"], job=jobs)], self.meta, root=str(self.tmp))
+        self.assertEqual(m.errors, [])
+        self.assertTrue(any("two" in w and "unlisted_tests" in w for w in m.warnings), m.warnings)
+        scripts = {e["name"].split(" / ")[1].split(" (")[0]: e["script"] for e in m.entries("c")}
+        self.assertNotIn("two", scripts["named"])
+        self.assertIn("-p big --test dir --test two", scripts["rest"])
+        self.assertIn(("big", "two"), m.job_tests(m.comps["c"], m.comps["c"]["job"][1]))
+        (self.tmp / "crates" / "big" / "tests" / "added.rs").write_text("")
+        m = model([comp("c", ["big", "small"], job=jobs)], self.meta, root=str(self.tmp))
+        self.assertEqual(m.errors, [])
+        self.assertIn("-p big --test dir --test added --test two", m.entries("c")[1]["script"])
+        # Named in a job, a file leaves the rest; two takers, or a taker without a test list of the crate, fail.
+        jobs[0]["args"] = ["-p big --test one --test two --test added"]
+        m = model([comp("c", ["big", "small"], job=jobs)], self.meta, root=str(self.tmp))
+        self.assertEqual((m.errors, [w for w in m.warnings if "unlisted" in w]), ([], []))
+        self.assertNotIn("--test two", m.entries("c")[1]["script"])
+        self.assertNotIn("--test added", m.entries("c")[1]["script"])
+        both = [dict(jobs[0], unlisted_tests=["big"]), jobs[1]]
+        m = model([comp("c", ["big", "small"], job=both)], self.meta, root=str(self.tmp))
+        self.assertTrue(any("two jobs take the unlisted tests of big" in e for e in m.errors), m.errors)
+        bare = [{"name": "j", "args": ["-p big --test one --test two --test dir --test added", "-p small"], "unlisted_tests": ["small"]}]
+        m = model([comp("c", ["big", "small"], job=bare)], self.meta, root=str(self.tmp))
+        self.assertTrue(any("must be `-p small --test" in e for e in m.errors), m.errors)
 
     def test_a_crate_in_no_job_fails(self):
         m = self.split(["-p big --test one --test two --test dir"])
@@ -489,7 +540,8 @@ class RealMap(unittest.TestCase):
 
     def test_every_engine_test_file_is_in_a_job(self):
         m = real_model()
-        named = {t for c in m.comps["integration"]["job"] for run in c["args"] for t in m.flags(run, "--test")}
+        named = {t for c in m.comps["integration"]["job"] for run in c["args"] if "engine" in m.flags(run, "-p")
+                 for t in m.flags(run, "--test")}
         named |= {x for t in set(named) for x in m.aggregated("engine", t)}  # the files the fork's aggregate binaries compile
         optional = {o.split("/")[1] for c in m.comps["integration"]["job"] for o in c.get("optional_tests", []) if o.startswith("engine/")}
         self.assertEqual(named, m.tests_of("engine") - optional)
@@ -526,8 +578,41 @@ class RealMap(unittest.TestCase):
         m.check()
         self.assertTrue(any("two aggregates" in e for e in m.errors), m.errors)
 
+    def test_a_whole_crate_component_runs_unit_tests_then_integration_then_doctests(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        for crate, files in (("a", ["src/lib.rs", "tests/t.rs"]), ("b", ["src/lib.rs", "examples/e.rs"]),
+                             ("c", ["src/main.rs"]), ("d", ["src/lib.rs"])):
+            for f in ["Cargo.toml"] + files:
+                (tmp / "crates" / crate / f).parent.mkdir(parents=True, exist_ok=True)
+                (tmp / "crates" / crate / f).write_text("")
+        m = model([comp("x", ["a", "b", "c", "d"])], workspace({"a": [], "b": [], "c": [], "d": []}), root=str(tmp))
+        self.assertEqual(m.crate_commands(["a", "b", "c", "d"]), [
+            "cargo test --locked -p a -p b -p d --lib --bins",
+            "cargo test --locked -p c --bins",
+            "cargo test --locked -p a --test '*'",
+            "cargo test --locked -p b --examples",
+            "cargo test --locked -p a -p b -p d --doc",
+        ])
+        # Without the crates' folders (the stored graph): one command, as before.
+        shutil.rmtree(tmp / "crates" / "d")
+        self.assertEqual(m.crate_commands(["a", "d"]), ["cargo test --locked -p a -p d"])
+
+    def test_one_aggregate_in_two_jobs_passes_the_check(self):
+        # The Linux job and the Windows aggregator both run host's private-input aggregate.
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / "crates" / "a" / "tests").mkdir(parents=True)
+        for f, text in (("x.rs", ""), ("fork_one.rs", '#[path = "x.rs"]\nmod x;\n')):
+            (tmp / "crates" / "a" / "tests" / f).write_text(text)
+        meta = workspace({"a": []})
+        c = comp("a", ["a"], job=[{"name": "one", "args": ["-p a --test fork_one"]}, {"name": "two", "args": ["-p a --test fork_one"]}])
+        m = model([c], meta, root=str(tmp))
+        m.check()
+        self.assertFalse(any("two aggregates" in e for e in m.errors), m.errors)
+
     def test_a_new_upstream_crate_fails_the_check(self):
-        meta = json.loads(FIXTURE.read_text())
+        meta = real_graph()
         meta["packages"].append({"name": "brand-new", "manifest_path": "/ws/crates/brand-new/Cargo.toml", "features": [], "dependencies": []})
         with open(REPO / ".fork" / "components.toml", "rb") as fh:
             cfg = components.tomllib.load(fh)
@@ -536,7 +621,7 @@ class RealMap(unittest.TestCase):
         self.assertTrue(any("brand-new belongs to no component" in e for e in m.errors), m.errors)
 
     def test_a_new_fallout_crate_is_assigned_by_rule_with_a_warning(self):
-        meta = json.loads(FIXTURE.read_text())
+        meta = real_graph()
         meta["packages"].append({"name": "engine-fallout-newarea", "manifest_path": "/ws/crates/engine-fallout-newarea/Cargo.toml",
                                  "features": [], "dependencies": [{"name": "engine-core", "kind": None, "features": []}]})
         with open(REPO / ".fork" / "components.toml", "rb") as fh:
@@ -622,7 +707,7 @@ class RealMap(unittest.TestCase):
         self.assertTrue(all(n.startswith("Component: ") for n in names))
 
     def test_the_cli_prints_the_matrix_from_a_saved_graph(self):
-        out = subprocess.run([sys.executable, "-I", str(FORK / "components.py"), "matrix", "--event", "schedule", "--metadata", str(FIXTURE)],
+        out = subprocess.run([sys.executable, "-I", str(FORK / "components.py"), "matrix", "--event", "schedule", "--metadata", graph_file()],
                              capture_output=True, text=True, cwd=REPO, check=True).stdout
         data = json.loads(out)
         # the count follows .fork/linux-ok.txt (one Linux twin per fully covered component), so compare with the model instead of a constant
@@ -630,7 +715,7 @@ class RealMap(unittest.TestCase):
         self.assertEqual({"name", "component", "cache", "os", "informational", "shard", "workspaces", "timeout", "script", "archive"}, set(data["include"][0]))
 
     def cli_matrix(self, event, *extra):
-        out = subprocess.run([sys.executable, "-I", str(FORK / "components.py"), "matrix", "--event", event, "--metadata", str(FIXTURE), *extra],
+        out = subprocess.run([sys.executable, "-I", str(FORK / "components.py"), "matrix", "--event", event, "--metadata", graph_file(), *extra],
                              capture_output=True, text=True, cwd=REPO, check=True).stdout
         return json.loads(out)["include"]
 
@@ -659,7 +744,7 @@ class RealMap(unittest.TestCase):
         files = Path(tempfile.mkdtemp()) / "files.txt"
         self.addCleanup(shutil.rmtree, files.parent, True)
         files.write_text("crates/d3dx-tex/src/lib.rs\n")
-        run = lambda *x: subprocess.run([sys.executable, "-I", str(FORK / "components.py"), "affected", "--files-from", str(files), "--metadata", str(FIXTURE), *x],
+        run = lambda *x: subprocess.run([sys.executable, "-I", str(FORK / "components.py"), "affected", "--files-from", str(files), "--metadata", graph_file(), *x],
                                         capture_output=True, text=True, cwd=REPO, check=True).stdout
         self.assertIn("changed crates: d3dx-tex", run())
         self.assertEqual(run("--crates").split(), ["d3dx-tex"])
@@ -726,6 +811,21 @@ test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
         self.assertIn("Last job to finish: **Build / Component: integration / typed shader family (Windows)**, 60m10s", out)
         self.assertIn("- Build / Clippy (whole workspace): Run clippy", out)
         self.assertNotIn("Pipeline Complete", out)
+
+    def test_the_summary_jobs_name_the_job_that_failed_once(self):
+        def job(name, conclusion="success", steps=()):
+            return {"name": name, "conclusion": conclusion, "steps": [{"name": s, "conclusion": "failure"} for s in steps]}
+        jobs = [
+            job("Build / Component: core (Linux)", "failure", ["Test core"]),
+            job("Build / Component: gfx (Linux, informational)", "failure", ["Test gfx"]),
+            job("Build / Build result", "failure", ["Run jq"]),
+            job("Repository checks", "failure", ["Dependencies"]),
+            job("Pipeline Complete", "failure", ["Every job passed"]),
+            job("Build / Component: formats (Linux)"),
+        ]
+        self.assertEqual(pipeline_summary.causes(jobs),
+                         ["Build / Component: core (Linux) (Test core)", "Repository checks (Dependencies)"])
+        self.assertEqual(pipeline_summary.causes(jobs[-1:]), [])
 
 
 @unittest.skipUnless(shutil.which("bash"), "needs bash")

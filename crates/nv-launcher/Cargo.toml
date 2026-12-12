@@ -25,6 +25,8 @@ arboard = { version = "=3.7.0", default-features = false, features = ["wayland-d
 bsa = { path = "../bsa" }
 ds-mix = { path = "../ds-mix" }
 game-profile = { path = "../game-profile" }
+# The fork's rows of game_ini.tsv (docs/fork/divergence.d/fork-rows-of-upstream-tables.md).
+fork-tables = { path = "../fork-tables" }
 mod-install = { path = "../mod-install" }
 game-folders = { path = "../game-folders" }
 wgpu = { version = "=30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl", "dx12", "vulkan", "metal"] }

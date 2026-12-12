@@ -18,7 +18,7 @@ use game_profile::settings::ini_value;
 use std::sync::OnceLock;
 
 /// The host's table: section, key, variable, default, note.
-const TABLE: &str = include_str!("../../host/data/game_ini.tsv");
+const TABLE: &str = fork_tables::GAME_INI; // the host's game_ini.tsv and the fork's game_ini.d/
 
 /// The fix rows' section (the host's `game_ini::FIXES_SECTION`): each key turns one fix on or
 /// off, over the preset.
@@ -184,7 +184,9 @@ impl List {
 /// notes are for readers of Fallout.ini): the key, the name ([`LABEL_MAX`] with any
 /// [`EXPERIMENTAL`] mark), the text ([`ABOUT_MAX`]). No key names, values or engine words; a
 /// row with none here gets [`plain_of`] its note.
-const PLAIN: [(&str, &str, &str); 50] = [
+const PLAIN: [(&str, &str, &str); 48 + fork_tables::PLAIN.len()] =
+    fork_tables::plain_with(MAIN_PLAIN);
+const MAIN_PLAIN: [(&str, &str, &str); 48] = [
     ("bAmbientOcclusion", "Ambient occlusion", "A soft shade in corners, creases and where things meet the ground. Costs a little speed."),
     ("fAmbientOcclusionStrength", "Ambient occlusion strength", "How strong the ambient occlusion's shade is, from 0.1 (faint) to 1.0 (all of it)."),
     ("bSunShadows", "Sun shadows", "Objects cast shadows on the ground and on each other from the sun, and faintly from the moon at night, out to about 140 m. Costs about 1 ms a frame."),
@@ -211,9 +213,7 @@ const PLAIN: [(&str, &str, &str); 50] = [
     ("bPlayerHighProcess", "Very fast movement crash fix", "Moving very fast across areas no longer crashes the game when you reach an area that is still being set up."),
     ("bGridShiftWait", "Very fast movement freeze fix", "Moving very fast across areas no longer freezes the game when an area finishes loading just as you cross into the next."),
     ("bTextureReadFirst", "Textures read ahead of drawing", "Texture files are read and unpacked first, so drawing does not wait for them."),
-    ("bPartLockFaceGen", "Save loading hang fix", "Loading a save with people nearby no longer hangs on the loading screen while their faces are being made."),
     ("bCellEntryWait", "No pause entering new areas", "Entering a new outdoor area no longer pauses for the areas loaded ahead; they load in the background afterwards."),
-    ("bScriptsAfterAITasks", "Script and physics freeze fix", "Scripts on objects and quests that move or turn objects no longer freeze or stop the game by running at the same moment as the physics."),
     ("bCellOffsets", "Faster area loads with mods", "Areas from mods (and from YUP or TTW) are found through a table made as the game loads, not by searching the file each time."),
     ("bFacialHairByRaceFolder", "Facial hair kept to its race", "Facial hair a race mod brings for its own heads is offered only to that race in the character menu."),
     ("bStripLodWater", "No hidden water under the Strip", "The distant water under the Strip's ground, which is never seen, is no longer made."),

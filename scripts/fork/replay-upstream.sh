@@ -51,7 +51,11 @@ stop() {
 workflow_policy=${WORKFLOW_POLICY:-drop}
 [[ ${ALLOW_WORKFLOW_CHANGES:-0} != 1 ]] || workflow_policy=apply
 overlay=()
-[[ ! -f .fork/overlay-paths ]] || mapfile -t overlay < <(sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^[[:space:]]*$/d' .fork/overlay-paths)
+# The old list (frozen) and one file per topic in .fork/overlay-paths.d/, in sorted order.
+overlay_files=()
+[[ ! -f .fork/overlay-paths ]] || overlay_files+=(.fork/overlay-paths)
+shopt -s nullglob; overlay_files+=(.fork/overlay-paths.d/*); shopt -u nullglob
+((${#overlay_files[@]} == 0)) || mapfile -t overlay < <(sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^[[:space:]]*$/d' "${overlay_files[@]}")
 fork_owns() { # <path>
   local f=$1 o
   for o in "${overlay[@]}"; do

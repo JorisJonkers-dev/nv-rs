@@ -2,7 +2,7 @@
 //! The small window of a run that draws off screen (`fork_window::mirror`), read back from the X
 //! server: named by the run's label (class hint and title), opened minimised, without a picture of the
 //! game's. Needs a display: runs where `NV_WINDOW_SMOKE=1` (the Xvfb job) and skips elsewhere. Its own
-//! test binary, so the process's one event loop is this test's.
+//! process (`in_own_process!`), so the process's one event loop is this test's.
 
 #![cfg(all(unix, not(target_os = "macos")))]
 
@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 #[test]
 fn a_run_window_is_named_by_the_label_and_starts_minimised() {
+    in_own_process!();
     if std::env::var_os("NV_WINDOW_SMOKE").is_none() {
         eprintln!("skipped: NV_WINDOW_SMOKE is not set");
         return;

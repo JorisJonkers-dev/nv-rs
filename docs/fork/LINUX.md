@@ -487,7 +487,7 @@ and `set_minimised` (commands to the window's one event loop, each answered once
 
 Tests (`NV_WINDOW_SMOKE=1`, Xvfb, read back from the X server with `fork_window::probe`; the job is
 `fork-window-smoke.yml`):
-`crates/fork-window/tests/window_state.rs` (`a_title_set_after_the_window_is_made_reaches_the_x11_property`,
+`crates/fork-window/tests/window/window_state.rs` (`a_title_set_after_the_window_is_made_reaches_the_x11_property`,
 `set_window_pos_moves_and_sizes_the_window_and_the_swap_chain_follows`,
 `minimise_and_restore_tell_the_game_it_was_deactivated_and_activated_again`,
 `a_full_screen_window_follows_the_refit_when_the_display_changes` (RandR shrinks Xvfb's one output),
@@ -517,7 +517,7 @@ request at once and sends no `Resized` event for it, so the layer takes the size
 did not, and the swap chain stayed at the game's first 320x240 window with the picture stretched over the real one.
 `cargo run -p fork-window --example clear -- --smoke --place 1280x720` shows it on a desktop: `final: window 1280x720 surface 1280x720`.
 
-Tests (same setup): `crates/fork-window/tests/full_screen.rs`
+Tests (same setup): `crates/fork-window/tests/window/full_screen.rs`
 (`full_screen_is_a_captionless_window_over_exactly_the_monitor_the_choice_names`,
 `leaving_full_screen_gives_the_framed_window_back_at_its_size`) and, with a game device,
 `fork_d3d9rec.rs` `a_mode_change_through_reset_keeps_the_borderless_window_on_the_monitor` (the window stays over the monitor,
@@ -530,7 +530,7 @@ the right monitor and that nothing else changes the mode.
 winit makes one event loop per process: a second is refused ("EventLoop can't be recreated"), which is how a separate
 monitor query left the game with no window. `fork-window` now has one loop on one thread, started on first use and kept to the
 end of the process; the monitor query (`display()`) and every `Window::open` go through it (a window ends with `shutdown`
-or drop, the loop stays). `crates/fork-window/tests/one_loop.rs` (run by the Xvfb job with `NV_WINDOW_SMOKE=1`) queries the
+or drop, the loop stays). `crates/fork-window/tests/window/one_loop.rs` (run by the Xvfb job with `NV_WINDOW_SMOKE=1`) queries the
 monitors, opens a window, closes it and opens another; the `clear --smoke` step also fails unless it prints a `display:` line.
 
 `NV_RESOLUTION=auto|WxH` sets the game's size in `FalloutPrefs.ini`: `auto` (the default) keeps any size the player has

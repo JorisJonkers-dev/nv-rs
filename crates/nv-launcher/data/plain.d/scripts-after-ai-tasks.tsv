@@ -1,0 +1,2 @@
+# The launcher's plain name and text (key, label, text) of scripts-after-ai-tasks's rows; a row here wins over the launcher's own.
+bScriptsAfterAITasks	Script and physics freeze fix	Scripts on objects and quests that move or turn objects no longer freeze or stop the game by running at the same moment as the physics.

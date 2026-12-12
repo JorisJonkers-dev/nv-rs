@@ -114,16 +114,18 @@ of every merge, which is never cancelled, and Test impact on a pull request that
 
 ### Proposals (owner's decision; not made)
 
-- **CodeQL default setup on a schedule.** It runs on every push and pull request (61 runs, about 1 minute each).
-  It is a repository setting (Settings > Code security > CodeQL, "advanced" with a weekly schedule), not a file here.
-  It would save about 60 slot starts per 300 runs.
+- **CodeQL default setup on a schedule: made (owner's decision, 12 Dec).** `fork-codeql.yml` (language `actions`, the
+  default suite, as default setup had) runs weekly, on a pull request or fork push that changes a workflow or local
+  action, and by hand; default setup is turned off in the repository settings once the file is on fork. Saves about
+  60 slot starts per 300 runs.
 - **Merge queue** (ruleset: require merge queue on `fork`, group size 3 to 5, `Pipeline Complete` as the required check;
   `fork-ci.yml` already runs on `merge_group` and reads its base). One run tests a batch of pull requests, so their merges into
   `fork` share one push run. With the batching above, the saving over today is the queue's own run in place of the
   separate post-merge run. That is worth it only if more than about 3 pull requests merge per hour. It also needs
   `on: merge_group` in the PR text workflow, whose three checks are required. Not enabled.
 - **PR text in one job.** Its three jobs are separate required checks (their names are in the ruleset). Merging them
-  saves 2 slot starts per pull-request event, but needs the ruleset changed at the same time.
+  saves 2 slot starts per pull-request event, but needs the ruleset changed at the same time. Waits for the owner's
+  ruleset change; until then the three jobs stay (each also runs on `merge_group`).
 
 ## Committed generated files and the merge with `fork` (2026-12-12)
 
@@ -138,8 +140,8 @@ stale", fresh locally). Each generated file the pull-request checks compare, and
 | `docs/fork/EXTENDER-MOVE-INVENTORY.md` | source lines of every built-in extender crate | yes, on any change to an extender crate (several lanes at once) | the same: generated on `fork` by the progress bot; the pull-request step keeps the real rules (`--rules`: pinned ids, no direct access to a moved field) and drops the file comparison (made) |
 | `docs/fork/coverage/*` | the nightly test results | no: already generated on `fork` and refused in pull requests | none needed |
 | `docs/media/fork-progress*`, `docs/LEDGER.md` | the code and the pinned sources | no: already the progress bot's; "Progress counts" compares counts with the base's summary, not a committed copy | none needed |
-| `scripts/fork/tests/fixtures/workspace-graph.json` | `cargo metadata --no-deps` (one sorted block per crate) | rarely: only when two pull requests change workspace manifests; disjoint changes merge into the right file and changes to the same crate conflict (the pull request shows DIRTY) | none: a conflict is visible and the fixture is a test input |
-| `.fork/capabilities.json` | the command tables (per-extender counts and name lists) | no silent case found: two changes to one extender's table conflict on its count line (DIRTY), changes to different extenders merge correctly | none |
+| `scripts/fork/tests/fixtures/workspace-graph.json` | `cargo metadata --no-deps` (one sorted block per crate) | it conflicted: two pull requests that change one crate's manifest, or add crates side by side, both rewrote it (2 merges in 36 hours touched it) | generated on `fork` by the progress bot; not carried; the tests read the checkout's own graph when cargo is there |
+| `.fork/capabilities.json` | the command tables (per-extender counts and name lists) | it conflicted: two changes to one extender's table meet on its count line (6 merges in 36 hours touched it) | generated on `fork` by the progress bot; not carried; "Progress counts" and `task catalogue` write the change's own copy before they count |
 | `.fork/catalogue/ref/*`, pins | the pinned outside sources | no: inputs are pins, not other pull requests' code; two pin bumps conflict | none |
 | `research/engine-map/frame_wiring.tsv` | frame-model's table (`frame_wiring_tsv_is_current`) | in principle; its inputs last changed in #282 | none now; move it to the bot if it starts changing |
 

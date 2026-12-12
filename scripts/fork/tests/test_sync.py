@@ -97,6 +97,18 @@ class AllowedFiles(unittest.TestCase):
             self.assertEqual(sync_report.read_allowed(d), ["README.md", "crates/x/a.rs", "crates/x/b.rs", "crates/y/c.rs"])
             self.assertEqual(sync_report.read_allowed(str(root / "none")), [])
 
+    def test_the_old_overlay_list_and_its_folder_are_read_together_in_sorted_order(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / ".fork/overlay-paths.d").mkdir(parents=True)
+            (root / ".fork/overlay-paths").write_text("# old\n.fork/\nFORK.md\n")
+            (root / ".fork/overlay-paths.d/b-topic").write_text("crates/b/  # b\n")
+            (root / ".fork/overlay-paths.d/a-topic").write_text("# why\ncrates/a/\n")
+            (root / ".fork/overlay-paths.d/README").write_text("# every line a comment\n")
+            (root / ".fork/overlay-paths.d/.hidden").write_text("nope\n")
+            self.assertEqual(sync_report.read_overlay(d), [".fork/", "FORK.md", "crates/a/", "crates/b/"])
+            self.assertEqual(sync_report.read_overlay(str(root / "none")), [])
+
 
 class Classify(unittest.TestCase):
     def test_classes(self):
@@ -317,6 +329,12 @@ class VerifySync(unittest.TestCase):
         self.assertIn("missing from .fork/overlay-paths", res.stderr)
         self.assertIn("crates/fork-new/lib.rs", res.stderr)
         self.assertNotIn("fork-x.yml", res.stderr)
+
+    def test_a_fork_only_folder_listed_in_its_own_overlay_file_passes(self):
+        # One file per topic in .fork/overlay-paths.d/; the old list is untouched.
+        self.fx.on("fork", {"crates/fork-new/lib.rs": "fork\n", ".fork/overlay-paths.d/fork-new": "crates/fork-new/  # a crate\n"}, "own file")
+        res = self.verify()
+        self.assertEqual(res.returncode, 0, res.stderr)
 
     def test_a_fork_only_folder_listed_in_the_overlay_passes(self):
         self.fx.on("fork", {"crates/fork-new/lib.rs": "fork\n", ".fork/overlay-paths": "# fork-only\n.fork/\nFORK.md\nshared.txt\ncrates/fork-new/\n"}, "listed")

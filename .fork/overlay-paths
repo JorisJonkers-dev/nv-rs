@@ -1,4 +1,6 @@
 # Paths that exist only in the fork (scripts/fork/verify-sync.sh leaves them out of the comparison with upstream).
+# FROZEN (preflight refuses a new line here): a new entry is a new file in .fork/overlay-paths.d/, named for its topic,
+# so pull requests do not conflict in this list. Removing a line that no longer applies is fine.
 # Only paths upstream does not have: if upstream adds one, the replay stops on a conflict.
 # Never list a file upstream owns (README.md, CONTRIBUTING.md, LICENSE, ci.yml, Cargo.toml, ...), except the test
 # files the fork edits on purpose (below): the fork is the product and upstream is an input, so it may change
@@ -190,7 +192,6 @@ crates/engine-core/src/lamp_distance.rs
 crates/engine-core/src/land_lights.rs
 crates/engine-core/src/loose_shaders.rs
 crates/engine-core/src/depth_resolve.rs
-crates/engine-core/NOTICE-depth-resolve
 crates/engine-core/src/reversed_depth.rs
 crates/engine-typed/src/draw/land_extra.rs
 crates/engine-core/src/typed/form_array.rs
@@ -220,12 +221,6 @@ crates/engine-typed/src/s680707dea67c970e/mod.rs
 crates/engine/tests/typed_s680707dea67c970e.rs
 crates/engine-typed/src/process_fields/
 crates/engine/tests/typed_process_fields.rs
-crates/engine-typed/src/nimain_data/
-crates/engine/tests/typed_nimain_data.rs
-crates/engine/tests/typed_nimain_data/
-crates/engine-typed/src/nipsys_objects/
-crates/engine/tests/typed_nipsys_objects.rs
-crates/engine/tests/typed_nipsys_objects/
 # The Havok family's plain-float precisions until the Havok translations take the x87's NaN (nv-rs#1009).
 crates/engine-typed/src/havok/plain.rs
 crates/nvse/src/form_extra_data.rs

@@ -4,13 +4,15 @@
 # the code (docs/fork/PROGRESS.md, docs/fork/CI.md "Generated reports"): after every push to the fork branch the
 # generators run again, and when one of those files changed, one commit with those files only goes onto the branch,
 # marked [skip ci]. Pull requests do not carry the two reports: a committed file that lists every source file goes
-# stale as soon as another pull request merges. Nothing
+# stale as soon as another pull request merges. The same job rewrites two more generated files that pull requests used
+# to carry and conflict in: the capabilities file (.fork/capabilities.json, from the extenders' command tables) and the
+# stored workspace graph of the scripts' tests (scripts/fork/tests/fixtures/workspace-graph.json). Nothing
 # changed means nothing is committed. The pull-request side (the same generator in check mode, and the rule that a count
 # may not go down without a reason) is the "Progress counts" job of the pipeline (fork-ci.yml).
 #
 # Two jobs, so the token never meets the repository's code:
-# - `count` builds and runs the generators, with no token, and hands on the nine files as an artifact;
-# - `commit` makes a fresh checkout, runs no code of the repository, copies exactly the nine files named below (a fixed
+# - `count` builds and runs the generators, with no token, and hands on the eleven files as an artifact;
+# - `commit` makes a fresh checkout, runs no code of the repository, copies exactly the eleven files named below (a fixed
 #   list, not one the generator prints), and commits and pushes them with the token of the fork's progress App
 #   (raul-progress-bot: contents write, metadata read; a bypass actor on the "Fork line" ruleset only;
 #   scripts/fork/setup-progress-bot.py). Git hooks are off for that commit and push.
@@ -49,6 +51,8 @@ env:
     docs/LEDGER.md
     docs/fork/COMPONENT-CENSUS.md
     docs/fork/EXTENDER-MOVE-INVENTORY.md
+    .fork/capabilities.json
+    scripts/fork/tests/fixtures/workspace-graph.json
 
 jobs:
   count:
@@ -70,6 +74,13 @@ jobs:
           # The ledger rewrites docs/LEDGER.md (the fork's page since upstream dropped docs/ in slaterain/nv-rs#1031,
           # committed with the progress files below) and writes the table the progress generator reads.
           cargo run --locked --quiet --release --manifest-path scripts/ledger/Cargo.toml -- --tsv "$RUNNER_TEMP/ledger.tsv" >/dev/null
+          # The capabilities file first: the progress generator reads it. Written from the command tables and validated
+          # against its schema; a pull request does not carry it (fork-ci.yml, "Generated reports are not carried").
+          caps=(cargo run --locked --quiet --manifest-path scripts/fork/release-files/Cargo.toml --)
+          "${caps[@]}" capabilities --out .fork/capabilities.json
+          "${caps[@]}" validate --schema .fork/schemas/nv-rs-capabilities.v1.json .fork/capabilities.json
+          # The stored workspace graph of the scripts' tests, from this commit's `cargo metadata`.
+          python3 -I scripts/fork/components.py fixture --write
           tool=(cargo run --locked --quiet --release --manifest-path scripts/fork/progress/Cargo.toml --)
           "${tool[@]}" fetch --sources "$RUNNER_TEMP/pins"
           "${tool[@]}" generate --sources "$RUNNER_TEMP/pins" --ledger "$RUNNER_TEMP/ledger.tsv"
@@ -80,7 +91,7 @@ jobs:
             --root "$PWD" --components "$PWD/research/component-census/components.tsv" --out "$PWD/docs/fork/COMPONENT-CENSUS.md"
           python3 -I scripts/fork/extender_move_inventory.py --out docs/fork/EXTENDER-MOVE-INVENTORY.md >/dev/null
 
-      # Only the nine files may change; anything else stops the run.
+      # Only the eleven files may change; anything else stops the run.
       - name: What changed
         id: diff
         run: |
@@ -105,11 +116,15 @@ jobs:
         if: ${{ steps.diff.outputs.changed == 'true' }}
         with:
           name: progress-files
+          # .fork/ is a hidden folder: without this the capabilities file is left out of the artifact.
+          include-hidden-files: true
           path: |
             docs/media/fork-progress*
             docs/LEDGER.md
             docs/fork/COMPONENT-CENSUS.md
             docs/fork/EXTENDER-MOVE-INVENTORY.md
+            .fork/capabilities.json
+            scripts/fork/tests/fixtures/workspace-graph.json
           retention-days: 3
 
   commit:
@@ -153,8 +168,8 @@ jobs:
         run: |
           set -euo pipefail
           for f in $PROGRESS_FILES; do
-            # The artifact keeps the paths below docs/, the two paths' common folder.
-            cp "$RUNNER_TEMP/progress-files/${f#docs/}" "$f"
+            # The artifact keeps the paths from the repository's root, the common folder of docs/, .fork/ and scripts/.
+            cp "$RUNNER_TEMP/progress-files/$f" "$f"
           done
           git=(git -c core.hooksPath=/dev/null -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com")
           # shellcheck disable=SC2086

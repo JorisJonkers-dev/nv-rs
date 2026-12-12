@@ -127,6 +127,27 @@ class Reach(Repo):
         self.assertIn("docs/fork/EXTENDER-MOVE-INVENTORY.md", r.output)
 
 
+class FrozenLists(Repo):
+    def test_a_new_line_in_a_frozen_list_fails_and_a_removed_line_or_a_file_of_the_folder_passes(self):
+        (self.repo / ".fork/overlay-paths.d").mkdir(parents=True)
+        (self.repo / ".fork/overlay-paths").write_text("a/\nb/\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-q", "--no-verify", "-m", "chore: lists")
+        self.base = git(self.repo, "rev-parse", "HEAD").strip()
+        self.assertEqual(pf.check_frozen_lists(self.ctx()).status, "SKIP")
+        (self.repo / ".fork/overlay-paths").write_text("b/\n")
+        (self.repo / ".fork/overlay-paths.d/new-thing").write_text("crates/new-thing/\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-q", "--no-verify", "-m", "feat: new thing")
+        self.assertEqual(pf.check_frozen_lists(self.ctx()).status, "PASS")
+        (self.repo / ".fork/overlay-paths").write_text("b/\ncrates/other/\n")
+        git(self.repo, "commit", "-qa", "--no-verify", "-m", "feat: other")
+        r = pf.check_frozen_lists(self.ctx())
+        self.assertEqual(r.status, "FAIL")
+        self.assertIn("crates/other/", r.output)
+        self.assertIn(".fork/overlay-paths.d/<topic>", r.output)
+
+
 class Cache(Repo):
     def test_a_pass_is_kept_for_the_same_inputs_and_dropped_when_they_change(self):
         runs = []

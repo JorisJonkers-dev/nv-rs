@@ -33,6 +33,7 @@ jobs:
       contents: read
       id-token: write
       issues: write
+      actions: read
     steps:
       - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         id: app-token
@@ -91,11 +92,12 @@ jobs:
           out="$("$RUNNER_TEMP/fork-scripts/replay-upstream.sh" --push | tee /dev/stderr)"
           if grep -q '^already in sync' <<<"$out"; then echo "changed=false" >>"$GITHUB_OUTPUT"; else echo "changed=true" >>"$GITHUB_OUTPUT"; fi
 
-      # A sync that changes a command table makes the release-files check fail until .fork/capabilities.json is rewritten
-      # (docs/fork/RELEASE-FILES.md). The generator is built from a plain export of the sync branch (no .git, no token in
+      # Which commands the replayed commits add or remove, for the pull request's description. The file itself is not
+      # committed here: the progress bot rewrites .fork/capabilities.json on fork after the merge (fork-progress.yml), and
+      # a pull request that carries it fails (docs/fork/RELEASE-FILES.md). The generator is built from a plain export of the sync branch (no .git, no token in
       # the environment: upstream's build scripts run there) with the fork's own copy of the tool, then the file is
-      # validated against its schema; the commit is made here, on the finished sync branch.
-      - name: Regenerate the capabilities file
+      # validated against its schema.
+      - name: Compare the capabilities with the checked-in file
         id: caps
         if: ${{ steps.replay.outputs.changed == 'true' }}
         run: |
@@ -111,13 +113,9 @@ jobs:
             cargo run --locked --quiet --manifest-path scripts/fork/release-files/Cargo.toml -- validate --schema .fork/schemas/nv-rs-capabilities.v1.json "$RUNNER_TEMP/capabilities.json"
           cd "$GITHUB_WORKSPACE"
           if cmp -s "$RUNNER_TEMP/capabilities.json" .fork/capabilities.json; then
-            echo "capabilities file unchanged: no commit"
+            echo "capabilities unchanged"
           else
             python3 -I "$RUNNER_TEMP/fork-scripts/capabilities_diff.py" .fork/capabilities.json "$RUNNER_TEMP/capabilities.json" >"$RUNNER_TEMP/capabilities-diff.md"
-            cp "$RUNNER_TEMP/capabilities.json" .fork/capabilities.json
-            git add .fork/capabilities.json
-            git commit --quiet -m "chore(fork): regenerate the capabilities file for the replayed upstream commits"
-            git push --quiet origin sync/upstream
           fi
 
       - name: Open or refresh the pull request, and rebase-merge it once the checks pass
@@ -129,7 +127,7 @@ jobs:
           body="$RUNNER_TEMP/pr-body.md"
           echo "Replays new commits of slaterain/nv-rs: the same changes, Conventional Commit messages. Merge by rebase." >"$body"
           if [ -s "$RUNNER_TEMP/capabilities-diff.md" ]; then
-            printf '\nCapabilities (commands the replayed commits add or remove, .fork/capabilities.json regenerated):\n\n' >>"$body"
+            printf '\nCapabilities (commands the replayed commits add or remove; .fork/capabilities.json is regenerated on fork after the merge):\n\n' >>"$body"
             cat "$RUNNER_TEMP/capabilities-diff.md" >>"$body"
           fi
           if [ -s "$RUNNER_TEMP/sync-dropped" ]; then
@@ -165,6 +163,24 @@ jobs:
           if [ -s "$RUNNER_TEMP/sync-dropped" ]; then
             { echo "### Left out of the replay (the fork owns these paths)"; echo; python3 -I "$RUNNER_TEMP/fork-scripts/sync_report.py" summary --dropped-file "$RUNNER_TEMP/sync-dropped"; } >>"$GITHUB_STEP_SUMMARY"
           fi
+
+      # Upstream's workflows live on main (the copy) and run there; a workflow upstream adds is active again in the
+      # repository after the sync brings it, though the fork disabled its others (other-systems.yml, play-sh.yml). A
+      # warning names every active workflow whose file is not on fork, so it can be disabled the same way.
+      - name: Active workflows that are not on fork
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$REPO/actions/workflows?per_page=100" --jq '.workflows[] | select(.state == "active") | .path' |
+            while IFS= read -r path; do
+              case "$path" in .github/workflows/*) ;; *) continue ;; esac
+              if ! git cat-file -e "origin/fork:$path" 2>/dev/null; then
+                echo "::warning title=Upstream workflow active::$path is active but not on fork (it runs upstream's code on main); disable it: gh workflow disable $(basename "$path") -R $REPO"
+              fi
+            done
 
       # One issue, labelled sync-blocked, for a stopped or failed run: opened, or updated when it is already open.
       # The issue uses the job's own token (issues: write); the copy of the scripts exists once the checkout worked.

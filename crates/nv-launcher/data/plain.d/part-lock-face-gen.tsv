@@ -1,0 +1,2 @@
+# The launcher's plain name and text (key, label, text) of part-lock-face-gen's rows; a row here wins over the launcher's own.
+bPartLockFaceGen	Save loading hang fix	Loading a save with people nearby no longer hangs on the loading screen while their faces are being made.

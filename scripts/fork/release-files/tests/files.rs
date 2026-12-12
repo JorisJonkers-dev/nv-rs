@@ -3,7 +3,7 @@
 //! until `task capabilities` (or `release-files capabilities --out .fork/capabilities.json`) has
 //! rewritten the file.
 
-use release_files::{capabilities, commands_of_slots, manifest, to_text, ManifestInput};
+use release_files::{capabilities, commands_of_slots, manifest, ManifestInput};
 use serde_json::Value;
 use std::path::PathBuf;
 
@@ -252,17 +252,18 @@ fn the_manifest_hashes_are_the_ones_the_engine_checks() {
     assert_eq!(m["plugins_txt_ordering_switch"], false);
 }
 
+/// The checked-in file is written on `fork` by the progress bot after every merge
+/// (`fork-progress.yml`), not by pull requests, so it can be one merge behind the tables: it must
+/// be a capabilities file of this schema, and its content is not compared.
 #[test]
-fn the_checked_in_capabilities_match_the_tables() {
-    // A Windows checkout may have turned the line ends into CR LF.
-    let have = std::fs::read_to_string(repo(".fork/capabilities.json"))
-        .expect(".fork/capabilities.json is checked in")
-        .replace("\r\n", "\n");
-    assert!(
-        have == to_text(&capabilities()),
-        ".fork/capabilities.json disagrees with the command tables: regenerate it with \
-         `cargo run --locked --manifest-path scripts/fork/release-files/Cargo.toml -- capabilities --out .fork/capabilities.json`"
-    );
+fn the_checked_in_capabilities_are_a_file_of_this_schema() {
+    let have: Value = serde_json::from_str(
+        &std::fs::read_to_string(repo(".fork/capabilities.json"))
+            .expect(".fork/capabilities.json is checked in"),
+    )
+    .expect(".fork/capabilities.json is JSON");
+    let schema = load(".fork/schemas/nv-rs-capabilities.v1.json");
+    assert_eq!(errors(&schema, &have), Vec::<String>::new());
 }
 
 /// The folding by name is for the one command JIP LN registers twice: any other name in two of

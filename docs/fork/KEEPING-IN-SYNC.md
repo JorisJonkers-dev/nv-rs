@@ -89,6 +89,10 @@ A commit that adds a `mod x;` line to an overlay file upstream also has would ar
 the build breaks. The replay stops on it with reason `partial`: take the file out of `.fork/overlay-paths` and list it in
 `.fork/allowed-divergence`, or apply the commit by hand.
 
+`.fork/overlay-paths` is a folder in the same way: the old list is frozen (preflight refuses a new line in it) and a new
+fork-only path is one line in a file of its own under `.fork/overlay-paths.d/`, named for its topic. Wherever this
+document says `.fork/overlay-paths`, read the old list and that folder together.
+
 Since nv-rs#438 the list is a folder: `.fork/allowed-divergence` is frozen history (a test fails on any change to it) and a new entry is one file under `.fork/allowed-divergence.d/`, so two pull requests that each add one do not conflict. Wherever this document says `.fork/allowed-divergence`, read the old list and that folder together.
 
 The divergence list is meant to grow. A file the fork wants to change for good goes into `.fork/allowed-divergence` with a
@@ -144,11 +148,11 @@ pull request that adds it.
 ## After a sync: the capabilities file
 
 `.fork/capabilities.json` lists what the built-in script extenders implement, read from the command tables
-([`RELEASE-FILES.md`](RELEASE-FILES.md)). After the replay, the sync workflow regenerates it (`release-files capabilities`,
+([`RELEASE-FILES.md`](RELEASE-FILES.md)). After the replay, the sync workflow generates it (`release-files capabilities`,
 built from a plain export of the sync branch with the fork's own copy of the tool, so upstream's files never replace it),
-validates it against `.fork/schemas/nv-rs-capabilities.v1.json` (a failure fails the run), and when the file changed commits
-`chore(fork): regenerate the capabilities file for the replayed upstream commits` to `sync/upstream`; the pull request body
-lists the commands added and removed. A sync that changes no table adds no commit. By hand it is still `task capabilities`.
+validates it against `.fork/schemas/nv-rs-capabilities.v1.json` (a failure fails the run), and lists the commands added
+and removed in the pull request body. It commits nothing: the progress bot writes the file on `fork` after the merge, as
+for every other pull request.
 
 ## What does not follow upstream
 

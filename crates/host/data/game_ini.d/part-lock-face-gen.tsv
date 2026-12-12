@@ -1,0 +1,3 @@
+# Rows of part-lock-face-gen for crates/host/data/game_ini.tsv (docs/fork/DIVERGENCE.md, "Fork rows of upstream tables").
+#after	bTextureReadFirst
+nv-rs Fixes	bPartLockFaceGen	NV_PART_LOCK_FACE_GEN	1	Part lock left before face-gen loads: a character's face is loaded without the biped part lock held, so loading a save can no longer hang three game threads on each other.

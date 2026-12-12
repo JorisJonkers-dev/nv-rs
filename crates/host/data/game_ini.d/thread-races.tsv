@@ -1,0 +1,3 @@
+# Rows of thread-races for crates/host/data/game_ini.tsv (docs/fork/DIVERGENCE.md, "Fork rows of upstream tables").
+#after	bHalfLoadedMove
+nv-rs Fixes	bThreadRaces	NV_THREAD_RACES	1	Thread races: a new thread's scrap heap, the debug texts and console prints, the face-gen lock's count and the editor-marker pass of a loaded model are safe when the game's threads meet.

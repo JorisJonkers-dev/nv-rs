@@ -1,0 +1,13 @@
+[package]
+name = "fork-tables"
+version = "0.1.0"
+description = "Fork-owned: upstream-owned tables with the fork's rows merged in from fork-owned folders (docs/fork/DIVERGENCE.md, \"Fork rows of upstream tables\")"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+build = "build.rs"
+
+[[bin]]
+name = "fork-tables"
+path = "src/bin/fork-tables.rs"
