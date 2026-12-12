@@ -16,7 +16,7 @@ use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::leaf::LEAVES;
 use engine_typed::ai::AI;
 use engine_typed::dispatch::DISPATCH;
-use engine_typed::process_fields::{ai_task_manager, high_process, PROCESS_FIELDS};
+use engine_typed::process_fields::{ai_task_manager, constructor, high_process, PROCESS_FIELDS};
 
 /// The seeds the object's bytes are drawn from.
 const SEEDS: &[u32] = &[0, 1, 0x5a5a_5a5a];
@@ -2012,6 +2012,128 @@ fn movement_task_data_end() {
         ai_task_manager::movement_task_data_end(Ptr<_>, u32)
     ))
     .task(&[])
+    .run()
+    .assert_same();
+}
+
+/// The typed functions outside this family `HighProcess`'s constructor reaches, which run as
+/// doubles here: `NiPointer`'s constructor and assignment, the path holder's constructor,
+/// `operator new` and the float setting's reader.
+const CONSTRUCTOR_DOUBLES: &[u32] = &[
+    0x0063_3c90,
+    0x0066_b0d0,
+    0x006e_bf60,
+    0x0040_1000,
+    0x0040_3e20,
+];
+
+/// The word that makes the double of `operator new` fail (nonzero) or allocate.
+const NEW_FAILS: u32 = 0x011e_0ff4;
+
+/// The constructor's world: the doubles (each callee that takes an object marks it, so a call
+/// on the wrong field or in the wrong order shows in memory), the game settings and globals it
+/// reads, the detection counter at `counter` and `operator new` failing for `fails`.
+fn constructor_world(e: &mut Engine, counter: u32, fails: u32) {
+    fn nothing(_: &mut Engine, _: &[u32]) -> Ret {
+        Ret::default()
+    }
+    /// Marks the object (its first word plus 0x100) and returns it.
+    fn mark(e: &mut Engine, words: &[u32]) -> Ret {
+        let value = e.mem.u32(words[0]).wrapping_add(0x100);
+        e.mem.set_u32(words[0], value);
+        Ret {
+            eax: words[0],
+            ..Ret::default()
+        }
+    }
+    for callee in [0x0091_3fe0, 0x00ec_782f] {
+        e.register(callee, nothing);
+    }
+    for callee in [
+        0x0096_a2d0,
+        0x0063_3c90,
+        0x0066_b0d0,
+        0x006e_bf60,
+        0x0044_b070,
+    ] {
+        e.register(callee, mark);
+    }
+    // The setter of the word at +0x28 stores its argument plus 7.
+    e.register(0x0061_cc40, |e, words| {
+        e.mem.set_u32(words[0] + 0x28, words[1].wrapping_add(7));
+        Ret::default()
+    });
+    e.register(0x0040_1000, |e, words| Ret {
+        eax: if e.mem.u32(NEW_FAILS) != 0 {
+            0
+        } else {
+            e.mem.alloc(words[0])
+        },
+        ..Ret::default()
+    });
+    e.register(0x0040_3e20, |_, words| Ret {
+        eax: words[0] + 4,
+        ..Ret::default()
+    });
+    // GetRandomBetween: the low bound plus twice the high one, so swapped bounds show.
+    e.register(0x0064_65f0, |_, words| Ret {
+        st0: f64::from(f32::from_bits(words[0])) + 2.0 * f64::from(f32::from_bits(words[1])),
+        ..Ret::default()
+    });
+    for page in [
+        0x0101_2000,
+        0x0101_7000,
+        0x011c_d000,
+        0x011e_0000,
+        0x011f_4000,
+    ] {
+        e.mem.map(page, 0x1000);
+    }
+    for (setting, value) in [
+        (0x011c_d008u32, 1.5f32),
+        (0x011c_d18c, 4.0),
+        (0x011c_d328, 0.25),
+        (0x011c_d038, 8.0),
+        (0x011c_dcd8, 3.0),
+    ] {
+        e.mem.set_f32(setting + 4, value);
+    }
+    e.mem.set_f32(0x0101_7868, 6.5);
+    e.mem.set_f32(0x0101_2054, 0.75);
+    for (i, word) in [0x1111_1111u32, 0x2222_2222, 0x3333_3333]
+        .iter()
+        .enumerate()
+    {
+        e.mem.set_u32(0x011f_426c + 4 * i as u32, *word);
+    }
+    e.mem.set_u32(0x011e_01e0, counter);
+    e.mem.set_u32(NEW_FAILS, fails);
+}
+
+#[test]
+fn high_process_new() {
+    Diff::new(entry!(
+        0x008d_7510,
+        constructor::high_process_new(Ptr<_>) -> Ptr<_>
+    ))
+    .family(&PROCESS_FIELDS)
+    .family(&LEAVES)
+    .goes_by_address(CONSTRUCTOR_DOUBLES)
+    .inputs(&[
+        Input::Of(SEEDS),
+        Input::Of(&[0, 11, 12, 0xffff_ffff]),
+        Input::Of(&[0, 1]),
+    ])
+    .setup(|e, case: &Case| {
+        constructor_world(e, case.word(1), case.word(2));
+        let this = e.mem.alloc(0x480);
+        let filler = object(e, case.word(0));
+        for i in 0..0x480 / 4 {
+            let value = e.mem.u32(filler + 4 * (i % (OBJECT / 4)));
+            e.mem.set_u32(this + 4 * i, value);
+        }
+        vec![this]
+    })
     .run()
     .assert_same();
 }

@@ -8,6 +8,7 @@
 //! - [`high_process`]: the one-field accessors, the flag byte of `LowProcess`, the combat timer,
 //!   the run-once package, the detection state and event save, load and resolve, and the actor
 //!   pathing queue's try-lock.
+//! - [`constructor`]: `HighProcess`'s constructor.
 //! - [`ai_task_manager`]: the tasklet data constructors and destructors, and the count, end and mob
 //!   messages around one AI pass.
 //!
@@ -30,6 +31,7 @@ use engine_core::typed::{Family, FamilyId, Threads};
 use engine_core::{entry, AbiFn};
 
 pub mod ai_task_manager;
+pub mod constructor;
 pub mod high_process;
 
 /// This family's bit: what each `typed_call!` of it names. Id 42:
@@ -147,6 +149,7 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x008d_73b0, high_process::save_detection_object(Ptr, Ptr)),
         entry!(0x008d_7420, high_process::load_detection_object(Ptr, Ptr)),
         entry!(0x008d_74a0, high_process::resolve_detection_object_reference(Ptr)),
+        entry!(0x008d_7510, constructor::high_process_new(Ptr) -> Ptr),
         entry!(0x008c_8190, ai_task_manager::end_message(Ptr) -> Ptr),
         entry!(0x008c_82e0, ai_task_manager::mobile_object_tasklet_data_new(Ptr, u32) -> Ptr),
         entry!(0x008c_8370, ai_task_manager::mobile_object_tasklet_data_delete(Ptr, u32) -> Ptr),
