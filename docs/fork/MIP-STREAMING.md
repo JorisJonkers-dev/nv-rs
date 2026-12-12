@@ -79,7 +79,36 @@ view chosen at bind time.
    lanes' code.
 5. **E (#703) after D**, if ever.
 
-## 6. Sources
+## 6. Design: a budget-driven `iTexMipMapSkip` (option B; not built)
+
+Built only if the #699 measurement shows a load order that matters running into the budget. Nothing here changes
+what is drawn until a player or the launcher sets the skip.
+
+- **The measurement it rests on (#699, built).** The layer counts every texture it makes by its larger side (up to
+  512, 1024, 2048, 4096, over) and by whether the game draws into it (targets, multisampled targets, depth: the
+  default pool) or samples it only (`d3d9-wgpu` `budget.rs`, `SIZE_CLASSES`, `of_class`); one info line, `gpu
+  textures by size class: ...`, is logged with the textures by format every sixtieth memory post. Time since last
+  use (the third column #699 asks for) is not counted: it needs a stamp at bind time, in the draw path.
+- **What the lever is.** `iTexMipMapSkip:Display` (`011c779c`), copied into `[0126efc4]` at renderer start; it applies
+  to DXT `.dds` files with more levels than `iTexMipMapMinimum:Display` (`[0126efc8]`), in `00e68a80`. A skip of 1
+  quarters a texture's bytes; it is run-wide and chosen once, as in the original.
+- **Where the decision is made: before the start, never during a run.** The layer cannot change the skip of
+  textures already made, and changing the global mid-run would give textures made before and after different sizes
+  for the rest of the run. So the input is the previous run's numbers: at its end (or when the budget refuses its
+  first texture) the layer writes the peak of sampled-only texture bytes in the 2048 and 4096 classes and the
+  budget beside the player's settings; the launcher (or a fixes-preset row, off by default) reads it before the next
+  start.
+- **The rule (to settle with the measurement).** If the last run refused a texture for the budget, or its peak of
+  sampled-only bytes in classes 2048 and over passed a share of the budget, suggest a skip of 1; never more than 1
+  without the player's choice; never on a run with a skip the player set. The share is not fixed here: it comes from
+  the #699 table (where the plain game and the 312-mod list sit against 80 % of an 8 and a 12 GiB card).
+- **What it does not do.** No per-texture eviction (D), no `SetLOD` (C), no change to the bind path, to the sampler
+  states or to a texture's levels as the game sees them; `ReadSurface` and `LockRect` keep their answers, as the skip
+  is the game's own and applied before D3DX sees the file.
+- **Tests it would carry.** The rule as a pure function of (refused, peak by class, budget, player's skip); the
+  written numbers' round trip; that a skip the player set is never changed.
+
+## 7. Sources
 
 - Direct3D 9 documentation: `IDirect3DDevice9::GetAvailableTextureMem` (an estimate, rounded to the nearest MB, for
   gross decisions such as how many mip levels to allocate) and `IDirect3DBaseTexture9::SetLOD` (managed textures only,
