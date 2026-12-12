@@ -366,6 +366,17 @@ impl Gpu {
         self.pixels().iter().map(|p| p[2]).collect()
     }
 
+    /// The samples per pixel the target got: the count asked, or the largest below it the adapter
+    /// offers (lavapipe: 4x at most, nv-rs#198).
+    fn samples(&mut self) -> u32 {
+        self.b
+            .inner
+            .device()
+            .expect("the device")
+            .surface_samples(RT)
+            .expect("the target")
+    }
+
     fn count(&mut self, query: u32, draw: impl FnOnce(&mut Gpu)) -> u32 {
         self.run(Cmd::QueryIssue { query, flags: 2 });
         draw(self);
@@ -1823,14 +1834,16 @@ fn user_clip_planes_cut_where_the_distance_is_negative() {
 
 #[test]
 #[cfg_attr(
-    not(windows),
-    ignore = "lavapipe offers 4x multisampling at most: JorisJonkers-dev/nv-linux#189"
+    target_os = "macos",
+    ignore = "Metal: multisampled occlusion counts and queries differ on the CI runner's device (Linux and macOS track, the window and drawing step)"
 )]
 fn occlusion_queries_count_the_samples_their_draws_pass() {
-    for samples in [1u32, 4, 8] {
-        let Some(mut g) = Gpu::new(4, samples) else {
+    for asked in [1u32, 4, 8] {
+        let Some(mut g) = Gpu::new(4, asked) else {
             return;
         };
+        // The count the target got: 8x asked is 4x where the adapter offers no more (lavapipe).
+        let samples = g.samples();
         for q in [0x2000, 0x2010, 0x2020, 0x2030, 0x2040] {
             g.run(Cmd::CreateQuery {
                 device: DEVICE,
@@ -2325,8 +2338,8 @@ const POINTSIZE: u32 = 154;
 
 #[test]
 #[cfg_attr(
-    not(windows),
-    ignore = "lavapipe offers 4x multisampling at most: JorisJonkers-dev/nv-linux#189"
+    target_os = "macos",
+    ignore = "Metal: multisampled occlusion counts and queries differ on the CI runner's device (Linux and macOS track, the window and drawing step)"
 )]
 fn nvidia_alpha_to_coverage_stands_in_for_the_alpha_test_on_multisampled_targets() {
     coverage_switch_stands_in_for_the_alpha_test(ADAPTIVETESS_Y, *b"ATOC", 0, &[]);
@@ -2361,10 +2374,12 @@ fn coverage_switch_stands_in_for_the_alpha_test(
 ) {
     let on = u32::from_le_bytes(on);
     let name = String::from_utf8_lossy(&on.to_le_bytes()).into_owned();
-    for samples in [1u32, 4, 8] {
-        let Some(mut g) = Gpu::new(4, samples) else {
+    for asked in [1u32, 4, 8] {
+        let Some(mut g) = Gpu::new(4, asked) else {
             return;
         };
+        // The count the target got: 8x asked is 4x where the adapter offers no more (lavapipe).
+        let samples = g.samples();
         g.state(ZENABLE, 0);
         g.state(ZWRITEENABLE, 0);
         g.state(ALPHATESTENABLE, 1);
@@ -4303,14 +4318,16 @@ fn draws_split_across_finished_encoders_keep_their_order_and_count() {
 /// colour or the depth (of any sample) would let green through or leave a pixel black.
 #[test]
 #[cfg_attr(
-    not(windows),
-    ignore = "lavapipe offers 4x multisampling at most: JorisJonkers-dev/nv-linux#189"
+    target_os = "macos",
+    ignore = "Metal: multisampled occlusion counts and queries differ on the CI runner's device (Linux and macOS track, the window and drawing step)"
 )]
 fn cuts_between_finished_encoders_keep_multisampled_colour_and_depth() {
-    for samples in [1u32, 4, 8] {
-        let Some(mut g) = Gpu::new(4, samples) else {
+    for asked in [1u32, 4, 8] {
+        let Some(mut g) = Gpu::new(4, asked) else {
             return;
         };
+        // The count the target got: 8x asked is 4x where the adapter offers no more (lavapipe).
+        let samples = g.samples();
         g.run(Cmd::CreateQuery {
             device: DEVICE,
             query: 0x2000,
