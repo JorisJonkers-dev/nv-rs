@@ -127,7 +127,8 @@ pub fn hk_hinge_constraint_cinfo_construct(
     e: &mut Engine,
     this: Ptr<HkConstraintCinfo>,
 ) -> Ptr<HkConstraintCinfo> {
-    typed_call!(FAMILY, 0x009b_a570, hk_constraint_cinfo_construct(e, this));
+    // Fork: kept on its translation (`crate::kept`), so by address.
+    e.call(0x009b_a570, &args![this]);
     e.set(
         this,
         HkConstraintCinfo::vfptr,
@@ -164,7 +165,8 @@ pub fn hk_constraint_cinfo_scalar_deleting_destructor(
     this: Ptr<HkConstraintCinfo>,
     flags: u32,
 ) -> Ptr<HkConstraintCinfo> {
-    typed_call!(FAMILY, 0x009b_a5f0, hk_constraint_cinfo_destruct(e, this));
+    // Fork: kept on its translation (`crate::kept`), so by address.
+    e.call(0x009b_a5f0, &args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -182,7 +184,8 @@ pub fn hk_constraint_cinfo_destruct(e: &mut Engine, this: Ptr<HkConstraintCinfo>
 // Typed from 009ba610
 /// `hkHingeConstraintCinfo` destructor: runs the base destructor body.
 pub fn hk_hinge_constraint_cinfo_destruct(e: &mut Engine, this: Ptr<HkConstraintCinfo>) {
-    typed_call!(FAMILY, 0x009b_a5f0, hk_constraint_cinfo_destruct(e, this));
+    // Fork: kept on its translation (`crate::kept`), so by address.
+    e.call(0x009b_a5f0, &args![this]);
 }
 
 // Typed from 009ba630
@@ -193,11 +196,8 @@ pub fn hk_hinge_constraint_cinfo_scalar_deleting_destructor(
     this: Ptr<HkConstraintCinfo>,
     flags: u32,
 ) -> Ptr<HkConstraintCinfo> {
-    typed_call!(
-        FAMILY,
-        0x009b_a610,
-        hk_hinge_constraint_cinfo_destruct(e, this)
-    );
+    // Fork: kept on its translation (`crate::kept`), so by address.
+    e.call(0x009b_a610, &args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -407,7 +407,8 @@ pub fn missile_projectile_finish_load_game(
     if e.vcall(this.addr(), 0x1d0, &args![]).u32() == 0 {
         e.set(this, MissileProjectile::bWaitingToInitialize3D, true);
     } else {
-        typed_call!(FAMILY, 0x009b_abe0, impact_dispatch(e, this));
+        // Fork: kept on its translation (`crate::kept`), so by address.
+        e.call(0x009b_abe0, &args![this]);
     }
 }
 
@@ -449,12 +450,14 @@ pub fn impact_dispatch(e: &mut Engine, this: Ptr<MissileProjectile>) {
         if impact != 0 {
             let collidee = e.mem.u32(impact);
             if collidee != 0 && e.vcall(collidee, 0x100, &args![]).bool() {
-                typed_call!(FAMILY, 0x009b_90b0, run_009b88e0::cut_limb(e, this.cast()));
+                // Fork: kept on its translation (`crate::kept`), so by address.
+                e.call(0x009b_90b0, &args![this]);
             }
         }
     }
     if e.get(this, MissileProjectile::eImpactResult) == 4 {
-        typed_call!(FAMILY, 0x009b_a660, impact_handling(e, this));
+        // Fork: kept on its translation (`crate::kept`), so by address.
+        e.call(0x009b_a660, &args![this]);
     }
 }
 
