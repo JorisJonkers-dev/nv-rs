@@ -32,11 +32,11 @@ file. Runtime access counts from `NV_TOUCH` are a separate, private measurement.
 | Reader | Owner | Field | Reads | Writes | Example functions |
 | --- | --- | --- | ---: | ---: | --- |
 | ai | scene | BSPlayerDistanceCheckController::m_pkTarget | 2 | 4 | `bs_player_distance_check_controller_update` at crates/engine-fallout-ai/src/units/fallout_ai/bsplayerdistancecheckcontroller.rs:132; `bs_player_distance_check_controller_target_is_required_type` at crates/engine-fallout-ai/src/units/fallout_ai/bsplayerdistancecheckcontroller.rs:162 |
-| ai | scene | NiCloningProcess::m_cAppendChar | 1 | 1 | `fn_004ad0c0` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:1988; `a_cloning_process_builds_its_two_maps` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:5904 |
-| ai | scene | NiCloningProcess::m_eCopyType | 1 | 1 | `fn_004ad0c0` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:1986; `a_cloning_process_builds_its_two_maps` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:5903 |
-| ai | scene | NiCloningProcess::m_fScale_x | 1 | 1 | `fn_004ad240` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:2023; `the_scaled_cloning_process_sets_the_scale_vector` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:5927 |
-| ai | scene | NiCloningProcess::m_fScale_y | 2 | 1 | `fn_004ad240` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:2022; `the_scaled_cloning_process_sets_the_scale_vector` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:5928 |
-| ai | scene | NiCloningProcess::m_fScale_z | 1 | 1 | `fn_004ad240` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:2021; `the_scaled_cloning_process_sets_the_scale_vector` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:5929 |
+| ai | scene | NiCloningProcess::m_cAppendChar | 1 | 1 | `fn_004ad0c0` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:1988; `a_cloning_process_builds_its_two_maps` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:5931 |
+| ai | scene | NiCloningProcess::m_eCopyType | 1 | 1 | `fn_004ad0c0` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:1986; `a_cloning_process_builds_its_two_maps` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:5930 |
+| ai | scene | NiCloningProcess::m_fScale_x | 1 | 1 | `fn_004ad240` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:2023; `the_scaled_cloning_process_sets_the_scale_vector` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:5954 |
+| ai | scene | NiCloningProcess::m_fScale_y | 2 | 1 | `fn_004ad240` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:2022; `the_scaled_cloning_process_sets_the_scale_vector` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:5955 |
+| ai | scene | NiCloningProcess::m_fScale_z | 1 | 1 | `fn_004ad240` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:2021; `the_scaled_cloning_process_sets_the_scale_vector` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:5956 |
 | ai | scene | NiCloningProcess::m_pkCloneMap | 3 | 3 | `fn_004ad0c0` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:1977; `fn_004ad1d0` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:2008 |
 | ai | scene | NiCloningProcess::m_pkProcessMap | 3 | 3 | `fn_004ad0c0` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:1984; `fn_004ad1d0` at crates/engine-fallout-cell/src/units/fallout_shared/bipedanim.rs:2012 |
 | ai | scene | NiControllerManager::m_bCumulative | 1 | 0 | `ni_controller_manager_get_accum_root` at crates/engine-fallout-cell/src/units/fallout_shared/animation.rs:2256 |
@@ -433,6 +433,6 @@ file. Runtime access counts from `NV_TOUCH` are a separate, private measurement.
 
 14292 accesses skipped: not cross-component, or their type has no owner.
 
-Scanned 6365 Rust source files under `crates/` (2205 with no declared reader).
+Scanned 6373 Rust source files under `crates/` (2211 with no declared reader).
 
 Skipped accesses by reader: ai: 263, audio: 154, forms: 960, havok: 1916, interface: 465, renderer: 615, scene: 9919.
