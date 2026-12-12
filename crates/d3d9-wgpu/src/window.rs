@@ -58,7 +58,20 @@ impl PresentPref {
         }
     }
 
+    /// The player's `display.vsync` ([`crate::vsync`]) as a preference.
+    fn chosen(v: crate::vsync::Vsync) -> PresentPref {
+        match v {
+            crate::vsync::Vsync::On => PresentPref::Fifo,
+            crate::vsync::Vsync::Fast => PresentPref::Mailbox,
+            crate::vsync::Vsync::Off => PresentPref::Immediate,
+        }
+    }
+
+    /// The fork's `display.vsync` when the player chose one, else `NV_PRESENT`.
     fn from_env() -> Option<PresentPref> {
+        if let Some(v) = crate::vsync::get() {
+            return Some(PresentPref::chosen(v));
+        }
         std::env::var("NV_PRESENT")
             .ok()
             .and_then(|v| PresentPref::parse(&v))
@@ -928,6 +941,34 @@ mod tests {
         assert_eq!(choose_present_mode(p, 1, &fifo, true), M::Fifo);
         let p = Some(PresentPref::Immediate);
         assert_eq!(choose_present_mode(p, 1, &all, true), M::Immediate);
+    }
+
+    /// `display.vsync` (nv-rs#833): on waits for the refresh, fast takes the newest frame at each
+    /// refresh, off shows each frame at once; each falls back as `NV_PRESENT`'s value does.
+    #[test]
+    fn the_vsync_setting_picks_the_present_mode() {
+        use crate::vsync::Vsync;
+        use wgpu::PresentMode as M;
+        let all = [M::Fifo, M::Immediate, M::Mailbox];
+        let fifo = [M::Fifo];
+        let mode = |v, supported: &[M]| {
+            choose_present_mode(Some(PresentPref::chosen(v)), 1, supported, true)
+        };
+        assert_eq!(mode(Vsync::On, &all), M::Fifo);
+        assert_eq!(mode(Vsync::Fast, &all), M::Mailbox);
+        assert_eq!(mode(Vsync::Fast, &fifo), M::Fifo);
+        assert_eq!(mode(Vsync::Off, &all), M::Immediate);
+        assert_eq!(mode(Vsync::Off, &fifo), M::AutoNoVsync);
+        // The game's immediate interval does not win over a choice of on.
+        assert_eq!(
+            choose_present_mode(
+                Some(PresentPref::chosen(Vsync::On)),
+                INTERVAL_IMMEDIATE,
+                &all,
+                true
+            ),
+            M::Fifo
+        );
     }
 
     #[test]

@@ -181,17 +181,8 @@ fn resample<P: Fpu>(
         work(0, &mut out);
     } else {
         let per = dh.div_ceil(unit).div_ceil(helpers + 1);
-        std::thread::scope(|s| {
-            let mut chunks = out.chunks_mut(per * unit_bytes).enumerate();
-            let own = chunks.next();
-            for (i, chunk) in chunks {
-                let work = &work;
-                s.spawn(move || work(i * per, chunk));
-            }
-            if let Some((_, chunk)) = own {
-                work(0, chunk);
-            }
-        });
+        // Fork: on the asset services pool when it is on (`fork_bands`).
+        crate::fork_bands::split(&mut out, per * unit_bytes, &|i, chunk| work(i * per, chunk));
     }
     out
 }

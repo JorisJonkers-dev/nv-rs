@@ -96,17 +96,102 @@ fn the_tables_carry_xnvses_versions() {
     assert_eq!(query(&mut e, 99), 0);
 }
 
-/// A slot with nothing behind it stops the call and names itself; the plugin is not read through
-/// a null word.
+/// Every slot of every table has its function: none stops the call and names itself.
 #[test]
-fn a_slot_not_built_names_itself_when_called() {
+fn every_slot_has_its_function() {
+    let (mut e, _) = loaded();
+    let missing: Vec<String> = state(&mut e)
+        .thunks
+        .iter()
+        .filter(|t| t.name.starts_with("NVSE") && t.f.is_none())
+        .map(|t| t.name.clone())
+        .collect();
+    assert!(missing.is_empty(), "{missing:?}");
+}
+
+/// `GetRequiredNVSEVersion`: 0 for no command and the game's, the release a command of xNVSE
+/// came with, -1 for a plugin's.
+#[test]
+fn the_required_version_is_the_release_of_xnvses_command() {
     let (mut e, i) = loaded();
-    let f = word(&mut e, 6, 7);
-    let r = call_guest(&mut e, i, f, &[0, 0, 0]);
-    assert!(
-        matches!(&r, Err(Stop::Missing(n)) if n == "NVSEScriptInterface.DecompileToBuffer"),
-        "{r:?}"
+    assert_eq!(call(&mut e, i, 3, 5, &[0]), 0);
+    let record = BUF + 0x100;
+    for (op, want) in [
+        (0x1100, 0),
+        (0x1400, 0),
+        (0x14d7, 0),
+        (0x14d8, 1),
+        (0x14f7, 2),
+        (0x1520, 2),
+        (0x1521, 3),
+        (0x1604, 4),
+        (0x161f, 5),
+        (0x1700, 5),
+        (0x2000, u32::MAX),
+        (dll::OPCODE_BASE, u32::MAX),
+    ] {
+        e.mem.set_u32(record + 8, op);
+        assert_eq!(call(&mut e, i, 3, 5, &[record]), want, "{op:#x}");
+    }
+}
+
+/// `GetSavePath`: empty before a save or load, then the co-save's path; the same text while it
+/// does not change.
+#[test]
+fn the_save_path_is_the_last_co_save() {
+    let (mut e, i) = loaded();
+    let at = call(&mut e, i, 0, 10, &[]);
+    assert_eq!(e.mem.cstr(at), b"");
+    e.ext::<nvse::Nvse>().saveload.save_path = b"C:\\Saves\\Save 1.nvse".to_vec();
+    let at = call(&mut e, i, 0, 10, &[]);
+    assert_eq!(e.mem.cstr(at), b"C:\\Saves\\Save 1.nvse");
+    assert_eq!(call(&mut e, i, 0, 10, &[]), at);
+}
+
+/// `ExtractFormatStringArgs` with one parameter before the format string: that one into the
+/// first pointer, the formatted text into the buffer.
+#[test]
+fn extract_format_string_args_formats_into_the_buffer() {
+    let (mut e, i) = loaded();
+    // Parameters: an integer, then the format string and its 20 (`kParams_FormatString`).
+    let params = BUF + 0x800;
+    e.mem.set_u32(params + 4, 1);
+    for k in 1..22 {
+        e.mem
+            .set_u32(params + 12 * k + 4, if k == 1 { 0 } else { 2 });
+        e.mem.set_u32(params + 12 * k + 8, u32::from(k > 1));
+    }
+    // The line: count 2, n 7, then the format string "hello".
+    let mut line = vec![0u8, 0, 0, 0, 2, 0, b'n'];
+    line.extend(7i32.to_le_bytes());
+    line.extend(5u16.to_le_bytes());
+    line.extend(b"hello");
+    e.mem.write(DATA, &line);
+    e.mem.set_u32(OFFSET, 4);
+    let (buffer, n) = (BUF + 0x900, BUF + 0x980);
+    let ok = call(
+        &mut e,
+        i,
+        6,
+        3,
+        &[1, buffer, params, DATA, OFFSET, SCRIPT, LIST, 23, n],
     );
+    assert_eq!(ok, 1);
+    assert_eq!(e.mem.u32(n), 7);
+    assert_eq!(e.mem.cstr(buffer), b"hello");
+}
+
+/// `DecompileToBuffer` of no script: 0 and an empty buffer; the call is `__stdcall`.
+#[test]
+fn decompile_to_buffer_of_no_script_is_empty() {
+    let (mut e, i) = loaded();
+    e.mem.write(BUF + 0x900, b"junk\0");
+    assert_eq!(call(&mut e, i, 6, 7, &[0, 0, BUF + 0x900]), 0);
+    assert_eq!(e.mem.cstr(BUF + 0x900), b"");
+    assert!(state(&mut e)
+        .thunks
+        .iter()
+        .any(|t| t.name == "NVSEScriptInterface.DecompileToBuffer" && t.stdcall));
 }
 
 /// The command table: by opcode, by name, the return type and the parent plugin (the game's
@@ -448,4 +533,235 @@ fn bad_arguments_stop_the_call_and_another_plugins_handle_sets_nothing() {
     // Its own handle still sets it.
     call(&mut e, j, 0, 0, &[j as u32, BUF + 0x100]);
     assert_eq!(state(&mut e).plugins[j].callbacks.save, BUF + 0x100);
+}
+
+// ---- the event manager -----------------------------------------------------------------------
+
+/// Where the stand-in plugin functions below record their calls.
+const LOG: u32 = BUF + 0x2000;
+
+/// Records one call: the count at `LOG`, then (this_obj, first parameter) per call.
+fn record_call(e: &mut Engine, this_obj: u32, params: u32) {
+    let n = e.mem.u32(LOG);
+    e.mem.set_u32(LOG + 4 + 8 * n, this_obj);
+    e.mem.set_u32(LOG + 8 + 8 * n, e.mem.u32(params));
+    e.mem.set_u32(LOG, n + 1);
+}
+/// A handler that records its call and gives the element at `BUF + 0x1800` as its result.
+fn handler_with_result(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    record_call(e, a[0], a[1]);
+    let set = word(e, 8, 8);
+    let p = owner_of(e, set);
+    call_guest(e, p, set, &[BUF + 0x1800])?;
+    Ok(0)
+}
+/// A handler that records its call and gives no result.
+fn handler_quiet(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    record_call(e, a[0], a[1]);
+    Ok(0)
+}
+/// A result callback: records the element's number, answers the word at `BUF + 0x1900`.
+fn on_result(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let n = e.mem.u32(BUF + 0x1a00);
+    e.mem.set_f64(BUF + 0x1a08 + 8 * n, e.mem.f64(a[0]));
+    e.mem.set_u32(BUF + 0x1a00, n + 1);
+    assert_eq!(a[1], 0x1234, "anyData passed through");
+    Ok(e.mem.u32(BUF + 0x1900))
+}
+/// A post-dispatch callback: records (anyData, retn).
+fn on_post(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    e.mem.set_u32(BUF + 0x1b00, a[0]);
+    e.mem.set_u32(BUF + 0x1b04, a[1]);
+    e.mem.set_u32(BUF + 0x1b08, 1);
+    Ok(0)
+}
+
+fn host_fn(e: &mut Engine, name: &str, f: HostFn, argc: u32) -> u32 {
+    thunk(e, &format!("test.{name}"), Some(f), argc, false)
+}
+
+/// A plugin event with one integer parameter, registered through `RegisterEvent`.
+fn plugin_event(e: &mut Engine, i: usize, name: &[u8]) -> u32 {
+    let n = put_text(e, BUF + 0x1000, name);
+    e.mem.set_u8(BUF + 0x1100, 1);
+    assert_eq!(call(e, i, 8, 0, &[n, 1, BUF + 0x1100, 0]), 1);
+    n
+}
+
+/// `RegisterEvent` and `RegisterEventWithAlias`: a name once, at most 15 parameters; the alias
+/// finds the event too.
+#[test]
+fn plugins_register_events_by_name_and_alias() {
+    let (mut e, i) = loaded();
+    let n = plugin_event(&mut e, i, b"TestEvent");
+    assert_eq!(call(&mut e, i, 8, 0, &[n, 1, BUF + 0x1100, 0]), 0, "taken");
+    let many = put_text(&mut e, BUF + 0x1200, b"TooMany");
+    assert_eq!(call(&mut e, i, 8, 0, &[many, 16, BUF + 0x1100, 0]), 0);
+    let (name, alias) = (
+        put_text(&mut e, BUF + 0x1200, b"Aliased"),
+        put_text(&mut e, BUF + 0x1240, b"AliasOf"),
+    );
+    assert_eq!(call(&mut e, i, 8, 5, &[name, alias, 1, BUF + 0x1100, 0]), 1);
+    assert_eq!(
+        nvse::events::find(&mut e, b"AliasOf"),
+        nvse::events::find(&mut e, b"Aliased")
+    );
+    assert!(nvse::events::find(&mut e, b"TestEvent").is_some());
+}
+
+/// A plugin's handler runs on a plugin's dispatch with the calling reference and the
+/// arguments; `DispatchEventAlt` hands each result to the result callback, and a false answer
+/// stops the dispatch (`kRetn_EarlyBreak`); an unknown event answers `kRetn_UnknownEvent`.
+#[test]
+fn native_handlers_run_and_give_results_to_the_dispatcher() {
+    let (mut e, i) = loaded();
+    let n = plugin_event(&mut e, i, b"TestEvent");
+    let (h1, h2) = (
+        host_fn(&mut e, "h1", handler_with_result, 2),
+        host_fn(&mut e, "h2", handler_quiet, 2),
+    );
+    let label = put_text(&mut e, BUF + 0x1300, b"First");
+    assert_eq!(call(&mut e, i, 8, 9, &[n, h1, i as u32, label, 5]), 1);
+    assert_eq!(call(&mut e, i, 8, 3, &[n, h2]), 1);
+    assert_eq!(call(&mut e, i, 8, 3, &[n, h2]), 0, "the same handler twice");
+    put_element(&mut e, BUF + 0x1800, 7.5f64.to_bits(), T_NUMBER);
+    let (result, post) = (
+        host_fn(&mut e, "result", on_result, 2),
+        host_fn(&mut e, "post", on_post, 2),
+    );
+
+    // Both run, highest priority first; the quiet one's result is an invalid element.
+    e.mem.set_u32(BUF + 0x1900, 1);
+    let r = call(&mut e, i, 8, 2, &[n, result, 0x1234, 0x0300_9000, 42]);
+    assert_eq!(r as i8, 0, "kRetn_Normal");
+    assert_eq!(e.mem.u32(LOG), 2);
+    assert_eq!((e.mem.u32(LOG + 4), e.mem.u32(LOG + 8)), (0x0300_9000, 42));
+    assert_eq!(e.mem.u32(BUF + 0x1a00), 2);
+    assert_eq!(e.mem.f64(BUF + 0x1a08), 7.5);
+
+    // A false answer stops after the first handler.
+    e.mem.set_u32(BUF + 0x1900, 0);
+    e.mem.set_u32(LOG, 0);
+    let r = call(&mut e, i, 8, 2, &[n, result, 0x1234, 0, 1]);
+    assert_eq!(r as i8, 1, "kRetn_EarlyBreak");
+    assert_eq!(e.mem.u32(LOG), 1);
+
+    // The thread-safe form off the game's main thread (as the test runs): kept for the tick,
+    // which runs it and then the post callback with the outcome.
+    e.mem.set_u32(BUF + 0x1900, 1);
+    e.mem.set_u32(LOG, 0);
+    let r = call(&mut e, i, 8, 7, &[n, result, 0x1234, post, 0, 3]);
+    assert_eq!(r as i8, 2, "kRetn_Deferred");
+    assert_eq!((e.mem.u32(LOG), e.mem.u32(BUF + 0x1b08)), (0, 0));
+    nvse::events::tick(&mut e);
+    assert_eq!(e.mem.u32(LOG), 2);
+    assert_eq!(e.mem.u32(BUF + 0x1b08), 1);
+    assert_eq!(
+        (e.mem.u32(BUF + 0x1b00), e.mem.u32(BUF + 0x1b04)),
+        (0x1234, 0)
+    );
+
+    let none = put_text(&mut e, BUF + 0x1400, b"NoSuchEvent");
+    assert_eq!(call(&mut e, i, 8, 2, &[none, result, 0, 0]) as i8, -2);
+    assert_eq!(call(&mut e, i, 8, 6, &[none, 0, 0]), 0);
+
+    // Removed (at any priority), the handler no longer runs.
+    assert_eq!(call(&mut e, i, 8, 4, &[n, h2]), 1);
+    assert_eq!(call(&mut e, i, 8, 10, &[n, h1, 5]), 1);
+    e.mem.set_u32(LOG, 0);
+    call(&mut e, i, 8, 1, &[n, 0, 1]);
+    assert_eq!(e.mem.u32(LOG), 0);
+}
+
+/// Handlers only for events already defined; a priority handler needs a plugin's handle.
+#[test]
+fn native_handlers_need_a_defined_event_and_a_plugin() {
+    let (mut e, i) = loaded();
+    let h = host_fn(&mut e, "h", handler_quiet, 2);
+    let none = put_text(&mut e, BUF + 0x1400, b"NotDefinedYet");
+    assert_eq!(call(&mut e, i, 8, 3, &[none, h]), 0);
+    let n = plugin_event(&mut e, i, b"TestEvent");
+    assert_eq!(
+        call(&mut e, i, 8, 9, &[n, h, 99, 0, 5]),
+        0,
+        "no such handle"
+    );
+    assert_eq!(
+        call(&mut e, i, 8, 9, &[n, 0, i as u32, 0, 5]),
+        0,
+        "no function"
+    );
+    assert_eq!(
+        call(&mut e, i, 8, 9, &[n, h, i as u32, 0, 0]),
+        0,
+        "priority 0"
+    );
+}
+
+/// The priority queries: first and last from a start priority, the ignore lists by plugin and
+/// handler name, and the other handlers by priority as arrays (`Plugin`, `Handler`).
+#[test]
+fn the_priority_queries_see_plugin_handlers() {
+    let (mut e, i) = loaded();
+    let n = plugin_event(&mut e, i, b"TestEvent");
+    let (a, b) = (
+        host_fn(&mut e, "a", handler_quiet, 2),
+        host_fn(&mut e, "b", handler_quiet, 2),
+    );
+    let (la, lb) = (
+        put_text(&mut e, BUF + 0x1300, b"HandlerA"),
+        put_text(&mut e, BUF + 0x1340, b"HandlerB"),
+    );
+    assert_eq!(call(&mut e, i, 8, 9, &[n, a, i as u32, la, 5]), 1);
+    assert_eq!(call(&mut e, i, 8, 9, &[n, b, i as u32, lb, 1]), 1);
+    let q = |e: &mut Engine, slot: u32, f: u32, p: u32, plugins: &[u32]| {
+        e.mem.write(
+            BUF + 0x1500,
+            &plugins
+                .iter()
+                .flat_map(|x| x.to_le_bytes())
+                .collect::<Vec<_>>(),
+        );
+        call(
+            e,
+            i,
+            8,
+            slot,
+            &[n, f, p, 0, 0, BUF + 0x1500, plugins.len() as u32, 0, 0],
+        )
+    };
+    assert_eq!(q(&mut e, 11, a, 5, &[]), 1, "a is first");
+    assert_eq!(q(&mut e, 11, b, 1, &[]), 0, "b is not");
+    assert_eq!(q(&mut e, 12, b, 1, &[]), 1, "b is last");
+    assert_eq!(q(&mut e, 11, b, 2, &[]), 0, "b is not at 2");
+    let plugin = put_text(&mut e, BUF + 0x1600, b"testplugin");
+    // Every handler of the plugin ignored, b too: it is not found, so not first.
+    assert_eq!(q(&mut e, 11, b, 1, &[plugin]), 0);
+    // By handler name.
+    e.mem.set_u32(BUF + 0x1540, la);
+    let r = call(&mut e, i, 8, 11, &[n, b, 1, 0, 0, 0, 0, BUF + 0x1540, 1]);
+    assert_eq!(r, 1);
+
+    let arr = q(&mut e, 13, b, 1, &[]);
+    assert_ne!(arr, 0);
+    let one = match vars::get_element(&mut e, arr, &Key::Number(5.0)).map(|x| x.data) {
+        Some(Data::Array(id)) => id,
+        other => panic!("{other:?}"),
+    };
+    let info = match vars::get_element(&mut e, one, &Key::Number(0.0)).map(|x| x.data) {
+        Some(Data::Array(id)) => id,
+        other => panic!("{other:?}"),
+    };
+    let get = |e: &mut Engine, k: &[u8]| {
+        vars::get_element(e, info, &Key::Str(k.to_vec())).map(|x| x.data)
+    };
+    assert_eq!(
+        get(&mut e, b"Plugin"),
+        Some(Data::Str(b"TestPlugin".to_vec()))
+    );
+    assert_eq!(
+        get(&mut e, b"Handler"),
+        Some(Data::Str(b"HandlerA".to_vec()))
+    );
+    assert_eq!(q(&mut e, 14, a, 1, &[]), 0, "a is not at 1");
 }
