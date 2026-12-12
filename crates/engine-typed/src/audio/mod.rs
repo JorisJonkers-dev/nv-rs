@@ -19,7 +19,9 @@ pub mod media;
 pub mod radio;
 
 /// This family's bit.
-pub const FAMILY: FamilyId = FamilyId::new(55);
+// Fork: 55 in slaterain/nv-rs#1501; the fork's 55 is slaterain/nv-rs#1517's (55-58 there),
+// so #1501's four families take 64-67, numbers upstream's 64-bit flag word cannot give out.
+pub const FAMILY: FamilyId = FamilyId::new(64);
 
 /// `NV_TYPED=audio`.
 pub static AUDIO: Family = Family {
