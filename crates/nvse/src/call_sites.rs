@@ -76,6 +76,9 @@ const PLAYER: u32 = 0x011d_ea3c;
 pub const FORM_LOAD: SiteSlot = SiteSlot::new(Owner::Nvse, 0x0084_95dc);
 pub const FORM_UNLOAD: SiteSlot = SiteSlot::new(Owner::Nvse, 0x0084_9769);
 pub const FRAME_PRESENT: SiteSlot = SiteSlot::new(Owner::Nvse, 0x0087_055e);
+/// The loading screen's present (`DisplayFrameHook<true>`), before `00B6B730` in the interface's
+/// render `00713FB0`.
+pub const LOADING_PRESENT: SiteSlot = SiteSlot::new(Owner::Nvse, 0x0071_47c4);
 /// `FormExtraData`'s removal hooks (`Hooks::InitHooks`): a form destroyed, a reference trashed.
 pub const FORM_DESTROYED: SiteSlot = SiteSlot::new(Owner::Nvse, 0x0048_3669);
 pub const REFERENCE_TRASHED: SiteSlot = SiteSlot::new(Owner::Nvse, 0x0086_80a4);
@@ -492,6 +495,14 @@ fn frame_present(e: &mut Engine, _: &[u32]) -> Option<u32> {
     None
 }
 
+// Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), Hooks_Gameplay.cpp:
+// DisplayFrameHook<true> (`loadingScreen` 1: the present in the interface's render, which xNVSE
+// hooks at 0x7147C4 for every frame that render draws).
+fn loading_present(e: &mut Engine, _: &[u32]) -> Option<u32> {
+    handover::send(e, msg::ON_FRAME_PRESENT, Payload::Words(vec![1]));
+    None
+}
+
 // Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), FormExtraData.cpp:
 // RemoveFromAllFormsMapHook (kFormDeletion, kTrashedReference).
 fn form_destroyed(e: &mut Engine, a: &[u32]) -> Option<u32> {
@@ -549,6 +560,7 @@ pub fn install(e: &mut Engine) {
     e.on_site(FORM_LOAD, form_load);
     e.on_site(FORM_UNLOAD, form_unload);
     e.on_site(FRAME_PRESENT, frame_present);
+    e.on_site(LOADING_PRESENT, loading_present);
     e.on_site(IMOD_RAN_OUT, imod_ran_out);
     for slot in ADD_WORN_ITEM {
         e.on_site(slot, add_worn_item);
