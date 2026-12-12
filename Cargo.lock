@@ -507,6 +507,9 @@ dependencies = [
 [[package]]
 name = "d3dx-tex"
 version = "0.1.0"
+dependencies = [
+ "fork-assets",
+]
 
 [[package]]
 name = "dasp_sample"
@@ -1004,6 +1007,7 @@ dependencies = [
  "d3dx-tex",
  "ds-mix",
  "engine-core",
+ "fork-assets",
  "fork-hitch",
  "fork-log",
  "fork-window",
@@ -1181,6 +1185,10 @@ dependencies = [
  "game-profile",
  "host",
 ]
+
+[[package]]
+name = "fork-assets"
+version = "0.1.0"
 
 [[package]]
 name = "fork-catalogue"

@@ -108,11 +108,20 @@ dependencies (the check says exactly which are missing). A crate in two componen
   `windows` attribute: its typed Diff jobs run on Linux on every pull request and push, because a Diff test compares two Rust
   implementations and needs no Windows. There are no Windows twins; the one `os = "windows"` job (the aggregator: host
   and Play, the doctests, the two engine tests that drive `engine-platform`, the eight tagged engine files) is the
-  component's only Windows job and runs in the nightly, a manual run and with the label `ci:all-os`. Move a family back
+  component's only Windows job and runs in the nightly, a manual run and with the label `ci:all-os`. The tests of the program crates
+  (`host`, `play-patch`, `nv-viewer`, `fork-scene-run`) also run on Linux in a job of their own on every pull request that
+  reaches them: before, only the aggregator ran them, so a host test that fails on every system reached `fork` unseen
+  (#1264, found by the nightly). Move a family back
   to Windows only by naming `os = "windows"` on its job and listing why here: none is known.
 - **Small components share a Windows job:** a component with `group = "..."` in `.fork/components.toml` runs in the group's one
   Windows job (`Component: small crates (Windows)`, `Component: medium crates (Windows)`), only the members the change reaches,
   one after the other: a Windows job costs about 50 s before its first test. Linux jobs stay one per component.
+- **Components of one closure share a Linux job:** a component with `linux_group = "..."` runs in its group's one required
+  Linux job, only the members the change reaches, one after the other, so the members after the first reuse the first
+  one's compile instead of compiling the same closure in a job of their own. `engine parts` holds `engine-base` and the
+  three `fallout-*` components (the fallout crates dev-depend on each other, so each compiled the same 18 crates for
+  about 200 s before 47 to 56 s of tests); `engine programs` holds `facade`, `play` and `native-saves` (each compiled
+  the engine and `host` for 159 to 167 s). An informational twin, a split job and a shard keep their own job.
 - **Slots and wall time:** the component matrix runs at most 16 jobs of a run at a time (`max-parallel`), the coverage matrix 3, and the
   long typed jobs start first. A new commit on a pull request cancels the run still going (`concurrency` of `fork-ci.yml`), which
   frees its runners. `typed interface` is two shards of its one test binary, so it is no longer the tail of the run.
@@ -167,12 +176,17 @@ runs a job only when a changed file is one of them.
   (a binary failed or gave no coverage, or a shard of the job is missing): those are selected by crate, as before.
 - **Using it:** the `Plan components` step downloads the map of the last successful run on `fork`
   (`actions: read`; `gh run download`) and passes `--impact` to `components.py matrix`. A changed `.rs` file the map knows
-  selects the jobs whose set holds it; the rest of the changed files select by crate as before.
+  selects the jobs whose set holds it; the rest of the changed files select by crate as before. A job's set is the union of
+  the files of the test binaries it runs now, as the map recorded them under whichever job measured them: a binary moved to
+  another job, or a renamed job, keeps selecting by the map; a job with a binary the map has not measured selects by crate.
 - **Fallbacks, all of which run by crate or everything:** no map or an unreadable one, a map of another format version, a map
   older than 3 days, a map whose commit this commit does not descend from; a new file (not in `known`), a deleted or renamed
   one, a file no job executed (types and constants only, a `cfg` the Linux build leaves out), a build script, a file with a
-  macro or a `cfg` on `windows`, `unix`, `macos` or `target_os`; a Cargo or toolchain change (everything); the label
-  `ci:all-tests` (everything). The plan summary says whether the map was used and why not.
+  macro; a Cargo or toolchain change (everything); the label `ci:all-tests` (everything). The plan summary says whether
+  the map was used and why not.
+- **A file with a `cfg` on `windows`, `unix`, `macos` or `target_*`** selects the Linux jobs by the map and the Windows and
+  macOS jobs by crate. The map is measured on Linux: it holds what the Linux build compiles and runs of the file, and what
+  the `cfg` leaves out of that build cannot change a Linux test.
 - **Test files** keep selecting their own job by name; a changed non-Rust file selects by crate.
 - **Replay:** `python3 scripts/fork/test_impact.py replay --map test-impact.json --prs 25` runs the last merged pull
   requests through both selections and prints jobs, peak concurrency and modelled wall time and runner minutes of each.

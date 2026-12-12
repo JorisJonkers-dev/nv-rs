@@ -1,0 +1,14 @@
+[package]
+name = "fork-assets"
+version = "0.1.0"
+description = "Fork-owned asset services pool: persistent host worker threads for file reads and texture and sound decoding the game's threads hand off and join, results the same bytes as the inline path (docs/fork/ASSET-POOL.md)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+
+[[bench]]
+name = "bands"
+harness = false
