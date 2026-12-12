@@ -17,7 +17,7 @@ use engine_core::extend::{jip_patches, Hook, Owner, SiteSlot};
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::MAIN_THREAD;
-use engine_typed::ai::{actor_p2_equip, AI};
+use engine_typed::ai::actor_p2_equip;
 
 const VT_FN: u32 = 0x00ff_4000;
 const VT_SLOTS: u32 = 0x800;
@@ -639,7 +639,8 @@ impl OnWorld for Diff {
     }
 
     fn queued(self, cases: &'static [u32]) -> Diff {
-        self.family(&AI)
+        self.family(&super::AI_STOOD_IN)
+            .goes_by_address(super::AI_STOOD_IN_ADDRS)
             .family(&leaf::LEAVES)
             .goes_by_address(BY_ADDRESS)
             .control_words(&[MAIN_THREAD])
@@ -661,7 +662,8 @@ fn actor_p2_equip_reads_the_training_byte_and_a_biped_slot() {
         0x0088_d2d0,
         actor_p2_equip::power_armor_training(Ptr) -> u8
     ))
-    .family(&AI)
+    .family(&super::AI_STOOD_IN)
+    .goes_by_address(super::AI_STOOD_IN_ADDRS)
     .control_words(&[MAIN_THREAD])
     .inputs(&[Input::Of(&SMALL)])
     .setup(|e, case| {
@@ -675,7 +677,8 @@ fn actor_p2_equip_reads_the_training_byte_and_a_biped_slot() {
         0x0088_e0f0,
         actor_p2_equip::biped_slot_entry(Ptr, u32) -> u32
     ))
-    .family(&AI)
+    .family(&super::AI_STOOD_IN)
+    .goes_by_address(super::AI_STOOD_IN_ADDRS)
     .control_words(&[MAIN_THREAD])
     .inputs(&[Input::Of(&SLOTS)])
     .setup(|e, case| {

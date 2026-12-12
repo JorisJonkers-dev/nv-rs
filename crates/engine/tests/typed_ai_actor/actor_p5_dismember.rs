@@ -16,7 +16,7 @@
 
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input, OTHER_THREADS};
-use engine_typed::ai::{actor_dismember, AI};
+use engine_typed::ai::actor_dismember;
 use engine_typed::{ai_queries, extra_data, game_update, magic, multibound};
 
 const VT_FN: u32 = 0x00ff_4000;
@@ -561,7 +561,8 @@ impl OnWorld for Diff {
     fn on_world(self, extra: &[Input], words: Words) -> Diff {
         let mut inputs = vec![Input::Of(&SEEDS)];
         inputs.extend_from_slice(extra);
-        self.family(&AI)
+        self.family(&super::AI_STOOD_IN)
+            .goes_by_address(super::AI_STOOD_IN_ADDRS)
             .family(&leaf::LEAVES)
             .family(&extra_data::EXTRA_DATA)
             .family(&ai_queries::AI_QUERIES)
@@ -594,35 +595,40 @@ fn actor_p5_dismember_part_getters() {
     };
     let inputs = [Input::Of(&PART_FLAGS), Input::Of(&PART_BYTES)];
     Diff::new(entry!(0x008b_4360, actor_dismember::part_flag_08(Ptr) -> bool))
-        .family(&AI)
+        .family(&super::AI_STOOD_IN)
+        .goes_by_address(super::AI_STOOD_IN_ADDRS)
         .control_words(&[OTHER_THREADS])
         .inputs(&inputs)
         .setup(part)
         .run()
         .assert_same();
     Diff::new(entry!(0x008b_4380, actor_dismember::part_byte_66(Ptr) -> u8))
-        .family(&AI)
+        .family(&super::AI_STOOD_IN)
+        .goes_by_address(super::AI_STOOD_IN_ADDRS)
         .control_words(&[OTHER_THREADS])
         .inputs(&inputs)
         .setup(part)
         .run()
         .assert_same();
     Diff::new(entry!(0x008b_4cd0, actor_dismember::part_flag_40(Ptr) -> bool))
-        .family(&AI)
+        .family(&super::AI_STOOD_IN)
+        .goes_by_address(super::AI_STOOD_IN_ADDRS)
         .control_words(&[OTHER_THREADS])
         .inputs(&inputs)
         .setup(part)
         .run()
         .assert_same();
     Diff::new(entry!(0x008b_4cf0, actor_dismember::part_byte_65(Ptr) -> u8))
-        .family(&AI)
+        .family(&super::AI_STOOD_IN)
+        .goes_by_address(super::AI_STOOD_IN_ADDRS)
         .control_words(&[OTHER_THREADS])
         .inputs(&inputs)
         .setup(part)
         .run()
         .assert_same();
     Diff::new(entry!(0x008b_5190, actor_dismember::part_flag_01(Ptr) -> bool))
-        .family(&AI)
+        .family(&super::AI_STOOD_IN)
+        .goes_by_address(super::AI_STOOD_IN_ADDRS)
         .control_words(&[OTHER_THREADS])
         .inputs(&inputs)
         .setup(part)
