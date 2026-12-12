@@ -30,10 +30,14 @@ on:
     - cron: '17 3 * * *'
 
 # A new commit on a branch cancels the run still going for the older one: runners are limited and the older
-# result is of no use. Not cancelled: the fork branch (every commit there runs to the end, so it always has a
-# finished run and its caches are saved).
+# result is of no use. On the fork branch a run is never cancelled once it started (so fork always gets finished runs
+# and its caches are saved), but pushes share one group: while one runs, only the newest waiting push runs after it,
+# and a push that is still waiting when a newer one lands is dropped (it tests a subset of the newer commit). Measured
+# over 58 pushes to fork (30 Nov to 12 Dec): 22 would have been dropped, at about 58 runner-minutes each. The nightly
+# and manual runs keep a group per commit, so a push never drops them. The release build does not depend on this run
+# (release.yml dispatches it).
 concurrency:
-  group: pipeline-${{ github.ref == 'refs/heads/fork' && github.sha || format('{0}-commits', github.event.pull_request.number || github.ref) }}
+  group: pipeline-${{ github.ref != 'refs/heads/fork' && format('{0}-commits', github.event.pull_request.number || github.ref) || github.event_name == 'push' && 'fork-push' || github.sha }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/fork' }}
 
 permissions:
@@ -315,6 +319,15 @@ jobs:
       - name: Tagged engine tests
         if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
         run: scripts/fork/tagged-engine-tests.sh "$RUNNER_TEMP/testlog/test-macos-engine.log"
+      # The typed families whose results differed on arm64 and nowhere else (float NaN payloads and operand order,
+      # nv-rs#1284, #1312, lane arm64-tests): every run of this job, so a pull request with the label ci:all-os sees an
+      # arm64-only failure before `fork` does. Its log stays out of testlog/: the catalogue reads only the tagged files.
+      - name: Engine tests that differ on arm64
+        if: ${{ !cancelled() }}
+        env:
+          # typed_havok joins once havok_apply_accumulators passes on arm64 (it still fails there after #1312, 2026-12-12).
+          TESTS: typed_trees typed_gamebryo_animation typed_dispatch typed_draw typed_interface typed_particles typed_pathing typed_shader
+        run: scripts/fork/tagged-engine-tests.sh "$RUNNER_TEMP/engine-arm64.log"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:
