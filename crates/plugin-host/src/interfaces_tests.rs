@@ -562,7 +562,11 @@ fn the_input_hook_object_is_xnvses_keys() {
     let (mut e, i) = loaded();
     e.ext::<nvse::Nvse>().input.keys[0x1c].hold = true;
     let di = call(&mut e, i, 7, 0, &[1]);
-    assert_eq!(e.mem.u8(di + 0x1c * 7 + 3), 1, "Enter held");
+    // xNVSE's layout: the singleton base's vtable, the keys at +4, the queue at +0x74C.
+    assert_ne!(e.mem.u32(di), 0, "a vtable");
+    assert_eq!(super::DI_QUEUE, 0x74c);
+    let keys = di + 4;
+    assert_eq!(e.mem.u8(keys + 0x1c * 7 + 3), 1, "Enter held");
     // The plugin's `SetKeyDisableState(0x39, true, kDisable_User)` and a `BufferedKeyPress` of
     // 0x10: a one-element queue (map of one block, offset 0, size 1).
     let code = BUF + 0x800;
@@ -574,7 +578,7 @@ fn the_input_hook_object_is_xnvses_keys() {
     e.mem.set_u32(map, block);
     let queue = di + super::DI_QUEUE;
     let mut c = vec![0xc6, 0x05];
-    c.extend_from_slice(&(di + 0x39 * 7 + 5).to_le_bytes());
+    c.extend_from_slice(&(keys + 0x39 * 7 + 5).to_le_bytes());
     c.push(1);
     for (off, v) in [(0u32, map), (4, 1), (8, 0), (12, 1)] {
         c.extend_from_slice(&[0xc7, 0x05]);
@@ -593,7 +597,7 @@ fn the_input_hook_object_is_xnvses_keys() {
     // Any call into plugin code brings the copy up to date first.
     e.mem.set_u8(BUF + 0xff0, 0xc3);
     call_guest(&mut e, i, BUF + 0xff0, &[]).unwrap();
-    assert_eq!(e.mem.u8(di + 0x39 * 7 + 5), 0);
+    assert_eq!(e.mem.u8(keys + 0x39 * 7 + 5), 0);
 }
 
 /// The array map's handle and `ArrayVarMap::DeleteBySelf` delete an array (with no handle,

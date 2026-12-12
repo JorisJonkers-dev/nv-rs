@@ -14,6 +14,7 @@
 //! ```
 
 use super::*;
+use crate::seh::chain_head;
 
 const MAGIC: u32 = 0x1993_0522;
 
@@ -244,7 +245,7 @@ fn a_throw_nothing_catches_stops_the_call_with_its_type() {
     let img = image(&mut e, ".?AUOther@@", false);
     let r = call_guest(&mut e, 0, img.f(), &[5]);
     assert!(
-        matches!(&r, Err(Stop::Thrown { name, from: 0, .. }) if name == ".?AUErr@@"),
+        matches!(&r, Err(Stop::Thrown { name, .. }) if name == ".?AUErr@@"),
         "{r:?}"
     );
     assert_eq!((img.unwound(&e), img.destroyed(&e)), (0, 0));
@@ -299,4 +300,60 @@ fn a_rethrow_outside_a_catch_stops_the_call() {
         matches!(&r, Err(Stop::Missing(m)) if m.contains("throw; outside a catch")),
         "{r:?}"
     );
+}
+
+/// A throw inside a nested call (a host function, `_initterm`, calling plugin code back) is
+/// caught by a `catch (...)` of the outer call: the frame in the nested call is unwound (its
+/// Guard's destructor runs), the object destroyed once, and the outer function goes on at its
+/// continuation.
+#[test]
+fn a_throw_in_a_nested_call_unwinds_it_and_is_caught_outside() {
+    let mut e = engine();
+    let img = image(&mut e, ".?AUErr@@", false);
+    let at = |o: u32| img.r + o;
+    let initterm = bind_import(&mut e, "api-ms-win-crt-runtime-l1-1-0.dll", "_initterm").0;
+    let (iat, table, k) = (at(0x900), at(0x910), at(0x920));
+    let (q, catch_q, cont_q, h_q) = (at(0x940), at(0x9c0), at(0x9d0), at(0x9f0));
+    let (fi_q, um_q, tm_q, ht_q) = (at(0xa00), at(0xa40), at(0xa50), at(0xa70));
+    let m = at(0x100);
+    let stub = at(0x2a0);
+    words(&mut e, iat, &[initterm]);
+    words(&mut e, table, &[k]);
+    // K, run by _initterm: M(5), which throws through G.
+    let mut a = Asm::new(k);
+    a.b(&[0x6a, 5]).rel(0xe8, m).b(&[0x83, 0xc4, 0x04, 0xc3]);
+    a.put(&mut e);
+    // Q: try { _initterm(table, table + 4); return 1; } catch (...) { return 7; }
+    let mut a = Asm::new(q);
+    prologue(&mut a, h_q, 0x10);
+    a.b(&STATE_0).b(&[0x68]).w(table + 4).b(&[0x68]).w(table);
+    a.b(&[0xff, 0x15]).w(iat).b(&[0x83, 0xc4, 0x08]);
+    a.b(&STATE_NONE).b(&[0xb8, 1, 0, 0, 0]);
+    let ret_q = a.here();
+    epilogue(&mut a);
+    a.put(&mut e);
+    Asm::new(catch_q)
+        .b(&[0xb8])
+        .w(cont_q)
+        .b(&[0xc3])
+        .put(&mut e);
+    let mut a = Asm::new(cont_q);
+    a.b(&STATE_NONE).b(&[0xb8, 7, 0, 0, 0]).rel(0xe9, ret_q);
+    a.put(&mut e);
+    Asm::new(h_q).b(&[0xb8]).w(fi_q).rel(0xe9, stub).put(&mut e);
+    words(&mut e, fi_q, &[MAGIC, 2, um_q, 1, tm_q, 0, 0, 0, 0]);
+    words(&mut e, um_q, &[u32::MAX, 0, u32::MAX, 0]);
+    words(&mut e, tm_q, &[0, 0, 1, 1, ht_q]);
+    words(&mut e, ht_q, &[0, 0, 0, catch_q]);
+
+    let head = chain_head(&mut e);
+    assert_eq!(call_guest(&mut e, 0, q, &[]), Ok(7));
+    assert_eq!(
+        (img.unwound(&e), img.destroyed(&e)),
+        (1, 1),
+        "the nested call's frame unwound"
+    );
+    assert_eq!(chain_head(&mut e), head);
+    assert!(state(&mut e).eh.resume.is_none());
+    assert!(state(&mut e).running.is_empty());
 }

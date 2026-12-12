@@ -269,7 +269,7 @@ fn flag_moves_and_the_cpuid_check() {
     assert!(c.cf, "sahf put back the carry lahf saved");
 }
 
-/// `cpuid` names the vendor and offers the FPU, SSE and SSE2 but no MMX and no `fxsave`;
+/// `cpuid` names the vendor and offers the FPU, MMX, `fxsave`, SSE and SSE2;
 /// `rdtsc` counts up.
 #[test]
 fn cpuid_and_rdtsc() {
@@ -287,10 +287,9 @@ fn cpuid_and_rdtsc() {
     assert!(r.is_ok(), "{r:?}");
     assert_eq!(c.r[EDX], ext::CPUID_FEATURES);
     assert_eq!(c.r[EDX] & 1, 1, "the FPU");
-    for bit in [24, 25, 26] {
+    for bit in [23, 24, 25, 26] {
         assert_ne!(c.r[EDX] & (1 << bit), 0, "feature bit {bit}");
     }
-    assert_eq!(c.r[EDX] & (1 << 23), 0, "no MMX");
     assert_eq!(c.r[ECX], ext::CPUID_FEATURES_ECX, "SSE3 only");
     let code = [0x0f, 0x31, 0x89, 0xc1, 0x0f, 0x31]; // rdtsc ; mov ecx, eax ; rdtsc
     let (_, c, r, _) = run(&code, &[], |_, _| {});
