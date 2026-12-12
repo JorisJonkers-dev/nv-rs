@@ -153,8 +153,7 @@ jobs:
       IN_NIX: ${{ matrix.os == 'ubuntu-latest' && (matrix.component == 'rendering' || matrix.component == 'platform') && '1' || '' }}
       # Trial (docs/fork/CI-SPEED.md, "mbx through its action"): these two jobs cache through jdx/mr-boxington-action,
       # every other job keeps Swatinem/rust-cache as the control in the same run.
-      # Only on a pull request with the label ci:mbx-trial: every other run is unaffected.
-      MBX_TRIAL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:mbx-trial') && ((matrix.os == 'ubuntu-latest' && contains(matrix.name, 'typed AI processes')) || (matrix.os == 'windows-latest' && matrix.cache == 'group-medium crates')) && '1' || '' }}
+      MBX_TRIAL: ${{ ((matrix.os == 'ubuntu-latest' && contains(matrix.name, 'typed AI processes')) || (matrix.os == 'windows-latest' && matrix.cache == 'group-medium crates')) && '1' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
