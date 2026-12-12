@@ -175,8 +175,10 @@ fn anh_nvse_entry() -> Value {
 /// (`.fork/catalogue/ref/knvse.tsv`).
 const KNVSE_TOTAL: usize = 59;
 
-/// kNVSE: the commands built so far. It answers "not installed" until the commands the owner's
-/// mods call are built (`knvse::ANSWERS_INSTALLED`), so its entry has no installed condition.
+/// kNVSE: the commands built so far. It answers "installed" (and its commands are in the table)
+/// only with its fixes row `NV_KNVSE_INSTALLED`, off in every preset and for testing until checked
+/// in the game (nv-rs#1336). The entry has no installed condition: the general answer is "not
+/// installed", and nv-rs#273's guard keeps an installed answer for a whole command set (58 of 59).
 fn knvse_entry() -> Value {
     let names = knvse::commands::COMMAND_NAMES
         .iter()

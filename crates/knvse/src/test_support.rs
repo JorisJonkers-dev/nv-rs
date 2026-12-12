@@ -102,6 +102,13 @@ thread_local! {
 
 /// An engine with xNVSE's table, the stand-ins and the plugin answering "installed" as `on` says.
 pub fn engine_as(on: bool) -> Engine {
+    let mut e = engine_bare();
+    crate::install_as(&mut e, on);
+    e
+}
+
+/// An engine with xNVSE's table and the stand-ins, the plugin not installed yet.
+pub fn engine_bare() -> Engine {
     WORLD.with(|w| *w.borrow_mut() = World::default());
     crate::SAVED.with(|s| s.take());
     crate::seam::CONDITIONS.with(|c| *c.borrow_mut() = Default::default());
@@ -269,7 +276,6 @@ pub fn engine_as(on: bool) -> Engine {
         Ret::default()
     });
     nvse::table::install(&mut e);
-    crate::install_as(&mut e, on);
     e
 }
 
