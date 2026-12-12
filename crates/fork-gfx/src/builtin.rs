@@ -887,6 +887,9 @@ mod tests {
     }
 
     /// `post.tonemap` (nv-rs#715): every preset keeps the game's HDR pass; a curve set is taken.
+    /// `modern` too: measured on the GPU, every curve moves mid-grey by more than four steps an eye
+    /// sees (`neutral`: 8-bit 128 to 117; docs/fork/GRAPHICS.md, Picture, and `d3d9_wgpu`'s
+    /// `every_curve_keeps_the_highlights_and_moves_mid_grey_visibly`).
     #[test]
     fn the_tone_curve_is_the_game_s_unless_chosen() {
         fork_catalogue::covers(&[fork_catalogue::ids::gfx::features::HDR_TONEMAP]);

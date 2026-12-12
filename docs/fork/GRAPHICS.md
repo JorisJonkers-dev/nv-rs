@@ -394,6 +394,29 @@ and compresses peaks under 1), the pass with each curve on the GPU against the R
 presets (`game` in every one) and the host's reading. Owed: the picture in the game; cost: one full-screen pass in place
 of the game's while a curve is chosen, not measured with `nv-rs-scene bench` (the pull request says why).
 
+No preset chooses a curve, `modern` neither (decided 2026-12-12 from these numbers; the rule was: a curve only if the
+light the game clips keeps detail and mid-grey moves by less than a step an eye sees, about one unit of CIE lightness
+L\*). The pass drawn on the GPU (Metal) into an 8-bit target, a grey ramp from 0 to 4 times white, no bloom, plain grade:
+
+| Curve | 0.18 comes out as (8-bit) | 0.5 comes out as | Change of L\* at 0.5 | Different codes for 1 to 4 | Codes at 1, 2, 4 |
+| --- | --- | --- | --- | --- | --- |
+| `game` | 46 | 128 | 0 | 1 | 255, 255, 255 |
+| `neutral` | 36 | 117 | -4.35 | 30 | 222, 245, 251 |
+| `aces` | 68 | 157 | +11.15 | 44 | 205, 233, 248 |
+| `reinhard` | 39 | 85 | -17.44 | 77 | 128, 170, 204 |
+
+Every curve keeps the detail above white, and every curve moves mid-grey by more than four visible steps: `neutral`
+takes its black offset of 0.04 (10 of 255) from every tone, because the step's values are display values, not the linear
+light the curve was made for. The five pictures in `docs/fork/images/` (the game's finished 8-bit frames, 1024 wide) through
+the same pass say the same: as they are, `neutral` changes the pixels the game does not clip by 2.6 to 4.4 L\* on average
+(`aces` 1.4 to 9.9, `reinhard` 0.6 to 14.8) and has nothing to win, since under 1% of a frame is at white; at twice the
+brightness, where the game's pass puts 39% to 48% of the three daylight frames at white, `neutral` keeps 9 to 15 times as
+many different colours there (9065 against 1016, 19219 against 1276, 10879 against 758) and still moves the rest by 4.3 to
+4.7 L\* on average. The test `every_curve_keeps_the_highlights_and_moves_mid_grey_visibly` holds the ramp's result and
+fails when a curve stops moving mid-grey visibly; the pictures' numbers come from the ignored test
+`pictures_through_each_curve` (raw 8-bit RGB files in `NV_TONE_PICTURES`). A curve that could be a preset's would have to
+leave the tones under its knee where they are (no offset), which none of the three does.
+
 `bloom` (nv-rs#635, atlas `bloom`) goes into the same pass at the HDR seam: the game adds its bloom as
 `max(bloom * 0.5 / m, 0)` (see "Pass slots"); the port multiplies that term by the setting, before the tone curve and the
 grade. 0 leaves the scene's light alone, 1 is the game's (and with `tonemap` at `game` the game's own pass is drawn).
@@ -472,7 +495,8 @@ with the call sites checked in the exe's instructions. Addresses are FalloutNV.e
 The frame (`0086ff70`) picks the world or the menu frame (`008706b0`). The world frame (`00870bd0`, its variant `00870a00`)
 borrows the scene target (`00872f50`), draws the world (`00873200`; the port's `engine_core::world_drawn` point follows,
 where the ambient occlusion and the sun shadows run: `Insertion::AfterWorld`), then the water groups, the first-person arms
-(`00875110`) and the water pass (`00875e40`). When the scene's image space is on (the gate `008709f0`), the main scene
+(`00875110`) and the depth pass for depth of field (`00875e40`: the accumulator's depth groups 0xb and 0xc into a
+rendered texture cleared to white, through `00b65550`/`00b64a00`; earlier notes called it the water pass). When the scene's image space is on (the gate `008709f0`), the main scene
 image space (`00875fd0`, call site `008710e4`) runs the effect chain (`00b55ac0`, its only caller at `00876136`):
 `00b97900` walks the image-space manager's effects in index order, each one that is active drawn by `00b97550` from the
 chain's source into its target, source and target swapped after each. The menu frame (`008707c0`) and the variant reach the
@@ -549,53 +573,6 @@ the last pass, once each, with the shader's byte), `the_original_pass_is_the_gam
 bloom strengths, with and without the grade and the mask), `the_seam_draws_only_where_it_can`. Owed in the game: the
 picture with each curve (the install here is damaged). The HDR step runs only with the byte at `011f941e` set; with it
 off neither value has an effect.
-
-## Pass slots: where the game's image space and interface meet (nv-rs#610)
-
-Where a step on the picture can go, read from the translated frame (`crates/engine-fallout-misc/src/units/fallout_misc/`)
-with the call sites checked in the exe's instructions. Addresses are FalloutNV.exe 1.4.0.525; names are the Xbox PDB's or the repo's.
-
-The frame (`0086ff70`) picks the world or the menu frame (`008706b0`). The world frame (`00870bd0`, its variant `00870a00`)
-borrows the scene target (`00872f50`), draws the world (`00873200`; the port's `engine_core::world_drawn` point follows,
-where the ambient occlusion and the sun shadows run: `Insertion::AfterWorld`), then the water groups, the first-person arms
-(`00875110`) and the depth pass for depth of field (`00875e40`: the accumulator's depth groups 0xb and 0xc into a
-rendered texture cleared to white, through `00b65550`/`00b64a00`; earlier notes called it the water pass). When the scene's image space is on (the gate `008709f0`), the main scene
-image space (`00875fd0`, call site `008710e4`) runs the effect chain (`00b55ac0`, its only caller at `00876136`):
-`00b97900` walks the image-space manager's effects in index order, each one that is active drawn by `00b97550` from the
-chain's source into its target, source and target swapped after each. The menu frame (`008707c0`) and the variant reach the
-same chain (`00870994`, `00870b89`). The frame then winds down (`00876850`: borrowed targets returned).
-
-The HDR step is effect 1, `ImageSpaceEffectHDR` (`crates/engine-bs/src/units/bsshader/imagespaceeffecthdr.rs`,
-`Render` at `00badb90`, active only with the byte at `011f941e` set and its data present). It takes the scene (its texture
-1), steps it down into half-float targets (`D3DFMT_A16B16G16R16F`), works out the adapted light from the luminance, blurs
-the bright part (the bloom) and, last, combines the scene, the bloom and the adapted light into the chain's target in one
-pass (sub-effect 3 or 4, by the flag at `012005a2`): the tone curve and the bloom's strength are in that last pass. So a
-tone curve or a bloom strength of the port's belongs before that combine, on the scene and bloom textures it binds, not at
-the present, where the frame already holds display values.
-
-The interface starts after the frame: back in `0086ff70`, after the HUD's update (`00709b40`), `Interface::Click`
-(`007028b0`, call site `00870417`) draws the HUD and the menus through `InterfaceManager::Render` (`00713fb0`). The frame
-ends and is presented at `00b6b730` (call site `0087055e`). Between the end of the effect chain and `00870417` only the
-wind-down, the debug shader's set-up (`00b55a10`) and the HUD's update run, none of which draws into the picture in the
-translation, so `00870417` is the one point where the whole 3D picture, after the game's image space, is finished and
-the interface is not yet in it.
-
-Not settled from the code alone (owed to a recording): which target is bound at `00870417` (the chain's last target is the
-one the frame passes down, 0 on the main path, so by reading the back buffer); the scene target's own format; whether the
-byte at `011f941e` is the INI's `bDoHighDynamicRange` alone (other code reads it too). The slot below therefore checks the
-bound target where it runs.
-
-The slot (nv-rs#609, `crates/d3d9-wgpu/src/pass_slots.rs`): the frame calls a port-added point right before `00870417`
-(`engine_core::world_drawn::interface_starts`); on wgpu runs, while SMAA or a picture step is wanted, the platform records the
-slot's word there (`engine_platform::d3d9real::want_interface_slot`), and otherwise nothing, so a run without them is the run
-it was. The device then runs SMAA and the picture steps on the bound target if it is the back buffer (one colour target,
-one sample), copies the result back into it and leaves them out at that frame's present; with any other target bound it
-says so once in the log and the present runs them. The schema names the slot `before_interface` (`Insertion::BeforeInterface`).
-Tests: `the_interface_starts_point_comes_right_before_the_interface` (the frame calls the point after the HUD's update, right
-before `Interface::Click`, before the present), `the_steps_run_before_the_interface_only_on_the_back_buffer`,
-`a_frame_runs_the_steps_once`, `the_word_is_no_direct3d_transform_and_no_other_port_word`. Owed: a frame recording that
-shows the back buffer bound at `00870417` (the install here is damaged, see the pull request). Tone mapping and bloom
-strength need the second seam, inside the HDR step before its combine pass; not built yet.
 
 ## The effect chain (nv-rs#289, #609, #623)
 

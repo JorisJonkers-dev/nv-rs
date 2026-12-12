@@ -852,8 +852,21 @@ mod tests {
         p: &Params,
     ) -> Vec<[f32; 4]> {
         let (scene, bloom) = inputs(w, h);
-        let st = float_texture(device, queue, w, h, &scene);
-        let bt = float_texture(device, queue, w / 4, h / 4, &bloom);
+        run_on(device, queue, (w, h), (&scene, &bloom), k, masked, p)
+    }
+
+    /// As [`run`], over the given scene (`w` x `h`) and quarter-size bloom.
+    fn run_on(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        (w, h): (u32, u32),
+        (scene, bloom): (&[[f32; 4]], &[[f32; 4]]),
+        k: &Consts,
+        masked: bool,
+        p: &Params,
+    ) -> Vec<[f32; 4]> {
+        let st = float_texture(device, queue, w, h, scene);
+        let bt = float_texture(device, queue, w / 4, h / 4, bloom);
         let format = wgpu::TextureFormat::Rgba8Unorm;
         let size = wgpu::Extent3d {
             width: w,
@@ -963,6 +976,176 @@ mod tests {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    const CURVES: [(&str, Curve); 4] = [
+        ("game", Curve::Original),
+        ("neutral", Curve::PbrNeutral),
+        ("aces", Curve::Aces),
+        ("reinhard", Curve::Reinhard),
+    ];
+
+    /// CIE lightness (0 to 100) of an 8-bit grey read as sRGB: one unit is about the smallest
+    /// step an eye sees between two flat patches.
+    fn lightness(code: f32) -> f32 {
+        let c = code / 255.0;
+        let y = if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        };
+        if y > 0.008856 {
+            116.0 * y.cbrt() - 16.0
+        } else {
+            903.3 * y
+        }
+    }
+
+    /// What a curve does to a grey ramp from 0 to 4 times white, drawn by the shader into an 8-bit
+    /// target: the 8-bit codes of mid-grey (0.5) and of 0.18, the number of different codes the
+    /// part above white (1 to 4) comes out as, and the codes at 1, 2 and 4.
+    struct Ramp {
+        mid: f32,
+        low: f32,
+        levels: usize,
+        at: [f32; 3],
+    }
+
+    fn ramp(device: &wgpu::Device, queue: &wgpu::Queue, curve: Curve) -> Ramp {
+        let (w, h) = (1024u32, 4u32);
+        let scene: Vec<[f32; 4]> = (0..h)
+            .flat_map(|_| {
+                (0..w).map(|x| {
+                    let v = x as f32 / 256.0;
+                    [v, v, v, 1.0]
+                })
+            })
+            .collect();
+        // No bloom, adapted light under `HDRParam.x`: the scene as it is.
+        let bloom = vec![[0.0f32; 4]; (w / 4 * h / 4) as usize];
+        let p = Params { curve, bloom: 1.0 };
+        let got = run_on(device, queue, (w, h), (&scene, &bloom), &plain(1.0), false, &p);
+        let code = |x: usize| (got[x][0] * 255.0).round();
+        let mut above: Vec<u32> = (256..1024).map(|x| code(x) as u32).collect();
+        above.dedup();
+        Ramp {
+            mid: code(128),
+            low: code(46),
+            levels: above.len(),
+            at: [code(256), code(512), code(1023)],
+        }
+    }
+
+    /// The owner's question (2026-12-12): may the `modern` preset take a tone curve? Only one that
+    /// keeps detail in the light the game clips and moves mid-grey by less than a step an eye
+    /// sees. Measured on the GPU: every curve keeps the detail, and every curve moves mid-grey by
+    /// several such steps (the curves are made for linear light; the HDR step's values are the
+    /// game's display values, see the module). So no preset chooses one
+    /// (`fork-gfx`'s `the_tone_curve_is_the_game_s_unless_chosen`); this test fails when a curve
+    /// changes enough to ask the question again. Run with `--nocapture` for the numbers.
+    #[test]
+    fn every_curve_keeps_the_highlights_and_moves_mid_grey_visibly() {
+        let Some((device, queue)) = device() else {
+            eprintln!("no GPU: skipped");
+            return;
+        };
+        let game = ramp(&device, &queue, Curve::Original);
+        assert_eq!((game.mid, game.low), (128.0, 46.0));
+        assert_eq!(game.levels, 1, "the game's pass clips all light above white");
+        assert_eq!(game.at, [255.0; 3]);
+        eprintln!("curve     0.18->code  0.5->code  dL*(0.5)  codes for 1..4  code at 1, 2, 4");
+        for (name, curve) in CURVES {
+            let r = ramp(&device, &queue, curve);
+            let moved = lightness(r.mid) - lightness(game.mid);
+            eprintln!(
+                "{name:<9} {:>10} {:>10} {:>9.2} {:>15}  {:?}",
+                r.low, r.mid, moved, r.levels, r.at
+            );
+            if curve == Curve::Original {
+                continue;
+            }
+            assert!(r.levels >= 16, "{name}: {} codes above white", r.levels);
+            assert!(
+                moved.abs() > 1.0,
+                "{name}: mid-grey moves by {moved} L*, less than a visible step: `modern` may take it"
+            );
+        }
+    }
+
+    /// The same question on pictures: each `<name>-<w>x<h>.rgb` file (8-bit RGB rows) in the folder
+    /// `NV_TONE_PICTURES` through each curve, as the scene and as the scene twice as bright (the
+    /// repository's pictures are the game's finished 8-bit frames, with nothing above white). Per
+    /// curve: the share of pixels with a channel at 255, the number of different colours among
+    /// the pixels the game's pass clips, and the mean and greatest change of lightness of the
+    /// pixels it does not clip. Prints only; `cargo test -p d3d9-wgpu --lib pictures_through --
+    /// --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs NV_TONE_PICTURES"]
+    fn pictures_through_each_curve() {
+        let Some((device, queue)) = device() else {
+            eprintln!("no GPU: skipped");
+            return;
+        };
+        let dir = std::env::var("NV_TONE_PICTURES").expect("NV_TONE_PICTURES");
+        let mut files: Vec<_> = std::fs::read_dir(dir)
+            .expect("the folder")
+            .filter_map(|e| Some(e.ok()?.path()))
+            .filter(|p| p.extension().is_some_and(|e| e == "rgb"))
+            .collect();
+        files.sort();
+        for file in files {
+            let stem = file.file_stem().unwrap().to_string_lossy().to_string();
+            let (name, size) = stem.rsplit_once('-').expect("<name>-<w>x<h>.rgb");
+            let (pw, ph) = size.split_once('x').expect("<w>x<h>");
+            let (pw, ph): (u32, u32) = (pw.parse().unwrap(), ph.parse().unwrap());
+            let bytes = std::fs::read(&file).unwrap();
+            assert_eq!(bytes.len() as u32, pw * ph * 3, "{stem}");
+            let (w, h) = (pw / 4 * 4, ph / 4 * 4);
+            let bloom = vec![[0.0f32; 4]; (w / 4 * h / 4) as usize];
+            for gain in [1.0f32, 2.0] {
+                let scene: Vec<[f32; 4]> = (0..h)
+                    .flat_map(|y| (0..w).map(move |x| ((y * pw + x) * 3) as usize))
+                    .map(|o| {
+                        let c = |i: usize| f32::from(bytes[o + i]) / 255.0 * gain;
+                        [c(0), c(1), c(2), 1.0]
+                    })
+                    .collect();
+                let draw = |curve| {
+                    let p = Params { curve, bloom: 1.0 };
+                    run_on(&device, &queue, (w, h), (&scene, &bloom), &plain(1.0), false, &p)
+                };
+                let game = draw(Curve::Original);
+                let clipped = |p: &[f32; 4]| p[..3].iter().any(|&c| c >= 1.0);
+                let luma = |p: &[f32; 4]| {
+                    lightness(255.0 * (0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]))
+                };
+                for (id, curve) in CURVES {
+                    let got = draw(curve);
+                    let at_white = got.iter().filter(|p| clipped(p)).count();
+                    let mut colours: Vec<[u8; 3]> = Vec::new();
+                    let (mut sum, mut most, mut n) = (0.0f64, 0.0f32, 0u32);
+                    for (g, o) in game.iter().zip(&got) {
+                        if clipped(g) {
+                            colours.push([0, 1, 2].map(|c| (o[c] * 255.0).round() as u8));
+                        } else {
+                            let d = (luma(o) - luma(g)).abs();
+                            sum += f64::from(d);
+                            most = most.max(d);
+                            n += 1;
+                        }
+                    }
+                    colours.sort_unstable();
+                    colours.dedup();
+                    eprintln!(
+                        "{name} x{gain} {id:<8} at white {:>6.2}%  colours where the game clips {:>6}  dL* mean {:>5.2} max {:>5.2}",
+                        100.0 * at_white as f64 / got.len() as f64,
+                        colours.len(),
+                        sum / f64::from(n.max(1)),
+                        most
+                    );
                 }
             }
         }
