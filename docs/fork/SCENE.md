@@ -577,6 +577,10 @@ installation, a folder both sides have is merged, the overlay's file wins), star
 status and the seconds it took, and the first variant's pictures against each other variant's. Two variants (the
 game's own LOD and a generated LOD folder), five places: 51 s in all, both engines at once. An overlay mounted by the
 engine's file layer, with no staged folder at all, is not built: the staging takes under a second.
+An installation with a plugin or archive of 0 bytes at the top of its `Data` (`.esm`, `.esp`, `.bsa`; truncated files)
+is refused before staging, naming the files: the engine would start on it without a word and stop in frame 0 with
+`read of unmapped memory at 00000028 (in 00a087d0 < 00709fd0 ...)`, the `globals.xml` tile missing. Repair the
+installation through its store (Steam: Verify integrity of game files).
 
 
 ## Soak and timing
