@@ -1668,3 +1668,88 @@ fn the_c_runtimes_start_up_calls() {
     );
     assert_eq!((e.mem.u32(head), e.mem.u32(head + 4)), (0, 0));
 }
+
+/// The C runtime's next imports (#1335): an event set, waited on and reset; the code page as a
+/// single-byte one; the C1 classes of a few characters; lower and upper case mapping, the
+/// length asked for and a buffer too short.
+#[test]
+fn events_code_pages_and_character_maps() {
+    let mut e = Engine::new();
+    let ev = winapi_call(&mut e, "CreateEventW", &[0, 0, 0, 0]);
+    assert_ne!(ev, 0);
+    assert_eq!(winapi_call(&mut e, "WaitForSingleObject", &[ev, 0]), 0x102);
+    assert!(winapi::lookup("kernel32.dll", "WaitForSingleObject")
+        .unwrap()
+        .0(&mut e, &[ev, u32::MAX])
+    .is_err());
+    assert_eq!(winapi_call(&mut e, "SetEvent", &[ev]), 1);
+    assert_eq!(
+        winapi_call(&mut e, "WaitForSingleObject", &[ev, u32::MAX]),
+        0
+    );
+    // auto-reset: the wait took the signal
+    assert_eq!(winapi_call(&mut e, "WaitForSingleObject", &[ev, 0]), 0x102);
+    let manual = winapi_call(&mut e, "CreateEventW", &[0, 1, 1, 0]);
+    assert_eq!(winapi_call(&mut e, "WaitForSingleObject", &[manual, 0]), 0);
+    assert_eq!(winapi_call(&mut e, "WaitForSingleObject", &[manual, 0]), 0);
+    assert_eq!(winapi_call(&mut e, "ResetEvent", &[manual]), 1);
+    assert_eq!(
+        winapi_call(&mut e, "WaitForSingleObject", &[manual, 0]),
+        0x102
+    );
+    assert_eq!(winapi_call(&mut e, "CloseHandle", &[manual]), 1);
+    assert_eq!(winapi_call(&mut e, "SetEvent", &[manual]), 0);
+
+    let info = e.mem.alloc(18);
+    assert_eq!(winapi_call(&mut e, "GetCPInfo", &[1252, info]), 1);
+    assert_eq!(e.mem.u32(info), 1);
+    assert_eq!(e.mem.u8(info + 4), b'?');
+    assert!(e.mem.bytes(info + 6, 12).iter().all(|&b| b == 0));
+
+    let text = e.mem.alloc(32);
+    for (i, c) in "aZ5 \t!\u{e9}".encode_utf16().chain([0]).enumerate() {
+        e.mem.set_u16(text + 2 * i as u32, c);
+    }
+    let types = e.mem.alloc(32);
+    assert_eq!(
+        winapi_call(&mut e, "GetStringTypeW", &[1, text, u32::MAX, types]),
+        1
+    );
+    let t: Vec<u16> = (0..8).map(|i| e.mem.u16(types + 2 * i)).collect();
+    assert_eq!(t, [0x382, 0x301, 0x284, 0x248, 0x268, 0x210, 0x302, 0x220]);
+
+    let out = e.mem.alloc(32);
+    assert_eq!(
+        winapi_call(&mut e, "LCMapStringEx", &[0, 0x200, text, 3, 0, 0, 0, 0, 0]),
+        3
+    );
+    assert_eq!(
+        winapi_call(
+            &mut e,
+            "LCMapStringEx",
+            &[0, 0x200, text, 3, out, 16, 0, 0, 0]
+        ),
+        3
+    );
+    let up: Vec<u16> = (0..3).map(|i| e.mem.u16(out + 2 * i)).collect();
+    assert_eq!(up, "AZ5".encode_utf16().collect::<Vec<_>>());
+    assert_eq!(
+        winapi_call(
+            &mut e,
+            "LCMapStringEx",
+            &[0, 0x100, text, u32::MAX, out, 16, 0, 0, 0]
+        ),
+        8
+    );
+    let low: Vec<u16> = (0..8).map(|i| e.mem.u16(out + 2 * i)).collect();
+    assert_eq!(low, "az5 \t!\u{e9}\0".encode_utf16().collect::<Vec<_>>());
+    assert_eq!(
+        winapi_call(
+            &mut e,
+            "LCMapStringEx",
+            &[0, 0x100, text, 3, out, 2, 0, 0, 0]
+        ),
+        0
+    );
+    assert_eq!(winapi_call(&mut e, "GetLastError", &[]), 122);
+}
