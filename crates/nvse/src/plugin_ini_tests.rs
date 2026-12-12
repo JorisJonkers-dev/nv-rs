@@ -89,3 +89,28 @@ fn without_file_calls_nothing_is_read() {
     report_file(&mut e, "nvse_config.ini", NVSE_CONFIG_PATH);
     assert!(e.ext::<State>().lines.is_empty());
 }
+
+/// With the host's log set ([`set_sink`]) each line goes there, `plugin INI: ` before it, not only
+/// to stderr (the host's text log and JSON lines had none of them).
+#[test]
+fn the_lines_reach_the_hosts_log() {
+    use std::sync::Mutex;
+    static GOT: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    fn sink(line: &str) {
+        GOT.lock().unwrap().push(line.to_string());
+    }
+    set_sink(sink);
+    let mut e = Engine::new();
+    report(&mut e, "sink_test.ini", b"[Sink]\nbSinkKey=1\n");
+    let got: Vec<String> = GOT
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|l| l.contains("sink_test.ini"))
+        .cloned()
+        .collect();
+    assert_eq!(
+        got,
+        ["plugin INI: sink_test.ini: [Sink] bSinkKey is not a key the engine knows: ignored"]
+    );
+}

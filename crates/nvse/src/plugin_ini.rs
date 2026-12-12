@@ -134,13 +134,27 @@ pub struct State {
     pub lines: Vec<String>,
 }
 
+/// Where a line goes: the host's log (its text file and JSON lines, docs/fork/LOGGING.md), set by
+/// the host at the start ([`set_sink`]); stderr while none is set (a unit test, a tool that
+/// starts no host).
+static SINK: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
+
+/// The host's log for the lines (`plugin INI: ` and the line); the first call wins.
+pub fn set_sink(sink: fn(&str)) {
+    let _ = SINK.set(sink);
+}
+
 /// An extender read `file` (its name as the table has it): its keys the engine does not honour go
 /// to the port's log, each once a run.
 pub fn report(e: &mut Engine, file: &str, text: &[u8]) {
     for line in audit(file, text) {
         let st = e.ext::<State>();
         if st.logged.insert(line.to_ascii_lowercase()) {
-            eprintln!("plugin INI: {line}");
+            let text = format!("plugin INI: {line}");
+            match SINK.get() {
+                Some(sink) => sink(&text),
+                None => eprintln!("{text}"),
+            }
             st.lines.push(line);
         }
     }
@@ -151,12 +165,18 @@ pub fn report(e: &mut Engine, file: &str, text: &[u8]) {
 /// it), and its keys reported as [`report`] does. Nothing when the file is not there, or when the
 /// engine has no file calls (a unit test's stand-in engine).
 pub fn report_file(e: &mut Engine, file: &str, path: &[u8]) {
-    if !crate::log::can_write(e) || !e.is_registered(crate::saveload::READ_FILE) {
+    if !can_read_files(e) {
         return;
     }
     if let Some(text) = crate::saveload::read_file(e, path) {
         report(e, file, &text);
     }
+}
+
+/// Whether the game's file calls are there to read a plugin's file with (a unit test's stand-in
+/// engine has none).
+pub fn can_read_files(e: &Engine) -> bool {
+    crate::log::can_write(e) && e.is_registered(crate::saveload::READ_FILE)
 }
 
 /// `nvse_config.ini` (`Utilities.cpp`'s `s_configPath`), which xNVSE reads its options from.

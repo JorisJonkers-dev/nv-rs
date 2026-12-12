@@ -113,6 +113,29 @@ pub fn set_snapshot(f: Snapshot) {
     let _ = SNAPSHOT.set(f);
 }
 
+/// What the platform layer runs on the queuing thread each time a task has gone into the loader's
+/// task map (`00c3fb50`, after its insert and before the loading thread is signalled): it may call
+/// [`task_read`] and [`archive_path`] and hand the plain values on.
+pub type Queued = fn(&mut Engine, u32);
+
+static QUEUED: OnceLock<Queued> = OnceLock::new();
+
+/// Installs the queue consumer (the first one set stays). Without one nothing is read.
+pub fn set_on_queued(f: Queued) {
+    let _ = QUEUED.set(f);
+}
+
+/// `00c3fb50` put `task` in the task map: the queue consumer, when one is installed, sees it.
+/// A snapshot at [`update_queue`] finds the map empty in the game (nv-rs#1351): the one loading
+/// thread takes each task as it is signalled, and main drains the rest itself
+/// (`LoadQueuedPriority`) before its next `UpdateQueue`; the queuing is the one moment a task's
+/// archive read is known and not made yet.
+pub fn task_queued(e: &mut Engine, task: u32) {
+    if let Some(f) = QUEUED.get() {
+        f(e, task);
+    }
+}
+
 /// The `IOManager` pointer (`.data`); the manager is its own task map (`BSTaskManager`).
 const IO_MANAGER: u32 = 0x0120_2d98;
 /// The task map's bucket count (`+8`) and its array of bucket heads (`+0xc`), as
@@ -261,7 +284,13 @@ pub fn queued_reads(e: &Engine, max: usize) -> Vec<QueuedRead> {
 /// The read of the task at `node`, when it is a queued file task with an archive record.
 fn node_read(e: &Engine, node: u32) -> Option<QueuedRead> {
     let task = word(e, node.wrapping_add(NODE_TASK)).filter(|&t| t != 0)?;
-    if !FILE_ENTRY_VTABLES.contains(&word(e, task)?) {
+    task_read(e, task)
+}
+
+/// The archive read `task` will make, when it is a queued file task (state 1) with an archive
+/// record a listed archive holds: as [`queued_reads`] reads each task of the map.
+pub fn task_read(e: &Engine, task: u32) -> Option<QueuedRead> {
+    if task == 0 || !FILE_ENTRY_VTABLES.contains(&word(e, task)?) {
         return None;
     }
     if word(e, task.wrapping_add(TASK_STATE))? != TASK_QUEUED {
@@ -394,6 +423,35 @@ mod tests {
             let head = nodes.first().copied().unwrap_or(0);
             self.e.mem.set_u32(self.heads + 4 * bucket, head);
             nodes
+        }
+    }
+
+    /// A task just queued gives its read as the map's walk would (nv-rs#1351: the read-ahead
+    /// takes each task as `00c3fb50` queues it); a taken task, another class, one with no record
+    /// and a record no archive holds give none.
+    #[test]
+    fn a_queued_task_gives_its_archive_read() {
+        let mut w = world(1, &["Data\\A.bsa"], 2);
+        let r = w.record(0, 1, 0x4000_0200, 0x300);
+        let stray = w.e.mem.alloc(16);
+        let queued = w.task(TEXTURE, TASK_QUEUED, r);
+        let a = w.archives[0].0;
+        assert_eq!(
+            task_read(&w.e, queued),
+            Some(QueuedRead {
+                archive: a,
+                offset: 0x300,
+                size: 0x200
+            })
+        );
+        for task in [
+            w.task(TEXTURE, 3, r),
+            w.task(REFERENCE, TASK_QUEUED, r),
+            w.task(MODEL, TASK_QUEUED, 0),
+            w.task(MODEL, TASK_QUEUED, stray),
+            0,
+        ] {
+            assert_eq!(task_read(&w.e, task), None, "{task:08x}");
         }
     }
 

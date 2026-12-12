@@ -12,12 +12,15 @@ const SLOT_FLOAT_AND_ZERO: u32 = 0x8c;
 /// `float`); the `this` register is saved and never used. Calls virtual slot +0x8c of the
 /// object with the `float` (copied with `FLD`/`FSTP`, so a signalling NaN is passed quiet) and
 /// a zero, in that order. The decompiler's third argument (`this`) is not in the disassembly.
-pub fn fn_0047b220(e: &mut Engine, _unused_this: Ptr, object: Ptr, value: f32) {
+/// Nothing is done after the call, so `eax` is still the slot's answer when it returns
+/// (`NiControllerManager::DeactivateSequence`'s `bool` in kNVSE's headers): it is answered.
+pub fn fn_0047b220(e: &mut Engine, _unused_this: Ptr, object: Ptr, value: f32) -> u32 {
     e.vcall(
         object.addr(),
         SLOT_FLOAT_AND_ZERO,
         &args![x87_quiet_bits(value.to_bits()), 0u32],
-    );
+    )
+    .u32()
 }
 
 /// The form type getter (`00401170`, `thiscall`).
@@ -379,7 +382,7 @@ pub fn bgs_open_close_form_handle_activate(
             }
         }
         e.call(0x0047_aa40, &args![manager, 1u8]);
-        fn_0047aab0(e, Ptr::new(manager), sequence, 0, 0, 1.0, 0.0, 0);
+        let _ = fn_0047aab0(e, Ptr::new(manager), sequence, 0, 0, 1.0, 0.0, 0);
         let time = minus_flt_max(e);
         e.call(SEQUENCE_SET_TIME, &args![sequence, time]);
         if sound != 0 {
@@ -463,7 +466,9 @@ pub fn fn_0047aa60(e: &mut Engine, this: Ptr, set: u8, mask: u16) {
 // Translated from 0047aab0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Unnamed in the engine map (`thiscall`, six words, `RET 0x18`; `this` is
 /// not read): `00a34f20` on `sequence` with the two bytes, the two floats
-/// (through the x87 stack), `word` and 0.
+/// (through the x87 stack), `word` and 0. Nothing is done after the call, so `eax` is still
+/// `00a34f20`'s answer when it returns (`NiControllerManager::ActivateSequence`'s `bool` in
+/// kNVSE's headers): it is answered.
 #[allow(clippy::too_many_arguments)]
 pub fn fn_0047aab0(
     e: &mut Engine,
@@ -474,7 +479,7 @@ pub fn fn_0047aab0(
     weight: f32,
     time: f32,
     word: u32,
-) {
+) -> u32 {
     e.call(
         SEQUENCE_ACTIVATE,
         &args![
@@ -486,7 +491,8 @@ pub fn fn_0047aab0(
             word,
             0u32
         ],
-    );
+    )
+    .u32()
 }
 
 // Translated from 0047aaf0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -659,7 +665,7 @@ pub fn bgs_open_close_form_set_open_state(
                 let list = e.call(EXTRA_DATA_LIST, &args![reference]).u32();
                 e.call(SET_RAG_DOLL_DATA, &args![list, 0u32]);
                 e.call(0x0047_b220, &args![manager, target, 0.0f32]);
-                fn_0047aab0(e, manager, other, 0, 0, 1.0, 0.0, 0);
+                let _ = fn_0047aab0(e, manager, other, 0, 0, 1.0, 0.0, 0);
                 restart_sequence(e, reference, other);
                 e.call(0x0047_b220, &args![manager, other, 0.0f32]);
                 let holder = e.call(SEQUENCE_NAME, &args![target]).u32();
@@ -669,7 +675,7 @@ pub fn bgs_open_close_form_set_open_state(
                 e.call(HAVOK_RESET_SIM, &args![node, 1u32]);
             } else {
                 e.call(0x0047_b220, &args![manager, other, 0.0f32]);
-                fn_0047aab0(e, manager, target, 0, 0, 1.0, 0.0, 0);
+                let _ = fn_0047aab0(e, manager, target, 0, 0, 1.0, 0.0, 0);
                 restart_sequence(e, reference, target);
             }
             done = 1;
@@ -808,7 +814,7 @@ pub fn bgs_open_close_form_snap_havok_to_3d(e: &mut Engine, reference: Ptr) {
 /// This unit's translated functions, by exe address.
 pub fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
-        entry!(0x0047_b220, fn_0047b220(Ptr, Ptr, f32)),
+        entry!(0x0047_b220, fn_0047b220(Ptr, Ptr, f32) -> u32),
         entry!(
             0x0047a3a0,
             bgs_open_close_form_get_as_open_close_form(u32) -> u32
@@ -823,7 +829,7 @@ pub fn funcs() -> Vec<(u32, AbiFn)> {
         ),
         entry!(0x0047aa40, fn_0047aa40(Ptr, u8)),
         entry!(0x0047aa60, fn_0047aa60(Ptr, u8, u16)),
-        entry!(0x0047aab0, fn_0047aab0(Ptr, u32, u8, u8, f32, f32, u32)),
+        entry!(0x0047aab0, fn_0047aab0(Ptr, u32, u8, u8, f32, f32, u32) -> u32),
         entry!(0x0047aaf0, fn_0047aaf0(Ptr, u8)),
         entry!(0x0047ab40, fn_0047ab40(u32, u32) -> u8),
         entry!(0x0047ac70, fn_0047ac70(u32, u32)),
@@ -878,6 +884,39 @@ mod physics_work_ahead_tests {
             &args![0u32, object, f32::from_bits(0x7f80_0001)],
         );
         assert_eq!(slot_calls(&e), vec![vec![object, 0x7fc0_0001, 0]]);
+    }
+
+    /// `0047b220` leaves the slot's answer in `eax` (kNVSE's `DeactivateSequence` reads it as its
+    /// `bool`); so do the translation's callers see it.
+    #[test]
+    fn at_0047b220_answers_what_the_slot_answers() {
+        let (mut e, object) = rig();
+        let answers: [(AbiFn, u32); 2] = [(|_, _| 0u32.into_ret(), 0), (|_, _| 1u32.into_ret(), 1)];
+        for (slot, answer) in answers {
+            e.register(0x0f00_2000, slot);
+            assert_eq!(
+                e.call(0x0047_b220, &args![0u32, object, 0.0f32]).u32(),
+                answer
+            );
+        }
+    }
+
+    /// `0047aab0` leaves `00a34f20`'s answer in `eax` (kNVSE's `ActivateSequence` reads it as its
+    /// `bool`: ActivateAnim's result).
+    #[test]
+    fn at_0047aab0_answers_what_the_sequence_activation_answers() {
+        let mut e = Engine::new();
+        let answers: [(AbiFn, u32); 2] = [(|_, _| 0u32.into_ret(), 0), (|_, _| 1u32.into_ret(), 1)];
+        for (activate, answer) in answers {
+            e.register(SEQUENCE_ACTIVATE, activate);
+            let got = e
+                .call(
+                    0x0047_aab0,
+                    &args![0u32, 0x1234u32, 0u32, 1u32, 1.0f32, 0.0f32, 0u32],
+                )
+                .u32();
+            assert_eq!(got, answer);
+        }
     }
 }
 

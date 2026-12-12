@@ -16,8 +16,9 @@ kNVSEToggleSetting, PlayAnimSequenceEx, SetAnimSequenceFrequencyAlt), `nvse/NiTy
 What was built, opcodes `0x3929` plus the place in `CreateCommands`:
 
 - `settings.rs`: the 34 settings of the release table (section, key, type, default, range, when
-  a change applies, the settings each requires), stored per engine; `kNVSE.ini` read at the first
-  use of a setting. GetkNVSESetting (0x3958), SetkNVSESetting (0x3959), kNVSEToggleSetting
+  a change applies, the settings each requires), stored per engine; `kNVSE.ini` read at the
+  built-in's install as kNVSE reads it at its load (at the first use of a setting when the game's
+  file calls are not there). GetkNVSESetting (0x3958), SetkNVSESetting (0x3959), kNVSEToggleSetting
   (0x395a).
 - `sequences.rs`: PlayAnimSequenceEx (0x3954) and SetAnimSequenceFrequencyAlt (0x3955) on the
   manager of the reference's scene root (`Get3D`, virtual `+0x1d0`) or of a named node below it.

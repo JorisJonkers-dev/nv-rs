@@ -500,6 +500,111 @@ fn lc_map_string_ex(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     wr(e, a[4], &bytes)?;
     Ok(n)
 }
+// ---- the rest of the static C runtime's kernel32 imports (#1335) ----
+
+/// `GetStdHandle(n)`: the console handles the host's `WriteFile` swallows (input 3, output 7,
+/// error 11); anything else `INVALID_HANDLE_VALUE`.
+fn std_handle(_: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    Ok(match a[0] as i32 {
+        -10 => 3,
+        -11 => 7,
+        -12 => 11,
+        _ => INVALID_HANDLE,
+    })
+}
+/// `GetFileType(h)`: a console handle `FILE_TYPE_CHAR` (2), an open file `FILE_TYPE_DISK` (1),
+/// anything else `FILE_TYPE_UNKNOWN` (0).
+fn file_type(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    Ok(if rt(e).files.contains_key(&a[0]) {
+        1
+    } else if a[0] != 0 && a[0] <= 0x20 {
+        2
+    } else {
+        0
+    })
+}
+/// `FlsAlloc(callback)`: a slot of the thread-local table (one thread runs plugin code, so a
+/// fibre slot is a thread slot); the callback is not run at exit.
+fn fls_alloc(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    tls_alloc(e, a)
+}
+/// `GetConsoleMode(h, *mode)`: no console (0), so the C runtime writes with `WriteFile`.
+fn console_mode(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
+    Ok(0)
+}
+/// `GetACP`, `GetConsoleOutputCP`: the game's code page, 1252. `GetOEMCP`: 437.
+fn acp(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
+    Ok(1252)
+}
+fn oem_cp(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
+    Ok(437)
+}
+/// `GetUserDefaultLCID`: English (United States), 0x409.
+fn user_lcid(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
+    Ok(0x409)
+}
+/// A string the host made once and keeps (`GetCommandLineA`/`W`, `GetEnvironmentStringsW`).
+fn kept(e: &mut Engine, key: &str, bytes: &[u8]) -> u32 {
+    if let Some(&p) = rt(e).kept.get(key) {
+        return p;
+    }
+    let p = e.mem.alloc(bytes.len() as u32);
+    e.mem.write(p, bytes);
+    rt(e).kept.insert(key.to_string(), p);
+    p
+}
+/// `GetCommandLineA` and `GetCommandLineW`: the game's program name, quoted, as Steam starts it.
+fn command_line_a(e: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
+    Ok(kept(e, "cmd-a", b"\"FalloutNV.exe\"\0"))
+}
+fn command_line_w(e: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
+    let w: Vec<u8> = "\"FalloutNV.exe\"\0"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    Ok(kept(e, "cmd-w", &w))
+}
+/// `GetEnvironmentStringsW`: an empty block (two NUL units): a plugin sees no variables.
+fn environment_w(e: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
+    Ok(kept(e, "env-w", &[0; 4]))
+}
+/// `WriteConsoleW(h, text, count, *written, reserved)`: swallowed as the console's `WriteFile`.
+fn write_console_w(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    if a[3] != 0 {
+        wr(e, a[3], &a[2].to_le_bytes())?;
+    }
+    Ok(1)
+}
+/// `QueryPerformanceFrequency(*f)`: `QueryPerformanceCounter` counts nanoseconds.
+fn qpf(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    wr(e, a[0], &1_000_000_000u64.to_le_bytes())?;
+    Ok(1)
+}
+/// `GetTimeZoneInformation(*info)`: UTC with no daylight time (`TIME_ZONE_ID_UNKNOWN`).
+fn time_zone(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    wr(e, a[0], &[0u8; 172])?;
+    Ok(0)
+}
+/// `LCMapStringW(lcid, flags, text, count, out, out_count)`: as [`lc_map_string_ex`].
+fn lc_map_string_w(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    lc_map_string_ex(e, &[0, a[1], a[2], a[3], a[4], a[5], 0, 0, 0])
+}
+/// `WaitForSingleObjectEx(h, ms, alertable)`: as [`wait_for_single_object`].
+fn wait_ex(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    wait_for_single_object(e, &a[..2])
+}
+/// `CreateFileW`: the UTF-16 name as ASCII, then [`create_file`].
+fn create_file_w(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let mut name = wide_name(e, a[0])?;
+    name.push(0);
+    let p = e.mem.alloc_asked(name.len() as u32);
+    e.mem.write(p, &name);
+    let mut b = a.to_vec();
+    b[0] = p;
+    let h = create_file(e, &b);
+    e.mem.free_asked(p);
+    h
+}
 fn close_handle(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     rt(e).events.remove(&a[0]);
     if let Some(f) = rt(e).files.remove(&a[0]) {
@@ -770,6 +875,32 @@ pub const KERNEL32: &[(&str, HostFn, u32)] = &[
     ("GetCPInfo", cp_info, 2),
     ("GetStringTypeW", string_type_w, 4),
     ("LCMapStringEx", lc_map_string_ex, 9),
+    ("LCMapStringW", lc_map_string_w, 6),
+    ("GetStdHandle", std_handle, 1),
+    ("SetStdHandle", one, 2),
+    ("GetFileType", file_type, 1),
+    ("FlsAlloc", fls_alloc, 1),
+    ("FlsGetValue", tls_get, 1),
+    ("FlsSetValue", tls_set, 2),
+    ("FlsFree", one, 1),
+    ("GetConsoleMode", console_mode, 2),
+    ("GetConsoleOutputCP", acp, 0),
+    ("GetACP", acp, 0),
+    ("GetOEMCP", oem_cp, 0),
+    ("IsValidCodePage", one, 1),
+    ("GetUserDefaultLCID", user_lcid, 0),
+    ("IsValidLocale", one, 2),
+    ("GetCommandLineA", command_line_a, 0),
+    ("GetCommandLineW", command_line_w, 0),
+    ("GetEnvironmentStringsW", environment_w, 0),
+    ("FreeEnvironmentStringsW", one, 1),
+    ("WriteConsoleW", write_console_w, 5),
+    ("FlushFileBuffers", one, 1),
+    ("OutputDebugStringW", zero, 1),
+    ("QueryPerformanceFrequency", qpf, 1),
+    ("GetTimeZoneInformation", time_zone, 1),
+    ("WaitForSingleObjectEx", wait_ex, 3),
+    ("CreateFileW", create_file_w, 7),
     ("DeleteCriticalSection", zero, 1),
     ("TryEnterCriticalSection", one, 1),
     ("AcquireSRWLockExclusive", zero, 1),

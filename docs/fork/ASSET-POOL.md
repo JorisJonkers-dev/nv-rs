@@ -95,17 +95,20 @@ them ahead against the decoder (`the_games_files_decode_ahead_to_the_same_bytes`
 
 The game reads an archive one asset at a time (a seek to the file's record, one read of its whole stored size), in the
 order its loading threads take queued tasks (`IOManager`), and `files.rs` already reads with the kernel lock given back.
-What the next read will be is known only in the game's own queue; the loader's snapshot (LOADER-JOBS.md,
-`loader_jobs::queued_reads`, `archive_path`, `set_snapshot`) gives it: the queued file tasks' archive records, with
-offset and size, in the loading threads' order.
+What the next read will be is known only in the game's own queue. The loader's queue seam (LOADER-JOBS.md,
+`loader_jobs::task_queued`, `task_read`, `archive_path`, `set_on_queued`) gives it: each file task's archive record,
+with offset and size, as `00c3fb50` puts the task in the loader's map, before the loading thread is signalled. A
+snapshot of the map at each `UpdateQueue` (`queued_reads`) found none in the game (nv-rs#1351): the one loading thread
+takes a task as soon as it is signalled and main drains the rest itself (`LoadQueuedPriority`) before its next
+`UpdateQueue`.
 
-`engine-platform` `fork_read_ahead.rs` is the consumer, off unless `NV_ARCHIVE_READ_AHEAD` is `on` (64 queued reads
-looked at a frame) or a number (that many, at most 4096); it also needs the pool (`NV_ASSET_POOL` not off). At each
-`UpdateQueue` call main takes the next reads, finds each archive's file on this system once (the path `files.rs` opens)
-and hands every read not handed on before to the pool as an `Ahead` job. The job reads the bytes through its own handle
+`engine-platform` `fork_read_ahead.rs` is the consumer, off unless `NV_ARCHIVE_READ_AHEAD` is `on` (or `1`, `auto`,
+`true`, `yes`); it also needs the pool (`NV_ASSET_POOL` not off). As each task is queued, the queuing thread finds the
+archive's file on this system once (the path `files.rs` opens) and hands every read not handed on before to the pool as an `Ahead` job. The job reads the bytes through its own handle
 and drops them, so the loading thread's own read, unchanged, finds them in the operating system's file cache. Bounds:
-a read over 32 MB is left to the game, at most 128 MB are in flight, the last 8,192 reads are remembered so a task
-still queued is not read twice. Nothing waits for a job; a job that runs late costs one more read from the cache.
+a read over 32 MB is left to the game, at most 128 MB are in flight, the last 8,192 reads are remembered so a record
+queued again is not read twice. A read gains only when several tasks are queued before the loading thread reaches
+them (a cell's load); whether it does is measured in game (#1329). Nothing waits for a job; a job that runs late costs one more read from the cache.
 
 The log gets one line at start ("archive read-ahead: on, ...") and a counters line every 4,096 reads and at the end of
 the run: snapshots and main's time in them, reads seen, handed on, read (MB and the workers' time), failed, and those

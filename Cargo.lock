@@ -1489,6 +1489,7 @@ dependencies = [
  "d3d9-wgpu",
  "engine",
  "engine-core",
+ "engine-fallout-forms",
  "engine-platform",
  "esm",
  "fork-gfx",

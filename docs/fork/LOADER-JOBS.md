@@ -61,6 +61,15 @@ removed node is only marked and its memory kept until the retired lists free it,
 list a task just taken or miss one just queued. Every read is checked to be mapped and the walk is
 bounded; the answer is a hint for reading ahead. Tests: `loader_jobs::tests` (`engine-core`).
 
+In the game the snapshot finds the map empty at every `UpdateQueue` (nv-rs#1351): the one loading
+thread takes a task as soon as `00c3fb50` signals it, and main drains what is left itself
+(`LoadQueuedPriority`, `00456520`) before its next `UpdateQueue`. So the read-ahead uses the queue
+seam instead: `00c3fb50` calls `loader_jobs::task_queued(e, task)` after a successful insert and
+before the signal, and the consumer installed with `loader_jobs::set_on_queued` runs on the queuing
+thread and reads the task with `loader_jobs::task_read` (the same test as the walk's, one task).
+Tests: `loader_jobs::tests::a_queued_task_gives_its_archive_read`,
+`iomanager::tests::a_queued_task_reaches_the_queue_consumer_before_the_signal` (`engine-bs`).
+
 ## Stepped recording comparison
 
 `NV_REPEATABLE` forces stepped threads, so this compares the same schedule with the jobs on and off.
