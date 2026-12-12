@@ -11,6 +11,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -393,7 +394,7 @@ class Realistic(unittest.TestCase):
             self.assertTrue(all(e["component"] == "integration" and " / typed" in e["name"] for e in members))
         b = builds["opt1"]
         self.assertIn("-p engine --test typed_shader", b["args"])
-        self.assertEqual(b["args"].count("--test typed_interface"), 1)  # two shards, one binary
+        self.assertEqual(b["args"].count("--test typed_interface"), 1)
         self.assertIn("--config profile.dev.package.engine.opt-level=1", b["args"])
         # the aggregator (`--lib`, `--doc`, several crates) is never archived
         self.assertTrue(all(e["archive"] == "" for e in full["include"] if "aggregator" in e["name"]))
@@ -417,7 +418,7 @@ class Realistic(unittest.TestCase):
         self.assertEqual(one, {"Component: integration / typed geometry, animation and the CRT (Linux)"})
         self.assertFalse(m.platform_relevant(["crates/engine/tests/typed_geometry.rs"]))
         every = got(["crates/engine-typed/src/lib.rs"])
-        self.assertTrue(one < every and len(every) == 12, every)  # 11 Linux jobs plus the Windows aggregator
+        self.assertTrue(one < every and len(every) == 10, every)  # 9 Linux jobs plus the Windows aggregator
 
 
 class Affected(unittest.TestCase):
@@ -448,7 +449,7 @@ class Affected(unittest.TestCase):
     def test_a_core_change_reaches_the_slow_jobs(self):
         plan, got = self.reached(["crates/engine-core/src/mem.rs"])
         self.assertIn("integration", got)
-        self.assertEqual(sum(1 for e in plan["include"] if e["component"] == "integration"), 12)
+        self.assertEqual(sum(1 for e in plan["include"] if e["component"] == "integration"), 10)
 
     def test_a_fallout_change_reaches_every_component_whose_tests_link_it(self):
         _, got = self.reached(["crates/engine-fallout-cell/src/lib.rs"])
@@ -489,8 +490,41 @@ class RealMap(unittest.TestCase):
     def test_every_engine_test_file_is_in_a_job(self):
         m = real_model()
         named = {t for c in m.comps["integration"]["job"] for run in c["args"] for t in m.flags(run, "--test")}
+        named |= {x for t in set(named) for x in m.aggregated("engine", t)}  # the files the fork's aggregate binaries compile
         optional = {o.split("/")[1] for c in m.comps["integration"]["job"] for o in c.get("optional_tests", []) if o.startswith("engine/")}
         self.assertEqual(named, m.tests_of("engine") - optional)
+
+    def test_an_aggregate_binary_runs_its_files_and_a_change_to_one_reaches_its_job(self):
+        m = real_model()
+        members = m.aggregated("engine", "fork_typed_runtime")
+        self.assertIn("typed_crt", m.aggregated("engine", "fork_typed_geometry"))
+        self.assertTrue(len(members) > 10 and all(x.startswith("typed_") for x in members))
+        self.assertEqual(m.aggregated("engine", "typed_crt"), set())  # only fork_* targets aggregate
+        got = {e["name"] for e in m.plan(False, ["crates/engine/tests/typed_crt/stat.rs"])["include"] if e["component"] == "integration"}
+        self.assertEqual(got, {"Component: integration / typed geometry, animation and the CRT (Linux)"})
+
+    def test_no_file_the_catalogue_tags_is_in_an_aggregate(self):
+        # tally reads a tagged test's result as `crates/engine/tests/<file>.rs::<test>` from the log: inside an aggregate
+        # the log names the aggregate and the test gains the file as prefix, so the evidence would be lost.
+        m = real_model()
+        tagged = set()
+        for f in (REPO / ".fork" / "catalogue" / "covers.d").glob("*.tsv"):
+            tagged |= {x for x in re.findall(r"crates/engine/tests/(\w+)\.rs::", f.read_text())}
+        members = {x for j in m.comps["integration"]["job"] for run in j["args"] for t in m.flags(run, "--test") for x in m.aggregated("engine", t)}
+        self.assertTrue(tagged)
+        self.assertEqual(tagged & members, set())
+
+    def test_a_file_in_two_aggregates_fails_the_check(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / "crates" / "a" / "tests").mkdir(parents=True)
+        for f, text in (("x.rs", ""), ("fork_one.rs", '#[path = "x.rs"]\nmod x;\n'), ("fork_two.rs", '#[path = "x.rs"]\nmod x;\n')):
+            (tmp / "crates" / "a" / "tests" / f).write_text(text)
+        meta = workspace({"a": []})
+        c = comp("a", ["a"], job=[{"name": "one", "args": ["-p a --test fork_one"]}, {"name": "two", "args": ["-p a --test fork_two"]}])
+        m = model([c], meta, root=str(tmp))
+        m.check()
+        self.assertTrue(any("two aggregates" in e for e in m.errors), m.errors)
 
     def test_a_new_upstream_crate_fails_the_check(self):
         meta = json.loads(FIXTURE.read_text())
@@ -520,7 +554,7 @@ class RealMap(unittest.TestCase):
     def test_the_typed_jobs_build_the_harness_crates_at_opt_level_1_and_the_aggregator_does_not(self):
         got = {e["name"]: e["script"] for e in real_model().entries("integration", windows_full=False)}
         typed = [v for k, v in got.items() if "typed" in k and "Havok" not in k and "native code" not in k and "aggregator" not in k]
-        self.assertEqual(len(typed), 7)  # five config jobs, the interface binary in two shards
+        self.assertEqual(len(typed), 5)  # five config jobs (the interface binary runs whole in the AI job)
         # typed_havok runs at opt-level 0 throughout, as upstream runs it (the Havok family's plain floats)
         havok = [v for k, v in got.items() if "typed Havok" in k]
         self.assertEqual(len(havok), 1)
@@ -550,15 +584,16 @@ class RealMap(unittest.TestCase):
             self.assertIn("aggregator", by_os["windows-latest"][0])
             self.assertFalse(set(by_os["windows-latest"]) & set(by_os["ubuntu-latest"]))
 
-    def test_the_linux_integration_jobs_are_eleven_matrix_entries_in_ten_jobs(self):
+    def test_the_linux_integration_jobs_are_nine_unsharded_entries(self):
         # nv-rs#1242: the 21 Linux entries of a full run (17 families, two of them sharded three ways) are 8 entries
         # in 6 jobs; only the interface binary keeps shards (its whole binary took 17 to 50 minutes per third). The sync
         # to 0b057a66 adds one job for upstream's new native code, at opt-level 0, and the program crates' tests run on Linux
         # in a job of their own (they ran only in the Windows aggregator). The native code is two jobs, split by test time.
+        # The interface binary's tests now take under 3 minutes: it runs whole in the AI job, so no job has shards.
         m = real_model()
         linux = [e for e in m.plan(True, [])["include"] if e["component"] == "integration" and e["os"] == "ubuntu-latest"]
-        self.assertEqual(len(linux), 11)
-        self.assertEqual(sorted(e["shard"] for e in linux if e["shard"]), ["1/2", "2/2"])
+        self.assertEqual(len(linux), 9)
+        self.assertEqual([e["shard"] for e in linux if e["shard"]], [])
 
     def test_the_program_crates_are_tested_on_linux_too(self):
         m = real_model()
@@ -569,7 +604,7 @@ class RealMap(unittest.TestCase):
         m = real_model()
         agg = [e for e in m.entries("integration", windows_full=False) if "aggregator" in e["name"]]
         self.assertEqual([e["os"] for e in agg], ["windows-latest"])
-        self.assertEqual([e["os"] for e in m.entries("integration", windows=False)], ["ubuntu-latest"] * 11)
+        self.assertEqual([e["os"] for e in m.entries("integration", windows=False)], ["ubuntu-latest"] * 9)
 
     def test_a_job_that_names_os_windows_stays_on_windows_and_a_bad_windows_value_fails(self):
         meta = workspace({"a": []})
