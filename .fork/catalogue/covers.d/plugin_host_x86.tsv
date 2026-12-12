@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# The x86 core's further integer instructions (features/plugins.toml), proven by tests in crates/plugin-host/src/x86_ext_tests.rs and x86_fpu_tests.rs, and the math runtime by crt_math_tests.rs.
+# The x86 core's further integer instructions (features/plugins.toml), proven by tests in crates/plugin-host/src/x86_ext_tests.rs, x86_fpu_tests.rs and x86_sse_tests.rs, and the math runtime by crt_math_tests.rs.
 # A row names an item only when the test runs it and asserts its result.
 test	covers
 crates/plugin-host/src/x86_ext_tests.rs::lock_cmpxchg_succeeds_and_fails	features.plugins.locked_ops
@@ -25,3 +25,11 @@ crates/plugin-host/src/crt_math_tests.rs::known_values_land_in_st0	features.plug
 crates/plugin-host/src/crt_math_tests.rs::boundary_cases_set_errno	features.plugins.math_runtime
 crates/plugin-host/src/crt_math_tests.rs::frexp_and_modf_store_their_second_part	features.plugins.math_runtime
 crates/plugin-host/src/crt_math_tests.rs::the_x87_stack_helpers	features.plugins.math_runtime
+crates/plugin-host/src/x86_sse_tests.rs::moves_scalar_and_packed	features.plugins.sse
+crates/plugin-host/src/x86_sse_tests.rs::scalar_arithmetic_and_the_nan_rules	features.plugins.sse
+crates/plugin-host/src/x86_sse_tests.rs::packed_arithmetic_and_logic	features.plugins.sse
+crates/plugin-host/src/x86_sse_tests.rs::compares_set_flags_and_masks	features.plugins.sse
+crates/plugin-host/src/x86_sse_tests.rs::conversions_and_the_rounding_control	features.plugins.sse
+crates/plugin-host/src/x86_sse_tests.rs::shuffles_and_masks	features.plugins.sse
+crates/plugin-host/src/x86_sse_tests.rs::integer_lanes	features.plugins.sse
+crates/plugin-host/src/x86_sse_tests.rs::control_fences_and_what_is_not_built	features.plugins.sse

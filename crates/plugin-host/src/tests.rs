@@ -1253,12 +1253,13 @@ mod interpreter {
 
     #[test]
     fn an_instruction_not_built_names_its_address_and_bytes() {
-        let (_, r) = run(&[0xf3, 0x0f, 0x10, 0x00], |_| {});
+        // rcpss: its approximation differs between processors, so it is not built.
+        let (_, r) = run(&[0xf3, 0x0f, 0x53, 0xc0], |_| {});
         assert!(
             matches!(
                 r,
                 Err(Stop::BadOpcode {
-                    bytes: [0xf3, 0x0f, 0x10, 0x00],
+                    bytes: [0xf3, 0x0f, 0x53, 0xc0],
                     ..
                 })
             ),
@@ -1420,6 +1421,7 @@ mod interpreter {
             (Stop::Missing("x".into()), "wanted x"),
             (Stop::Exit, "end"),
             (Stop::Divide { eip: 9 }, "divide"),
+            (Stop::Misaligned { addr: 8, eip: 9 }, "not aligned"),
             (
                 Stop::HostFault {
                     func: "memcpy".into(),
@@ -1431,5 +1433,18 @@ mod interpreter {
         ] {
             assert!(stop.to_string().contains(word), "{stop}");
         }
+    }
+}
+
+/// `IsProcessorFeaturePresent` answers as `cpuid` does: SSE and SSE2 there, MMX not.
+#[test]
+fn processor_features_follow_cpuid() {
+    let mut e = engine();
+    for (feature, there) in [(2, 1), (3, 0), (6, 1), (8, 1), (10, 1), (13, 0), (23, 0)] {
+        assert_eq!(
+            k32_feature(&mut e, &[feature]),
+            Ok(there),
+            "feature {feature}"
+        );
     }
 }

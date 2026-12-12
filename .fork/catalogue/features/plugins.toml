@@ -67,7 +67,8 @@ notes = "scas, cmps and lods with rep/repe/repne; cmps and lods through fs: stop
 [[item]]
 id = "sse"
 title = "SSE and SSE2 in the x86 core (#802)"
-status = "missing"
+status = "implemented"
+notes = "xmm registers and mxcsr; scalar and packed single and double arithmetic, compares, conversions under mxcsr's rounding, moves, shuffles, logic and the 0x66 integer forms, with the processor's NaN and integer-indefinite results; cpuid and IsProcessorFeaturePresent report SSE and SSE2. A misaligned 16-byte operand stops the call. Not built: MMX forms, rcpps/rsqrtps, maskmovdqu, fxsave/fxrstor, SSE3 and later; arithmetic rounds to nearest whatever mxcsr says, its exception flags are not set"
 
 [[item]]
 id = "x87"
@@ -85,7 +86,7 @@ notes = "lock, cmpxchg, cmpxchg8b and xadd; an instruction runs whole before any
 id = "integer_extras"
 title = "The other integer instructions: byte and word multiply and divide, rcl and rcr, bit tests and scans, shld and shrd, flag moves, cpuid (#806)"
 status = "implemented"
-notes = "cpuid offers the FPU but no MMX, SSE or SSE2 bit while SSE is not built; rdtsc counts the instructions run"
+notes = "cpuid offers the FPU, SSE and SSE2 but no MMX; rdtsc counts the instructions run"
 
 [[item]]
 id = "entry_points"
