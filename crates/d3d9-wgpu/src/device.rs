@@ -12729,8 +12729,10 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         let size = (tex.texture.width(), tex.texture.height());
         let format = tex.texture.format();
         let mut chain = std::mem::take(&mut self.chain);
+        // Each pass is timed by its own name ([`crate::gpu_times`]): the card's times are taken out
+        // of the device while the frame's encoder is borrowed.
+        let mut times = self.gpu_times.take();
         self.end_pass();
-        let span = self.span_begin(Kind::Copies);
         let device = self.device.clone();
         let queue = self.queue.clone();
         let number = self.presents as u32;
@@ -12743,10 +12745,13 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                 format,
                 number,
                 depth: None,
+                timer: times
+                    .as_mut()
+                    .map(|t| t as &mut dyn crate::effect_chain::PassTimer),
             };
             chain.run(slot, &mut f, crate::effect_chain::Inputs::COLOUR, &source)
         };
-        self.span_end(span);
+        self.gpu_times = times;
         for line in chain.take_said() {
             self.warn(line);
         }

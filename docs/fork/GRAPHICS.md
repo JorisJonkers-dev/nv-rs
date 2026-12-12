@@ -195,6 +195,12 @@ test refuses a chain pass that no module declares with the same slot and inputs.
 `effect_chain::built_in` and its module's `owns`, not as a call of its own in the device. Not moved yet: the ambient
 occlusion and the sun shadows (after the world) still run through their own markers.
 
+With `NV_WGPU_GPU_TIMES=1` each pass of the chain has a timed span of its own, named after the pass (`smaa`,
+`picture steps`): the timing line lists them after the fixed kinds, each with its time a frame. The timestamps go in
+the frame's encoder between the passes ([`effect_chain::PassTimer`]), so a driver that times passes only (no
+timestamps between them) does not time the chain, and the line says so. Up to eight passes are listed by name; a
+ninth is counted with the other work.
+
 Tests: `after_and_before_order_the_passes`, `passes_keep_their_registration_order_without_constraints`,
 `a_cycle_is_refused`, `a_name_twice_is_refused`, `an_exclusive_slot_has_one_owner`,
 `an_empty_chain_and_a_chain_of_unwanted_passes_leave_the_frame_byte_for_byte` and
