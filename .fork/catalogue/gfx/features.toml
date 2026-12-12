@@ -36,3 +36,8 @@ status = "implemented"
 id = "aniso"
 title = "Texture filtering"
 status = "implemented"
+
+[[item]]
+id = "shader_path"
+title = "Replacement-shader path"
+status = "implemented"

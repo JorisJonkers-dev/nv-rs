@@ -99,7 +99,8 @@ pub fn part_by_env(env: &str) -> Option<&'static Part> {
 mod tests {
     use super::*;
 
-    /// The parts whose fix is a native function's guard: they register at no address.
+    /// The parts whose fix is a native function's guard: they register at no address. Fork: the
+    /// nameless item's fill is kept on the translation, whose guard is a Tweaks row it turns on.
     const NATIVE_GUARDS: &[&str] = &[menus::NAMELESS_ITEM.env];
 
     #[test]
@@ -125,7 +126,9 @@ mod tests {
             .flat_map(|f| (f.funcs)())
             .map(|(address, _)| address)
             .collect();
-        assert!(native.contains(&0x0071_9ef0), "the list's fill is native");
+        // Fork: the list's fill (`00719ef0`) is kept on the fork's translation
+        // (`engine_typed::kept`); the list's add is the interface family's native code.
+        assert!(native.contains(&0x0071_a320), "the list's add is native");
         for part in PARTS {
             for address in part.addresses {
                 assert!(!native.contains(address), "{} at {address:08x}", part.name);

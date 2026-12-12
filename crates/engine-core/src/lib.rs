@@ -80,6 +80,7 @@ pub mod lamp_distance;
 pub mod land_lights;
 pub mod late_ai;
 pub mod loader_jobs;
+pub mod loose_shaders;
 pub mod mem;
 pub mod memo_check;
 pub mod mod_files;
