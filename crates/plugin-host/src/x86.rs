@@ -48,6 +48,18 @@ pub enum Stop {
     Divide { eip: u32 },
     /// A 16-byte SSE memory operand that must be aligned and is not (the processor faults).
     Misaligned { addr: u32, eip: u32 },
+    /// A C++ exception no handler of the call caught: the object, its throw information, its
+    /// type's name (with `what()` for a `std::exception`), and the registration node to go on
+    /// searching from (0: the thread's chain as it is; else a frame whose catch block threw).
+    Thrown {
+        object: u32,
+        info: u32,
+        name: String,
+        from: u32,
+    },
+    /// A C++ frame handler found the catch: the thread goes on at `cont` in the frame whose
+    /// registration node is `node` ([`crate::cxx_eh`]). Never seen outside the host.
+    Caught { node: u32, cont: u32 },
 }
 
 impl std::fmt::Display for Stop {
@@ -77,6 +89,10 @@ impl std::fmt::Display for Stop {
             Stop::Missing(what) => write!(f, "wanted {what}, which the host does not provide"),
             Stop::Exit => write!(f, "asked the process to end"),
             Stop::Divide { eip } => write!(f, "divide error at {eip:#010x}"),
+            Stop::Thrown { name, .. } => write!(f, "C++ exception {name} not caught"),
+            Stop::Caught { node, cont } => {
+                write!(f, "C++ catch going on at {cont:#010x} (frame {node:#010x})")
+            }
             Stop::Misaligned { addr, eip } => write!(
                 f,
                 "16-byte operand at {addr:#010x} not aligned at {eip:#010x}"

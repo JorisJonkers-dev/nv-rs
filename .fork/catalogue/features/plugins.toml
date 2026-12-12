@@ -97,7 +97,8 @@ notes = "on by default when the loader is on: DLL_PROCESS_ATTACH before the quer
 [[item]]
 id = "cxx_exceptions"
 title = "C++ exceptions and structured exception handling inside plugin calls (#808)"
-status = "missing"
+status = "partial"
+notes = "C++ built: vcruntime140's _CxxThrowException and __CxxFrameHandler3 over the plugin's own tables (search through fs:[0], unwinding of the frames between, catch by type name or ..., catch objects by reference, copy or copy constructor, throw; again); a throw nothing in the call catches stops the call with its type and what(). Not built: __try/__except (structured exceptions), a plugin with the C++ runtime linked in (RaiseException), exception specifications and noexcept, a throw out of a destructor while unwinding"
 
 [[item]]
 id = "math_runtime"
