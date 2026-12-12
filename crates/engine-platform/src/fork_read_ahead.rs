@@ -385,7 +385,10 @@ pub fn install() {
             "archive read-ahead: on, {look} queued reads looked at a frame, {} pool workers",
             pool.workers()
         ));
-        Some((ReadAhead::new(pool, |game| crate::host_paths::host_path(game)), look))
+        Some((
+            ReadAhead::new(pool, |game| crate::host_paths::host_path(game)),
+            look,
+        ))
     });
 }
 
@@ -449,7 +452,11 @@ mod tests {
         let (_dir, path) = archive("Mod - Main.bsa", 3 << 20);
         let ra = ReadAhead::new(pool(), |p| PathBuf::from(p));
         let name = path.to_string_lossy().into_owned();
-        let reads = [read(0x100, 0, 1000), read(0x100, 1 << 20, 2 << 20), read(0x100, 5000, 1)];
+        let reads = [
+            read(0x100, 0, 1000),
+            read(0x100, 1 << 20, 2 << 20),
+            read(0x100, 5000, 1),
+        ];
         let mut asked = 0;
         ra.take(&reads, |a| {
             asked += 1;
