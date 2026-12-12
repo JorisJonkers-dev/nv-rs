@@ -484,9 +484,20 @@ pub(crate) mod skip {
         passes: u64,
     }
 
-    /// The kept reshapes, by run (the kernel table's address).
+    /// The kept reshapes, by run (the kernel table's address). Fork: a run's entry goes when the
+    /// run ends ([`forget_run`]), not when more than a few other runs came after it: a test's run
+    /// dropped for room while it still ran was recorded afresh, a reshape the test did not expect
+    /// (nv-rs#1265).
     static KEPT: Mutex<Vec<(usize, Run)>> = Mutex::new(Vec::new());
-    const MAX_RUNS: usize = 8;
+    /// Whether [`forget_run`] is told of the runs' ends.
+    static FORGETS: std::sync::Once = std::sync::Once::new();
+
+    /// Fork: a run's kept reshapes go with the run (`engine_core::units::platform::on_run_end`).
+    fn forget_run(id: usize) {
+        KEPT.lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .retain(|(r, _)| *r != id);
+    }
 
     thread_local! {
         /// A statistical morph wrote past the vertex count.
@@ -513,14 +524,12 @@ pub(crate) mod skip {
     }
 
     fn with_run<T>(e: &Engine, f: impl FnOnce(&mut Run) -> T) -> T {
+        FORGETS.call_once(|| engine_core::units::platform::on_run_end(forget_run));
         let id = e.kernel.id();
         let mut kept = KEPT.lock().unwrap_or_else(|p| p.into_inner());
         let at = match kept.iter().position(|(r, _)| *r == id) {
             Some(at) => at,
             None => {
-                if kept.len() >= MAX_RUNS {
-                    kept.remove(0);
-                }
                 kept.push((id, Run::default()));
                 kept.len() - 1
             }
@@ -684,6 +693,40 @@ pub(crate) mod skip {
                 at = at.wrapping_add(stride);
             }
         });
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn kept(id: usize) -> bool {
+            KEPT.lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .iter()
+                .any(|(r, _)| *r == id)
+        }
+
+        /// Fork: a run's kept reshapes stay while the run goes on, however many runs began after
+        /// it (other tests' engines), and go when it ends (nv-rs#1265).
+        #[test]
+        fn a_runs_kept_reshapes_last_as_long_as_the_run() {
+            let first = Engine::new();
+            with_run(&first, |run| run.passes += 1);
+            let others: Vec<Engine> = (0..16)
+                .map(|_| {
+                    let e = Engine::new();
+                    with_run(&e, |run| run.passes += 1);
+                    e
+                })
+                .collect();
+            assert!(kept(first.kernel.id()), "dropped while the run goes on");
+            let ids: Vec<usize> = others.iter().map(|e| e.kernel.id()).collect();
+            drop(others);
+            assert!(ids.iter().all(|id| !kept(*id)), "kept past the run's end");
+            let id = first.kernel.id();
+            drop(first);
+            assert!(!kept(id), "kept past the run's end");
+        }
     }
 }
 

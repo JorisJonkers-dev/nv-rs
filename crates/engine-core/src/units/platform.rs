@@ -1257,6 +1257,22 @@ pub struct KernelRef {
 /// The next run's number: from 1, never used twice in a process.
 static NEXT_RUN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
 
+/// Fork: the functions told a run's number ([`KernelRef::id`]) when its kernel is freed
+/// ([`on_run_end`]).
+static RUN_ENDS: std::sync::Mutex<Vec<fn(usize)>> = std::sync::Mutex::new(Vec::new());
+
+/// Fork: `forget` is called with a run's number when that run's kernel is freed, so state a crate
+/// keeps by run (in a process-wide table, as every thread's engine of the run shares it) goes with
+/// the run instead of being dropped for room while the run still uses it. A kernel that lives for
+/// good (real threads, [`KernelRef::leak`]) never ends; neither does the game's. Call once per
+/// function: a second call tells it twice.
+pub fn on_run_end(forget: fn(usize)) {
+    RUN_ENDS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(forget);
+}
+
 impl Default for KernelRef {
     fn default() -> Self {
         KernelRef {
@@ -1321,6 +1337,15 @@ impl Drop for KernelRef {
         if self.owned {
             // SAFETY: an owning reference made the box (`default`) and nothing uses it after this.
             drop(unsafe { Box::from_raw(self.kernel.as_ptr()) });
+            // Fork: the run is over ([`on_run_end`]); the list copied first, so a function may
+            // itself take locks without holding this one.
+            let ends = RUN_ENDS
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            for forget in ends {
+                forget(self.id);
+            }
         }
     }
 }
