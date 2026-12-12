@@ -87,6 +87,8 @@ crates/host/src/fork_trace.rs
 crates/host/src/fork_ttw.rs
 crates/host/src/fork_plugins.rs
 crates/host/tests/linux_saves.rs
+crates/nvse/src/commands/fork_tests/
+crates/jip/src/fork_command_tests.rs
 # Upstream-owned test files, edited by the fork (docs/fork/TESTING.md): the real-data gate and the math test split.
 crates/engine-core/src/exe.rs
 crates/engine-core/src/units/crt/cvt.rs

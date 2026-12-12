@@ -1,0 +1,1 @@
+crates/nvse/src/commands/weapons.rs  # SetWeaponRegenRate answers 1 once the weapon has the rate (xNVSE Commands_Inventory.cpp Cmd_SetWeaponRegenRate_Execute)

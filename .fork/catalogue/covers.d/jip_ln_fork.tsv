@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# JIP LN commands proven by tests in crates/jip: upstream's tests that run the command through its record by a named
+# constant, a file helper or inside a nested module (the first tagging pass missed them), and the fork's own
+# crates/jip/src/fork_command_tests.rs. A row names only the commands the test runs and whose answer or effect it
+# asserts (docs/fork/CATALOGUE.md).
+test	covers
+crates/jip/src/commands/ln_fn_miscellaneous_tests.rs::a_packed_array_appends_every_element_as_xnvse_hands_it_over	extenders.jip_ln.ar_cat
+crates/jip/src/commands/ln_fn_miscellaneous_tests.rs::an_array_added_to_itself_doubles	extenders.jip_ln.ar_cat
+crates/jip/src/commands/ln_fn_miscellaneous_tests.rs::a_map_sets_missing_keys_and_overrides_only_when_asked	extenders.jip_ln.ar_cat
+crates/jip/src/commands/ln_fn_miscellaneous_tests.rs::a_string_map_matches_keys_without_case	extenders.jip_ln.ar_cat
+crates/jip/src/commands/ln_fn_miscellaneous_tests.rs::an_element_of_no_type_makes_a_missing_key_and_leaves_one_there	extenders.jip_ln.ar_cat
+crates/jip/src/commands/ln_fn_miscellaneous_tests.rs::different_kinds_missing_arrays_and_an_empty_source_do_nothing	extenders.jip_ln.ar_cat
+crates/jip/src/commands/ln_fn_miscellaneous_tests.rs::a_string_map_with_the_flag_replaces_the_value_and_keeps_the_spelling	extenders.jip_ln.ar_cat
+crates/jip/src/commands/ln_fn_miscellaneous_tests.rs::an_array_value_is_referred_to_under_the_targets_mod	extenders.jip_ln.ar_cat
+crates/jip/src/commands/ln_fn_miscellaneous_tests.rs::a_map_holding_forms_keeps_the_loaded_one_and_zeroes_the_other	extenders.jip_ln.ar_cat
+crates/jip/src/commands/ln_fn_miscellaneous_tests.rs::a_map_added_to_itself_keeps_its_inner_array_through_the_clean_up	extenders.jip_ln.ar_cat
+crates/jip/src/equip_hooks_tests.rs::a_companion_equips_its_non_playable_armour_in_free_slots	extenders.jip_ln.cccsetequipped
+crates/jip/src/equip_hooks_tests.rs::a_companion_holding_a_weapon_keeps_it	extenders.jip_ln.cccsetequipped
+crates/jip/src/equip_hooks_tests.rs::a_companion_with_no_weapon_equips_its_first_allowed_non_playable_one	extenders.jip_ln.cccsetequipped
+crates/jip/src/equip_hooks_tests.rs::a_companion_with_weapons_only_still_sums_its_dt_and_dr	extenders.jip_ln.cccsetequipped
+crates/jip/src/equip_hooks_tests.rs::a_reference_that_is_not_a_character_does_nothing	extenders.jip_ln.cccsetequipped
+crates/jip/src/equip_hooks_tests.rs::a_weapon_in_a_worn_slot_takes_no_slot_and_stays_in_the_map	extenders.jip_ln.cccsetequipped
+crates/jip/src/equip_hooks_tests.rs::an_armour_worn_in_the_last_slot_counts	extenders.jip_ln.cccsetequipped
+crates/jip/src/equip_hooks_tests.rs::an_empty_base_container_still_finds_the_changes_items	extenders.jip_ln.cccsetequipped
+crates/jip/src/equip_hooks_tests.rs::no_biped_anim_ends_after_the_weapon_pass	extenders.jip_ln.cccsetequipped
+crates/jip/src/equip_hooks_tests.rs::no_container_or_no_changes_means_no_items	extenders.jip_ln.cccsetequipped
+crates/jip/src/equip_hooks_tests.rs::the_flag_goes_down_when_the_equip_stops	extenders.jip_ln.cccsetequipped
+crates/jip/src/equip_hooks_tests.rs::the_menu_and_other_items	extenders.jip_ln.cccsetequipped
+crates/jip/src/equip_hooks_tests.rs::the_menu_and_weapons	extenders.jip_ln.cccsetequipped
+crates/jip/src/equip_hooks_tests.rs::the_menu_equips_an_armour_the_companion_cannot_wear	extenders.jip_ln.cccsetequipped
+crates/jip/src/equip_hooks_tests.rs::the_menu_needs_its_list_selected_and_the_cursor_on_it	extenders.jip_ln.cccsetequipped
+crates/jip/src/equip_hooks_tests.rs::the_menu_takes_off_a_worn_armour	extenders.jip_ln.cccsetequipped
+crates/jip/src/equip_hooks_tests.rs::weapons_of_the_first_pass_stay_in_the_armour_pass_as_in_jip	extenders.jip_ln.cccsetequipped
+crates/jip/src/main_loop_tests.rs::a_callback_through_the_command	extenders.jip_ln.setgamemainloopcallback
+crates/jip/src/main_loop_tests.rs::the_reference_check	extenders.jip_ln.setgamemainloopcallback
+crates/jip/src/main_loop_tests.rs::a_load_takes_mode_8	extenders.jip_ln.setgamemainloopcallback
+crates/jip/src/main_loop_tests.rs::the_messages_drive_them	extenders.jip_ln.setgamemainloopcallback
+crates/jip/src/world_hooks_tests.rs::script_wait_command	extenders.jip_ln.scriptwait
+crates/jip/src/world_push_tests.rs::a_push_by_angle	extenders.jip_ln.pushactornoragdoll
+crates/jip/src/world_push_tests.rs::a_push_away_from_a_reference	extenders.jip_ln.pushactornoragdoll
+crates/jip/src/world_push_tests.rs::actors_that_cannot_be_pushed	extenders.jip_ln.pushactornoragdoll
+crates/jip/src/fork_command_tests.rs::set_on_control_down_adds_and_removes_one_control_script	extenders.jip_ln.setoncontroldowneventhandler
+crates/jip/src/fork_command_tests.rs::set_on_control_down_refuses_a_control_of_28_or_more	extenders.jip_ln.setoncontroldowneventhandler
+crates/jip/src/fork_command_tests.rs::set_on_control_down_without_a_key_removes_the_script_everywhere	extenders.jip_ln.setoncontroldowneventhandler
+crates/jip/src/fork_command_tests.rs::update_mini_map_does_nothing_before_the_minimap_is_started	extenders.jip_ln.updateminimap
+crates/jip/src/fork_command_tests.rs::update_mini_map_skips_a_script_of_another_mod	extenders.jip_ln.updateminimap
+crates/jip/src/fork_command_tests.rs::update_mini_map_with_no_player_cell_sets_nothing	extenders.jip_ln.updateminimap

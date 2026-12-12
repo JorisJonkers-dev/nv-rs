@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# xNVSE commands proven by the fork's own tests in crates/nvse/src/commands/fork_tests/ (fork-owned files, kept out of
+# upstream's test files: docs/fork/divergence.d/xnvse-command-tests.md). A row names only the commands the test runs
+# through the command's record and whose answer or effect it asserts (docs/fork/CATALOGUE.md).
+test	covers	table
+crates/nvse/src/commands/fork_tests/console_tests.rs::console_re_exports_hand_their_arguments_to_the_console_handler	extenders.xnvse.con_setgamesetting extenders.xnvse.con_setinisetting extenders.xnvse.con_getinisetting extenders.xnvse.con_refreshini extenders.xnvse.con_save extenders.xnvse.con_saveini extenders.xnvse.con_quitgame extenders.xnvse.con_loadgame extenders.xnvse.con_closeallmenus extenders.xnvse.con_setvel extenders.xnvse.con_togglemenus extenders.xnvse.con_tfc extenders.xnvse.con_tcl extenders.xnvse.con_setufocamspeedmult extenders.xnvse.con_tdt extenders.xnvse.con_scof extenders.xnvse.con_sqv extenders.xnvse.con_showvars extenders.xnvse.con_inv extenders.xnvse.con_tfik	the twenty console re-exports, one case each
+crates/nvse/src/commands/fork_tests/console_tests.rs::get_nth_mod_name_answers_the_loaded_files_name	extenders.xnvse.getnthmodname
+crates/nvse/src/commands/fork_tests/console_tests.rs::mod_local_data_answers_the_calling_mods_value	extenders.xnvse.getmodlocaldata
+crates/nvse/src/commands/fork_tests/console_tests.rs::compile_script_answers_zero_for_an_empty_or_missing_path	extenders.xnvse.compilescript
+crates/nvse/src/commands/fork_tests/console_tests.rs::ar_dump_prints_the_array_to_the_console	extenders.xnvse.ar_dump
+crates/nvse/src/commands/fork_tests/console_tests.rs::ar_dump_id_says_what_is_missing_or_dumps_the_array	extenders.xnvse.ar_dumpid
+crates/nvse/src/commands/fork_tests/console_tests.rs::ar_null_answers_zero	extenders.xnvse.ar_null
+crates/nvse/src/commands/fork_tests/console_tests.rs::get_current_event_name_is_empty_outside_a_handler	extenders.xnvse.getcurrenteventname
+crates/nvse/src/commands/fork_tests/forms_tests.rs::set_weight_writes_the_weight_of_a_weapon_and_of_ammo	extenders.xnvse.setweight
+crates/nvse/src/commands/fork_tests/forms_tests.rs::set_health_writes_the_health_of_the_form_or_the_callers_base	extenders.xnvse.sethealth
+crates/nvse/src/commands/fork_tests/forms_tests.rs::set_base_item_value_writes_the_value_and_is_not_resolved_through_a_reference	extenders.xnvse.setbaseitemvalue
+crates/nvse/src/commands/fork_tests/forms_tests.rs::repair_list_is_set_on_the_target_and_read_through_the_caller	extenders.xnvse.getrepairlist extenders.xnvse.setrepairlist
+crates/nvse/src/commands/fork_tests/forms_tests.rs::object_effect_answers_the_enchantment_of_the_form_not_of_a_reference	extenders.xnvse.getobjecteffect
+crates/nvse/src/commands/fork_tests/forms_tests.rs::equipped_weapon_uses_the_list_it_is_given	extenders.xnvse.getequippedweaponusesammolist
+crates/nvse/src/commands/fork_tests/forms_tests.rs::weapon_ammo_takes_ammo_or_a_list_and_refuses_other_forms	extenders.xnvse.getweaponammo extenders.xnvse.setweaponammo
+crates/nvse/src/commands/fork_tests/forms_tests.rs::weapon_projectile_takes_a_projectile_and_refuses_ammo	extenders.xnvse.setweaponprojectile
+crates/nvse/src/commands/fork_tests/forms_tests.rs::critical_effect_takes_a_spell_and_refuses_an_enchantment	extenders.xnvse.getweaponcriteffect extenders.xnvse.setweaponcriteffect
+crates/nvse/src/commands/fork_tests/forms_tests.rs::clip_rounds_and_attack_damage_write_their_components	extenders.xnvse.setweaponcliprounds extenders.xnvse.setattackdamage
+crates/nvse/src/commands/fork_tests/forms_tests.rs::float_setters_store_their_weapon_fields_and_the_getters_read_them	extenders.xnvse.setweaponspread extenders.xnvse.setweaponsightfov extenders.xnvse.setweaponminrange extenders.xnvse.setweaponmaxrange extenders.xnvse.setweaponactionpoints extenders.xnvse.setweaponcritchance extenders.xnvse.setweaponanimattackmult extenders.xnvse.setweaponanimmult extenders.xnvse.setweaponreach extenders.xnvse.setweaponaimarc
+crates/nvse/src/commands/fork_tests/forms_tests.rs::more_float_setters_store_their_weapon_fields_and_the_getters_read_them	extenders.xnvse.setweaponlimbdamagemult extenders.xnvse.setweaponsightusage extenders.xnvse.setweaponfirerate
+crates/nvse/src/commands/fork_tests/forms_tests.rs::regen_rate_setter_answers_one_for_a_weapon_and_zero_otherwise	extenders.xnvse.setweaponregenrate
+crates/nvse/src/commands/fork_tests/forms_tests.rs::integer_setters_store_their_fields_and_keep_their_range_checks	extenders.xnvse.setweaponammouse extenders.xnvse.setweaponcritdamage extenders.xnvse.setweaponnumprojectiles extenders.xnvse.setweaponrequiredstrength extenders.xnvse.setweaponrequiredskill extenders.xnvse.setweaponresisttype
+crates/nvse/src/commands/fork_tests/forms_tests.rs::flags_setters_store_the_raw_flag_fields	extenders.xnvse.setweaponflags1 extenders.xnvse.setweaponflags2
+crates/nvse/src/commands/fork_tests/forms_tests.rs::item_mod_getters_answer_their_slot_and_refuse_the_rest	extenders.xnvse.getweaponitemmod extenders.xnvse.getweaponitemmodeffect extenders.xnvse.getweaponitemmodvalue1 extenders.xnvse.getweaponitemmodvalue2
+crates/nvse/src/commands/fork_tests/forms_tests.rs::actor_value_to_string_names_a_known_value_and_answers_unknown_otherwise	extenders.xnvse.actorvaluetostring
+crates/nvse/src/commands/fork_tests/forms_tests.rs::set_icon_path_ex_writes_the_icon_path_from_the_format	extenders.xnvse.seticonpathex
+crates/nvse/src/commands/fork_tests/forms_tests.rs::set_biped_icon_path_ex_writes_the_icon_of_the_sex_given	extenders.xnvse.setbipediconpathex
+crates/nvse/src/commands/fork_tests/math_tests.rs::v3_crossproduct_writes_the_algohol_product_by_name	extenders.xnvse.v3crossproduct
+crates/nvse/src/commands/fork_tests/math_tests.rs::v3_normalize_ex_writes_the_unit_vector_into_the_locals	extenders.xnvse.v3normalizeex
+crates/nvse/src/commands/fork_tests/math_tests.rs::q_from_euler_forms_turn_about_one_axis_at_a_time	extenders.xnvse.qfromeuler extenders.xnvse.qfromeulerex
+crates/nvse/src/commands/fork_tests/math_tests.rs::ex_euler_forms_round_trip_the_angles	extenders.xnvse.qfromeulerex extenders.xnvse.qtoeulerex
+crates/nvse/src/commands/fork_tests/math_tests.rs::q_from_axis_angle_forms_use_a_normalised_axis_and_degrees	extenders.xnvse.qfromaxisangle extenders.xnvse.qfromaxisangleex
+crates/nvse/src/commands/fork_tests/math_tests.rs::q_normalize_forms_write_the_unit_quaternion	extenders.xnvse.qnormalize extenders.xnvse.qnormalizeex
+crates/nvse/src/commands/fork_tests/math_tests.rs::q_mult_quat_quat_forms_follow_the_algohol_product	extenders.xnvse.qmultquatquat extenders.xnvse.qmultquatquatex
+crates/nvse/src/commands/fork_tests/math_tests.rs::q_mult_quat_vector3_forms_rotate_by_the_algohol_matrix	extenders.xnvse.qmultquatvector3 extenders.xnvse.qmultquatvector3ex
+crates/nvse/src/commands/fork_tests/math_tests.rs::q_interpolate_forms_blend_by_nlerp_or_slerp	extenders.xnvse.qinterpolate extenders.xnvse.qinterpolateex
+crates/nvse/src/commands/fork_tests/math_tests.rs::q_to_euler_forms_read_the_angles_back	extenders.xnvse.qtoeuler extenders.xnvse.qtoeulerex
+crates/nvse/src/commands/fork_tests/math_tests.rs::tanh_returns_the_hyperbolic_tangent	extenders.xnvse.tanh
+crates/nvse/src/commands/fork_tests/math_tests.rs::d_tan_takes_its_argument_in_degrees	extenders.xnvse.dtan
+crates/nvse/src/commands/fork_tests/math_tests.rs::d_tanh_takes_its_argument_in_degrees	extenders.xnvse.dtanh
+crates/nvse/src/commands/fork_tests/flow_tests.rs::goto_moves_the_runner_to_the_label_the_line_set	extenders.xnvse.label extenders.xnvse.goto
+crates/nvse/src/commands/fork_tests/flow_tests.rs::foreach_steps_the_iterator_through_the_elements_and_continue_moves_on	extenders.xnvse.foreach extenders.xnvse.continue_
+crates/nvse/src/commands/fork_tests/flow_tests.rs::break_leaves_the_loop_at_its_end	extenders.xnvse.foreach extenders.xnvse.break_
+crates/nvse/src/commands/fork_tests/flow_tests.rs::a_called_function_names_its_caller_and_returns_its_value	extenders.xnvse.setfunctionvalue extenders.xnvse.getcallingscript
+crates/nvse/src/commands/fork_tests/flow_tests.rs::function_answers_one_for_a_function_script	extenders.xnvse.function
+crates/nvse/src/commands/fork_tests/flow_tests.rs::call_function_cond_answers_the_last_script_of_its_list	extenders.xnvse.callfunctioncond
+crates/nvse/src/commands/fork_tests/flow_tests.rs::call_after_seconds_old_and_call_for_seconds_old_run_when_due	extenders.xnvse.callafterseconds_old extenders.xnvse.callforseconds_old
+crates/nvse/src/commands/fork_tests/flow_tests.rs::call_while_old_and_call_when_old_follow_their_condition	extenders.xnvse.callwhile_old extenders.xnvse.callwhen_old
+crates/nvse/src/commands/fork_tests/flow_tests.rs::call_when_runs_the_function_once_when_the_condition_holds	extenders.xnvse.callwhen
+crates/nvse/src/commands/fork_tests/flow_tests.rs::call_while_per_seconds_runs_once_per_interval	extenders.xnvse.callwhileperseconds
+crates/nvse/src/commands/fork_tests/invref_tests.rs::get_inv_refs_for_item_gives_the_items_stacks_as_an_array	extenders.xnvse.getinvrefsforitem
+crates/nvse/src/commands/fork_tests/invref_tests.rs::get_first_and_next_ref_for_item_walk_the_stacks	extenders.xnvse.getfirstrefforitem extenders.xnvse.getnextrefforitem
+crates/nvse/src/commands/fork_tests/invref_tests.rs::create_temp_ref_makes_an_inventory_reference_to_the_form	extenders.xnvse.createtempref extenders.xnvse.isinventoryref
+crates/nvse/src/commands/fork_tests/invref_tests.rs::get_sold_item_inv_ref_is_the_first_stack_of_the_sold_entry	extenders.xnvse.getsolditeminvref
+crates/nvse/src/commands/fork_tests/invref_tests.rs::copy_ir_alt_and_copy_ir_put_copies_of_the_stack_in_the_destination	extenders.xnvse.copyiralt extenders.xnvse.copyir
+crates/nvse/src/commands/fork_tests/invref_tests.rs::remove_me_ir_takes_the_stack_out_of_its_container	extenders.xnvse.removemeir
