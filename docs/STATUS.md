@@ -120,7 +120,8 @@ leaves all three off; `bJIPInstalled=0` in `Fallout.ini` turns JIP off). The per
 [FIXES.md, "JIP LN NVSE switched on"](FIXES.md#jip-ln-nvse-switched-on).
 
 JIP LN's command table (its 1,150 slots at their own numbers) and its co-save are in, and all of
-its commands: 1,116, plus its two version commands, 1,118 in all. The command count on the front
+its commands: 1,115, plus its two version commands, 1,117 in all (`SetLinkedReference` holds two
+slots, so the slots hold 1,118 registrations). The command count on the front
 page is checked by a test (`the_readme_counts_the_built_commands` in `crates/jip`).
 
 ### Script commands, by area

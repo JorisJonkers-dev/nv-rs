@@ -7,7 +7,7 @@ use super::layout::Point2;
 use super::navmesh::{side, xy};
 use super::{copy_point, float, get, real, FAMILY};
 use crate::culling::layout::NiPoint3;
-use crate::native::{float_precision, to_float, Real};
+use crate::native::{div32, div64, float_precision, sub32, sub64, to_float, Double, Real, Single};
 use engine_core::ptr::{Field, Ptr};
 use engine_core::typed::leaf;
 use engine_core::{args, typed_call, Engine};
@@ -34,9 +34,9 @@ fn product_above_zero(p: f32, q: f32) -> bool {
 #[inline(always)]
 fn crossing_fraction(a: f32, b: f32) -> f32 {
     if float_precision() {
-        a / (a - b)
+        div32(a, sub32(a, b))
     } else {
-        to_float(f64::from(a) / (f64::from(a) - f64::from(b)))
+        to_float(div64(f64::from(a), sub64(f64::from(a), f64::from(b))))
     }
 }
 
@@ -44,9 +44,9 @@ fn crossing_fraction(a: f32, b: f32) -> f32 {
 #[inline(always)]
 fn quotient(a: f32, b: f32) -> f32 {
     if float_precision() {
-        a / b
+        div32(a, b)
     } else {
-        to_float(f64::from(a) / f64::from(b))
+        to_float(div64(f64::from(a), f64::from(b)))
     }
 }
 
@@ -68,9 +68,9 @@ fn cross_vectors<R: Real>(e: &Engine, p: Ptr<NiPoint3>, q: Ptr<NiPoint3>) -> f32
 #[inline(always)]
 fn cross_vectors_at(e: &Engine, p: Ptr<NiPoint3>, q: Ptr<NiPoint3>) -> f32 {
     if float_precision() {
-        cross_vectors::<f32>(e, p, q)
+        cross_vectors::<Single>(e, p, q)
     } else {
-        cross_vectors::<f64>(e, p, q)
+        cross_vectors::<Double>(e, p, q)
     }
 }
 
@@ -134,9 +134,9 @@ pub fn segment_line_2d(
     let side_a = side(e, c, d, a);
     let side_c = side(e, a, b, c);
     let sum = if float_precision() {
-        sum_difference::<f32>(side_c, side_a, side_b)
+        sum_difference::<Single>(side_c, side_a, side_b)
     } else {
-        sum_difference::<f64>(side_c, side_a, side_b)
+        sum_difference::<Double>(side_c, side_a, side_b)
     };
     let t = crossing_fraction(side_c, sum);
     e.with_stack(0x44, |e, frame| {
@@ -384,9 +384,9 @@ pub fn circle_tangents(
     copy_point(e, center, second);
     let update = |e: &mut Engine, p: f32, q: f32, plus: bool, target: Ptr<NiPoint3>, field| {
         if float_precision() {
-            tangent_axis::<f32>(e, radius, p, q, h, inverse, plus, target, field)
+            tangent_axis::<Single>(e, radius, p, q, h, inverse, plus, target, field)
         } else {
-            tangent_axis::<f64>(e, radius, p, q, h, inverse, plus, target, field)
+            tangent_axis::<Double>(e, radius, p, q, h, inverse, plus, target, field)
         }
     };
     update(e, v_x, v_y, false, first, NiPoint3::x);
