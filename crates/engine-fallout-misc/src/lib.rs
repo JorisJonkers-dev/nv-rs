@@ -51,6 +51,9 @@ pub use engine_fallout_cell::{extra_data, reference};
 
 pub mod units;
 
+// Fork (nv-rs#1318): the plugin list's common mistakes named in the log.
+pub mod fork_plugin_list;
+
 // The core, re-exported so the unit files reach it as `crate::...`, as in the
 // single crate the engine was before the split.
 pub use engine_core::{abi, exe, mem, prelude, ptr, sse, static_exit, static_init, types, x87};

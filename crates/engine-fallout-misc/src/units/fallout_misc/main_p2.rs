@@ -1471,6 +1471,10 @@ pub fn fn_00872430(e: &mut Engine, _this: Ptr, directory: u32, name: u32) -> u8 
         e.call(0x0040_6d50, &args![path, 0x104u32, name]);
         let file = e.call(0x00ec_9a47, &args![path, 0x0108_2cb8u32]).u32();
         if file == 0 {
+            // Fork (nv-rs#1318): name the list the game could not open.
+            crate::fork_plugin_list::say(crate::fork_plugin_list::unreadable_text(
+                &e.mem.cstr(path),
+            ));
             return;
         }
         e.with_stack(0x200, |e, line| {
@@ -1486,6 +1490,11 @@ pub fn fn_00872430(e: &mut Engine, _this: Ptr, directory: u32, name: u32) -> u8 
                     if entry != 0 {
                         e.call(0x0047_1d00, &args![entry, 1u32]);
                         found = 1;
+                    } else {
+                        // Fork (nv-rs#1318): name the line that matched no plugin.
+                        crate::fork_plugin_list::say(crate::fork_plugin_list::unmatched_text(
+                            &e.mem.cstr(line),
+                        ));
                     }
                 }
             }
@@ -7565,6 +7574,41 @@ mod tests {
         assert_eq!(ret.u8(), 0);
         assert!(!addrs(&log).contains(&0x00ec_c104));
         assert!(!addrs(&log).contains(&0x00ec_9907));
+    }
+
+    #[test]
+    fn fork_list_file_names_the_lines_that_match_no_plugin() {
+        crate::fork_plugin_list::said();
+        let (mut r, _) = list_file_rig(
+            &["a.esp\n", "b.esp \n", "*c.esp\n", "#d.esp\n"],
+            &["a.esp"],
+        );
+        let this = r.object(0x10);
+        let (ret, log) = r.run(0x0087_2430, &args![this, 1u32, 2u32]);
+        assert_eq!(ret.u8(), 1);
+        // The game's behaviour is unchanged: only the known line is activated.
+        assert_eq!(calls_to(&log, 0x0047_1d00), vec![vec![0x9000, 1]]);
+        let said = crate::fork_plugin_list::said();
+        assert_eq!(said.len(), 2, "{said:?}");
+        assert!(said[0].contains("\"b.esp \"") && said[0].contains("blanks"));
+        assert!(said[1].contains("\"*c.esp\"") && said[1].contains("'*'"));
+    }
+
+    #[test]
+    fn fork_list_file_that_cannot_be_opened_is_named() {
+        crate::fork_plugin_list::said();
+        let (mut r, _) = list_file_rig(&[], &[]);
+        r.e.register_double(0x00ec_9a47, |_, _| Ret::default());
+        r.e.register_double(0x0040_6d30, |e, a| {
+            e.mem.set_cstr(a[0], b"C:\\Local\\FalloutNV\\");
+            Ret::default()
+        });
+        let this = r.object(0x10);
+        let (ret, _) = r.run(0x0087_2430, &args![this, 1u32, 2u32]);
+        assert_eq!(ret.u8(), 0);
+        let said = crate::fork_plugin_list::said();
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].contains("C:\\Local\\FalloutNV\\ could not be opened"));
     }
 
     #[test]
