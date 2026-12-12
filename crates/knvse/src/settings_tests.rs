@@ -272,3 +272,50 @@ fn the_plugin_ini_table_holds_every_setting() {
     v.load_ini(text);
     assert_eq!(v.number(index("iConsoleLogLevel")), 2.0);
 }
+
+/// With the game's file calls there, `kNVSE.ini` is read at the built-in's install, as kNVSE reads
+/// it at its load: its keys the engine does not honour are in the log before any setting is used,
+/// once, and a later use does not read the file again.
+#[test]
+fn the_file_is_read_at_the_install_when_the_file_calls_are_there() {
+    covers(&[ids::extenders::knvse::GETKNVSESETTING]);
+    let mut e = crate::test_support::engine_bare();
+    e.register(0x00fd_f088, |e, a| {
+        assert_eq!(e.mem.cstr(a[0]), INI_PATH);
+        7u32.into_ret()
+    });
+    e.register(0x00fd_f080, |e, a| {
+        let text: &[u8] = b"[Engine Fixes]\nbJamAfterShot=1\n[General]\nbNotAKey=1\n";
+        let first = e.mem.u8(a[1] + 0x0f00) == 0;
+        if first {
+            e.mem.write(a[1], text);
+            e.mem.set_u32(a[3], text.len() as u32);
+            e.mem.set_u8(a[1] + 0x0f00, 1);
+        }
+        1u32.into_ret()
+    });
+    e.register(0x00fd_f07c, |_, _| 1u32.into_ret());
+    crate::install_as(&mut e, true);
+    let lines = e.ext::<nvse::plugin_ini::State>().lines.clone();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines[0].starts_with("kNVSE.ini: [Engine Fixes] bJamAfterShot is ignored"));
+    assert_eq!(
+        lines[1],
+        "kNVSE.ini: [General] bNotAKey is not a key the engine knows: ignored"
+    );
+    e.register(0x00fd_f088, |_, _| panic!("read twice"));
+    assert_eq!(
+        call(&mut e, GET_KNVSE_SETTING, 0, &[s("bJamAfterShot")]).1,
+        1.0
+    );
+}
+
+/// Not answering "installed", the built-in reads no file.
+#[test]
+fn the_file_is_not_read_when_knvse_is_not_installed() {
+    let mut e = crate::test_support::engine_bare();
+    e.register(0x00fd_f088, |_, _| panic!("read while not installed"));
+    e.register(0x00fd_f080, |_, _| panic!("read while not installed"));
+    crate::install_as(&mut e, false);
+    assert!(e.ext::<nvse::plugin_ini::State>().lines.is_empty());
+}

@@ -214,6 +214,8 @@ pub fn install_as(e: &mut Engine, answers_installed: bool) {
         e.on_site(seam::MANAGER_MADE, seam::forget_animation);
         e.on_site(seam::TORN_DOWN, seam::forget_animation);
         commands::install(e);
+        // `kNVSE.ini` as kNVSE reads it at its load.
+        settings::load_at_install(e);
         nvse::plugins::register(e, identity::plugin());
         // The folders are read at the deferred start; polled conditions every frame.
         nvse::plugins::listen_per_frame(e);

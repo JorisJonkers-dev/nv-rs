@@ -532,8 +532,9 @@ impl Ini {
     }
 }
 
-/// The settings, `kNVSE.ini` read first if it was not yet (`Settings::Load`; kNVSE reads it as
-/// it loads, the port at the first use: nothing reads a setting before).
+/// The settings, `kNVSE.ini` read first if it was not yet (`Settings::Load`). kNVSE reads it as
+/// it loads; the port reads it at the built-in's install ([`load_at_install`]) when the game's file
+/// calls are there, else at the first use.
 pub fn values(e: &mut Engine) -> &mut Values {
     if !e.ext::<crate::State>().settings_loaded {
         let text = nvse::saveload::read_file(e, INI_PATH).unwrap_or_default();
@@ -544,6 +545,16 @@ pub fn values(e: &mut Engine) -> &mut Values {
         state.settings.load_ini(&text);
     }
     &mut e.ext::<crate::State>().settings
+}
+
+/// `Settings::Load` as kNVSE runs it, when it loads (`NVSEPlugin_Load`): `kNVSE.ini` read at the
+/// built-in's install, so its keys the engine does not honour are named in the log once, whether
+/// or not a script ever reads a setting. Nothing when the game's file calls are not there (a unit
+/// test's stand-in engine): the first use reads it then.
+pub fn load_at_install(e: &mut Engine) {
+    if nvse::plugin_ini::can_read_files(e) {
+        values(e);
+    }
 }
 
 /// The first argument as a setting (`Settings::Find`), and the second argument's text.
