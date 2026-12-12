@@ -108,6 +108,10 @@ pub mod dsound;
 pub mod files;
 // Fork-owned: the platform's answers off Windows (docs/fork/LINUX.md).
 pub mod fork_platform;
+// Fork-owned: a missing asset named with the plugins that name it (docs/MODS.md).
+pub mod fork_missing_assets;
+// Fork-owned: archive reads made ahead on the asset services pool (docs/fork/ASSET-POOL.md).
+pub mod fork_read_ahead;
 #[cfg(not(windows))]
 pub use ds_mix::fork_sound;
 pub mod fork_tables;
@@ -501,6 +505,8 @@ pub mod units {
     pub fn funcs(out: &mut Vec<(u32, crate::AbiFn)>) {
         crate::install_layer(&crate::LAYER);
         engine_core::mod_files::install(&crate::mod_files::CALLS);
+        // Fork: archive reads made ahead, off unless NV_ARCHIVE_READ_AHEAD (fork_read_ahead.rs).
+        crate::fork_read_ahead::install();
         out.extend(crate::layer_funcs());
     }
 }

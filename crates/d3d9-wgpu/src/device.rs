@@ -4103,6 +4103,10 @@ impl Device {
             if cube(&t) != cube(&self.st.textures[slot]) {
                 self.st.state_gen += 1;
             }
+            // Fork (nv-rs#699): the bind stamps the texture's last use; measurement only.
+            if let Some(t) = &t {
+                t._charge.mark_used(self.presents + 1);
+            }
             self.st.textures[slot] = t;
             self.st.bound.textures[slot] = texture;
         }
@@ -12971,6 +12975,10 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         self.end_pass();
         // What the lighting thread made by now: the parts draw with it from the next frame.
         self.collect_lighting(false);
+        // Fork (nv-rs#699): the textures still bound were used in this frame too.
+        for t in self.st.textures.iter().flatten() {
+            t._charge.mark_used(self.presents + 1);
+        }
         self.presents += 1;
         // Whether the slot before the interface left its steps to this present.
         let steps = self.before_interface.present();
@@ -13817,6 +13825,11 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             // Fork (nv-rs#699): the live textures by size class, for the measurement before any
             // streaming (docs/fork/MIP-STREAMING.md).
             fork_log::info!(target: "d3d9", "NV_D3D9 wgpu: {}", self.budget.classes_report());
+            fork_log::info!(
+                target: "d3d9",
+                "NV_D3D9 wgpu: {}",
+                self.budget.ages_report(self.presents)
+            );
             if let Some(r) = self.device.generate_allocator_report() {
                 fork_log::info!(target: "d3d9", "NV_D3D9 wgpu: {}", allocator_summary(&r));
             }
