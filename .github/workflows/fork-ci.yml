@@ -239,6 +239,12 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/fork' }}
       - name: fork-api
         run: cargo check --locked -p fork-api
+      # Every crate and every test target of the workspace, so a crate outside the lists below cannot break on macOS
+      # unseen (d3d9-replay did: ash's flag types have Debug only with its `debug` feature, which wgpu's Vulkan backend
+      # turns on everywhere but macOS).
+      - name: The whole workspace compiles
+        if: ${{ !cancelled() }}
+        run: cargo check --locked --workspace --all-targets
       - name: fork-api with the engine
         if: ${{ !cancelled() }}
         run: cargo check --locked -p fork-api --features engine

@@ -405,6 +405,109 @@ pub fn session(
     )
 }
 
+/// `PlayerCharacter` (the pointer) and its parent cell at `+0x40` (`008d6f30`), as
+/// [`crate::report_place`] reads them.
+const PLAYER: u32 = 0x011d_ea3c;
+const PARENT_CELL: u32 = 0x40;
+
+/// When the host finds out where the player is, for the layers by place (`worldspace`, `interior`,
+/// `cell` in the settings file): once after each change of the player's cell, and only while the
+/// place can matter (the overlay is open, or a layer by place exists). Otherwise a frame reads two
+/// words of the game's memory and nothing else: no game code runs, so a run without such layers is
+/// the run it was before.
+#[derive(Debug, Default)]
+pub struct PlaceWatch {
+    /// The player's cell last seen (0: none).
+    cell: u32,
+    /// Whether the place of `cell` was handed on.
+    told: bool,
+}
+
+impl PlaceWatch {
+    pub const fn new() -> PlaceWatch {
+        PlaceWatch {
+            cell: 0,
+            told: false,
+        }
+    }
+
+    /// One frame with the player in `cell` (0: no player or no cell yet): the place from `read`
+    /// when it is to be handed on, else `None`. `wanted` says whether the place matters now; it is
+    /// asked only while the place of this cell was not handed on.
+    pub fn step(
+        &mut self,
+        cell: u32,
+        wanted: impl FnOnce() -> bool,
+        read: impl FnOnce() -> Option<Place>,
+    ) -> Option<Place> {
+        if cell != self.cell {
+            self.cell = cell;
+            self.told = false;
+        }
+        if self.told || cell == 0 || !wanted() {
+            return None;
+        }
+        self.told = true;
+        read()
+    }
+}
+
+/// The settings' place of a place read from the game: an interior names its cell only; outdoors the
+/// world space and the cell. A form without an editor id is named by its form id.
+pub fn place_of(p: &crate::report_place::Place) -> Place {
+    let name = |n: &crate::report_place::Named| fork_gfx::PlaceName {
+        editor_id: (!n.editor_id.is_empty()).then(|| n.editor_id.clone()),
+        form_id: Some(n.form_id),
+    };
+    Place {
+        worldspace: p.world_space.as_ref().map(name),
+        interior: p.interior,
+        cell: p.cell.as_ref().map(name),
+    }
+}
+
+static PLACE_WATCH: std::sync::Mutex<PlaceWatch> = std::sync::Mutex::new(PlaceWatch::new());
+
+/// Between two of the game's frames: the graphics settings follow the player's place. When the
+/// cell changed and the place matters ([`PlaceWatch`]), the place is read and handed to the
+/// overlay's session, which hands the values resolved there on for the next frame when they
+/// changed (`d3d9_wgpu::gfx_overlay::set_place`).
+pub fn note_place(e: &mut engine::Engine) {
+    let player = e.mem.u32(PLAYER);
+    let cell = if player == 0 {
+        0
+    } else {
+        e.mem.u32(player.wrapping_add(PARENT_CELL))
+    };
+    let Ok(mut watch) = PLACE_WATCH.lock() else {
+        return;
+    };
+    let Some(place) = watch.step(cell, d3d9_wgpu::gfx_overlay::wants_place, || {
+        crate::report_place::read(e).map(|p| place_of(&p))
+    }) else {
+        return;
+    };
+    drop(watch);
+    let named = |n: &Option<fork_gfx::PlaceName>| {
+        n.as_ref().map_or_else(
+            || "none".to_string(),
+            |n| match (&n.editor_id, n.form_id) {
+                (Some(e), _) => e.clone(),
+                (None, Some(id)) => format!("{id:08X}"),
+                (None, None) => "none".to_string(),
+            },
+        )
+    };
+    let text = if place.interior {
+        format!("interior {}", named(&place.cell))
+    } else {
+        format!("{} cell {}", named(&place.worldspace), named(&place.cell))
+    };
+    if d3d9_wgpu::gfx_overlay::set_place(place) {
+        fork_log::info!(target: "host", "nv-rs: graphics settings follow the place: {text}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -694,5 +797,73 @@ mod tests {
         // A module added to fork_gfx::builtin needs its switches here: this list is the check.
         let ids: Vec<&str> = builtin::specs().iter().map(|s| s.id).collect();
         assert_eq!(ids, ["ao", "shadows", "light", "water", "textures"]);
+    }
+
+    /// The place is read once per cell, and only while it matters: with no layer by place and the
+    /// overlay closed no game code runs at all; the first frame it matters in the same cell reads
+    /// it; a new cell reads it again.
+    #[test]
+    fn the_place_is_read_once_per_cell_and_only_while_it_matters() {
+        let mut w = PlaceWatch::new();
+        let mut reads = 0;
+        let mut step = |w: &mut PlaceWatch, cell: u32, wanted: bool| {
+            w.step(
+                cell,
+                || wanted,
+                || {
+                    reads += 1;
+                    Some(Place::default())
+                },
+            )
+            .is_some()
+        };
+        assert!(!step(&mut w, 0, true), "no player yet");
+        assert!(!step(&mut w, 0x10, false), "no layer by place");
+        assert!(!step(&mut w, 0x10, false));
+        assert!(step(&mut w, 0x10, true), "the overlay opened in that cell");
+        assert!(!step(&mut w, 0x10, true), "told once");
+        assert!(step(&mut w, 0x20, true), "a new cell");
+        assert!(
+            !step(&mut w, 0x30, false),
+            "a new cell that does not matter"
+        );
+        assert!(!step(&mut w, 0, true), "the player gone (a load)");
+        assert!(
+            step(&mut w, 0x30, true),
+            "back, the same cell as before the load"
+        );
+        assert_eq!(reads, 3);
+    }
+
+    /// The settings' place names forms by editor id where the game has one, and always by form id;
+    /// an interior names no world space.
+    #[test]
+    fn a_place_read_from_the_game_names_its_layers() {
+        use crate::report_place::{Named, Place as Read};
+        let named = |e: &str, id: u32| Named {
+            editor_id: e.into(),
+            form_id: id,
+        };
+        let outside = Read {
+            cell: Some(named("", 0x000d_e4c2)),
+            interior: false,
+            world_space: Some(named("WastelandNV", 0x000d_a726)),
+            ..Read::default()
+        };
+        let p = place_of(&outside);
+        assert!(!p.interior);
+        assert!(fork_gfx::Layer::Worldspace("wastelandnv".into()).applies(&p));
+        assert!(fork_gfx::Layer::Cell("000DE4C2".into()).applies(&p));
+        assert!(!fork_gfx::Layer::Interior.applies(&p));
+        let house = Read {
+            cell: Some(named("GSDocMitchellHouse", 0x0010_4c7c)),
+            interior: true,
+            ..Read::default()
+        };
+        let p = place_of(&house);
+        assert!(fork_gfx::Layer::Interior.applies(&p));
+        assert!(fork_gfx::Layer::Cell("GSDocMitchellHouse".into()).applies(&p));
+        assert!(fork_gfx::Layer::Cell("0x104c7c".into()).applies(&p));
+        assert!(!fork_gfx::Layer::Worldspace("WastelandNV".into()).applies(&p));
     }
 }

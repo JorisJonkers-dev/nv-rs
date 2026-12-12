@@ -145,3 +145,267 @@ id = "getsequenceanimgroup"
 title = "GetSequenceAnimGroup"
 status = "implemented"
 ref = ["johnnyguitar:getsequenceanimgroup"]
+
+[[item]]
+id = "getbookflags"
+title = "GetBookFlags"
+status = "implemented"
+ref = ["johnnyguitar:getbookflags"]
+
+[[item]]
+id = "setbookflags"
+title = "SetBookFlags"
+status = "implemented"
+ref = ["johnnyguitar:setbookflags"]
+
+[[item]]
+id = "getbookskill"
+title = "GetBookSkill"
+status = "implemented"
+ref = ["johnnyguitar:getbookskill"]
+
+[[item]]
+id = "setbookskill"
+title = "SetBookSkill"
+status = "implemented"
+ref = ["johnnyguitar:setbookskill"]
+
+[[item]]
+id = "getregionweatheroverride"
+title = "GetRegionWeatherOverride"
+status = "implemented"
+ref = ["johnnyguitar:getregionweatheroverride"]
+
+[[item]]
+id = "setregionweatheroverride"
+title = "SetRegionWeatherOverride"
+status = "implemented"
+ref = ["johnnyguitar:setregionweatheroverride"]
+
+[[item]]
+id = "getregionweatherpriority"
+title = "GetRegionWeatherPriority"
+status = "implemented"
+ref = ["johnnyguitar:getregionweatherpriority"]
+
+[[item]]
+id = "setregionweatherpriority"
+title = "SetRegionWeatherPriority"
+status = "implemented"
+ref = ["johnnyguitar:setregionweatherpriority"]
+
+[[item]]
+id = "isweatherinregion"
+title = "IsWeatherInRegion"
+status = "implemented"
+ref = ["johnnyguitar:isweatherinregion"]
+
+[[item]]
+id = "removeregionweather"
+title = "RemoveRegionWeather"
+status = "implemented"
+ref = ["johnnyguitar:removeregionweather"]
+
+[[item]]
+id = "addregionweather"
+title = "AddRegionWeather"
+status = "implemented"
+ref = ["johnnyguitar:addregionweather"]
+
+[[item]]
+id = "getregionweathers"
+title = "GetRegionWeathers"
+status = "implemented"
+ref = ["johnnyguitar:getregionweathers"]
+
+[[item]]
+id = "clearregionweathers"
+title = "ClearRegionWeathers"
+status = "implemented"
+ref = ["johnnyguitar:clearregionweathers"]
+
+[[item]]
+id = "getregionmapname"
+title = "GetRegionMapName"
+status = "implemented"
+ref = ["johnnyguitar:getregionmapname"]
+
+[[item]]
+id = "setregionmapname"
+title = "SetRegionMapName"
+status = "implemented"
+ref = ["johnnyguitar:setregionmapname"]
+
+[[item]]
+id = "getnthregionweathertype"
+title = "GetNthRegionWeatherType"
+status = "implemented"
+ref = ["johnnyguitar:getnthregionweathertype"]
+
+[[item]]
+id = "getnthregionweatherchance"
+title = "GetNthRegionWeatherChance"
+status = "implemented"
+ref = ["johnnyguitar:getnthregionweatherchance"]
+
+[[item]]
+id = "getnthregionweatherglobal"
+title = "GetNthRegionWeatherGlobal"
+status = "implemented"
+ref = ["johnnyguitar:getnthregionweatherglobal"]
+
+[[item]]
+id = "addterminalmenuitem"
+title = "AddTerminalMenuItem"
+status = "implemented"
+ref = ["johnnyguitar:addterminalmenuitem"]
+
+[[item]]
+id = "getterminalmenuitemtext"
+title = "GetTerminalMenuItemText"
+status = "implemented"
+ref = ["johnnyguitar:getterminalmenuitemtext"]
+
+[[item]]
+id = "setterminalmenuitemtext"
+title = "SetTerminalMenuItemText"
+status = "implemented"
+ref = ["johnnyguitar:setterminalmenuitemtext"]
+
+[[item]]
+id = "getterminalmenuitemnote"
+title = "GetTerminalMenuItemNote"
+status = "implemented"
+ref = ["johnnyguitar:getterminalmenuitemnote"]
+
+[[item]]
+id = "setterminalmenuitemnote"
+title = "SetTerminalMenuItemNote"
+status = "implemented"
+ref = ["johnnyguitar:setterminalmenuitemnote"]
+
+[[item]]
+id = "getterminalmenuitemsubmenu"
+title = "GetTerminalMenuItemSubmenu"
+status = "implemented"
+ref = ["johnnyguitar:getterminalmenuitemsubmenu"]
+
+[[item]]
+id = "setterminalmenuitemsubmenu"
+title = "SetTerminalMenuItemSubmenu"
+status = "implemented"
+ref = ["johnnyguitar:setterminalmenuitemsubmenu"]
+
+[[item]]
+id = "getterminalmenuitemcount"
+title = "GetTerminalMenuItemCount"
+status = "implemented"
+ref = ["johnnyguitar:getterminalmenuitemcount"]
+
+[[item]]
+id = "removeterminalmenuitem"
+title = "RemoveTerminalMenuItem"
+status = "implemented"
+ref = ["johnnyguitar:removeterminalmenuitem"]
+
+[[item]]
+id = "getterminalmenuitemflags"
+title = "GetTerminalMenuItemFlags"
+status = "implemented"
+ref = ["johnnyguitar:getterminalmenuitemflags"]
+
+[[item]]
+id = "setterminalmenuitemflags"
+title = "SetTerminalMenuItemFlags"
+status = "implemented"
+ref = ["johnnyguitar:setterminalmenuitemflags"]
+
+[[item]]
+id = "refreshterminalmenu"
+title = "RefreshTerminalMenu"
+status = "implemented"
+ref = ["johnnyguitar:refreshterminalmenu"]
+
+[[item]]
+id = "setnoteread"
+title = "SetNoteRead"
+status = "implemented"
+ref = ["johnnyguitar:setnoteread"]
+
+[[item]]
+id = "getnotespeaker"
+title = "GetNoteSpeaker"
+status = "implemented"
+ref = ["johnnyguitar:getnotespeaker"]
+
+[[item]]
+id = "setnotespeaker"
+title = "SetNoteSpeaker"
+status = "implemented"
+ref = ["johnnyguitar:setnotespeaker"]
+
+[[item]]
+id = "getnotetype"
+title = "GetNoteType"
+status = "implemented"
+ref = ["johnnyguitar:getnotetype"]
+
+[[item]]
+id = "setnotetype"
+title = "SetNoteType"
+status = "implemented"
+ref = ["johnnyguitar:setnotetype"]
+
+[[item]]
+id = "getnotesound"
+title = "GetNoteSound"
+status = "implemented"
+ref = ["johnnyguitar:getnotesound"]
+
+[[item]]
+id = "setnotesound"
+title = "SetNoteSound"
+status = "implemented"
+ref = ["johnnyguitar:setnotesound"]
+
+[[item]]
+id = "getnotetopic"
+title = "GetNoteTopic"
+status = "implemented"
+ref = ["johnnyguitar:getnotetopic"]
+
+[[item]]
+id = "setnotetopic"
+title = "SetNoteTopic"
+status = "implemented"
+ref = ["johnnyguitar:setnotetopic"]
+
+[[item]]
+id = "getnoteimage"
+title = "GetNoteImage"
+status = "implemented"
+ref = ["johnnyguitar:getnoteimage"]
+
+[[item]]
+id = "setnoteimage"
+title = "SetNoteImage"
+status = "implemented"
+ref = ["johnnyguitar:setnoteimage"]
+
+[[item]]
+id = "getnotequestlist"
+title = "GetNoteQuestList"
+status = "implemented"
+ref = ["johnnyguitar:getnotequestlist"]
+
+[[item]]
+id = "addnotequest"
+title = "AddNoteQuest"
+status = "implemented"
+ref = ["johnnyguitar:addnotequest"]
+
+[[item]]
+id = "removenotequest"
+title = "RemoveNoteQuest"
+status = "implemented"
+ref = ["johnnyguitar:removenotequest"]
