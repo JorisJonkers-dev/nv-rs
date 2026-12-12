@@ -36,6 +36,31 @@ text and call stack on both paths, and that the Havok step uses the same helper 
 f32 store is written by the test's stand-in, so it shows the two paths hand over the same bytes, not
 that any translated float code is right.
 
+## The queued archive reads (for reading ahead, nv-rs#254)
+
+`loader_jobs::queued_reads(e, max)` answers the next `max` archive reads the loading threads have
+still to make, as `QueuedRead { archive, offset, size }`: the `Archive` (guest address; its path
+through `loader_jobs::archive_path`), the record's offset word and its stored size. The order is the
+one the loading threads take tasks in (`BSTaskManagerThread::ThreadUpdate`, `00c410b0`: the
+manager's task map bucket by bucket from 0, each bucket's list in order, the first task still in
+state 1). Only file tasks count (`QueuedFileEntry` and the 16 classes derived from it, by vtable);
+a task with no record (a loose file, read by name) and a record no listed archive holds are left
+out.
+
+The record is resolved when a task is made, not when it runs: each `QueuedFileEntry` subclass's
+constructor calls `00c3cf60`, which finds the record (`00af6540`) and stores it as `pFileEntry`, and
+the queue key (`GenerateKey`, `00c3d440`) is built from its offset. At run time `GetFile`
+(`00c3cff0`) only looks up the archive that holds the record (`00af6340` through `00af6910`, a walk
+of the listed archives' directory ranges) and makes the file object. The snapshot does that walk
+the same way, read-only: no lock, no reference count, no pointer kept past the call.
+
+The platform layer installs a consumer with `loader_jobs::set_snapshot`; it runs on main at each
+`update_queue`, before the call is made or posted, and hands plain values on (fork-assets never
+reads guest memory). With real threads the loading threads change the map while main reads it: a
+removed node is only marked and its memory kept until the retired lists free it, so a snapshot can
+list a task just taken or miss one just queued. Every read is checked to be mapped and the walk is
+bounded; the answer is a hint for reading ahead. Tests: `loader_jobs::tests` (`engine-core`).
+
 ## Stepped recording comparison
 
 `NV_REPEATABLE` forces stepped threads, so this compares the same schedule with the jobs on and off.
