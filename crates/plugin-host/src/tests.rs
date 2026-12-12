@@ -1753,3 +1753,71 @@ fn events_code_pages_and_character_maps() {
     );
     assert_eq!(winapi_call(&mut e, "GetLastError", &[]), 122);
 }
+
+/// The rest of the static C runtime's start-up imports (#1335): the console handles and their
+/// type, fibre slots as thread slots, the code pages, the command line and an empty environment
+/// kept once, the timer's frequency, and a wide file name opened as the narrow one.
+#[test]
+fn the_c_runtimes_console_fibre_and_locale_imports() {
+    let mut e = Engine::new();
+    let out = winapi_call(&mut e, "GetStdHandle", &[(-11i32) as u32]);
+    assert_eq!(out, 7);
+    assert_eq!(winapi_call(&mut e, "GetStdHandle", &[(-10i32) as u32]), 3);
+    assert_eq!(winapi_call(&mut e, "GetStdHandle", &[(-12i32) as u32]), 11);
+    assert_eq!(winapi_call(&mut e, "GetStdHandle", &[5]), u32::MAX);
+    assert_eq!(winapi_call(&mut e, "GetFileType", &[out]), 2);
+    assert_eq!(winapi_call(&mut e, "GetFileType", &[0x5000_0000]), 0);
+    let mode = e.mem.alloc(4);
+    assert_eq!(winapi_call(&mut e, "GetConsoleMode", &[out, mode]), 0);
+    let n = e.mem.alloc(4);
+    assert_eq!(
+        winapi_call(&mut e, "WriteConsoleW", &[out, mode, 3, n, 0]),
+        1
+    );
+    assert_eq!(e.mem.u32(n), 3);
+    let slot = winapi_call(&mut e, "FlsAlloc", &[0]);
+    assert_eq!(winapi_call(&mut e, "FlsSetValue", &[slot, 0x1234]), 1);
+    assert_eq!(winapi_call(&mut e, "FlsGetValue", &[slot]), 0x1234);
+    assert_eq!(winapi_call(&mut e, "FlsFree", &[slot]), 1);
+    assert_eq!(winapi_call(&mut e, "GetACP", &[]), 1252);
+    assert_eq!(winapi_call(&mut e, "GetConsoleOutputCP", &[]), 1252);
+    assert_eq!(winapi_call(&mut e, "GetOEMCP", &[]), 437);
+    assert_eq!(winapi_call(&mut e, "GetUserDefaultLCID", &[]), 0x409);
+    let a = winapi_call(&mut e, "GetCommandLineA", &[]);
+    assert_eq!(e.mem.cstr(a), b"\"FalloutNV.exe\"");
+    assert_eq!(winapi_call(&mut e, "GetCommandLineA", &[]), a);
+    let w = winapi_call(&mut e, "GetCommandLineW", &[]);
+    assert_eq!(
+        (e.mem.u16(w), e.mem.u16(w + 2)),
+        (u16::from(b'"'), u16::from(b'F'))
+    );
+    let env = winapi_call(&mut e, "GetEnvironmentStringsW", &[]);
+    assert_eq!(e.mem.u32(env), 0);
+    let f = e.mem.alloc(8);
+    assert_eq!(winapi_call(&mut e, "QueryPerformanceFrequency", &[f]), 1);
+    assert_eq!(e.mem.u64(f), 1_000_000_000);
+    let tz = e.mem.alloc(172);
+    e.mem.write(tz, &[0xaa; 172]);
+    assert_eq!(winapi_call(&mut e, "GetTimeZoneInformation", &[tz]), 0);
+    assert!(e.mem.bytes(tz, 172).iter().all(|&b| b == 0));
+    let text = e.mem.alloc(8);
+    for (i, c) in "aB".encode_utf16().enumerate() {
+        e.mem.set_u16(text + 2 * i as u32, c);
+    }
+    let low = e.mem.alloc(8);
+    assert_eq!(
+        winapi_call(&mut e, "LCMapStringW", &[0x409, 0x100, text, 2, low, 4]),
+        2
+    );
+    assert_eq!(e.mem.u16(low + 2), u16::from(b'b'));
+    let ev = winapi_call(&mut e, "CreateEventW", &[0, 1, 1, 0]);
+    assert_eq!(winapi_call(&mut e, "WaitForSingleObjectEx", &[ev, 0, 0]), 0);
+    // a wide name opened for writing, then found by the narrow name's handle table
+    let name = e.mem.alloc(32);
+    for (i, c) in "Data\\w.log".encode_utf16().chain([0]).enumerate() {
+        e.mem.set_u16(name + 2 * i as u32, c);
+    }
+    let h = winapi_call(&mut e, "CreateFileW", &[name, 0x4000_0000, 1, 0, 2, 0, 0]);
+    assert_ne!(h, u32::MAX);
+    assert_eq!(winapi_call(&mut e, "GetFileType", &[h]), 1);
+}

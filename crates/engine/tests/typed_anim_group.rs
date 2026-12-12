@@ -22,6 +22,27 @@ use engine_core::typed::{MAIN_THREAD, OTHER_THREADS};
 use engine_typed::animation::{self, anim_group};
 use engine_typed::{crt, dispatch};
 
+/// Fork: the sequence's priority, which these cases stand in, became `animation` members with slaterain/nv-rs#1517
+/// (its CI has not run upstream). A stand-in over a member would run on one side only and stops
+/// the test, so the cases name [`STOOD_IN_FAMILY`] and reach the stand-ins by address as the
+/// translation does; the members are compared in their own tests.
+const STOOD_IN_ADDRS: &[u32] = &[0x004e_f9a0];
+
+/// Fork: `animation` without [`STOOD_IN_ADDRS`].
+static STOOD_IN_FAMILY: engine_core::typed::Family = engine_core::typed::Family {
+    name: "animation",
+    id: engine_typed::animation::FAMILY,
+    past_gate: true,
+    threads: engine_core::typed::Threads::Both,
+    stage2: false,
+    funcs: || {
+        (animation::ANIMATION.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !STOOD_IN_ADDRS.contains(addr))
+            .collect()
+    },
+};
+
 /// The type table's first name and its row; the sections' names; the movement, weapon and bone
 /// names; the power armour prefix; the vtable page's priority scale; the zero point.
 const TYPE_NAMES: u32 = 0x0119_77d8;
@@ -266,7 +287,8 @@ impl Common for Diff {
 
     fn common_but(self, tested: u32) -> Diff {
         let in_place: Vec<u32> = IN_PLACE.into_iter().filter(|a| *a != tested).collect();
-        self.family(&animation::ANIMATION)
+        self.family(&STOOD_IN_FAMILY)
+            .goes_by_address(STOOD_IN_ADDRS)
             .family(&crt::CRT)
             .family(&dispatch::DISPATCH)
             .family(&leaf::LEAVES)

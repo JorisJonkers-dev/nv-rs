@@ -43,6 +43,8 @@ const RIGID_BODY_COUNT: u32 = 0x0126_81bc;
 const ENTITY_COUNT: u32 = 0x0126_81fc;
 const IDENTITY_QUATERNION: u32 = 0x010c_71b0;
 const ROUTER_INDEX_GLOBAL: u32 = 0x0126_8108;
+/// The Havok reference-count lock record (`hkReferencedObject`'s, `012681d4`).
+const REF_LOCK_RECORD: u32 = 0x0126_81d4;
 const RIGID_BODY_VTABLE: u32 = 0x0103_01b4;
 const GLOBAL_PAGES: [u32; 8] = [
     0x0101_8000,
@@ -119,7 +121,6 @@ const ALLOCATE: u32 = 0x00aa_13e0;
 const BASE_IS_CELL_WATER: u32 = 0x0045_2440;
 const BOX_SHAPE_NEW: u32 = 0x00c9_ddb0;
 const MATERIAL_NEW: u32 = 0x0056_d5f0;
-const SHAPE_WRAPPER_NEW: u32 = 0x00c9_d990;
 const CINFO_NEW: u32 = 0x00c8_f510;
 const CINFO_DROP: u32 = 0x0056_d730;
 const COPY_VECTOR4: u32 = 0x004a_3f10;
@@ -294,7 +295,6 @@ fn stand_ins(e: &mut Engine) {
     for addr in [
         BOX_SHAPE_NEW,
         MATERIAL_NEW,
-        SHAPE_WRAPPER_NEW,
         QUATERNION_NEW,
         COLLISION_OBJECT_BASE_NEW,
         BSX_FLAGS_NEW,
@@ -406,6 +406,11 @@ fn stand_ins(e: &mut Engine) {
 /// The world of `w` with the water height `height`: the reference.
 fn water_world(e: &mut Engine, w: Water, height: u64) -> u32 {
     stand_ins(e);
+    // The reference-count lock record, with locking off: the shape wrapper's constructor takes a
+    // reference on what it wraps.
+    let lock = junk(e, 0x20);
+    e.mem.set_u32(lock + 8, 0);
+    e.mem.set_u32(REF_LOCK_RECORD, lock);
     e.mem.set_u32(HALF_WIDTH, 2048f32.to_bits());
     e.mem.set_u32(HALF_HEIGHT, 500f32.to_bits());
     e.mem.set_u32(BOX_RADIUS, 0x3d4c_cccd);
@@ -520,6 +525,47 @@ fn water_world(e: &mut Engine, w: Water, height: u64) -> u32 {
     r
 }
 
+/// Fork: the rigid body's member constructor (`004ee810`), which these cases stand in, is a dispatch
+/// member since slaterain/nv-rs#1517 (`dispatch::decal_node`; its CI has not run upstream). A stand-in
+/// over a member would run on one side only and stops the test, so the cases name
+/// [`DISPATCH_STOOD_IN`] and reach the stand-in by address as the translation does; the member is
+/// compared in its own test.
+const DISPATCH_STOOD_IN_ADDRS: &[u32] = &[RIGID_BODY_MEMBER_NEW];
+
+/// Fork: the rigid body's node setter (`00c85c10`), which these cases stand in too, is a havok member
+/// since slaterain/nv-rs#1517 (havok-020), for the same reason named without it.
+const HAVOK_STOOD_IN_ADDRS: &[u32] = &[BODY_SET_NODE];
+
+/// Fork: [`havok::HAVOK`] without [`HAVOK_STOOD_IN_ADDRS`].
+static HAVOK_STOOD_IN: engine_core::typed::Family = engine_core::typed::Family {
+    name: "havok",
+    id: havok::FAMILY,
+    past_gate: true,
+    threads: engine_core::typed::Threads::Both,
+    stage2: false,
+    funcs: || {
+        (havok::HAVOK.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !HAVOK_STOOD_IN_ADDRS.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`dispatch::DISPATCH`] without [`DISPATCH_STOOD_IN_ADDRS`].
+static DISPATCH_STOOD_IN: engine_core::typed::Family = engine_core::typed::Family {
+    name: "dispatch",
+    id: dispatch::FAMILY,
+    past_gate: true,
+    threads: engine_core::typed::Threads::Both,
+    stage2: false,
+    funcs: || {
+        (dispatch::DISPATCH.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !DISPATCH_STOOD_IN_ADDRS.contains(addr))
+            .collect()
+    },
+};
+
 /// What every Diff of `0056c8f0` names and leaves to stand-ins.
 trait InitHavokCase {
     fn init_havok_case(self) -> Diff;
@@ -530,9 +576,11 @@ impl InitHavokCase for Diff {
         self.family(&CELL_REFS)
             .family(&leaf::LEAVES)
             .family(&ai_queries::AI_QUERIES)
-            .family(&dispatch::DISPATCH)
+            .family(&DISPATCH_STOOD_IN)
+            .goes_by_address(DISPATCH_STOOD_IN_ADDRS)
             .family(&distant_terrain::DISTANT_TERRAIN)
-            .family(&havok::HAVOK)
+            .family(&HAVOK_STOOD_IN)
+            .goes_by_address(HAVOK_STOOD_IN_ADDRS)
             .family(&facegen::FACEGEN)
             // The extra data lookup (the scene family's) and the quaternion (the collision family's,
             // tested with its node below) stand in.

@@ -1,1 +1,2 @@
 crates/engine-platform/src/lib.rs  # `pub mod fork_read_ahead;` and its install in `units::funcs`: archive reads made ahead on the asset services pool, off unless NV_ARCHIVE_READ_AHEAD (docs/fork/ASSET-POOL.md, "Archive reads made ahead")
+crates/engine-bs/src/units/bsmain/iomanager.rs  # 00c3fb50 calls loader_jobs::task_queued after a successful insert: the archive read-ahead sees each queued task (nv-rs#1351)

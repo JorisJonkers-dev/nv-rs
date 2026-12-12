@@ -84,9 +84,9 @@
     "features.declared": 19,
     "features.done": 19,
     "features.reference": 92,
-    "native.families": 50,
+    "native.families": 54,
     "native.stage2_families": 3,
-    "native.typed": 11493
+    "native.typed": 14698
   },
   "engine_port": {
     "game_functions": 69459,
@@ -99,7 +99,7 @@
     "library": 16
   },
   "native_64bit": {
-    "typed": 11493,
+    "typed": 14698,
     "translated_by_hand": 47733,
     "families": [
       "ai",
@@ -113,6 +113,7 @@
       "culling",
       "dispatch",
       "distant_terrain",
+      "door_lock",
       "draw",
       "draw_f",
       "extra_data",
@@ -131,8 +132,10 @@
       "lights",
       "lockfree",
       "magic",
+      "misc",
       "multibound",
       "navmesh_edges",
+      "nimain",
       "nimain_data",
       "nipsys_objects",
       "particles",
@@ -149,6 +152,7 @@
       "scripts",
       "setup",
       "shader",
+      "sky",
       "speedtree",
       "topic_order",
       "topic_search"

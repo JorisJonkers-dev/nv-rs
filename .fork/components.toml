@@ -341,7 +341,7 @@ name = "typed AI processes, forms and the interface"
 # typed_interface was a job of two shards (its three shards once took 17 to 50 minutes each); its tests now take 69 and
 # 95 s in the two shards (run 48906766833), so it runs whole here, beside the AI suites' 136 to 172 s, and saves a
 # job's compile of the engine closure (about 130 to 200 s of runner time).
-args = ["-p engine --test fork_typed_ai --test typed_interface"]
+args = ["-p engine --test fork_typed_ai --test typed_interface --test typed_ai_actor"]
 config = ["profile.dev.package.engine-core.opt-level=1", "profile.dev.package.engine-typed.opt-level=1", "profile.dev.package.engine.opt-level=1"]
 [[component.job]]
 name = "typed native code from the sync to 0b057a66, part 1"
@@ -352,9 +352,10 @@ name = "typed native code from the sync to 0b057a66, part 1"
 args = ["-p engine --test fork_typed_native_1 --test typed_distant_terrain --test typed_trees"]
 [[component.job]]
 name = "typed native code from the sync to 0b057a66, part 2"
-# The second half of the native code above, at opt-level 0 too.
-args = ["-p engine --test fork_typed_native_2 --test typed_gamebryo_animation --test typed_magic"]
-
+# The second half of the native code above, at opt-level 0 too. With it the test files slaterain/nv-rs#1517 adds (open
+# upstream, stacked here), whose native code computes in plain f32 and f64 as well: 22 as the aggregate
+# fork_typed_native_3 (646 tests, about 6 s on an arm64 Mac), typed_nimain (modules of its own) as its binary.
+args = ["-p engine --test fork_typed_native_2 --test typed_gamebryo_animation --test typed_magic --test fork_typed_native_3 --test typed_nimain"]
 [[component.job]]
 name = "typed Havok and the engine's own tests"
 # At opt-level 0 throughout, as upstream runs it (about 13 minutes on windows-latest). The Havok family computes

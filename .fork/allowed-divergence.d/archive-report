@@ -1,2 +1,3 @@
 crates/engine-fallout-forms/src/lib.rs  # `pub mod fork_archive_report;`: the archives' order and the loose-file rule said once at start (docs/MODS.md)
 crates/engine-fallout-forms/src/units/fallout_shared/tesdatahandler.rs  # fn_00463070 says the archive report once after the plugins' archives opened (fork_archive_report.rs); nothing the game does changes
+crates/host/Cargo.toml  # engine-fallout-forms: the host gives the archive report the official plugins' names (fork_prestart.rs)

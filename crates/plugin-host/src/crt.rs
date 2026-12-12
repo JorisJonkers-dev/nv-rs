@@ -34,6 +34,8 @@ pub struct Rt {
     pub files: HashMap<u32, VFile>,
     /// The events `CreateEventW` made: handle to (manual reset, signalled).
     pub events: HashMap<u32, (bool, bool)>,
+    /// Strings the host made once for a plugin (the command line, the environment block).
+    pub kept: HashMap<String, u32>,
     pub aligned: HashMap<u32, u32>,
     /// The high word of a 64-bit answer (`edx`) the function just set.
     pub hi: Option<u32>,
@@ -842,6 +844,7 @@ pub fn lookup(dll: &str, name: &str) -> Option<(HostFn, u32)> {
     SHIMS
         .iter()
         .chain(crate::crt_math::SHIMS)
+        .chain(crate::crt_more::SHIMS)
         .find(|s| dll.starts_with(s.0) && s.1 == name)
         .map(|s| (s.2, s.3))
 }

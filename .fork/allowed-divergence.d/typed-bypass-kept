@@ -26,3 +26,13 @@ crates/engine/tests/typed_game_update.rs  # the family registers 266 (PlayerChar
 crates/engine/tests/typed_interface.rs  # the seam guard's kept list loses the seams of kept functions; three cases name the leaves the kept translations reach; the stats menu's create runs under the main thread's word (sync to 0b057a66)
 crates/host/src/crash_fixes/menus.rs  # the nameless-item part also turns on Tweaks row S0199.12, the guard of the kept translation of the list's fill (00719ef0)
 crates/host/src/crash_fixes/mod.rs  # the native-family check's anchor is the list's add, the fill being kept on the translation
+crates/engine-typed/src/ai/actor_p2_equip.rs  # a call of a function kept on the fork's translation goes by address (slaterain/nv-rs#1498)
+crates/engine-typed/src/ai/actor_limbs.rs  # a call of a function kept on the fork's translation goes by address (slaterain/nv-rs#1498)
+crates/engine-typed/src/ai/actor_save_buffer.rs  # a call of a function kept on the fork's translation goes by address (slaterain/nv-rs#1498)
+crates/engine-typed/src/ai/actor_frame.rs  # a call of a function kept on the fork's translation goes by address (slaterain/nv-rs#1498)
+crates/engine-typed/src/ai/actor_step.rs  # a call of a function kept on the fork's translation goes by address (slaterain/nv-rs#1498)
+crates/engine-typed/src/ai/actor_dismember.rs  # a call of a function kept on the fork's translation goes by address (slaterain/nv-rs#1498)
+crates/engine-typed/src/ai/actor_p3.rs  # a call of a function kept on the fork's translation goes by address (slaterain/nv-rs#1498)
+crates/engine-typed/src/ai/character.rs  # a call of a function kept on the fork's translation goes by address (slaterain/nv-rs#1498)
+crates/engine-typed/src/scripts/mod.rs  # the family registers its entries without the functions kept on the fork's translations (kept.rs) (slaterain/nv-rs#1517)
+crates/engine-typed/src/animation/mod.rs  # the family registers its entries without the functions kept on the fork's translations (kept.rs) (slaterain/nv-rs#1517)

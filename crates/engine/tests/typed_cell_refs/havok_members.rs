@@ -156,13 +156,36 @@ fn havok_set_identity_quaternion() {
     .assert_same();
 }
 
+/// Fork: the world object's destructor (`00c85790`), which [`world`] stands in, is a havok member
+/// since slaterain/nv-rs#1517 (`havok::world_object`; its CI has not run upstream). A stand-in over a
+/// member would run on one side only and stops the test, so the allocate cases name
+/// [`HAVOK_STOOD_IN`] and reach the stand-in by address as the translation does; the member is
+/// compared in its own test.
+const HAVOK_STOOD_IN_ADDRS: &[u32] = &[WORLD_OBJECT_DESTRUCT];
+
+/// Fork: [`havok::HAVOK`] without [`HAVOK_STOOD_IN_ADDRS`].
+static HAVOK_STOOD_IN: engine_core::typed::Family = engine_core::typed::Family {
+    name: "havok",
+    id: havok::FAMILY,
+    past_gate: true,
+    threads: engine_core::typed::Threads::Both,
+    stage2: false,
+    funcs: || {
+        (havok::HAVOK.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !HAVOK_STOOD_IN_ADDRS.contains(addr))
+            .collect()
+    },
+};
+
 #[test]
 fn havok_allocate() {
     // Sizes: below 0x10000, at the half-word's top, one past it, and with high bits that the
     // half-word drops.
     Diff::new(entry!(0x0056_d280, havok_members::havok_allocate(u32) -> u32))
         .family(&CELL_REFS)
-        .family(&havok::HAVOK)
+        .family(&HAVOK_STOOD_IN)
+        .goes_by_address(HAVOK_STOOD_IN_ADDRS)
         .family(&facegen::FACEGEN)
         .inputs(&[
             Input::Of(SEEDS),

@@ -258,7 +258,7 @@ the game (nv-rs#1329):
 [[place]]
 name = "docs-house-knvse"
 cell = "GSDocMitchellHouse"
-script = ['kNVSEReset', 'PrintC "playing %g" (IsAnimPlayingAlt 0)']   # or one line: script = "kNVSEReset"
+script = ['kNVSEReset', 'PrintC "playing %g" (IsAnimPlayingAlt Idle)']   # or one line: script = "kNVSEReset"
 # script_ref = "DocMitchellRef"   # the reference the lines run on (editor id or form id in hex); default the player
 ```
 
@@ -266,8 +266,10 @@ Each line runs as the console runs a typed line (`Script::RunScriptLine`, `nvse:
 temporary script the game compiles and runs with the reference as the calling reference), so `PrintC` and the
 compiler's messages are console prints. While the lines run, the console print (`0071d0a0`) is tapped: every line it
 prints is written to the run's log, and is still handed on to the console. The log has, per place:
-`scene: NAME: script `LINE`: ran` (or `did not run`), then `scene: NAME: console: TEXT` for each console line it
-printed. A line in single quotes may hold double quotes (it may not hold a single quote); a `script_ref` that is not a
+`scene: NAME: script `LINE`: ran` (or `did not run: it did not compile`, or `did not run: there is no console yet`),
+then `scene: NAME: console: TEXT` for each console line it printed. The verdict is not the answer of
+`Script::CompileAndRun` (`005ac400`), which has none (nv-rs#1353): the compile (`005aedb0`) is tapped too, and a line
+ran when the compile succeeded and left compiled data, the test `005ac400` makes before it runs the script. A line in single quotes may hold double quotes (it may not hold a single quote); a `script_ref` that is not a
 placed reference logs `script lines not run: ...`. The lines run once per place; a command that takes frames (an
 animation) is seen in the picture or in a later place at the same spot. The code is `crates/fork-scene-run/src/script.rs`.
 
