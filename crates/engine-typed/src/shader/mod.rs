@@ -86,13 +86,13 @@ pub(crate) fn low8(word: u32) -> u8 {
 /// `a * b` for a float and a `double` (`FMUL qword`, or ST0 times a float), rounded to a float once.
 #[inline(always)]
 pub(crate) fn mul_d(a: f32, b: f64) -> f32 {
-    crate::anim_keys::narrow(f64::from(a) * b)
+    crate::anim_keys::narrow(crate::native::mul64(f64::from(a), b))
 }
 
 /// `a / b` for a float and a `double` (`FDIV qword`), rounded to a float once.
 #[inline(always)]
 pub(crate) fn div_d(a: f32, b: f64) -> f32 {
-    crate::anim_keys::narrow(f64::from(a) / b)
+    crate::anim_keys::narrow(crate::native::div64(f64::from(a), b))
 }
 
 /// `a + b` for a float and a `double` (`FADD qword`), rounded to a float once.

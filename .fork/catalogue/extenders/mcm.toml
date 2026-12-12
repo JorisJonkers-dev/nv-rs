@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: GPL-3.0-only
+[group]
+id = "extenders.mcm"
+title = "Mod Configuration Menu plugin (MCM Extensions) commands"
+origin = "original"
+notes = "The nine commands MCM 1.5's NVSE plugin (MCM.dll, \"MCM Extensions\" 1, by Pelinor) registers from opcode 0x21C0. The DLL ships without source, so the list is read from its machine code (crates/mcm, NOTICE), as crates/mcm/src/commands.rs holds it. Built in by crates/mcm."
+
+[[item]]
+id = "getmodinisetting"
+title = "GetModINISetting"
+status = "implemented"
+
+[[item]]
+id = "setmodinisetting"
+title = "SetModINISetting"
+status = "implemented"
+
+[[item]]
+id = "getmcmfloat"
+title = "GetMCMFloat"
+status = "implemented"
+
+[[item]]
+id = "setmcmfloat"
+title = "SetMCMFloat"
+status = "implemented"
+
+[[item]]
+id = "setmcmstring"
+title = "SetMCMString"
+status = "implemented"
+
+[[item]]
+id = "setmcmfloatmass"
+title = "SetMCMFloatMass"
+status = "implemented"
+
+[[item]]
+id = "setmcmstringmass"
+title = "SetMCMStringMass"
+status = "implemented"
+
+[[item]]
+id = "setmcmmodlist"
+title = "SetMCMModList"
+status = "implemented"
+
+[[item]]
+id = "getmcmlistwidth"
+title = "GetMCMListWidth"
+status = "implemented"
