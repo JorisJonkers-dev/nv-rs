@@ -515,3 +515,8 @@ mod tests {
         );
     }
 }
+
+/// The A8B8G8R8 and X8B8G8R8 files (nv-rs#823) through the crate's public loaders.
+#[cfg(test)]
+#[path = "fork_abgr_tests.rs"]
+mod abgr_tests;
