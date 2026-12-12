@@ -354,6 +354,11 @@ args = ["-p engine --test fork_typed_native_1 --test typed_distant_terrain --tes
 name = "typed native code from the sync to 0b057a66, part 2"
 # The second half of the native code above, at opt-level 0 too.
 args = ["-p engine --test fork_typed_native_2 --test typed_gamebryo_animation --test typed_magic"]
+[[component.job]]
+name = "typed native code from slaterain/nv-rs#1517"
+# The test files slaterain/nv-rs#1517 adds (open upstream, stacked here), at opt-level 0 as upstream runs them: its native
+# code computes in plain f32 and f64 too. One aggregate; typed_nimain has modules of its own and stays a binary.
+args = ["-p engine --test fork_typed_native_3 --test typed_nimain"]
 
 [[component.job]]
 name = "typed Havok and the engine's own tests"
