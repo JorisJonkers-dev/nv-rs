@@ -77,7 +77,14 @@ status = "missing"
 [[item]]
 id = "locked_ops"
 title = "lock-prefixed instructions and cmpxchg (#804)"
-status = "missing"
+status = "implemented"
+notes = "lock, cmpxchg, cmpxchg8b and xadd; an instruction runs whole before any other code, so a locked one is atomic"
+
+[[item]]
+id = "integer_extras"
+title = "The other integer instructions: byte and word multiply and divide, rcl and rcr, bit tests and scans, shld and shrd, flag moves, cpuid (#806)"
+status = "implemented"
+notes = "cpuid offers no FPU, MMX, SSE or SSE2 bit while x87 and SSE are not built; rdtsc counts the instructions run"
 
 [[item]]
 id = "entry_points"

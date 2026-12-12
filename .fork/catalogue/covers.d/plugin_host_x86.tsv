@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The x86 core's further integer instructions (features/plugins.toml), proven by tests in crates/plugin-host/src/x86_ext_tests.rs.
+# A row names an item only when the test runs it and asserts its result.
+test	covers
+crates/plugin-host/src/x86_ext_tests.rs::lock_cmpxchg_succeeds_and_fails	features.plugins.locked_ops
+crates/plugin-host/src/x86_ext_tests.rs::lock_xadd_returns_the_old_value	features.plugins.locked_ops
+crates/plugin-host/src/x86_ext_tests.rs::cmpxchg8b_swaps_or_loads_the_quadword	features.plugins.locked_ops
+crates/plugin-host/src/x86_ext_tests.rs::bit_tests_set_the_carry_and_change_the_bit	features.plugins.integer_extras
+crates/plugin-host/src/x86_ext_tests.rs::bit_scans_find_the_ends	features.plugins.integer_extras
+crates/plugin-host/src/x86_ext_tests.rs::double_shifts_move_bits_between_registers	features.plugins.integer_extras
+crates/plugin-host/src/x86_ext_tests.rs::rotates_through_carry	features.plugins.integer_extras
+crates/plugin-host/src/x86_ext_tests.rs::byte_and_word_multiply_and_divide	features.plugins.integer_extras
+crates/plugin-host/src/x86_ext_tests.rs::word_cwd_and_xchg	features.plugins.integer_extras
+crates/plugin-host/src/x86_ext_tests.rs::flag_moves_and_the_cpuid_check	features.plugins.integer_extras
+crates/plugin-host/src/x86_ext_tests.rs::cpuid_and_rdtsc	features.plugins.integer_extras
