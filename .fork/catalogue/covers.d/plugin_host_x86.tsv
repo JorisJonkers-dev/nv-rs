@@ -43,3 +43,4 @@ crates/plugin-host/src/x86_mmx_tests.rs::moves_arithmetic_and_the_x87_alias	feat
 crates/plugin-host/src/x86_mmx_tests.rs::packs_shifts_shuffles_and_words	features.plugins.mmx
 crates/plugin-host/src/x86_mmx_tests.rs::moves_and_conversions_with_xmm	features.plugins.mmx
 crates/plugin-host/src/x86_mmx_tests.rs::masked_and_non_temporal_stores	features.plugins.mmx
+crates/plugin-host/src/x86_ext_tests.rs::segment_registers_are_stored_as_windows_selectors	features.plugins.integer_extras

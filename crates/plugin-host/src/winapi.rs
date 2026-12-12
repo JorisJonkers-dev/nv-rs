@@ -44,6 +44,21 @@ fn slist_head(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     wr(e, a[0], &[0u8; 8])?;
     Ok(0)
 }
+/// `InterlockedFlushSList(head)`: the list's first entry, the list left empty (one thread runs).
+fn flush_slist(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let b = rd(e, a[0], 4)?;
+    wr(e, a[0], &[0u8; 8])?;
+    Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+}
+/// `GetStartupInfoW(info)`: a `STARTUPINFOW` (0x44 bytes) with its size and nothing else, as for
+/// a process started with no window or handle settings: the C runtime's start-up reads it for
+/// inherited handles and finds none.
+fn startup_info(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let mut info = [0u8; 0x44];
+    info[..4].copy_from_slice(&0x44u32.to_le_bytes());
+    wr(e, a[0], &info)?;
+    Ok(0)
+}
 fn message_box(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     let text = String::from_utf8_lossy(&e.mem.cstr(a[1])).into_owned();
     let st = state(e);
@@ -74,17 +89,7 @@ fn game_folder(e: &Engine) -> Vec<u8> {
 /// cuts its own folder at the last backslash (to find its INI beside it) gets one: the game's
 /// folder and `Data\NVSE\Plugins\<file>` for a plugin's base, `FalloutNV.exe` for anything else.
 fn module_file_name(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
-    let who = state(e)
-        .plugins
-        .iter()
-        .find(|p| p.base == a[0])
-        .map(|p| format!("Data\\NVSE\\Plugins\\{}", p.file));
-    let mut s = game_folder(e);
-    s.push(b'\\');
-    s.extend(
-        who.unwrap_or_else(|| "FalloutNV.exe".to_string())
-            .into_bytes(),
-    );
+    let s = module_path(e, a[0]);
     // As measured for the game's own call (`engine_platform::process`): size 0 writes nothing
     // and answers 0; a short buffer gets `size - 1` characters and a zero and answers `size`.
     let n = s.len() as u32;
@@ -92,10 +97,43 @@ fn module_file_name(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
         return Ok(0);
     }
     let answer = if a[2] > n { n } else { a[2] };
+    let mut s = s;
     s.truncate(answer.min(a[2] - 1) as usize);
     s.push(0);
     wr(e, a[1], &s)?;
     Ok(answer)
+}
+/// `GetModuleFileNameW(module, buffer, size)`: the same path in UTF-16, sizes in characters.
+fn module_file_name_w(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let s = module_path(e, a[0]);
+    let n = s.len() as u32;
+    if a[2] == 0 {
+        return Ok(0);
+    }
+    let answer = if a[2] > n { n } else { a[2] };
+    let mut out = Vec::new();
+    for &c in &s[..answer.min(a[2] - 1) as usize] {
+        out.extend_from_slice(&u16::from(c).to_le_bytes());
+    }
+    out.extend_from_slice(&[0, 0]);
+    wr(e, a[1], &out)?;
+    Ok(answer)
+}
+/// A module's full path: the game's folder and `Data\NVSE\Plugins\<file>` for a plugin's base,
+/// `FalloutNV.exe` for anything else.
+fn module_path(e: &mut Engine, base: u32) -> Vec<u8> {
+    let who = state(e)
+        .plugins
+        .iter()
+        .find(|p| p.base == base)
+        .map(|p| format!("Data\\NVSE\\Plugins\\{}", p.file));
+    let mut s = game_folder(e);
+    s.push(b'\\');
+    s.extend(
+        who.unwrap_or_else(|| "FalloutNV.exe".to_string())
+            .into_bytes(),
+    );
+    s
 }
 /// `GetCurrentDirectoryA(size, buffer)`: the game's folder; with a buffer too small, the size
 /// it needs (with its zero) and nothing written.
@@ -263,6 +301,43 @@ fn set_file_pointer(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     f.pos = (base + i64::from(a[1] as i32)).max(0) as usize;
     Ok(f.pos as u32)
 }
+/// `SetFilePointerEx(h, distance (two words), *new_position, method)`.
+fn set_file_pointer_ex(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let Some(f) = rt(e).files.get_mut(&a[0]) else {
+        rt(e).last_error = 6; // ERROR_INVALID_HANDLE
+        return Ok(0);
+    };
+    let base = match a[4] {
+        0 => 0i64,
+        1 => f.pos as i64,
+        _ => f.data.len() as i64,
+    };
+    let distance = (u64::from(a[2]) << 32 | u64::from(a[1])) as i64;
+    let at = base + distance;
+    if at < 0 {
+        rt(e).last_error = 131; // ERROR_NEGATIVE_SEEK
+        return Ok(0);
+    }
+    f.pos = at as usize;
+    if a[3] != 0 {
+        wr(e, a[3], &(at as u64).to_le_bytes())?;
+    }
+    Ok(1)
+}
+/// `SetEndOfFile(h)`: a file written to ends at its position (grown with zeros or cut).
+fn set_end_of_file(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    match rt(e).files.get_mut(&a[0]) {
+        Some(f) if f.write => {
+            f.data.resize(f.pos, 0);
+            f.dirty = true;
+            Ok(1)
+        }
+        _ => {
+            rt(e).last_error = 5; // ERROR_ACCESS_DENIED
+            Ok(0)
+        }
+    }
+}
 fn close_handle(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     if let Some(f) = rt(e).files.remove(&a[0]) {
         if f.write && f.dirty {
@@ -354,6 +429,27 @@ fn wide_name(e: &mut Engine, at: u32) -> Result<Vec<u8>, Stop> {
         n.push(if c < 0x80 { c as u8 } else { b'?' });
         p = p.wrapping_add(2);
     }
+}
+/// `GetModuleHandleExW(flags, name_or_address, *module)`: with `FROM_ADDRESS` (4) the module
+/// that holds the address, as the A form; else the module by its UTF-16 name (none: the game's),
+/// 0 and `ERROR_MOD_NOT_FOUND` for one not loaded.
+fn module_handle_ex_w(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    if a[0] & 4 != 0 {
+        return module_handle_ex(e, a);
+    }
+    let base = if a[1] == 0 {
+        0x0040_0000
+    } else {
+        let n = wide_name(e, a[1])?;
+        module_by_name(e, &n)
+    };
+    if a[2] != 0 {
+        wr(e, a[2], &base.to_le_bytes())?;
+    }
+    if base == 0 {
+        rt(e).last_error = ERROR_MOD_NOT_FOUND;
+    }
+    Ok(u32::from(base != 0))
 }
 fn get_module_handle_w(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     if a[0] == 0 {
@@ -497,6 +593,13 @@ pub const KERNEL32: &[(&str, HostFn, u32)] = &[
     ("LeaveCriticalSection", zero, 1),
     ("InitializeCriticalSection", zero, 1),
     ("InitializeCriticalSectionAndSpinCount", one, 2),
+    ("InitializeCriticalSectionEx", one, 3),
+    ("GetStartupInfoW", startup_info, 1),
+    ("GetModuleHandleExW", module_handle_ex_w, 3),
+    ("GetModuleFileNameW", module_file_name_w, 3),
+    ("SetFilePointerEx", set_file_pointer_ex, 5),
+    ("SetEndOfFile", set_end_of_file, 1),
+    ("InterlockedFlushSList", flush_slist, 1),
     ("DeleteCriticalSection", zero, 1),
     ("TryEnterCriticalSection", one, 1),
     ("AcquireSRWLockExclusive", zero, 1),

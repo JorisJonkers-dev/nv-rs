@@ -193,6 +193,8 @@ fn first_frame(e: &mut Engine) {
     // Depth Resolve's own deferred start (a fork graphics setting, nv-rs#520): its texture.
     engine_core::depth_resolve::deferred_init(e);
     crate::compile_script::cache_all_scripts(e);
+    // The options of `nvse_config.ini` the built-in does not read, named once in the log (#508).
+    crate::plugin_ini::report_file(e, "nvse_config.ini", crate::plugin_ini::NVSE_CONFIG_PATH);
 }
 
 /// `IsGamePaused`: the start menu or the console is open.
