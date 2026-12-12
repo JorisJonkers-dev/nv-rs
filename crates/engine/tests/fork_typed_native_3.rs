@@ -1,7 +1,8 @@
-//! Fork-only: the typed test files of the job "typed native code from slaterain/nv-rs#1517" (.fork/components.toml) as one
-//! test binary, each file a module. One binary compiles and links once and runs all its tests in one pool, where a binary
-//! per file linked the engine once per file and ran the files one after another. The files are upstream's; a file that
-//! names `crate::` or has modules of its own stays a binary of its own. Test names gain the file as prefix.
+//! Fork-only: the test files slaterain/nv-rs#1517 adds, run in the job "typed native code from the sync to 0b057a66,
+//! part 2" (.fork/components.toml), as one test binary, each file a module. One binary compiles and links once and runs
+//! all its tests in one pool, where a binary per file linked the engine once per file and ran the files one after
+//! another. The files are upstream's; a file that names `crate::` or has modules of its own stays a binary of its own.
+//! Test names gain the file as prefix.
 #![allow(clippy::duplicate_mod)]
 #[path = "typed_ai_36f0.rs"]
 mod typed_ai_36f0;
