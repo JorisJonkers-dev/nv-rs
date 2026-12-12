@@ -65,3 +65,5 @@ crates/nvse/src/plugin_ini_tests.rs::only_the_keys_not_honoured_are_named	featur
 crates/nvse/src/plugin_ini_tests.rs::each_line_is_logged_once_a_run	features.plugins.plugin_ini_keys
 crates/jip/src/game_patches/game_patches_tests.rs::the_plugin_ini_table_holds_every_game_patches_key	features.plugins.plugin_ini_keys
 crates/knvse/src/settings_tests.rs::the_plugin_ini_table_holds_every_setting	features.plugins.plugin_ini_keys
+crates/nvse/src/plugin_ini_tests.rs::johnnyguitar_and_nvse_config_keys_are_known	features.plugins.plugin_ini_keys
+crates/nvse/src/plugin_ini_tests.rs::without_file_calls_nothing_is_read	features.plugins.plugin_ini_keys

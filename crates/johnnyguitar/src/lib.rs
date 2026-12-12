@@ -401,7 +401,18 @@ fn temporary_site(e: &mut Engine, w: &[u32]) -> Option<u32> {
 fn listener(e: &mut Engine, m: &nvse::plugins::Message) {
     if m.kind == nvse::plugins::msg::DEFERRED_INIT {
         print_errors(e);
+        report_ini(e);
     }
+}
+
+/// `JohnnyGuitar.ini`, which JG reads its switches from (`JohnnyPatches.cpp`, `JIPSettings.cpp`,
+/// `BSAUpgrade.cpp`).
+pub const INI_PATH: &[u8] = b"Data\\nvse\\plugins\\JohnnyGuitar.ini";
+
+/// The keys of `JohnnyGuitar.ini` the engine does not honour, named once in the log (#508): JG's
+/// patches the file switches are not built here.
+fn report_ini(e: &mut Engine) {
+    nvse::plugin_ini::report_file(e, "JohnnyGuitar.ini", INI_PATH);
 }
 
 /// JohnnyGuitar's listener while it answers "installed": every message to its systems and events;
@@ -421,6 +432,7 @@ fn installed_listener(e: &mut Engine, m: &nvse::plugins::Message) {
     let version = args![f64::from(VERSION as f32 / 100.0)];
     nvse::commands::console_print(e, "JohnnyGuitar version: %.2f", &version);
     print_errors(e);
+    report_ini(e);
 }
 
 // Translated from JohnnyGuitar NVSE 5.28 (c87905e), internal/JG/EditorIDRestoration.cpp:
