@@ -59,7 +59,13 @@ pub enum Kind {
     Hdr,
     SunShadows,
     Other,
+    /// One pass of the effect chain, by its name ([`crate::effect_chain`]): listed under that name
+    /// after the kinds ([`Totals::named`]), up to [`NAMED`] of them.
+    Pass(&'static str),
 }
+
+/// How many passes of the effect chain the line lists by name.
+pub const NAMED: usize = 8;
 
 /// The kinds in the line's order, with their words.
 pub const KINDS: [(Kind, &str); 8] = [
@@ -103,6 +109,9 @@ pub struct Totals {
     pub ns: [u64; KINDS.len()],
     /// Pairs read back of each kind.
     pub spans: [u64; KINDS.len()],
+    /// The chain's passes by name, in the order they were first timed: the name, nanoseconds, pairs
+    /// read back. An empty name is a free place.
+    pub named: [(&'static str, u64, u64); NAMED],
     /// Pairs read back, and pairs whose end came before their start (left out).
     pub pairs: u64,
     pub left_out: u64,
@@ -324,6 +333,27 @@ impl GpuTimes {
     }
 }
 
+/// The chain's passes are timed between their own draws, so only where the driver writes timestamps
+/// between passes ([`GpuTimes::inside`]).
+impl crate::effect_chain::PassTimer for GpuTimes {
+    fn begin(
+        &mut self,
+        name: &'static str,
+        encoder: &mut wgpu::CommandEncoder,
+    ) -> Option<(wgpu::QuerySet, u32)> {
+        if !self.inside() {
+            return None;
+        }
+        let span = self.span(Kind::Pass(name))?;
+        encoder.write_timestamp(&span.0, span.1);
+        Some(span)
+    }
+
+    fn end(&mut self, encoder: &mut wgpu::CommandEncoder, span: (wgpu::QuerySet, u32)) {
+        encoder.write_timestamp(&span.0, span.1 + 1);
+    }
+}
+
 /// One batch's timestamps (`values`, a start and an end for each of `kinds`) added to `totals`:
 /// a pair that reads zero at either end counts as a driver that gives no times (a zero start would
 /// add the clock's whole count, a zero end nothing), one whose end comes before its start is left
@@ -340,9 +370,31 @@ fn tally(totals: &mut Totals, period: f64, values: &[u64], kinds: &[Kind]) {
             continue;
         }
         totals.pairs += 1;
-        totals.spans[slot(*kind)] += 1;
-        totals.ns[slot(*kind)] += ((end - start) as f64 * period) as u64;
+        add(totals, *kind, ((end - start) as f64 * period) as u64);
     }
+}
+
+/// One pair of `kind` (`ns` nanoseconds) added to `totals`: a chain pass by its own place, or with
+/// the other work when the line has no place left for it.
+fn add(totals: &mut Totals, kind: Kind, ns: u64) {
+    if let Kind::Pass(name) = kind {
+        match totals
+            .named
+            .iter()
+            .position(|(n, _, _)| *n == name || n.is_empty())
+        {
+            Some(i) => {
+                let place = &mut totals.named[i];
+                place.0 = name;
+                place.1 += ns;
+                place.2 += 1;
+            }
+            None => add(totals, Kind::Other, ns),
+        }
+        return;
+    }
+    totals.spans[slot(kind)] += 1;
+    totals.ns[slot(kind)] += ns;
 }
 
 /// The line for the times from `s` to `t` over `frames` frames; once a pair has read zero at either
@@ -358,19 +410,25 @@ fn report(told: &mut bool, t: Totals, s: Totals, frames: f64, inside: bool) -> O
         );
     }
     let ms = |i: usize| (t.ns[i] - s.ns[i]) as f64 / 1e6 / frames;
-    let total: f64 = (0..KINDS.len()).map(ms).sum();
-    let parts: Vec<String> = KINDS
+    let named = |i: usize| (t.named[i].1 - s.named[i].1) as f64 / 1e6 / frames;
+    let total: f64 = (0..KINDS.len()).map(ms).sum::<f64>() + (0..NAMED).map(named).sum::<f64>();
+    let mut parts: Vec<String> = KINDS
         .iter()
         .enumerate()
         .map(|(i, (_, words))| format!("{words} {:.2}", ms(i)))
         .collect();
+    parts.extend(
+        (0..NAMED)
+            .filter(|&i| !t.named[i].0.is_empty())
+            .map(|i| format!("{} {:.2}", t.named[i].0, named(i))),
+    );
     let mut line = format!(
         "NV_D3D9 wgpu: GPU time a frame ({frames} frames): {}; total {total:.2} ms",
         parts.join(", ")
     );
     if !inside {
         line.push_str(
-            " (copy commands, the HDR watch, the sun shadow maps and other not timed: this driver times passes only)",
+            " (copy commands, the HDR watch, the sun shadow maps, the effect chain and other not timed: this driver times passes only)",
         );
     }
     if t.untimed > s.untimed {
@@ -442,7 +500,7 @@ mod tests {
         let line = report(&mut told, t, Totals::default(), 1.0, false).expect("a line");
         assert!(line.contains("world 1.00"), "{line}");
         assert!(
-            line.contains("copy commands, the HDR watch, the sun shadow maps and other not timed"),
+            line.contains("copy commands, the HDR watch, the sun shadow maps, the effect chain and other not timed"),
             "{line}"
         );
         let line = report(&mut told, t, Totals::default(), 1.0, true).expect("a line");
@@ -467,5 +525,39 @@ mod tests {
         );
         assert_eq!(slot(Kind::Hdr), 5);
         assert_eq!(slot(Kind::SunShadows), 6);
+    }
+
+    /// Each chain pass is listed under its own name, after the kinds, with its time a frame; a pass
+    /// past the places the line has is counted with the other work.
+    #[test]
+    fn the_chain_passes_are_listed_by_their_own_names() {
+        let mut t = Totals::default();
+        tally(
+            &mut t,
+            1.0,
+            &[1_000_000, 3_000_000, 4_000_000, 5_000_000],
+            &[Kind::Pass("smaa"), Kind::Pass("picture steps")],
+        );
+        assert_eq!((t.pairs, t.zeros), (2, 0));
+        let mut told = false;
+        let line = report(&mut told, t, Totals::default(), 1.0, true).expect("a line");
+        assert!(
+            line.contains("other 0.00, smaa 2.00, picture steps 1.00; total 3.00 ms"),
+            "{line}"
+        );
+        let mut t = Totals::default();
+        let kinds: Vec<Kind> = (0..NAMED + 1)
+            .map(|i| Kind::Pass(["a", "b", "c", "d", "e", "f", "g", "h", "i"][i]))
+            .collect();
+        let values: Vec<u64> = (0..kinds.len() * 2)
+            .map(|i| (i as u64 + 1) * 1000)
+            .collect();
+        tally(&mut t, 1.0, &values, &kinds);
+        assert_eq!(t.named[NAMED - 1].0, "h");
+        assert_eq!(
+            t.spans[slot(Kind::Other)],
+            1,
+            "the ninth is counted with the other work"
+        );
     }
 }

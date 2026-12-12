@@ -44,10 +44,33 @@ pub fn fits(bound_is_back_buffer: bool, samples: u32, more_targets: bool) -> boo
     bound_is_back_buffer && samples == 1 && !more_targets
 }
 
-/// Whether the steps run at the present: not when they ran before the interface in this frame
-/// (frame `presents`; `ran` the frame they last ran there in).
-pub fn at_present(ran: Option<u64>, presents: u64) -> bool {
-    ran != Some(presents)
+/// Which frame the steps ran in before the interface, so a frame runs them once: before the
+/// interface where it can, else at its present.
+#[derive(Debug, Default)]
+pub struct Frames {
+    frame: u64,
+    ran: Option<u64>,
+}
+
+impl Frames {
+    /// Whether the steps have not run in this frame yet.
+    pub fn open(&self) -> bool {
+        self.ran != Some(self.frame)
+    }
+
+    /// The steps ran before the interface in this frame.
+    pub fn ran_before_interface(&mut self) {
+        self.ran = Some(self.frame);
+    }
+
+    /// The frame's present: whether the steps run there (they did not run before the
+    /// interface); the next frame starts. Asked before the frame count moves on, so a frame
+    /// that ran them before the interface does not run them again at its present.
+    pub fn present(&mut self) -> bool {
+        let run = self.open();
+        self.frame += 1;
+        run
+    }
 }
 
 #[cfg(test)]
@@ -73,14 +96,16 @@ mod tests {
 
     #[test]
     fn a_frame_runs_the_steps_once() {
-        assert!(at_present(None, 7));
+        let mut f = Frames::default();
+        assert!(f.open());
+        assert!(f.present(), "not run before the interface: at the present");
+        f.ran_before_interface();
+        assert!(!f.open(), "ran before the interface in this frame");
+        assert!(!f.present(), "so not again at its present");
+        assert!(f.open(), "the next frame may run them again");
         assert!(
-            at_present(Some(6), 7),
+            f.present(),
             "ran before the interface in the last frame only"
-        );
-        assert!(
-            !at_present(Some(7), 7),
-            "ran before the interface in this frame"
         );
     }
 }

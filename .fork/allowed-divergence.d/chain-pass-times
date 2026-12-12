@@ -1,0 +1,1 @@
+crates/d3d9-wgpu/src/gpu_times.rs  # each pass of the effect chain timed under its own name (Kind::Pass), not as one span (nv-rs#609)

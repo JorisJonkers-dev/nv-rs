@@ -66,6 +66,12 @@ pub fn presets() -> Presets {
     .expect("the built-in presets have distinct names")
 }
 
+/// The capabilities of the atlas that are built only in part (the catalogue's status `partial`), from
+/// the modules that declare some (`pub const PARTIAL`).
+pub fn partial() -> Vec<&'static str> {
+    shaders::PARTIAL.to_vec()
+}
+
 /// Every module's rows of the graphics atlas (`crate::atlas::ATLAS`), in the order of [`specs`].
 pub fn atlas() -> Vec<(&'static str, &'static [&'static str])> {
     let parts: Vec<&[(&str, &[&str])]> = vec![
