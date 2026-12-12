@@ -3136,7 +3136,7 @@ fn script_commands_p4_move_base() {
         let target = c4_move_target(e, loaded, scenario != 1 && scenario != 6);
         let reference = match scenario {
             2 | 3 => c4_movable(e, true, false),
-            4 | 5 | 6 => player,
+            4..=6 => player,
             _ => c4_movable(e, false, scenario == 1 || scenario == 7),
         };
         if scenario == 1 {
