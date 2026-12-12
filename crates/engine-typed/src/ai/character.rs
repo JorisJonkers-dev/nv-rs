@@ -21,8 +21,8 @@
 //! one (`crate::native::to_float`); every other float is moved, compared or quieted.
 
 use super::{
-    actor_alert, actor_ammo, actor_core, actor_core_packages, actor_frame, actor_p2_update,
-    actor_save_buffer, actor_save_load, actor_update, mobile_object, word_as, FAMILY,
+    actor_alert, actor_ammo, actor_core, actor_core_packages, actor_frame, actor_save_buffer,
+    actor_save_load, actor_update, mobile_object, word_as, FAMILY,
 };
 use crate::native::to_float;
 use crate::{
@@ -1144,7 +1144,8 @@ fn animation_object(e: &mut Engine, this: Ptr, found: u32, base_form: u32, which
 pub fn update(e: &mut Engine, this: Ptr, delta: f32) {
     let t = this.addr();
     let delta = f32::from_bits(x87_quiet_bits(delta.to_bits()));
-    typed_call!(FAMILY, 0x0088_8b50, actor_p2_update::update(e, this, delta));
+    // Fork: kept on its translation (`crate::kept`), so by address.
+    e.call(0x0088_8b50, &args![t, delta]);
     let player = e.mem.u32(PLAYER);
     if t == player
         && typed_call!(

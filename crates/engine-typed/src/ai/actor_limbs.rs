@@ -1182,10 +1182,18 @@ pub fn create_dismembered_limbs(e: &mut Engine, this: Ptr) {
                 );
                 let value = i32::from(e.call(0x005e_5190, &args![part]).u8() as i8);
                 let hide_only = e.mem.u8(entry + 1);
-                typed_call!(
-                    FAMILY,
+                // Fork: kept on its translation (`crate::kept`), so by address.
+                e.call(
                     0x008b_52a0,
-                    limb_piece(e, Ptr::new(this), value, part_index, hide_only, 0, 0, 1)
+                    &args![
+                        this,
+                        value as u32,
+                        part_index,
+                        u32::from(hide_only),
+                        0u32,
+                        0u32,
+                        1u32
+                    ],
                 );
                 if e.mem.u8(entry + 3) != 0 {
                     typed_call!(
