@@ -1209,22 +1209,34 @@ fn data_singleton(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     Ok(0)
 }
 
-/// `DIHookControl`'s layout (xNVSE 6.4.9, `Hooks_DirectInput8Create.h`): `m_keys`, 266 `KeyInfo`s
-/// of seven bools (raw, game and inserted state, hold, tap, user and script disable), then
-/// `m_bufferedPresses`, a `std::queue` of 20-byte `DIDEVICEOBJECTDATA` over a `std::deque`, in
-/// the x86 layout of Visual C++ 2015-2022's release library (assumed: the map, its size, the
-/// first element's offset, the element count; one element per block for a 20-byte element).
+/// `DIHookControl`'s layout (xNVSE 6.4.9, `Hooks_DirectInput8Create.h`, checked against the
+/// source at 0ccd23a): the vtable of its base `ISingleton<DIHookControl>` (which has a virtual
+/// destructor, `common/ISingleton.h`) at `+0`; `m_keys` at `+4`, 266 `KeyInfo`s of seven bools
+/// (raw, game and inserted state, hold, tap, user and script disable); then `m_bufferedPresses`,
+/// a `std::queue` of 20-byte `DIDEVICEOBJECTDATA` whose only member is its `std::deque`, at the
+/// next 4-byte boundary (`+0x74C`). The deque is in the x86 layout of the Visual C++ library of
+/// xNVSE's toolset (v145; the deque's layout is the same in every release since Visual C++ 2015)
+/// built for release (`_ITERATOR_DEBUG_LEVEL` 0, so its container base is empty): the map, its
+/// size (a power of two), the first element's offset and the element count; a 20-byte element is
+/// alone in its block (`_DEQUESIZE` 1), so element `i` is in block `(off + i) & (mapsize - 1)`.
+/// A plugin built in debug has a proxy pointer before the map and does not match; none of the
+/// plugin sources at hand (JohnnyGuitar, ShowOff, kNVSE, AnhNVSE) asks for this object.
 const KEY_INFO_SIZE: u32 = 7;
-const DI_QUEUE: u32 = (nvse::input::MAX_MACROS * KEY_INFO_SIZE + 3) & !3;
+const DI_KEYS: u32 = 4;
+const DI_QUEUE: u32 = (DI_KEYS + nvse::input::MAX_MACROS * KEY_INFO_SIZE + 3) & !3;
 const DI_HOOK_SIZE: u32 = DI_QUEUE + 16;
 
 /// The guest copy of `DIHookControl` a plugin reads and writes with xNVSE's own (inlined or
 /// linked) member functions: made on first use; kept in step with [`nvse::input`]'s keys around
-/// each outermost call into plugin code ([`di_hook_in`], [`di_hook_out`]).
+/// each outermost call into plugin code ([`di_hook_in`], [`di_hook_out`]). Its vtable has the one
+/// slot of the virtual destructor, 0: nothing but xNVSE destroys the singleton.
 fn di_hook_block(e: &mut Engine) -> u32 {
     if ifaces(e).di_hook == 0 {
         let b = e.mem.alloc(DI_HOOK_SIZE);
         e.mem.zero(b, DI_HOOK_SIZE);
+        let vtable = e.mem.alloc(4);
+        e.mem.set_u32(vtable, 0);
+        e.mem.set_u32(b, vtable);
         ifaces(e).di_hook = b;
         di_hook_in(e);
     }
@@ -1250,7 +1262,7 @@ pub(crate) fn di_hook_in(e: &mut Engine) {
             u8::from(k.script_disable),
         ]);
     }
-    e.mem.write(b, &bytes);
+    e.mem.write(b + DI_KEYS, &bytes);
 }
 
 /// After plugin code ran: what it changed in the keys back into xNVSE's input hook, and the keys
@@ -1262,7 +1274,7 @@ pub(crate) fn di_hook_out(e: &mut Engine) {
         return;
     }
     let mut bytes = vec![0u8; (nvse::input::MAX_MACROS * KEY_INFO_SIZE) as usize];
-    e.mem.read(b, &mut bytes);
+    e.mem.read(b + DI_KEYS, &mut bytes);
     let (map, map_size, off, size) = (
         e.mem.u32(b + DI_QUEUE),
         e.mem.u32(b + DI_QUEUE + 4),
