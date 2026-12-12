@@ -92,7 +92,7 @@ notes = "lock, cmpxchg, cmpxchg8b and xadd; an instruction runs whole before any
 id = "integer_extras"
 title = "The other integer instructions: byte and word multiply and divide, rcl and rcr, bit tests and scans, shld and shrd, flag moves, cpuid (#806)"
 status = "implemented"
-notes = "cpuid offers the FPU, MMX, fxsave, SSE, SSE2 and SSE3; rdtsc counts the instructions run"
+notes = "cpuid offers the FPU, MMX, fxsave, SSE, SSE2 and SSE3; rdtsc counts the instructions run; mov from a segment register gives the selectors 32-bit Windows uses (#1335); mov to one is not built"
 
 [[item]]
 id = "entry_points"
@@ -111,6 +111,12 @@ id = "math_runtime"
 title = "The floating-point math runtime subset plugins import (#809)"
 status = "implemented"
 notes = "api-ms-win-crt-math's double functions, the _CI helpers on the x87 stack and _ftol/_ftol2/_ftol2_sse; results in ST(0), EDOM and ERANGE; an import not in the set stops only that plugin's call"
+
+[[item]]
+id = "crt_startup_imports"
+title = "The kernel32 functions a statically linked C runtime calls as a plugin DLL starts (#1335)"
+status = "partial"
+notes = "GetStartupInfoW, InitializeCriticalSectionEx, GetModuleHandleExW, GetModuleFileNameW, SetFilePointerEx, SetEndOfFile and InterlockedFlushSList; RaiseException and RtlUnwind through the exception dispatcher. Not yet: CreateEventW, GetStringTypeW, GetCPInfo, LCMapStringEx and the rest of the six refused DLLs' import lists; not yet run in the game"
 
 [[item]]
 id = "plugin_ini_keys"

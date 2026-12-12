@@ -972,6 +972,25 @@ fn plugins_are_found_by_file_name_once_all_are_mapped() {
     }
     assert_eq!(winapi_call(&mut e, "GetModuleHandleW", &[w]), bases[1]);
     assert_eq!(winapi_call(&mut e, "GetModuleHandleW", &[0]), 0x0040_0000);
+    // GetModuleHandleExW: by name, by address (flag 4), and a module not loaded
+    let out = e.mem.alloc(4);
+    assert_eq!(winapi_call(&mut e, "GetModuleHandleExW", &[0, w, out]), 1);
+    assert_eq!(e.mem.u32(out), bases[1]);
+    assert_eq!(
+        winapi_call(&mut e, "GetModuleHandleExW", &[4, bases[0] + 0x10, out]),
+        1
+    );
+    assert_eq!(e.mem.u32(out), bases[0]);
+    let none = e.mem.alloc(32);
+    for (i, c) in "x.dll".encode_utf16().chain([0]).enumerate() {
+        e.mem.set_u16(none + 2 * i as u32, c);
+    }
+    assert_eq!(
+        winapi_call(&mut e, "GetModuleHandleExW", &[0, none, out]),
+        0
+    );
+    assert_eq!(e.mem.u32(out), 0);
+    assert_eq!(winapi_call(&mut e, "GetLastError", &[]), 126);
     // GetProcAddress is reported and answers null; DebugBreak stops
     assert_eq!(
         winapi_call(&mut e, "GetProcAddress", &[bases[0], 0x1234]),
@@ -1545,4 +1564,40 @@ fn processor_features_follow_cpuid() {
             "feature {feature}"
         );
     }
+}
+
+/// What the static C runtime's start-up calls first (#1335): `GetStartupInfoW` fills a
+/// `STARTUPINFOW` with its size and no handles, `InitializeCriticalSectionEx` succeeds,
+/// `GetModuleFileNameW` gives the A form's path in UTF-16 with the same short-buffer rule,
+/// `InterlockedFlushSList` empties the list and answers its first entry.
+#[test]
+fn the_c_runtimes_start_up_calls() {
+    let mut e = Engine::new();
+    let info = e.mem.alloc(0x44);
+    e.mem.write(info, &[0xaa; 0x44]);
+    assert_eq!(winapi_call(&mut e, "GetStartupInfoW", &[info]), 0);
+    assert_eq!(e.mem.u32(info), 0x44);
+    assert!(e.mem.bytes(info + 4, 0x40).iter().all(|&b| b == 0));
+    assert_eq!(
+        winapi_call(&mut e, "InitializeCriticalSectionEx", &[info, 4000, 0]),
+        1
+    );
+    let a = e.mem.alloc(128);
+    let w = e.mem.alloc(256);
+    let n = winapi_call(&mut e, "GetModuleFileNameA", &[0, a, 128]);
+    assert_eq!(winapi_call(&mut e, "GetModuleFileNameW", &[0, w, 128]), n);
+    let wide: Vec<u8> = (0..n).map(|i| e.mem.u16(w + 2 * i) as u8).collect();
+    assert_eq!(wide, e.mem.cstr(a));
+    assert_eq!(e.mem.u16(w + 2 * n), 0);
+    assert_eq!(winapi_call(&mut e, "GetModuleFileNameW", &[0, w, 4]), 4);
+    assert_eq!(e.mem.u16(w + 6), 0);
+    assert_eq!(winapi_call(&mut e, "GetModuleFileNameW", &[0, w, 0]), 0);
+    let head = e.mem.alloc(8);
+    e.mem.set_u32(head, 0x1234_5670);
+    e.mem.set_u32(head + 4, 3);
+    assert_eq!(
+        winapi_call(&mut e, "InterlockedFlushSList", &[head]),
+        0x1234_5670
+    );
+    assert_eq!((e.mem.u32(head), e.mem.u32(head + 4)), (0, 0));
 }
