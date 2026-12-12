@@ -1,0 +1,11 @@
+`shaders.depth_resolve` (nv-rs#520) makes, in Rust, the changes the NVSE plugin Depth Resolve makes to
+the game's depth passes: `src/depth_resolve.rs` in this crate and the seams it is called from in
+crates/engine-bs, crates/engine-typed, crates/engine-fallout-misc and crates/nvse. Source: Depth
+Resolve 1.3.0 (Nexus mod 93991), whose published DLL and pdb were read;
+its source is at https://github.com/pr0bability/fnv-depth-resolve (version 1.3.0: commit a369d51).
+No C++ and no part of the DLL is included.
+
+Credits: Depth Resolve is written by pr0bability.
+
+Depth Resolve is licensed under the GNU General Public License, version 3 (its LICENSE file, the
+same text as this repository's LICENSE), and this translation is distributed under it.

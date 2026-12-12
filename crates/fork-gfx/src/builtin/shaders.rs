@@ -23,7 +23,7 @@ pub static SHADERS: ModuleSpec = ModuleSpec {
     }, Setting {
         key: "depth_resolve",
         label: "Depth Resolve",
-        help: "Makes the changes the NVSE plugin Depth Resolve makes to the game's depth passes, so its shaders can read the scene's depth. Partial: only the water pass's first-person block is changed so far, and the game's shaders do not get the depth yet; the depth copy itself is the graphics layer's. Needs reversed depth on; without it not used.",
+        help: "Makes the changes the NVSE plugin Depth Resolve makes to the game's depth passes, so its shaders can read the scene's depth. The scene's depth is copied into a readable depth texture before the transparent geometry and handed to the depth of field and the other passes that ask for it. Needs reversed depth on; without it not used.",
         applies: Applies::NextStart,
         kind: Kind::Toggle { default: false },
     }],
@@ -33,6 +33,9 @@ pub static SHADERS: ModuleSpec = ModuleSpec {
             "the renderer's depth clear value, depth bias, depth function and the projection's depth terms",
         ),
         Owns::GameValue("the water pass's first-person block of the world draw (00870bd0's jump at 00870eb3)"),
+        Owns::GameValue(
+            "the depth texture the game's passes read (00b54090), the depth-of-field depth pass (00875e40) and its depth constant, and the accumulator's finish (00b65c60, the alpha group of 00b65ae0)",
+        ),
     ],
     cost: "docs/fork/GRAPHICS.md, shaders",
 };
@@ -44,10 +47,8 @@ pub const ATLAS: &[(&str, &[&str])] = &[
     ("shaders.depth_resolve", &["depth-read"]),
 ];
 
-/// Capabilities above built only in part: Depth Resolve has one of its seams (the water pass's
-/// first-person block); the game's depth texture answered by the copy (its `INTZ` texture) is not
-/// built yet.
-pub const PARTIAL: &[&str] = &["depth-read"];
+/// Capabilities above built only in part: none (Depth Resolve's seams are all built, nv-rs#520).
+pub const PARTIAL: &[&str] = &[];
 
 #[cfg(test)]
 mod tests {

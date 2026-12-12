@@ -84,9 +84,9 @@
     "features.declared": 19,
     "features.done": 19,
     "features.reference": 92,
-    "native.families": 48,
+    "native.families": 50,
     "native.stage2_families": 3,
-    "native.typed": 11243
+    "native.typed": 11493
   },
   "engine_port": {
     "game_functions": 69459,
@@ -99,7 +99,7 @@
     "library": 16
   },
   "native_64bit": {
-    "typed": 11243,
+    "typed": 11493,
     "translated_by_hand": 47733,
     "families": [
       "ai",
@@ -133,6 +133,8 @@
       "magic",
       "multibound",
       "navmesh_edges",
+      "nimain_data",
+      "nipsys_objects",
       "particles",
       "pathing",
       "process",
@@ -988,6 +990,7 @@
         ]
       }
     ],
+    "partial": [],
     "declared_untested": [],
     "open": [
       "fx-chain",

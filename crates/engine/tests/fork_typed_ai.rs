@@ -34,6 +34,10 @@ mod typed_form_array;
 mod typed_form_map;
 #[path = "typed_forms.rs"]
 mod typed_forms;
+#[path = "typed_nimain_data.rs"]
+mod typed_nimain_data;
+#[path = "typed_nipsys_objects.rs"]
+mod typed_nipsys_objects;
 #[path = "typed_process_fields.rs"]
 mod typed_process_fields;
 #[path = "typed_s36e3734a7b8ae1e9.rs"]

@@ -258,6 +258,10 @@ pub fn first_half(e: &mut Engine, acc: Ptr<BSShaderAccumulator>) {
         draw_types(e, acc, 0x25cu32, 0x287u32, 0u32, -1i32)
     );
     typed_call!(FAMILY, 0x00b6_3a50, sort_alphas(e, acc));
+    // Depth Resolve (nv-rs#520): the alpha group moves to its finish, after the depth copy.
+    if engine_core::depth_resolve::wanted() {
+        return;
+    }
     let group = u32::from(!packet::late_alpha_group(e, acc));
     typed_call!(FAMILY, 0x00b6_50c0, alpha::draw_alpha_group(e, acc, group));
 }
@@ -282,7 +286,13 @@ pub fn decal_pass(e: &mut Engine, acc: Ptr<BSShaderAccumulator>) {
 /// the pass types 0x288..0x289, 0x28a..0x2ab and 0x2ac..0x2ce, the borrowed copy given back (with
 /// +0x38), register group 9 (flag 1), the other alpha group, alpha blending off twice, the types
 /// 0x2cf..0x2d7 and register group 1.
+///
+/// Depth Resolve (nv-rs#520): its finish instead (`engine_core::depth_resolve::finish`).
 pub fn second_half(e: &mut Engine, acc: Ptr<BSShaderAccumulator>) {
+    if engine_core::depth_resolve::wanted() {
+        engine_core::depth_resolve::finish(e, acc.addr());
+        return;
+    }
     if packet::copy_reflection(e, acc)
         && typed_call!(
             FAMILY,
@@ -681,6 +691,54 @@ mod tests {
         assert!(!capture::is_open(&e), "main closed it");
         assert_eq!(e.mem.u32(block), 0x66, "the draw's own word at the join");
         e.call_stack.clear();
+    }
+
+    /// nv-rs#520: with Depth Resolve on, render mode 0's draw leaves its alpha group (the plugin's
+    /// `nop`s at `00b65c43`/`00b65c4c`), and its finish is the plugin's, which draws that group first.
+    #[test]
+    fn depth_resolve_moves_the_alpha_group_to_its_finish() {
+        let mut e = Engine::new();
+        e.map(0x011f_9000, 0x1000);
+        e.map(0x011a_9000, 0x1000);
+        e.map(0x011c_7000, 0x1000);
+        for f in [
+            0x00b6_39e0u32,
+            0x00b6_3770,
+            0x00b6_4e30,
+            0x00b6_3a50,
+            0x00b6_50c0,
+            0x00b6_3120,
+            0x004e_9bb0,
+            0x00b9_7fa0,
+        ] {
+            e.register(f, |_, _| engine_core::abi::Ret::default());
+        }
+        let acc = e.mem.alloc(0x200);
+        e.mem.set_u32(acc + 8, 0xca3e_0000);
+        let acc: Ptr<BSShaderAccumulator> = Ptr::new(acc);
+        let alpha_groups = |e: &mut Engine, on: bool, second: bool| {
+            let _choice = engine_core::depth_resolve::for_this_thread(on);
+            e.call_log = Some(vec![]);
+            if second {
+                second_half(e, acc);
+            } else {
+                first_half(e, acc);
+            }
+            let log = e.call_log.take().unwrap();
+            log.iter()
+                .filter(|c| c.0 == 0x00b6_50c0)
+                .map(|c| c.1.clone())
+                .collect::<Vec<_>>()
+        };
+        let base = acc.addr();
+        assert_eq!(alpha_groups(&mut e, false, false), [vec![base, 1]]);
+        assert!(alpha_groups(&mut e, true, false).is_empty());
+        assert_eq!(alpha_groups(&mut e, false, true), [vec![base, 0]]);
+        assert_eq!(
+            alpha_groups(&mut e, true, true),
+            [vec![base, 1], vec![base, 0]],
+            "the group 00b65ae0 left, then its own"
+        );
     }
 
     /// A world draw posted when the secondary scenes' draw (`00b6c0d0`, the extra passes) starts is not joined by it
