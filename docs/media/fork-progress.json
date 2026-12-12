@@ -57,9 +57,9 @@
     "extenders.johnnyguitar.built": 67,
     "extenders.johnnyguitar.reference": 412,
     "extenders.johnnyguitar.tested": 67,
-    "extenders.knvse.built": 1,
+    "extenders.knvse.built": 5,
     "extenders.knvse.reference": 59,
-    "extenders.knvse.tested": 1,
+    "extenders.knvse.tested": 3,
     "extenders.showoff.built": 35,
     "extenders.showoff.reference": 215,
     "extenders.showoff.tested": 35,
@@ -72,12 +72,12 @@
     "extenders.xnvse.built": 654,
     "extenders.xnvse.reference": 654,
     "extenders.xnvse.tested": 501,
-    "features.declared": 7,
-    "features.done": 7,
+    "features.declared": 13,
+    "features.done": 13,
     "features.reference": 92,
-    "native.families": 47,
+    "native.families": 48,
     "native.stage2_families": 3,
-    "native.typed": 11101
+    "native.typed": 11131
   },
   "engine_port": {
     "game_functions": 69459,
@@ -90,7 +90,7 @@
     "library": 16
   },
   "native_64bit": {
-    "typed": 11101,
+    "typed": 11131,
     "translated_by_hand": 47733,
     "families": [
       "ai",
@@ -127,6 +127,7 @@
       "particles",
       "pathing",
       "process",
+      "process_fields",
       "render",
       "s36e3734a7b8ae1e9",
       "s680707dea67c970e",
@@ -1169,14 +1170,15 @@
       "reference": "korri123/kNVSE 40 (0777ffb)",
       "crate": "crates/knvse",
       "total": 59,
-      "tested": 1,
-      "untested": [],
+      "tested": 3,
+      "untested": [
+        "CopyAnimationsToForm",
+        "GetDirectoryFiles"
+      ],
       "missing": [
         "ForcePlayIdle",
-        "SetWeaponAnimationPath",
         "PlayAnimationPath",
         "ForceStopIdle",
-        "kNVSEReset",
         "PlayGroupAlt",
         "CreateIdleAnimForm",
         "EjectWeapon",
@@ -1188,7 +1190,6 @@
         "SetAnimTextKeys",
         "EraseCurrentAnimAction",
         "SetAnimCurrentTime",
-        "CopyAnimationsToForm",
         "IsAnimSequencePlaying",
         "ActivateAnim",
         "DeactivateAnim",
@@ -1216,7 +1217,6 @@
         "ThisAnim",
         "ThisAnimDir",
         "GetAnimWeight",
-        "GetDirectoryFiles",
         "GetActiveAnims",
         "IsAnimAdditive",
         "SetAnimCycleType",
@@ -1282,9 +1282,27 @@
         ]
       },
       {
+        "id": "color-grade",
+        "settings": [
+          "post.saturation"
+        ]
+      },
+      {
         "id": "ao",
         "settings": [
           "ao.enabled"
+        ]
+      },
+      {
+        "id": "sharpen",
+        "settings": [
+          "post.sharpen"
+        ]
+      },
+      {
+        "id": "cinematic",
+        "settings": [
+          "post.grain"
         ]
       },
       {
@@ -1312,9 +1330,27 @@
         ]
       },
       {
+        "id": "far-behave",
+        "settings": [
+          "textures.precise_depth"
+        ]
+      },
+      {
         "id": "aniso",
         "settings": [
           "textures.anisotropy"
+        ]
+      },
+      {
+        "id": "present-mode",
+        "settings": [
+          "display.vsync"
+        ]
+      },
+      {
+        "id": "frame-pacing",
+        "settings": [
+          "display.frame_limit"
         ]
       }
     ],
@@ -1327,16 +1363,13 @@
       "preset-import",
       "location-presets",
       "hdr-tonemap",
-      "color-grade",
       "adaptation",
       "bloom",
       "ssil",
       "dof",
       "aa",
-      "sharpen",
       "godrays",
       "lens",
-      "cinematic",
       "motion-blur",
       "screen-fx",
       "upscale",
@@ -1361,7 +1394,6 @@
       "fog",
       "imagespace",
       "object-swap",
-      "far-behave",
       "hires-ui",
       "rt-accel",
       "rt-shadows",
@@ -1382,8 +1414,6 @@
       "xess",
       "neural-render",
       "render-scale",
-      "present-mode",
-      "frame-pacing",
       "latency",
       "window-mode",
       "photo-mode",

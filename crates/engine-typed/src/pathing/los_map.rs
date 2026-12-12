@@ -10,7 +10,7 @@ use super::layout::{NavMesh, SimpleArray, SimpleArrayImage};
 use super::{double_global, float, FAMILY};
 use crate::culling::layout::{NiPoint3, NiPoint3Image};
 use crate::image;
-use crate::native::{float_precision, Real};
+use crate::native::{float_precision, Double, Real, Single};
 use engine_core::ptr::{Inline, Ptr};
 use engine_core::typed::leaf;
 use engine_core::x87::x87_quiet_bits;
@@ -494,9 +494,9 @@ fn circle_height<R: Real>(center_z_bits: u32, k: u32, step: f64) -> u32 {
 /// update.
 pub fn debug_geometry(e: &mut Engine, this: Ptr<LosMap>) -> u32 {
     if float_precision() {
-        geometry::<f32>(e, this)
+        geometry::<Single>(e, this)
     } else {
-        geometry::<f64>(e, this)
+        geometry::<Double>(e, this)
     }
 }
 

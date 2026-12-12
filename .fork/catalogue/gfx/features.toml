@@ -38,6 +38,36 @@ title = "Texture filtering"
 status = "implemented"
 
 [[item]]
+id = "sharpen"
+title = "Sharpening"
+status = "implemented"
+
+[[item]]
+id = "color_grade"
+title = "Colour grading"
+status = "implemented"
+
+[[item]]
+id = "far_behave"
+title = "Far-view behaviour"
+status = "implemented"
+
+[[item]]
+id = "cinematic"
+title = "Film effects"
+status = "implemented"
+
+[[item]]
+id = "present_mode"
+title = "Presentation and V-Sync"
+status = "implemented"
+
+[[item]]
+id = "frame_pacing"
+title = "Frame limiter and pacing"
+status = "implemented"
+
+[[item]]
 id = "shader_path"
 title = "Replacement-shader path"
 status = "implemented"

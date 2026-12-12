@@ -1,32 +1,33 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! kNVSE built in (ADR-0016, "later built-ins"; nv-rs#865): an original implementation for nv-rs,
-//! written from the plugin's public behaviour and documentation only. No code of the plugin is read
-//! or copied; see `NOTICE` for the sources and the licence check.
+//! kNVSE built in (ADR-0016, "later built-ins"; nv-rs#865, #160, #550): the plugin's behaviour
+//! translated into the port's Rust from its source, korri123/kNVSE at 0777ffb (version 40), by
+//! korri123 (Kormakur) and its contributors. See `NOTICE` for what was taken and the credit.
 //!
-//! What is here so far:
-//! - [`store`]: the animation-path overrides, a stack per actor (or every actor), person and
-//!   animation group;
-//! - [`seam`]: the handler at the seam in `Animation::StartGroup` (`004948c0`) that starts an
-//!   override's sequence in place of the one the game's sequence map holds, made once per
-//!   animation and model and dropped when the animation's controller manager is made again or
-//!   torn down (the seams in `0048ffd0` and `0048fb50`);
-//!   Groups started with a polled condition are asked again every frame ([`seam::poll`]);
-//! - [`commands`]: `SetActorAnimationPath`, which fills the store (a `.kf` file or a folder of
-//!   them);
+//! What is here:
+//! - [`registry`]: the override sets, per point of view, identifier (a form, a mod or every
+//!   actor) and animation group (`anim_overrides.cpp`);
+//! - [`files`]: the `Data\Meshes\AnimGroupOverride` folders and JSON files read at the deferred
+//!   start (`file_animations.cpp`);
+//! - [`seam`]: the handler at the seam in `Animation::StartGroup` (`004948c0`) that plays the set
+//!   the actor's candidates resolve to (`actor_overrides.cpp`), and the polling of conditions;
+//! - [`commands`]: the script commands;
+//! - [`names`]: what a file's name says;
 //! - [`identity`]: the plugin as xNVSE's plugin list holds it.
 //!
-//! The other commands the owner's mods call follow, one step at a time (`provenance/`). The plugin
-//! answers "installed" only when its commands are ([`ANSWERS_INSTALLED`], or the switch
+//! The plugin answers "installed" only when its commands are ([`ANSWERS_INSTALLED`], or the switch
 //! [`set_answers_installed`] gives). Off, [`install`] registers nothing, so the game runs as it
 //! did without this crate.
 
 pub mod commands;
+pub mod files;
 pub mod identity;
+pub mod names;
+pub mod registry;
 pub mod seam;
-pub mod store;
 
 use engine_core::prelude::*;
-use std::collections::BTreeMap;
+use registry::SetId;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Whether kNVSE answers "installed". Off until the commands the owner's mods use are built; the one
@@ -37,6 +38,12 @@ pub const ANSWERS_INSTALLED: bool = false;
 pub(crate) const KF_MODEL_RELEASE: u32 = 0x0043_bac0;
 /// `KFModel` add of one manual reference (`0043be10`, as `ModelLoader::LoadKF` takes it).
 pub(crate) const KF_MODEL_ADD_REF: u32 = 0x0043_be10;
+/// The `ModelLoader` singleton pointer and `ModelLoader::LoadKF(name)` (one manual reference on
+/// the model it answers).
+pub(crate) const MODEL_LOADER: u32 = 0x011c_3b3c;
+pub(crate) const MODEL_LOADER_LOAD_KF: u32 = 0x0044_71c0;
+/// The longest path handed to the loader (the game's path buffers hold 0x104 bytes).
+pub(crate) const MAX_PATH: usize = 0x103;
 
 /// A sequence the seam made for one animation from one model (`seam`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +54,32 @@ pub struct Cached {
     pub sequence: u32,
 }
 
+/// The variant of a multi-file set that plays next for an animation (`ActorOverrides::Variant`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Variant {
+    /// Index among the files that can play, chosen and not yet played.
+    pub next: Option<u32>,
+    /// How often the set played (an ordered set's turn).
+    pub played: u32,
+}
+
+/// Per animation (`ActorOverrides`): the variants, the aim triple's index, the files that failed
+/// to load.
+#[derive(Debug, Clone, Default)]
+pub struct AnimState {
+    pub variants: BTreeMap<SetId, Variant>,
+    pub triple_index: u32,
+    pub failed: BTreeSet<Vec<u8>>,
+}
+
+/// A group watched for its polled conditions: the slot word its start was given and the set it
+/// resolved to then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Watch {
+    pub slot: u32,
+    pub set: Option<SetId>,
+}
+
 /// kNVSE built in on this engine: its state, one slot per engine ([`Engine::ext`]), shared by the
 /// real threads' engines once installed.
 #[derive(Default)]
@@ -55,15 +88,23 @@ pub struct State {
     pub installed: bool,
     /// The switch of [`set_answers_installed`], when it was given.
     pub answers: Option<bool>,
-    /// The animation-path overrides.
-    pub store: store::Store,
+    /// The override sets.
+    pub registry: registry::Registry,
+    /// The models loaded by path, each with one manual reference (0: it did not load).
+    pub models: BTreeMap<Vec<u8>, u32>,
     /// The sequences the seam made, by (animation, model). Each holds a manual reference on its
     /// model; the controller manager holds the sequence.
     pub cache: BTreeMap<(u32, u32), Cached>,
-    /// The (animation, group) pairs that started with a polled override among their candidates
-    /// and are asked again every frame while they play (`seam::poll`), with the slot word their
-    /// start was given.
-    pub watched: BTreeMap<(u32, u16), u32>,
+    /// Per animation.
+    pub anims: BTreeMap<u32, AnimState>,
+    /// The (animation, group) pairs started with a polled set among their candidates.
+    pub watched: BTreeMap<(u32, u16), Watch>,
+    /// The override folders were read.
+    pub files_loaded: bool,
+    /// The exe's group names, move type and hand type names, read once (`names`).
+    pub group_names: Option<files::GroupNames>,
+    /// The condition scripts whose variables were saved, once per registration that gave one.
+    pub saved: Vec<u32>,
 }
 
 /// The counts the seams read without the shared slot's lock ([`Engine::ext_free`]): the first
@@ -76,7 +117,7 @@ pub struct Active {
 }
 
 impl Active {
-    /// The count of overrides in the store.
+    /// The count of sets on the registry's stacks.
     pub fn count(&self) -> u32 {
         self.overrides.load(Ordering::Relaxed)
     }
@@ -120,80 +161,107 @@ pub fn install_as(e: &mut Engine, answers_installed: bool) {
         e.on_site(seam::TORN_DOWN, seam::forget_animation);
         commands::install(e);
         nvse::plugins::register(e, identity::plugin());
-        // Polled conditions are asked again every frame.
+        // The folders are read at the deferred start; polled conditions every frame.
         nvse::plugins::listen_per_frame(e);
     }
     // The game's state, not one engine's: real threads' engines share it.
     e.share_ext::<State>();
 }
 
-/// Puts `entry` on top of `key`'s stack ([`store::Store::enable`]); what the entry it replaced
-/// held is given back.
-pub fn enable(e: &mut Engine, key: store::Key, entry: store::Override) {
-    let (old, count) = {
-        let store = &mut e.ext::<State>().store;
-        let old = store.enable(key, entry);
-        (old, store.len())
-    };
-    set_count(e, count);
-    release(e, old);
-}
-
-/// Takes `owner`'s entry for `path` off `key`'s stack ([`store::Store::disable`]); whether there
-/// was one.
-pub fn disable(e: &mut Engine, key: store::Key, owner: u32, path: &[u8]) -> bool {
-    let (removed, count) = {
-        let store = &mut e.ext::<State>().store;
-        let removed = store.disable(key, owner, path);
-        (removed, store.len())
-    };
-    set_count(e, count);
-    let was = removed.is_some();
-    release(e, removed);
-    was
-}
-
-/// Takes `owner`'s entries for `path` off every stack of `target` and person
-/// ([`store::Store::disable_path`]); how many there were.
-pub fn disable_path(
+/// `Overrides::Register` on the engine's registry: a path's group from its name, else from its
+/// loaded file ([`files::group_of`]). The number of files applied.
+pub fn register(
     e: &mut Engine,
-    target: store::Target,
-    first_person: bool,
-    owner: u32,
-    path: &[u8],
+    source: &registry::Source,
+    files: &[registry::File],
+    enable: bool,
 ) -> usize {
-    let (removed, count) = {
-        let store = &mut e.ext::<State>().store;
-        let removed = store.disable_path(target, first_person, owner, path);
-        (removed, store.len())
-    };
-    set_count(e, count);
-    let n = removed.len();
-    release(e, removed);
-    n
-}
-
-/// Empties the store.
-pub fn clear(e: &mut Engine) {
-    let removed = e.ext::<State>().store.clear();
-    set_count(e, 0);
-    release(e, removed);
-}
-
-/// Gives back what entries the store no longer holds took: the model's manual reference, the
-/// condition lambda's saved variables.
-fn release(e: &mut Engine, entries: impl IntoIterator<Item = store::Override>) {
-    for o in entries {
-        if o.kf != 0 {
-            e.call(KF_MODEL_RELEASE, &args![o.kf]);
-        }
-        if o.condition != 0 {
-            unsave_condition(e, o.condition);
+    // Resolved before the registry is borrowed: the group of a file may need its model loaded.
+    let mut groups: BTreeMap<Vec<u8>, u16> = BTreeMap::new();
+    for f in files {
+        let path = names::lower(&f.path);
+        if let std::collections::btree_map::Entry::Vacant(slot) = groups.entry(path) {
+            let g = files::group_of(e, slot.key());
+            slot.insert(g);
         }
     }
+    if source.condition != 0 && enable {
+        save_condition(e, source.condition);
+        e.ext::<State>().saved.push(source.condition);
+    }
+    let applied = {
+        let registry = &mut e.ext::<State>().registry;
+        registry.register(source, files, enable, &mut |p| {
+            groups.get(p).copied().unwrap_or(registry::INVALID_GROUP)
+        })
+    };
+    sync_count(e);
+    applied
 }
 
-/// The condition lambda's variables kept while the store holds it (xNVSE's lambda rules).
+/// The sets' count for the seams' first test.
+pub(crate) fn sync_count(e: &mut Engine) {
+    let count = e.ext::<State>().registry.len();
+    let count = u32::try_from(count).unwrap_or(u32::MAX);
+    e.ext_free::<Active>()
+        .overrides
+        .store(count, Ordering::Relaxed);
+}
+
+/// The model of the `.kf` file at `path` (lower case), loaded once with `ModelLoader::LoadKF` and
+/// kept with that manual reference (kNVSE's `KFLoader`); 0 when it does not load.
+pub fn model(e: &mut Engine, path: &[u8]) -> u32 {
+    if let Some(&kf) = e.ext::<State>().models.get(path) {
+        return kf;
+    }
+    let kf = load_kf(e, path);
+    e.ext::<State>().models.insert(path.to_vec(), kf);
+    kf
+}
+
+/// `ModelLoader::LoadKF(path)`: the model with one manual reference, 0 for none or a path too long.
+pub(crate) fn load_kf(e: &mut Engine, path: &[u8]) -> u32 {
+    if path.is_empty() || path.len() > MAX_PATH || path.contains(&0) {
+        return 0;
+    }
+    let loader: u32 = e.global(MODEL_LOADER);
+    if loader == 0 {
+        return 0;
+    }
+    let size = (path.len() as u32 + 4) & !3;
+    e.with_stack(size, |e, name| {
+        e.mem.write(name.addr(), path);
+        e.mem.set_u8(name.addr() + path.len() as u32, 0);
+        e.call(MODEL_LOADER_LOAD_KF, &args![loader, name]).u32()
+    })
+}
+
+/// `ReloadOverrideFiles` (`kNVSEReset`): what every animation keeps forgotten, every set dropped
+/// (conditions' saved variables given back), every model let go, and the folders read again.
+pub fn reset(e: &mut Engine) {
+    seam::forget(e, |_| true);
+    let saved = {
+        let s = e.ext::<State>();
+        s.anims.clear();
+        s.watched.clear();
+        s.registry.clear();
+        std::mem::take(&mut s.saved)
+    };
+    set_watched(e, 0);
+    for script in saved {
+        unsave_condition(e, script);
+    }
+    let models = std::mem::take(&mut e.ext::<State>().models);
+    for kf in models.into_values().filter(|&k| k != 0) {
+        e.call(KF_MODEL_RELEASE, &args![kf]);
+    }
+    sync_count(e);
+    e.ext::<State>().files_loaded = false;
+    files::load(e);
+}
+
+/// The condition lambda's variables kept while the registry holds it (xNVSE's lambda rules,
+/// kNVSE's `LambdaVariableContext`).
 #[cfg(not(test))]
 pub(crate) fn save_condition(e: &mut Engine, script: u32) {
     nvse::lambda::save_variables(e, script);
@@ -219,13 +287,6 @@ pub(crate) fn save_condition(_: &mut Engine, script: u32) {
 #[cfg(test)]
 fn unsave_condition(_: &mut Engine, script: u32) {
     SAVED.with(|s| s.borrow_mut().push((script, false)));
-}
-
-fn set_count(e: &mut Engine, count: usize) {
-    let count = u32::try_from(count).unwrap_or(u32::MAX);
-    e.ext_free::<Active>()
-        .overrides
-        .store(count, Ordering::Relaxed);
 }
 
 pub(crate) fn set_watched(e: &mut Engine, count: usize) {

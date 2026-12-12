@@ -185,7 +185,13 @@
    "name": "d3dx-shader"
   },
   {
-   "dependencies": [],
+   "dependencies": [
+    {
+     "features": [],
+     "kind": null,
+     "name": "fork-assets"
+    }
+   ],
    "features": [
     "software-truncation"
    ],
@@ -1561,6 +1567,11 @@
     {
      "features": [],
      "kind": null,
+     "name": "fork-assets"
+    },
+    {
+     "features": [],
+     "kind": null,
      "name": "fork-hitch"
     },
     {
@@ -1825,6 +1836,12 @@
    ],
    "manifest_path": "/ws/crates/fork-api/Cargo.toml",
    "name": "fork-api"
+  },
+  {
+   "dependencies": [],
+   "features": [],
+   "manifest_path": "/ws/crates/fork-assets/Cargo.toml",
+   "name": "fork-assets"
   },
   {
    "dependencies": [],
@@ -2363,6 +2380,10 @@
      "features": [],
      "kind": null,
      "name": "nvse"
+    },
+    {
+     "kind": null,
+     "name": "serde_json"
     },
     {
      "features": [],
