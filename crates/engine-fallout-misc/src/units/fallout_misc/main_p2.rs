@@ -7579,10 +7579,8 @@ mod tests {
     #[test]
     fn fork_list_file_names_the_lines_that_match_no_plugin() {
         crate::fork_plugin_list::said();
-        let (mut r, _) = list_file_rig(
-            &["a.esp\n", "b.esp \n", "*c.esp\n", "#d.esp\n"],
-            &["a.esp"],
-        );
+        let (mut r, _) =
+            list_file_rig(&["a.esp\n", "b.esp \n", "*c.esp\n", "#d.esp\n"], &["a.esp"]);
         let this = r.object(0x10);
         let (ret, log) = r.run(0x0087_2430, &args![this, 1u32, 2u32]);
         assert_eq!(ret.u8(), 1);

@@ -84,7 +84,10 @@ mod tests {
         let text = unmatched_text(b"Mod.esp ");
         assert!(text.contains("\"Mod.esp \""), "{text}");
         let text = unreadable_text(b"C:\\Users\\a\\AppData\\Local\\FalloutNV\\plugins.txt");
-        assert!(text.contains("FalloutNV\\plugins.txt could not be opened"), "{text}");
+        assert!(
+            text.contains("FalloutNV\\plugins.txt could not be opened"),
+            "{text}"
+        );
         assert!(text.contains("only FalloutNV.esm"), "{text}");
     }
 }
