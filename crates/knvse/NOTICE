@@ -43,6 +43,19 @@ What was taken from kNVSE, file by file (paths in its repository at the commit a
   (`commands_animation.cpp`) and `NiControllerSequence::GetControlledBlock` (`game_types.cpp`).
 - EraseCurrentAnimAction (`commands_animation.cpp`), with the process's current action and
   sequence from `game_types.h`.
+- ForceFireWeapon, EjectWeapon, ForceStopIdle and CreateIdleAnimForm (`commands_animation.cpp`,
+  with GetAnimDataForPov) and `Actor::FireWeapon`, `Actor::EjectFromWeapon`,
+  `Actor::GetWeaponForm`, `AnimData::GetNextAttackGroupID`, `TESObjectWEAP::IsMeleeWeapon`
+  (`game_types.cpp`).
+- GetPlayingAnimBySequenceType, GetAnimationAttributes and GetAnimationsByAnimGroup with their
+  helpers CreateAnimationObjectArray, GetAnimMult, GetAnimDataForAnim, GetNearestGroupID and
+  FindCustomAnimations (`commands_animation.cpp`), GetAnimTime (`main.cpp`) and
+  GetActorRealAnimGroup (`game_types.cpp`).
+- AddAnimTextKey, RemoveAnimTextKey, SetAnimDestFrame, SetAnimCycleType and LoadAnimation with
+  the FindOrLoadAnim overloads (`commands_animation.cpp`), `Overrides::Load`
+  (`actor_overrides.cpp`), `NiTextKeyExtraData::AddKey`, `RemoveKey`, `SetOrAddKey` and
+  `NiFixedArray` (`nvse/nvse/NiNodes.h`), `GameHeapAllocArray` and `GameHeapFreeArray`
+  (`nvse/nvse/Utilities.h`).
 - `nvse/nvse/GameProcess.h`, `NiNodes.h`, `GameObjects.h` (kNVSE's copy of the NVSE headers):
   the layouts of AnimData, NiControllerSequence, NiControllerManager, NiTextKeyExtraData,
   TESAnimGroup, AnimGroupInfo and PlayerCharacter's animation fields.
