@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The `nimain_data` family (`NV_TYPED=nimain_data`): the Gamebryo `NiMain` classes of the native
+//! batch `gamebryo-038`, translated in `engine-gamebryo`'s `units/nimain`: the triangle shape and
+//! strip geometry data (`NiTriShapeData`, `NiTriStripsData` and their dynamic forms, `NiTriStrips`),
+//! the vertex colour and z-buffer properties, the vector and vertex weight extra data, the viewer
+//! string formatters (`NiGetViewerString` and its overloads), and a few unnamed `NiMain` helpers
+//! (the renderer's constructor, the square root tables, the `NiNode` creator).
+//!
+//! - [`misc`]: the unnamed helpers.
+//! - [`viewer_strings`]: `NiGetViewerString` and its overloads.
+//! - [`properties`]: `NiVertexColorProperty` and `NiZBufferProperty`.
+//! - [`extra_data`]: `NiVectorExtraData` and `NiVertWeightsExtraData`.
+//! - [`tri_shape`]: `NiTriShapeData` and `NiTriShapeDynamicData`.
+//! - [`tri_strips`]: `NiTriStrips`, `NiTriStripsData` and `NiTriStripsDynamicData`.
+//!
+//! **Native.** The exe's order of work: each field read, stored and handed on as the exe does it,
+//! the binary stream's read and write functions called through the stream's own pointers, a float
+//! moved through the x87 as the exe moves it. Calls to typed functions go through `typed_call!`;
+//! the other callees (the allocator, the stream, the string array, the base classes outside this
+//! family) stay `e.call` by address.
+//!
+//! **Extenders.** No extender hooks or patches these addresses (`engine-core/data/overridable.tsv`).
+//!
+//! **Which thread.** The main thread and the loader threads build, load and save these objects:
+//! [`Threads::Both`].
+//!
+//! The family is off by default: the fork types these functions ahead of upstream (no upstream
+//! issue or open pull request claimed `gamebryo-038` on 2026-12-12), and a fork family stays off
+//! until its gate, so `NV_TYPED=nimain_data` turns it on.
+
+use crate::process;
+use engine_core::ptr::Ptr;
+use engine_core::typed::{Family, FamilyId, Threads};
+use engine_core::{args, entry, typed_call, AbiFn, Engine};
+
+pub mod extra_data;
+pub mod misc;
+pub mod properties;
+pub mod tri_shape;
+pub mod tri_strips;
+pub mod viewer_strings;
+
+/// This family's bit: what each `typed_call!` of it names. Id 207, a fork number
+/// (`engine_core::typed::FORK_FAMILIES_FROM` and up), which upstream's families never take.
+pub const FAMILY: FamilyId = FamilyId::new(207);
+
+/// `NV_TYPED=nimain_data`.
+pub static NIMAIN_DATA: Family = Family {
+    name: "nimain_data",
+    id: FAMILY,
+    past_gate: false,
+    threads: Threads::Both,
+    stage2: false,
+    funcs,
+};
+
+/// The viewer-string array's `SetSize` (`0096ad30`, `thiscall`, the new size; untyped). Its
+/// `SetAt` (`0096ae90`, the index and the address of the string word) is typed in `process`.
+const STRINGS_SET_SIZE: u32 = 0x0096_ad30;
+
+/// The inlined `Add` of the viewer-string array (`NiTPrimitiveArray<char*>`: capacity +0x8,
+/// size +0xA, grow-by +0xE): `text` into the stack word at `slot`; a full array grown to size +
+/// step first; then `SetAt` at the old size with the word's address.
+pub(crate) fn add_viewer_string(e: &mut Engine, strings: u32, slot: u32, text: u32) {
+    let size = u32::from(e.mem.u16(strings.wrapping_add(0xa)));
+    e.mem.set_u32(slot, text);
+    if size >= u32::from(e.mem.u16(strings.wrapping_add(8))) {
+        let step = u32::from(e.mem.u16(strings.wrapping_add(0xe)));
+        e.call(STRINGS_SET_SIZE, &args![strings, step + size]);
+    }
+    typed_call!(
+        process::FAMILY,
+        0x0096_ae90,
+        process::array::set_element(e, Ptr::new(strings), size, Ptr::new(slot))
+    );
+}
+
+/// `NiStream`'s input (`m_pkIstr` +0x24C) and its `m_pfnRead` (+0x8), and its output
+/// (`m_pkOstr` +0x250) and its `m_pfnWrite` (+0xC).
+pub(crate) const READ: (u32, u32) = (0x24c, 8);
+pub(crate) const WRITE: (u32, u32) = (0x250, 0xc);
+
+/// One transfer of `count` components of `size` bytes at `buffer` through the stream's input or
+/// output (`which`, [`READ`] or [`WRITE`]): the component size word at `size_word` set to `size`,
+/// the bytes moved added to the binary stream's position (+0x4). Answers the bytes moved.
+pub(crate) fn transfer(
+    e: &mut Engine,
+    which: (u32, u32),
+    stream: u32,
+    buffer: u32,
+    (size, count): (u32, u32),
+    size_word: u32,
+) -> u32 {
+    let file = e.mem.u32(stream.wrapping_add(which.0));
+    let function = e.mem.u32(file.wrapping_add(which.1));
+    e.mem.set_u32(size_word, size);
+    let done = e
+        .call(
+            function,
+            &args![file, buffer, size * count, size_word, count],
+        )
+        .u32();
+    let position = e.mem.u32(file.wrapping_add(4));
+    e.mem
+        .set_u32(file.wrapping_add(4), position.wrapping_add(done));
+    done
+}
+
+/// The family's functions, by exe address.
+#[rustfmt::skip]
+fn funcs() -> Vec<(u32, AbiFn)> {
+    vec![
+        entry!(0x00a5_9b50, misc::square_root_tables() -> Ptr),
+        entry!(0x00a5_9c90, misc::pass_to_child(Ptr, u32)),
+        entry!(0x00a5_f030, misc::node_create() -> u32),
+        entry!(0x00a6_2ae0, misc::clear_renderer()),
+        entry!(0x00a6_2af0, misc::renderer_new(Ptr) -> Ptr),
+        entry!(0x00a6_32b0, misc::delete_shutdown_objects()),
+        entry!(0x00a6_8c80, misc::load_point(Ptr, u32)),
+        entry!(0x00a6_8ce0, misc::save_point(Ptr, u32)),
+        entry!(0x00a6_8d40, misc::copy_members(Ptr, u32, u32)),
+        entry!(0x00a6_9690, misc::clamp_to_one(Ptr)),
+        entry!(0x00a7_d330, viewer_strings::heading(Ptr) -> Ptr),
+        entry!(0x00a7_d370, viewer_strings::of_bool(Ptr, bool) -> Ptr),
+        entry!(0x00a7_d3d0, viewer_strings::of_char(Ptr, i8) -> Ptr),
+        entry!(0x00a7_d410, viewer_strings::of_byte(Ptr, u8) -> Ptr),
+        entry!(0x00a7_d450, viewer_strings::of_short(Ptr, i16) -> Ptr),
+        entry!(0x00a7_d490, viewer_strings::of_unsigned_short(Ptr, u16) -> Ptr),
+        entry!(0x00a7_d4d0, viewer_strings::of_int(Ptr, i32) -> Ptr),
+        entry!(0x00a7_d510, viewer_strings::of_unsigned(Ptr, u32) -> Ptr),
+        entry!(0x00a7_d550, viewer_strings::of_float(Ptr, f32) -> Ptr),
+        entry!(0x00a7_d5a0, viewer_strings::of_pointer(Ptr, u32) -> Ptr),
+        entry!(0x00a7_d5e0, viewer_strings::of_text(Ptr, Ptr) -> Ptr),
+    ]
+}
