@@ -991,7 +991,7 @@ pub fn get_file_attributes_a(e: &mut Engine, name: Ptr) -> u32 {
         Some(a) => a,
         None => {
             // Fork: a missing asset named, with NV_MISSING_ASSETS (fork_missing_assets.rs).
-            super::fork_missing_assets::note_missing(&path);
+            super::fork_missing_assets::note_missing(&path, &e.call_stack);
             e.kernel.last_error = ERROR_FILE_NOT_FOUND;
             INVALID_FILE_ATTRIBUTES
         }
