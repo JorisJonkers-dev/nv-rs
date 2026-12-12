@@ -13680,6 +13680,9 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             as u64;
         if self.presents % (memstats::PUBLISH_EVERY * 60) == 0 {
             fork_log::info!(target: "d3d9", "{}", self.textures_by_format());
+            // Fork (nv-rs#699): the live textures by size class, for the measurement before any
+            // streaming (docs/fork/MIP-STREAMING.md).
+            fork_log::info!(target: "d3d9", "NV_D3D9 wgpu: {}", self.budget.classes_report());
             if let Some(r) = self.device.generate_allocator_report() {
                 fork_log::info!(target: "d3d9", "NV_D3D9 wgpu: {}", allocator_summary(&r));
             }

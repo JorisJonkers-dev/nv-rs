@@ -181,6 +181,8 @@ Traced from the file finder (`00afe220`), `Archive::CheckInvalidateFile`
 | `bUseArchives`, `bInvalidateOlderFiles`, `SInvalidationFile` | `assets::ArchiveSettings::from_ini` | `assets/tests/mods.rs` |
 | Loose against archived | `Assets::locate` | `assets/tests/mods.rs` |
 | Invalidation file | `assets::Invalidation` | `assets/tests/mods.rs` |
+| A plugin list the game cannot open, a line matching no plugin | the game passes over both; the game run prints one line naming the file or the line and the likely cause (trailing blanks or a carriage return, a leading `*`, not `.esm`/`.esp`, not in Data) (`fork_plugin_list`, nv-rs#1318) | `main_p2.rs` `fork_list_file_*` |
+| Two plugins or archives in one folder whose names differ only in case (off Windows) | both listed, as before; the listing prints one line naming the pair (`fork_platform::note_case_twins`, nv-rs#1318) | `files.rs` `fork_plugin_twins_in_one_folder_are_named_and_both_still_listed` |
 | Content-type filter | not applied (see above) | — |
 | Unnamed archives' date check | not implemented | — |
 | Format version over 1.34: the file skipped with the game's warning; such a master counts as missing | `esm::load_order::game_load_order` | `esm/tests/load_order.rs` |
