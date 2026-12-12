@@ -30,6 +30,7 @@ pub mod verdicts;
 pub mod x86;
 
 mod crt;
+mod crt_math;
 mod interfaces;
 mod printf;
 pub mod thread;
@@ -327,7 +328,12 @@ impl Bridge for Host {
                 }))
             }
         };
-        match f(e, &args) {
+        // The host function sees and changes the plugin's x87 registers (a math function's result
+        // goes to ST(0)).
+        state(e).rt.fpu = std::mem::take(&mut cpu.fpu);
+        let result = f(e, &args);
+        cpu.fpu = std::mem::take(&mut state(e).rt.fpu);
+        match result {
             Ok(v) => {
                 cpu.r[EAX] = v;
                 if let Some(hi) = state(e).rt.hi.take() {
