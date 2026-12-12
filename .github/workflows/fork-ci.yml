@@ -315,6 +315,15 @@ jobs:
       - name: Tagged engine tests
         if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
         run: scripts/fork/tagged-engine-tests.sh "$RUNNER_TEMP/testlog/test-macos-engine.log"
+      # The typed families whose results differed on arm64 and nowhere else (float NaN payloads and operand order,
+      # nv-rs#1284, #1312, lane arm64-tests): every run of this job, so a pull request with the label ci:all-os sees an
+      # arm64-only failure before `fork` does. Its log stays out of testlog/: the catalogue reads only the tagged files.
+      - name: Engine tests that differ on arm64
+        if: ${{ !cancelled() }}
+        env:
+          # typed_havok joins once havok_apply_accumulators passes on arm64 (it still fails there after #1312, 2026-12-12).
+          TESTS: typed_trees typed_gamebryo_animation typed_dispatch typed_draw typed_interface typed_particles typed_pathing typed_shader
+        run: scripts/fork/tagged-engine-tests.sh "$RUNNER_TEMP/engine-arm64.log"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:
