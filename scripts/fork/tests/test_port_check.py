@@ -233,6 +233,19 @@ class Scans(unittest.TestCase):
             ("family-id-fork", "crates/engine-typed/src/h/mod.rs")])
         self.assertIn("src/a/mod.rs:1", found[0]["message"])
 
+    def test_a_family_taken_from_an_open_upstream_pull_request_keeps_upstreams_id(self):
+        write(self.root, ".fork/overlay-paths",
+              "# slaterain/nv-rs#1517 (someone): batches, open upstream\n# drop when merged\ncrates/engine-typed/src/u/mod.rs\n"
+              "\n# fork-only\ncrates/engine-typed/src/f/mod.rs\n")
+        write(self.root, "crates/engine-typed/src/u/mod.rs", "pub const FAMILY: FamilyId = FamilyId::new(57);\n")
+        write(self.root, "crates/engine-typed/src/f/mod.rs", "pub const FAMILY: FamilyId = FamilyId::new(58);\n")
+        found = port_check.scan_family_ids(self.root)
+        self.assertEqual([(f["rule"], f["file"]) for f in found], [
+            ("family-id-fork", "crates/engine-typed/src/f/mod.rs")])
+        write(self.root, "crates/engine-typed/src/u/mod.rs", "pub const FAMILY: FamilyId = FamilyId::new(201);\n")
+        self.assertIn(("family-id-cap", "crates/engine-typed/src/u/mod.rs"),
+                      [(f["rule"], f["file"]) for f in port_check.scan_family_ids(self.root)])
+
     def test_family_ids_in_tests_and_docs_are_not_families(self):
         write(self.root, "crates/engine-core/src/typed/mod.rs",
               "/// const PAST: FamilyId = FamilyId::new(64);\npub const FAMILY: FamilyId = FamilyId::new(1);\n"

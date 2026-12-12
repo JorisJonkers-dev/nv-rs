@@ -199,11 +199,39 @@ def is_fork_owned(rel, overlay):
     return any(rel == p or (p.endswith("/") and rel.startswith(p)) for p in overlay)
 
 
+UPSTREAM_IMPORT = re.compile(r"#\s*slaterain/nv-rs#\d+")
+
+
+def upstream_import_paths(root):
+    """The overlay lines of blocks taken from an open upstream pull request: a block (lines up to a blank
+    one) whose first comment line starts with `# slaterain/nv-rs#<n>`. Their families keep upstream's ids."""
+    out = []
+    for path in [root / ".fork" / "overlay-paths"] + sorted(
+            p for p in (root / ".fork" / "overlay-paths.d").glob("*") if p.is_file()):
+        if not path.is_file():
+            continue
+        imported = False
+        for raw in path.read_text(encoding="utf-8").splitlines():
+            if not raw.strip():
+                imported = False
+                continue
+            line = raw.split("#", 1)[0].strip()
+            if not line:
+                if UPSTREAM_IMPORT.match(raw.strip()):
+                    imported = True
+                continue
+            if imported:
+                out.append(line)
+    return out
+
+
 def scan_family_ids(root):
     """Family ids used by two families, a fork family (a fork-only file) outside 200-231 and an
-    upstream family at 200 or above."""
+    upstream family at 200 or above. A family in an overlay block taken from an open upstream pull
+    request ([`upstream_import_paths`]) is upstream's."""
     seen, out = {}, []
-    overlay = overlay_paths(root)
+    imported = upstream_import_paths(root)
+    overlay = [p for p in overlay_paths(root) if p not in imported]
     for path in sorted((root / "crates").glob("*/src/**/*.rs")):
         rel = path.relative_to(root).as_posix()
         for number, text in code_lines(path):
