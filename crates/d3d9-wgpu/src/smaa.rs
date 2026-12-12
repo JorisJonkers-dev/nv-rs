@@ -3,10 +3,10 @@
 //! **Not 1:1 with FalloutNV.exe**: the game has no such step; `off` (the original) leaves it out and
 //! the frame shown is the game's.
 //!
-//! **Where.** At `Present`, on the back buffer the game finished, before the picture steps
-//! ([`crate::present_fx`]) and the dithered last step ([`crate::dither`]). The game draws its
-//! interface into the same back buffer, so the step reaches the HUD and the menus too, until the
-//! named pass slots (nv-rs#609) give it a place before the interface.
+//! **Where.** First of the port's picture steps, in the pass slot before the interface
+//! ([`crate::pass_slots`]: after the game's image space, before its HUD and menus), else at
+//! `Present`; before the picture steps ([`crate::present_fx`]) and the dithered last step
+//! ([`crate::dither`]).
 //!
 //! **What.** A port to WGSL of SMAA by Jimenez, Echevarria, Sousa and Gutierrez (iryoku/smaa,
 //! `SMAA.hlsl`, MIT licence; the notice is below), its three passes as written there: luma edge

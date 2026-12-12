@@ -47,6 +47,7 @@ pub mod identity;
 mod lighting_ahead;
 pub mod loading;
 pub mod memstats;
+pub mod pass_slots;
 mod perf;
 pub mod precompile;
 mod prepare;

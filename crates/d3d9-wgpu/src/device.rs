@@ -1630,6 +1630,11 @@ pub struct Device {
     present_fx: Option<crate::present_fx::Step>,
     /// SMAA at `Present` ([`crate::smaa`], `post.smaa`): made at its first use; off, nothing drawn.
     smaa: Option<crate::smaa::Step>,
+    /// The frame (`presents`) whose SMAA and picture steps ran before the interface
+    /// ([`crate::pass_slots`]): that frame's present leaves them out.
+    before_interface_ran: Option<u64>,
+    /// Whether a frame's slot before the interface found another target bound (said once).
+    before_interface_said: bool,
     #[allow(clippy::type_complexity)]
     gamma_resolves:
         Map<(wgpu::TextureFormat, u32, bool), (wgpu::RenderPipeline, wgpu::BindGroupLayout)>,
@@ -2568,6 +2573,8 @@ impl Device {
             dithered: None,
             present_fx: None,
             smaa: None,
+            before_interface_ran: None,
+            before_interface_said: false,
             gamma_resolves: Map::default(),
             depth_parts: Map::default(),
             clears: Map::default(),
@@ -8913,6 +8920,8 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             // The new lighting switched while playing, recorded right after the game's `Present`:
             // its parts on or off from the next frame ([`scene_light::SWITCH_STATE`]).
             scene_light::SWITCH_STATE => self.switch_lighting(words),
+            // The game's frame is finished and its interface not drawn yet ([`crate::pass_slots`]).
+            crate::pass_slots::BEFORE_INTERFACE_STATE => self.before_interface(),
             _ => {}
         }
     }
@@ -12658,6 +12667,49 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         Some(out)
     }
 
+    /// The slot before the interface ([`crate::pass_slots`]): SMAA and the picture steps on the
+    /// bound back buffer, their result copied back into it, once a frame; the frame's present then
+    /// leaves them out. Another target bound there: nothing (the present runs them, said once).
+    fn before_interface(&mut self) {
+        if !crate::pass_slots::at_present(self.before_interface_ran, self.presents)
+            || !crate::pass_slots::wanted()
+        {
+            return;
+        }
+        let Some(b) = self.back_buffers.first().and_then(|h| self.surface_of(*h)) else {
+            return;
+        };
+        let bound = self.out.rt[0].clone();
+        let fits = crate::pass_slots::fits(
+            bound.as_ref().is_some_and(|rt| rt.id == b.id),
+            bound.as_ref().map_or(0, |rt| rt.samples),
+            self.out.rt[1..].iter().any(Option::is_some),
+        );
+        if !fits {
+            if !self.before_interface_said {
+                self.before_interface_said = true;
+                self.warn("picture steps: the back buffer is not bound before the interface (at the present instead)");
+            }
+            return;
+        }
+        let smoothed = self.smaa_frame(&b);
+        let fx = self.present_fx_frame(&b, smoothed.as_ref().map(|(_, v)| v.clone()));
+        let Some((done, _)) = fx.or(smoothed) else {
+            return;
+        };
+        let Some(tex) = b.tex.as_ref() else {
+            return;
+        };
+        let target = tex.texture.clone();
+        self.end_pass();
+        self.encoder().copy_texture_to_texture(
+            done.as_image_copy(),
+            target.as_image_copy(),
+            done.size(),
+        );
+        self.before_interface_ran = Some(self.presents);
+    }
+
     /// The back buffer `b` through SMAA ([`crate::smaa`]), drawn now into a frame of its size and
     /// format; `None` while `post.smaa` is off (nothing is drawn).
     fn smaa_frame(&mut self, b: &Surf) -> Option<(wgpu::Texture, wgpu::TextureView)> {
@@ -12835,9 +12887,15 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         // 16-bit back buffer ([`crate::dither`]) is turned into the 8-bit frame: the window's frame
         // and the captures below read the last of them.
         // SMAA ([`crate::smaa`]) comes before them, on the game's own pixels.
-        let smoothed = back.as_ref().and_then(|b| self.smaa_frame(b));
+        // Not again when they ran before the interface in this frame ([`crate::pass_slots`]).
+        let steps = crate::pass_slots::at_present(self.before_interface_ran, self.presents);
+        let smoothed = back
+            .as_ref()
+            .filter(|_| steps)
+            .and_then(|b| self.smaa_frame(b));
         let fx = back
             .as_ref()
+            .filter(|_| steps)
             .and_then(|b| self.present_fx_frame(b, smoothed.as_ref().map(|(_, v)| v.clone())));
         let fx = fx.or(smoothed);
         let dithered = back

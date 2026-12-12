@@ -3,13 +3,12 @@
 //! ADR-0019's insertion point `at_present`). **Not 1:1 with FalloutNV.exe**: the game has no such
 //! step; every setting's original value leaves the step out, so the frame shown is the game's.
 //!
-//! **Where.** At `Present`, on the back buffer the game finished, before the dithered last step
-//! ([`crate::dither`]) and before the port's own overlays (the F11 counter and the F10 panel are
-//! drawn later, into the window's frame). The game draws its interface into the same back buffer,
-//! so the step reaches the HUD and the menus too: there is no point yet between the game's
-//! image-space passes and its interface where a pass can go (nv-rs#609 adds the named slots).
-//! What the game reads back of its back buffer (`GetRenderTargetData`) is its own frame, never this
-//! one; the window, `NV_SHOT` captures and the scene tool's pictures take this one.
+//! **Where.** In the pass slot before the interface ([`crate::pass_slots`]): after the game's
+//! image space, on the back buffer, before its HUD and menus are drawn into it; a frame that does
+//! not reach the slot with the back buffer bound runs it at `Present` instead, over the interface.
+//! Either way before the dithered last step ([`crate::dither`]) and the port's own overlays (the
+//! F11 counter and the F10 panel). What the game reads back of its back buffer
+//! (`GetRenderTargetData`) after the slot holds the stepped picture.
 //!
 //! **Sharpening** (`post.sharpen`, nv-rs#643): contrast-adaptive sharpening, adapted from AMD
 //! FidelityFX CAS 1.0 (`ffx_cas.h`, its path without scaling), MIT licence; the notice is below.

@@ -320,7 +320,7 @@ pub static WATER: ModuleSpec = ModuleSpec {
 pub static POST: ModuleSpec = ModuleSpec {
     id: "post",
     label: "Picture",
-    help: "Steps on the finished frame before it is shown. Not in the original game; every one at 0 shows the game's frame exactly. They reach the HUD and the menus too.",
+    help: "Steps on the finished frame before it is shown. Not in the original game; every one at 0 shows the game's frame exactly. They run after the game's own image space and before its HUD and menus; where a frame does not allow that (a loading screen), on the frame with them.",
     settings: &[Setting {
         key: "sharpen",
         label: "Sharpening",
@@ -372,16 +372,16 @@ pub static POST: ModuleSpec = ModuleSpec {
     }, Setting {
         key: "smaa",
         label: "SMAA anti-aliasing",
-        help: "Smooths the stair steps along edges the game's anti-aliasing leaves (SMAA 1x, without its diagonal search): low and medium find strong edges over short runs, high and ultra fainter ones over longer runs and keep sharp corners. It reaches the HUD too. Off is the game's frame.",
+        help: "Smooths the stair steps along edges the game's anti-aliasing leaves (SMAA 1x, without its diagonal search): low and medium find strong edges over short runs, high and ultra fainter ones over longer runs and keep sharp corners. Off is the game's frame.",
         applies: Applies::Live,
         kind: Kind::Choice { options: &SMAA, default: "off" },
     }],
     owns: &[
-        Owns::Pass { name: "smaa", at: Insertion::AtPresent },
-        Owns::Pass { name: "sharpening", at: Insertion::AtPresent },
-        Owns::Pass { name: "colour grading", at: Insertion::AtPresent },
-        Owns::Pass { name: "film effects", at: Insertion::AtPresent },
-        Owns::Pass { name: "lens fringe", at: Insertion::AtPresent },
+        Owns::Pass { name: "smaa", at: Insertion::BeforeInterface },
+        Owns::Pass { name: "sharpening", at: Insertion::BeforeInterface },
+        Owns::Pass { name: "colour grading", at: Insertion::BeforeInterface },
+        Owns::Pass { name: "film effects", at: Insertion::BeforeInterface },
+        Owns::Pass { name: "lens fringe", at: Insertion::BeforeInterface },
     ],
     cost: "docs/fork/GRAPHICS.md, picture",
 };

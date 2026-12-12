@@ -310,11 +310,12 @@ host). Not seen in the game yet (the pull request says why); cost: two multiplie
 
 ### Picture (`post`)
 
-Steps on the finished frame at the present (`crates/d3d9-wgpu/src/present_fx.rs`), before the dithered last step
+Steps on the finished frame (`crates/d3d9-wgpu/src/present_fx.rs`), before the dithered last step
 (`textures.dither`) and before the port's own overlays (F10, F11). Not in the original game. With every value at 0 the
-step is left out and the frame is the game's, byte for byte; nothing is drawn. The game draws its HUD and menus into the
-same frame, so the steps reach them too: there is no point yet between the game's image-space passes and its interface
-(nv-rs#609). What the game reads back of its back buffer is its own frame; the window, `NV_SHOT` and the scene tool's
+step is left out and the frame is the game's, byte for byte; nothing is drawn. They run in the pass slot before the
+interface (see "Pass slots" below): after the game's image space and before its HUD and menus, written back into the back
+buffer the interface is then drawn into. A frame that does not reach that slot with the back buffer bound (a loading
+screen; any frame, if the game's image space ends in another target) runs them at the present instead, over its HUD. What the game reads back of its back buffer after the slot holds the steps; the window, `NV_SHOT` and the scene tool's
 pictures take the stepped one. Every wgpu backend (Vulkan, Direct3D 12, Metal).
 
 | Setting | Values | Original | Applies |
@@ -368,8 +369,8 @@ texture, and the neighbourhood blending. The levels are SMAA's presets: `low` th
 0.1 and 8, `high` 0.1 and 16 with corner rounding 25%, `ultra` 0.05 and 32 with corner rounding. SMAA's diagonal search is
 not ported, so `high` and `ultra` smooth diagonal steps as orthogonal ones (as its `low` and `medium` do). The two lookup
 textures are made at the first use by the rules of iryoku's generator scripts and checked byte for byte against iryoku's
-textures in the tests. Like every step here it reaches the HUD and menus (white text on a dark bar gets soft corners at
-`ultra`) until the game's interface has a slot of its own (nv-rs#609, see "Pass slots" below). Off, nothing is drawn.
+textures in the tests. Like every step here it runs before the interface where the frame allows it (see "Pass slots"
+below), so the HUD's text keeps its edges. Off, nothing is drawn.
 Tests: the lookup textures against iryoku's, the area of a split pixel, the edge rule in Rust; on the GPU, the edges pass
 against that rule texel for texel at `low` and `ultra`, a shallow staircase blended only along its edge and within its two
 sides at every level, and a picture without edges left byte for byte. Cost: three full-screen passes (edges, weights with up
@@ -457,6 +458,18 @@ Not settled from the code alone (owed to a recording): which target is bound at 
 one the frame passes down, 0 on the main path, so by reading the back buffer); the scene target's own format; whether the
 byte at `011f941e` is the INI's `bDoHighDynamicRange` alone (other code reads it too). The slot below therefore checks the
 bound target where it runs.
+
+The slot (nv-rs#609, `crates/d3d9-wgpu/src/pass_slots.rs`): the frame calls a port-added point right before `00870417`
+(`engine_core::world_drawn::interface_starts`); on wgpu runs, while SMAA or a picture step is wanted, the platform records the
+slot's word there (`engine_platform::d3d9real::want_interface_slot`), and otherwise nothing, so a run without them is the run
+it was. The device then runs SMAA and the picture steps on the bound target if it is the back buffer (one colour target,
+one sample), copies the result back into it and leaves them out at that frame's present; with any other target bound it
+says so once in the log and the present runs them. The schema names the slot `before_interface` (`Insertion::BeforeInterface`).
+Tests: `the_interface_starts_point_comes_right_before_the_interface` (the frame calls the point after the HUD's update, right
+before `Interface::Click`, before the present), `the_steps_run_before_the_interface_only_on_the_back_buffer`,
+`a_frame_runs_the_steps_once`, `the_word_is_no_direct3d_transform_and_no_other_port_word`. Owed: a frame recording that
+shows the back buffer bound at `00870417` (the install here is damaged, see the pull request). Tone mapping and bloom
+strength need the second seam, inside the HDR step before its combine pass; not built yet.
 
 ## Scripted runs
 
