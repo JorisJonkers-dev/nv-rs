@@ -32,12 +32,15 @@ pub mod x86;
 
 mod crt;
 mod crt_math;
+mod crt_more;
 mod cxx_eh;
 mod interfaces;
 mod printf;
 mod seh;
 pub mod thread;
 mod winapi;
+mod winapi_more;
+mod winapi_ui;
 
 use engine_core::prelude::*;
 use nvse::plugins::{self, BuiltIn, Listener, Message};
