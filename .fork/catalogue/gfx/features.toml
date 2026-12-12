@@ -76,3 +76,8 @@ status = "implemented"
 id = "shader_path"
 title = "Replacement-shader path"
 status = "implemented"
+
+[[item]]
+id = "fog"
+title = "Fog control"
+status = "implemented"

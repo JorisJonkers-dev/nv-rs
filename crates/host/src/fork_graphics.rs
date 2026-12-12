@@ -138,6 +138,8 @@ pub struct Levels {
     pub vsync: Option<d3d9_wgpu::vsync::Vsync>,
     /// `shaders.loose` (set at the start only: the game makes its shaders then).
     pub loose_shaders: bool,
+    /// `world.fog` (set while the game runs too): the scale of the fog distances.
+    pub fog: f32,
 }
 
 /// The light balance's shares as `f32` bits (the original's), read by the sky's sun light once a
@@ -287,6 +289,7 @@ pub fn apply(mut choice: Choice, r: &Resolved) -> (Choice, Levels) {
                 .toggle("precise_depth"),
             dither: r.module("textures").expect("built in").toggle("dither"),
             loose_shaders: r.module("shaders").expect("built in").toggle("loose"),
+            fog: r.module("world").expect("built in").slider("fog") as f32,
             present_fx: present_fx(r.module("post").expect("built in")),
             vsync: d3d9_wgpu::vsync::Vsync::parse(display.choice("vsync")),
         },
@@ -372,6 +375,7 @@ pub fn start(
     engine::land_lights::set(levels.land_lights);
     engine::far_lights::set(levels.far_lights);
     engine::placed_reflections::set(levels.placed_reflections);
+    engine::fog_distance::set(levels.fog);
     d3d9_wgpu::format::precise_targets::set(levels.precise_targets);
     d3d9_wgpu::format::precise_depth::set(levels.precise_depth);
     d3d9_wgpu::format::dither::set(levels.dither);
@@ -439,6 +443,7 @@ pub fn session(
             engine::land_lights::set(l.land_lights);
             engine::far_lights::set(l.far_lights);
             engine::placed_reflections::set(l.placed_reflections);
+            engine::fog_distance::set(l.fog);
             d3d9_wgpu::present_fx::set(l.present_fx);
             // The frame limit applies from the next frame; the present mode at the swap chain's
             // next configuration.
@@ -579,6 +584,7 @@ mod tests {
             precise_depth: false,
             dither: false,
             loose_shaders: false,
+            fog: 1.0,
             present_fx: d3d9_wgpu::present_fx::Params::ORIGINAL,
             vsync: None,
         }
@@ -844,6 +850,18 @@ mod tests {
     }
 
     #[test]
+    fn the_fog_is_the_game_s_unless_chosen() {
+        let fog = |pairs: &[(&str, &str)]| {
+            let r = resolve_at(&read(env(pairs), None).unwrap(), &Place::default());
+            apply(Choice::vanilla(), &r).1.fog
+        };
+        assert_eq!(fog(&[]), 1.0, "the game's fog distances by default");
+        assert_eq!(fog(&[("NV_GFX_PRESET", "modern")]), 1.0);
+        assert_eq!(fog(&[("NV_GFX_PRESET", "performance")]), 1.0);
+        assert_eq!(fog(&[("NV_GFX", "world.fog=3")]), 3.0);
+    }
+
+    #[test]
     fn the_last_step_is_dithered_only_when_chosen() {
         let on = |pairs: &[(&str, &str)]| {
             let r = resolve_at(&read(env(pairs), None).unwrap(), &Place::default());
@@ -956,7 +974,10 @@ mod tests {
         let ids: Vec<&str> = builtin::specs().iter().map(|s| s.id).collect();
         assert_eq!(
             ids,
-            ["ao", "shadows", "light", "water", "textures", "post", "display", "shaders"]
+            [
+                "ao", "shadows", "light", "water", "world", "textures", "post", "display",
+                "shaders"
+            ]
         );
     }
 
