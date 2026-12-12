@@ -792,7 +792,8 @@ fn list_box_page_step(e: &mut Engine, this: Ptr<ListBox>, negate: bool) -> i32 {
     let delta = e
         .call(TILE_GET_FLOAT, &args![container, scroll_delta])
         .f64();
-    let step = x87_quiet_bits(((numerator / delta) as f32).to_bits());
+    // `FDIV`: `0 / 0` gives the indefinite on every processor.
+    let step = x87_quiet_bits((x87_div(numerator, delta) as f32).to_bits());
     let rounded = e.call(SCROLL_ROUND, &args![step, 1.0f32.to_bits()]).f64();
     e.call(FTOL2, &args![rounded]).i32()
 }
@@ -5129,6 +5130,23 @@ mod tests {
             e.register(instance.is_enabled, |_, _| Ret::default());
             assert_eq!(e.call(target_of, &args![this, 1u32]).u32(), 0);
         }
+    }
+
+    /// A page step of a container with no height and no scroll delta (`0 / 0`) passes the
+    /// x86's indefinite on to `004bd510`, as the exe's `FDIV` gives it, on every processor.
+    #[test]
+    fn list_box_page_step_of_zero_over_zero_is_the_indefinite() {
+        let (instance, [.., target_of]) = LIST_BOXES[0];
+        let (mut e, this, tiles, container) = target_fixture(instance);
+        e.mem.set_f32(container + 8, 0.0);
+        e.mem.set_f32(container + 0xc, 0.0);
+        e.mem.set_u32(this + 0xc, container);
+        e.mem.set_u32(this + 0x10, tiles[0]);
+        e.call(target_of, &args![this, 0x10u32]);
+        assert_eq!(
+            calls(&e, SCROLL_ROUND),
+            vec![vec![0xffc0_0000, 1.0f32.to_bits()]]
+        );
     }
 
     #[test]

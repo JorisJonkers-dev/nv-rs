@@ -24,7 +24,7 @@ use super::layout::{
 };
 use super::{double_global, float, real, FAMILY};
 use crate::culling::layout::NiPoint3;
-use crate::native::{float_precision, to_float, Real};
+use crate::native::{float_precision, mul64, to_float, Double, Real, Single};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::x87::x87_mul;
@@ -220,7 +220,7 @@ fn scaled_to_float(distance: f64, scale: f64) -> f32 {
     if float_precision() {
         to_float(x87_mul(distance, scale))
     } else {
-        to_float(distance * scale)
+        to_float(mul64(distance, scale))
     }
 }
 
@@ -1773,9 +1773,9 @@ pub fn fn_006d23d0(
             super::pathfind_accessors::max_distance(e, request.cast())
         );
         let halfway = if float_precision() {
-            halfway::<f32>(e, minimum, maximum)
+            halfway::<Single>(e, minimum, maximum)
         } else {
-            halfway::<f64>(e, minimum, maximum)
+            halfway::<Double>(e, minimum, maximum)
         };
         let origin_position = at(-0x2190);
         let origin = e.call(REQUEST_ORIGIN, &args![request]).u32();
@@ -1871,9 +1871,9 @@ pub fn fn_006d23d0(
         // store: at the thread's precision, an unordered comparison continues, as the x87 test
         // does.
         let slack_squared = if float_precision() {
-            (real::<f32>(slack) * real::<f32>(slack)).wide()
+            (real::<Single>(slack) * real::<Single>(slack)).wide()
         } else {
-            (real::<f64>(slack) * real::<f64>(slack)).wide()
+            (real::<Double>(slack) * real::<Double>(slack)).wide()
         };
         if slack_squared < gap_squared {
             typed_call!(

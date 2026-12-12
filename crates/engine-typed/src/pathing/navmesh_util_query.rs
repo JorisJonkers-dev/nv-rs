@@ -6,7 +6,7 @@
 use super::layout::{NavMesh, NavMeshTriangle};
 use super::{copy_point, double_global, float, float_global, navmesh, real, FAMILY, FLOAT_MAX};
 use crate::culling::layout::NiPoint3;
-use crate::native::{float_precision, to_float, Real};
+use crate::native::{float_precision, to_float, Double, Real, Single};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::{args, typed_call, Engine};
@@ -249,9 +249,9 @@ fn circumcenter<R: Real>(e: &mut Engine, this: Ptr<NavMesh>, triangle: u16) -> (
 /// stored at `result` (`thiscall(mesh, result, triangle)`). Returns `result`.
 pub fn fn_00697290(e: &mut Engine, this: Ptr<NavMesh>, result: Ptr, triangle: u16) -> Ptr {
     let (x, y, z) = if float_precision() {
-        circumcenter::<f32>(e, this, triangle)
+        circumcenter::<Single>(e, this, triangle)
     } else {
-        circumcenter::<f64>(e, this, triangle)
+        circumcenter::<Double>(e, this, triangle)
     };
     e.with_stack(12, |e, center| {
         typed_call!(
@@ -269,9 +269,9 @@ pub fn fn_00697290(e: &mut Engine, this: Ptr<NavMesh>, result: Ptr, triangle: u1
 /// three floats at `result` (`thiscall(mesh, triangle, result)`).
 pub fn fn_00697440(e: &mut Engine, this: Ptr<NavMesh>, triangle: u16, result: Ptr) {
     let (x, y, _) = if float_precision() {
-        circumcenter::<f32>(e, this, triangle)
+        circumcenter::<Single>(e, this, triangle)
     } else {
-        circumcenter::<f64>(e, this, triangle)
+        circumcenter::<Double>(e, this, triangle)
     };
     e.mem.set_f32(result.addr(), x);
     e.mem.set_f32(result.addr() + 4, y);

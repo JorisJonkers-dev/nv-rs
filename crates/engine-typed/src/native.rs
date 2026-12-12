@@ -101,6 +101,34 @@ fn indefinite_f64(result: f64) -> f64 {
     result
 }
 
+/// One plain `f32` or `f64` operation of typed code that keeps the host's NaN for a NaN operand, as
+/// it did, with only an invalid operation's NaN made the x86's indefinite (see [`indefinite_f32`]).
+/// For code written in plain floats (an operation on two floats is the exe's on either thread); code
+/// over [`Real`] gets the same from [`Single`] and [`Double`].
+macro_rules! plain_operation {
+    ($name:ident, $ty:ty, $indefinite:ident, $op:tt, $what:literal) => {
+        #[doc = concat!("`a ", $what, " b` with an invalid operation's NaN the x86's indefinite.")]
+        #[inline(always)]
+        pub(crate) fn $name(a: $ty, b: $ty) -> $ty {
+            let result = a $op b;
+            if a.is_nan() || b.is_nan() {
+                result
+            } else {
+                $indefinite(result)
+            }
+        }
+    };
+}
+
+plain_operation!(add32, f32, indefinite_f32, +, "+");
+plain_operation!(sub32, f32, indefinite_f32, -, "-");
+plain_operation!(mul32, f32, indefinite_f32, *, "*");
+plain_operation!(div32, f32, indefinite_f32, /, "/");
+plain_operation!(add64, f64, indefinite_f64, +, "+");
+plain_operation!(sub64, f64, indefinite_f64, -, "-");
+plain_operation!(mul64, f64, indefinite_f64, *, "*");
+plain_operation!(div64, f64, indefinite_f64, /, "/");
+
 /// Main's precision: every operation rounds to a float.
 #[derive(Clone, Copy, PartialEq, PartialOrd, Debug)]
 pub(crate) struct Single(pub(crate) f32);
@@ -268,7 +296,7 @@ impl Real for Double {
 
 #[cfg(test)]
 mod tests {
-    use super::{Double, Real, Single};
+    use super::{add32, add64, div32, div64, mul32, mul64, sub32, sub64, Double, Real, Single};
 
     /// An invalid operation gives the x86's real indefinite on every processor (an ARM processor's
     /// own answer is `0x7fc00000`), as the exe's x87 and SSE code and `engine_core::x87` give it.
@@ -304,5 +332,33 @@ mod tests {
         assert_eq!(Double(f64::from(payload)).sqrt().store(), 0x7fc1_2345);
         assert_eq!((Single(3.0) - Single(1.0)).store(), 2.0f32.to_bits());
         assert_eq!(Double(4.0).sqrt().0, 2.0);
+    }
+
+    /// The plain operations give the indefinite for an invalid operation on every processor, and
+    /// otherwise the host's result.
+    #[test]
+    fn a_plain_invalid_operation_gives_the_indefinite() {
+        let (inf, zero) = (f32::INFINITY, 0.0f32);
+        for value in [
+            add32(inf, -inf),
+            sub32(inf, inf),
+            mul32(zero, inf),
+            div32(zero, zero),
+        ] {
+            assert_eq!(value.to_bits(), 0xffc0_0000);
+        }
+        let (inf, zero) = (f64::INFINITY, 0.0f64);
+        for value in [
+            add64(inf, -inf),
+            sub64(inf, inf),
+            mul64(inf, zero),
+            div64(inf, inf),
+        ] {
+            assert_eq!(value.to_bits(), 0xfff8_0000_0000_0000);
+        }
+        assert_eq!(div32(1.0, 4.0), 0.25);
+        assert_eq!(mul64(3.0, 2.0), 6.0);
+        let payload = f32::from_bits(0x7fc1_2345);
+        assert_eq!(add32(payload, 1.0).to_bits(), 0x7fc1_2345);
     }
 }
