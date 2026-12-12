@@ -1,0 +1,1 @@
+crates/engine-fallout-forms/src/units/fallout_shared/bgsopencloseform.rs  # 0047aab0 and 0047b220 answer their callee's eax, as the exe leaves it (kNVSE's ActivateSequence/DeactivateSequence results; ActivateAnim and DeactivateAnim answered 0)
