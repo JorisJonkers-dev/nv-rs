@@ -20,6 +20,11 @@ on:
   push:
     branches: [fork]
   workflow_dispatch:
+    inputs:
+      allow_drop:
+        description: "Catalogue: covered or tagged items the ratchet lets fall in this run (an item retired with its tests); its reports then become the base"
+        required: false
+        default: "0"
   # Every component, also the slow integration tests: a pull request runs only what its change reaches.
   schedule:
     - cron: '17 3 * * *'
@@ -468,6 +473,7 @@ jobs:
         env:
           BASE: ${{ github.event.before }}
           LOGS: ${{ runner.temp }}/testlog
+          ALLOW_DROP: ${{ inputs.allow_drop || '0' }}
         run: |
           set -euo pipefail
           # The files the `reports` job commits must not be ignored, or its `git add` fails there.
@@ -516,9 +522,15 @@ jobs:
           elif [ -f docs/fork/coverage/tally-report.json ]; then
             ratchet=(--ratchet docs/fork/coverage/tally-report.json)
           fi
+          # An intended drop (an item retired with its tests) is let through by a manual run's allow_drop only:
+          # pull requests may not carry the reports, so that run's reports become the base.
+          case "$ALLOW_DROP" in ''|*[!0-9]*) echo "::error title=Catalogue::allow_drop is not a number"; exit 1;; esac
+          if [ "$ALLOW_DROP" -gt 0 ] && [ "${#ratchet[@]}" -gt 0 ]; then ratchet+=(--allow-drop "$ALLOW_DROP"); fi
           "${tally[@]}" check "${args[@]}" "${ratchet[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
           "${tally[@]}" report "${args[@]}" --depth 2 --format md >>"$GITHUB_STEP_SUMMARY"
-          [ "$GITHUB_EVENT_NAME" = push ] || exit 0
+          # The reports are rendered in every run of this job (the schedule and a manual run, the events it runs on);
+          # the `reports` job commits them only on fork. A gate on `push` here left them unrendered since the job
+          # stopped running on pushes (#1051), so the ratchet's base went stale and failed every night.
           # Rendered in a clean worktree of the tested commit, so nothing the earlier steps left behind is picked up.
           git worktree add --quiet --detach "$RUNNER_TEMP/render" HEAD
           mkdir -p "$RUNNER_TEMP/render/target/catalogue"

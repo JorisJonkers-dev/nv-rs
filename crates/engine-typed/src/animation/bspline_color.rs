@@ -13,7 +13,7 @@
 
 use super::bspline;
 use super::FAMILY;
-use crate::native::{float_precision, Real};
+use crate::native::{float_precision, Double, Real, Single};
 use engine_core::ptr::Ptr;
 use engine_core::x87::x87_quiet_bits;
 use engine_core::{args, typed_call, Engine};
@@ -225,9 +225,9 @@ pub fn update(e: &mut Engine, this: Ptr, time: f32, _target: u32, color: Ptr) ->
     let handle = e.mem.u32(object.wrapping_add(COLOR_HANDLE));
     if handle != INVALID_HANDLE {
         let normalized = if float_precision() {
-            normalized::<f32>(e, object, time)
+            normalized::<Single>(e, object, time)
         } else {
-            normalized::<f64>(e, object, time)
+            normalized::<Double>(e, object, time)
         };
         let data = Ptr::new(e.mem.u32(object.wrapping_add(SPLINE_DATA)));
         let basis = Ptr::new(e.mem.u32(object.wrapping_add(BASIS_DATA)));
