@@ -271,10 +271,10 @@ file. Runtime access counts from `NV_TOUCH` are a separate, private measurement.
 | renderer | scene | NiGeometry::m_spModelData | 4 | 0 | `geometry_update_world_bound` at crates/engine-typed/src/culling/update.rs:241; `render_standard` at crates/engine-typed/src/shader/batch.rs:592 |
 | renderer | scene | NiGeometry::m_spShader | 5 | 0 | `register_object` at crates/engine-typed/src/shader/accumulator.rs:353; `render_pass` at crates/engine-typed/src/shader/batch.rs:451 |
 | renderer | scene | NiGeometry::m_spSkinInstance | 3 | 0 | `geometry_update_world_bound` at crates/engine-typed/src/culling/update.rs:229; `register_object` at crates/engine-typed/src/shader/accumulator.rs:346 |
-| renderer | scene | NiGeometryBufferData::m_ppkVBInfo | 1 | 0 | `has_streams` at crates/engine-typed/src/shader/state.rs:929 |
-| renderer | scene | NiGeometryBufferData::m_uiStreamCount | 1 | 0 | `has_streams` at crates/engine-typed/src/shader/state.rs:925 |
+| renderer | scene | NiGeometryBufferData::m_ppkVBInfo | 1 | 0 | `has_streams` at crates/engine-typed/src/shader/state.rs:925 |
+| renderer | scene | NiGeometryBufferData::m_uiStreamCount | 1 | 0 | `has_streams` at crates/engine-typed/src/shader/state.rs:921 |
 | renderer | scene | NiGeometryData::m_kBound | 1 | 0 | `geometry_update_world_bound` at crates/engine-typed/src/culling/update.rs:243 |
-| renderer | scene | NiGeometryData::m_pkBuffData | 2 | 0 | `render_standard` at crates/engine-typed/src/shader/batch.rs:598; `add_object_to_group` at crates/engine-typed/src/shader/state.rs:968 |
+| renderer | scene | NiGeometryData::m_pkBuffData | 2 | 0 | `render_standard` at crates/engine-typed/src/shader/batch.rs:598; `add_object_to_group` at crates/engine-typed/src/shader/state.rs:964 |
 | renderer | scene | NiGeometryData::m_usDirtyFlags | 1 | 1 | `render_skinned` at crates/engine-typed/src/shader/batch.rs:854 |
 | renderer | scene | NiMatrix3::m_pEntry | 1 | 0 | `make_matrix` at crates/engine-typed/src/shader/accumulator.rs:549 |
 | renderer | scene | NiMemStream::m_bFreeze | 1 | 2 | `destruct` at crates/engine-typed/src/crt/ni_mem_stream.rs:84; `take_buffer` at crates/engine-typed/src/crt/ni_mem_stream.rs:101 |
@@ -339,9 +339,9 @@ file. Runtime access counts from `NV_TOUCH` are a separate, private measurement.
 | renderer | scene | NiSequence::m_pcName | 1 | 3 | `ni_sequence_load_binary` at crates/engine-typed/src/animation/sequence_native.rs:238; `fn_00a478f0` at crates/engine-typed/src/animation/sequence_native.rs:296 |
 | renderer | scene | NiSequence::m_spTextKeys | 3 | 3 | `fn_00a478f0` at crates/engine-typed/src/animation/sequence_native.rs:344; `ni_sequence_link_object` at crates/engine-typed/src/animation/sequence_native.rs:407 |
 | renderer | scene | NiSequence::m_uiTextKeyReference | 0 | 1 | `fn_00a47bd0` at crates/engine-typed/src/animation/sequence_native.rs:507 |
-| renderer | scene | NiSkinInstance::m_spSkinPartition | 2 | 0 | `render_skinned` at crates/engine-typed/src/shader/batch.rs:775; `add_object_to_group` at crates/engine-typed/src/shader/state.rs:953 |
-| renderer | scene | NiSkinPartition::m_pkPartitions | 2 | 0 | `render_skinned` at crates/engine-typed/src/shader/batch.rs:780; `add_object_to_group` at crates/engine-typed/src/shader/state.rs:956 |
-| renderer | scene | NiSkinPartition::m_uiPartitions | 2 | 0 | `render_skinned` at crates/engine-typed/src/shader/batch.rs:782; `add_object_to_group` at crates/engine-typed/src/shader/state.rs:960 |
+| renderer | scene | NiSkinInstance::m_spSkinPartition | 2 | 0 | `render_skinned` at crates/engine-typed/src/shader/batch.rs:775; `add_object_to_group` at crates/engine-typed/src/shader/state.rs:949 |
+| renderer | scene | NiSkinPartition::m_pkPartitions | 2 | 0 | `render_skinned` at crates/engine-typed/src/shader/batch.rs:780; `add_object_to_group` at crates/engine-typed/src/shader/state.rs:952 |
+| renderer | scene | NiSkinPartition::m_uiPartitions | 2 | 0 | `render_skinned` at crates/engine-typed/src/shader/batch.rs:782; `add_object_to_group` at crates/engine-typed/src/shader/state.rs:956 |
 | renderer | scene | NiStringPalette::m_pcBuffer | 4 | 2 | `is_equal` at crates/engine-typed/src/animation/string_palette.rs:135; `create` at crates/engine-typed/src/animation/string_palette.rs:170 |
 | renderer | scene | NiStringPalette::m_uiAllocatedSize | 5 | 1 | `is_equal` at crates/engine-typed/src/animation/string_palette.rs:125; `create` at crates/engine-typed/src/animation/string_palette.rs:171 |
 | renderer | scene | NiStringPalette::m_uiEndOfBuffer | 5 | 1 | `is_equal` at crates/engine-typed/src/animation/string_palette.rs:127; `create` at crates/engine-typed/src/animation/string_palette.rs:172 |
@@ -433,6 +433,6 @@ file. Runtime access counts from `NV_TOUCH` are a separate, private measurement.
 
 14292 accesses skipped: not cross-component, or their type has no owner.
 
-Scanned 6271 Rust source files under `crates/` (2102 with no declared reader).
+Scanned 6274 Rust source files under `crates/` (2108 with no declared reader).
 
 Skipped accesses by reader: ai: 263, audio: 154, forms: 960, havok: 1916, interface: 465, renderer: 615, scene: 9919.
