@@ -1,4 +1,4 @@
-# nv-rs-scene soak: many far moves in one engine start (nv-rs#455: several far moves in a row stopped the game,
+# nv-scene soak: many far moves in one engine start (nv-rs#455: several far moves in a row stopped the game,
 # nv-rs#479: the old driver hung at the fourth view of a session). Heights are rough: the game's own placement
 # settles the player on the land.
 version = 1

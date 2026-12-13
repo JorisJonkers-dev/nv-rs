@@ -8,7 +8,7 @@ This page describes what is built. The design and the order of the slices are on
 
 ## First use
 
-Once: `nv-rs-dev scene build` (the viewer and the `nv-rs-scene` tool; `NV_DEV_TARGET` is the build folder). `GAME` below is the
+Once: `nv-rs-dev scene build` (the viewer and the `nv-scene` tool; `NV_DEV_TARGET` is the build folder). `GAME` below is the
 shared game lock, `~/Games/"Fallout New Vegas RS"/game.lock`; every start is a memory-capped, labelled `gamerun` scope. Run
 from the repository. The game's own folders and profile are not written: each start gets its own staged folder under `--out`.
 
@@ -104,7 +104,7 @@ other lists: `sweep-mojave-interiors.toml`, `sweep-capital.toml`, `sweep-capital
 
 ## Using this from another program
 
-The command-line tool is a thin caller of a library: `fork_scene::tool` (crate `fork-scene`, no engine code, no game data).
+The command-line tool is a thin caller of a library: `nv_scene::tool` (crate `nv-scene`, no engine code, no game data).
 One public function per command, each taking a typed request and returning a typed result:
 
 | command | function | request | result |
@@ -142,7 +142,7 @@ can read its memory and kill it when the engine hangs). `CappedLauncher` is the 
 A worked example: a soak of a place file in the caller's own child, with the caller's own label and a 10 GiB cap.
 
 ```rust
-use fork_scene::tool::{self, Launched, Launcher, SoakRequest, Start, StartSpec};
+use nv_scene::tool::{self, Launched, Launcher, SoakRequest, Start, StartSpec};
 use std::{fs::File, path::PathBuf, process::Command};
 
 struct Mine;
@@ -183,7 +183,7 @@ fn main() -> Result<(), String> {
 
 `run`, `sweep` and `bench` are called the same way with their own request (`RunRequest::new(start)`, `SweepRequest::new(start)`,
 `BenchRequest::new(start, lock_file)`); `compare` and `bench_compare` need no launcher. The tests in
-`crates/fork-scene/src/tool.rs` use a launcher that starts a shell script in place of the engine.
+`crates/nv-scene/src/tool.rs` use a launcher that starts a shell script in place of the engine.
 
 ## Switches
 
@@ -199,7 +199,7 @@ Exit status 70 (`fork_scene_run::EXIT_SCENE_FAILED`) is a scene condition that f
 
 ## The place file
 
-Version 1, a small subset of TOML read by `fork-scene` (no dependency):
+Version 1, a small subset of TOML read by `nv-scene` (no dependency):
 
 ```toml
 version = 1
@@ -312,7 +312,7 @@ faster because the first place is still sent at frame 121 (so that the frames be
 are the data load (the game's code at 5 s, 14 to 16 s on TTW), the first place's cell load (5 to 6 s, one blocking
 call of the game's own loader) and the settle (2 to 3 s). One part was cut: the drawing layer's pipeline cache and the driver's
 shader cache. Each start used to get an empty cache folder, so the 767 shader modules were compiled again each time (1.4 s);
-`nv-rs-scene` now runs every start with one cache folder kept between starts (`~/.cache/nv-rs/scene-cache`, the pipeline
+`nv-scene` now runs every start with one cache folder kept between starts (`~/.cache/nv-rs/scene-cache`, the pipeline
 cache is written under a temporary name and renamed, so starts at the same time share it; `NV_RS_SCENE_COLD_CACHE=1` or
 `--env XDG_CACHE_HOME=DIR` changes it). Warm: the module step 1376 ms to 149 ms, the picture the same (compare: mean 0.000,
 0 changed pixels, cold against warm). What was not cut: the plugin data (the ESM parse, about 3.7 s of the 5 s on the plain game
@@ -332,7 +332,7 @@ places lists with a different order do: compare pictures made by the same route 
 With `NV_SCENE_OUT=<dir>` each place ends as `<dir>/<name>.png`. The drawing layer keeps its frame readback on
 (`NV_SHOT=<dir>` with `NV_SHOT_LIST=0`, set by the runner when the variables are not set) and the runner asks for one
 frame with `d3d9_wgpu::shot::ask`; the next present's frame is written as a BMP, the runner converts it to PNG
-(`fork-scene`, no dependency beyond `flate2`) and removes the BMP.
+(`nv-scene`, no dependency beyond `flate2`) and removes the BMP.
 
 A place is ready when the screen is the play screen, the player is in the place's cell and its height has stayed within
 0.25 units for `NV_SCENE_SETTLE_FRAMES` frames in a row (collision and land present: the player has stopped falling).
@@ -383,10 +383,10 @@ the wall clock. Two runs of the same build then give the same pictures: five pla
 mean difference 0.000 and 0.000% of pixels changed on every picture. Between two builds that differ by a frame in
 when a place is ready, the difference is at most 0.074 mean (0.27% of pixels, vegas-from-the-south). Without the
 virtual clock (real clock, frozen world, actors hidden) two runs differed by a mean of 0.5 to 1.8 and 1.7% to 9.9%
-of pixels, from the cloud layer's scroll and swaying grass and brush (`nv-rs-scene compare --diff-out` writes the
+of pixels, from the cloud layer's scroll and swaying grass and brush (`nv-scene compare --diff-out` writes the
 difference picture). The cost: the virtual clock steps the threads, a five-place run takes about 48 s instead of 40 s.
 
-`nv-rs-scene compare [--max-mean N] [--diff-out DIR] A B` prints, per picture (a PNG pair, or two folders: same-named
+`nv-scene compare [--max-mean N] [--diff-out DIR] A B` prints, per picture (a PNG pair, or two folders: same-named
 PNGs), the mean absolute difference over all channel values (0 to 255), the largest channel difference and the
 percent of pixels with a channel difference above 8.
 
@@ -471,7 +471,7 @@ south of the centre), `fog = false`, and a narrow lens, `fov = 23.9` for the Moj
 so a 4 by 4 cell block (16384 units) fills a square picture (`--resolution 1024x1024`). Not a feature: a measurement.
 
 ```
-nv-rs-scene run --viewer BIN --game INSTALL --places docs/fork/scenes/topdown-test.toml --only mojave-block \
+nv-scene run --viewer BIN --game INSTALL --places docs/fork/scenes/topdown-test.toml --only mojave-block \
   --out OUT --resolution 1024x1024 --userdata TEMPLATE --game-lock GAME.LOCK --label topdown
 ```
 
@@ -486,7 +486,7 @@ is not flat, so a tall hill or a roof is nearer the lens and larger.
   default; the runner logs it at each picture, `scene: NAME: uGridsToLoad 5: cells x -20..-16 y -2..2, 25 of 25 hold a
   cell`). Beyond it only the distant terrain and the object LOD are drawn.
 - Can a place raise it? No. `uGridsToLoad` is read once when the game starts (`TES` sizes its cell arrays from it), so it is
-  a property of the engine start, not of a place. A run can: `nv-rs-scene run|soak|bench --grids 9` (an odd number, 3 to
+  a property of the engine start, not of a place. A run can: `nv-scene run|soak|bench --grids 9` (an odd number, 3 to
   21) or `--ini KEY=VALUE` rewrites the line in the staged copies of `Fallout.ini` and `FalloutPrefs.ini`, in each that
   has the key (the game reads `FalloutPrefs.ini` over `Fallout.ini`, and display settings such as `iMaxAnisotropy` live
   there; the template and the owner's profile are not touched). Measured with 5, 7 and 9: 25, 49 and 81 cells loaded, one place 12 s, 14 s and 14-16 s from process
@@ -511,7 +511,7 @@ engine gets through that without stopping. The log says what it is doing: `scene
 `scene: place X: turning` and `scene: place X: walking` as the look moves on, and the `scene: soak X ...` row ends with
 `hitches N` (frames of at least 8 ms and twice the median). A place with a free camera or a `path` keeps its own soak.
 
-`nv-rs-scene sweep` (`nv-rs-dev scene sweep`) takes the arguments of `soak` (300 frames, `--timeout 120` a place, `--stall 120`
+`nv-scene sweep` (`nv-rs-dev scene sweep`) takes the arguments of `soak` (300 frames, `--timeout 120` a place, `--stall 120`
 unless given) and runs every place of a list. A place that does not load, stops, is put back or leaves the play screen ends that
 engine start with a plain line; the sweep records the place with the engine's error lines and starts the engine again at the
 places after it, so one run says which places fail, not only the first. A start whose log stays silent for `--stall` seconds is
@@ -558,7 +558,7 @@ a last line "sweep: the sweep ended without its summary (killed by signal N)" in
 ## Variants and the one command
 
 ```
-nv-rs-scene run --viewer BIN --game INSTALL_DIR --places places.toml --out DIR \
+nv-scene run --viewer BIN --game INSTALL_DIR --places places.toml --out DIR \
   [--userdata TEMPLATE_DIR] [--variant NAME[=OVERLAY_DIR]]... [--settle N] [--timeout S] [--wall-limit S] [--jobs 3] [--wrap WORD]...
 ```
 
@@ -602,7 +602,7 @@ there.
 
 Each `--variant` is the installation's data (no overlay) or with an overlay folder over its `Data` (loose
 `meshes`, `textures`, `lodsettings`, and any `.esp` or `.esm` at the overlay's top, which is put in the plugin list).
-The tool stages a game folder of symbolic links per variant (`fork_scene::stage`: nothing is copied or written in the
+The tool stages a game folder of symbolic links per variant (`nv_scene::stage`: nothing is copied or written in the
 installation, a folder both sides have is merged, the overlay's file wins), starts one engine per variant (up to
 `--jobs` at once, `--wrap` words start the command, for a lock or a label), then prints, per variant, the exit
 status and the seconds it took, and the first variant's pictures against each other variant's. Two variants (the
@@ -616,7 +616,7 @@ installation through its store (Steam: Verify integrity of game files).
 
 ## Soak and timing
 
-`nv-rs-scene soak --viewer BIN --game DIR --places FILE --out DIR [--frames N] [--timeout S] [--realtime] [--userdata TPL] [--wrap WORD]...`
+`nv-scene soak --viewer BIN --game DIR --places FILE --out DIR [--frames N] [--timeout S] [--realtime] [--userdata TPL] [--wrap WORD]...`
 starts the engine once, visits every place of the file and runs `--frames` main frames at each after it is ready
 (`NV_SCENE_SOAK_FRAMES`), then prints the average, 99th-percentile and largest frame time of each place and one verdict
 line: places soaked, the engine's exit status, stops (`Game's main stopped`), error lines and warnings of the log. It
@@ -678,7 +678,7 @@ when the LOD is packed (a stub that names a master registers the archive; no oth
 One command, TTW's own LOD against a generated one, the same place file, per-view difference printed:
 
 ```
-nv-rs-scene run --viewer nv-viewer --game "$STEAM/Fallout New Vegas" --places docs/fork/scenes/ttw-capital.toml --out out \
+nv-scene run --viewer nv-viewer --game "$STEAM/Fallout New Vegas" --places docs/fork/scenes/ttw-capital.toml --out out \
   --resolution 1920x1080 --userdata "$TEMPLATE" \
   --plugins "FalloutNV.esm,DeadMoney.esm,HonestHearts.esm,OldWorldBlues.esm,LonesomeRoad.esm,GunRunnersArsenal.esm,Fallout3.esm,Anchorage.esm,ThePitt.esm,BrokenSteel.esm,PointLookout.esm,Zeta.esm,CaravanPack.esm,ClassicPack.esm,MercenaryPack.esm,TribalPack.esm,TaleOfTwoWastelands.esm,YUPTTW.esm" \
   --overlay-skip meshes,textures,lodsettings \
@@ -709,7 +709,7 @@ archive sit at the top of `$GENERATED_LOD_OUT`. Checked with the plain game's ge
   polls completes in real time (a host thread's decode or upload, the drawing thread's frame, the loading movie). Not
   excluded by the trace: that a hash map with a per-process random order sits in that path. Pinning it takes finding the
   loop's wait (the exit test of the loading screen) and making every host job it polls finish before the frame
-  ends under `NV_REPEATABLE`; that was not done. What works now: `nv-rs-scene compare --noise A2 A B` takes a second
+  ends under `NV_REPEATABLE`; that was not done. What works now: `nv-scene compare --noise A2 A B` takes a second
   run `A2` of the first variant and leaves out the pixels where `A` and `A2` differ by more than the threshold (the
   noise), so what it prints for `B` is what the variants differ by; it also prints how many percent were left out.
   Checked on the six TTW runs: with one differing run as the baseline pair, an identical third run differs by mean 0.004
@@ -769,13 +769,13 @@ the default placement is the right one; `setpos` stays only as the test for nv-r
 
 | asked for | command | missing |
 | --- | --- | --- |
-| engine benchmark in Rust | `nv-rs-scene bench --suite quick` (real clock, exclusive game lock, warm-up and median of passes, `summary.json`, suite table with the change against the previous suite and a baseline, `--save-baseline`), `bench-compare A.json B.json`, a walking place (`path`) | see "The old Python harness is gone" below; the Contract v1 file (nv-rs#231) is not published yet, so the summary follows the old harness's keys plus `schema_version`; one machine's numbers only |
+| engine benchmark in Rust | `nv-scene bench --suite quick` (real clock, exclusive game lock, warm-up and median of passes, `summary.json`, suite table with the change against the previous suite and a baseline, `--save-baseline`), `bench-compare A.json B.json`, a walking place (`path`) | see "The old Python harness is gone" below; the Contract v1 file (nv-rs#231) is not published yet, so the summary follows the old harness's keys plus `schema_version`; one machine's numbers only |
 | spawning in specific locations | `NV_SCENE` place file: world, position, heading, pitch, or a reference with an offset | interiors (no cell by name), places by a worldspace that is not in the load order |
 | loading into places | the runner's placement through the game's own exterior loader; one start for any number of places | no menu or intro is shown; the start is 6 s of data load (12 s on TTW) |
 | no main menu needed | done: the runner sends the player from the menu in frame 121 | the start screens (intro videos) are not skipped, only passed |
-| stability tests | `nv-rs-scene soak` (places, N frames each, counts stops, errors, warnings, exits non-zero) | no long-run memory growth check; #455 and #474 cases are place files (#474 fails until fixed) |
-| pictures of areas, a frozen frame | `nv-rs-scene run` (variants, same place file, per-view difference) | cloud/brush phase differs by one frame between rare runs (nv-rs#484); `compare --noise` is the workaround |
-| all in Rust, no shell/Python | `fork-scene` and `fork-scene-run` crates, the `nv-rs-scene` tool, `nv-rs-dev scene <build\|run\|soak\|bench\|compare\|bench-compare>` | done: the Python harness is deleted (see "The old Python harness is gone") |
+| stability tests | `nv-scene soak` (places, N frames each, counts stops, errors, warnings, exits non-zero) | no long-run memory growth check; #455 and #474 cases are place files (#474 fails until fixed) |
+| pictures of areas, a frozen frame | `nv-scene run` (variants, same place file, per-view difference) | cloud/brush phase differs by one frame between rare runs (nv-rs#484); `compare --noise` is the workaround |
+| all in Rust, no shell/Python | `nv-scene` and `fork-scene-run` crates, the `nv-scene` tool, `nv-rs-dev scene <build\|run\|soak\|bench\|compare\|bench-compare>` | done: the Python harness is deleted (see "The old Python harness is gone") |
 
 ## The old Python harness (`scripts/fork/bench/`) is gone
 
@@ -786,12 +786,12 @@ For nv-rs#328 and #348. Every piece is in the Rust tool or retired:
 | bench lock (`lock.py`) | `--game-lock FILE` (shared) and `bench --lock FILE` (exclusive), the file `~/Games/"Fallout New Vegas RS"/game.lock` |
 | suites, summary, baselines, compare (`suite.py`, `report.py`) | `bench --suite`, `summary.json`, `--save-baseline`, `--baseline`, `bench-compare` |
 | host memory cap (the guard's systemd scope) | `gamerun` scope, per start (`--mem`, `--no-cap`) |
-| start check (VRAM and GTT, the engine's budget, the halt file) | `crates/fork-scene/src/guard.rs` (`start_check`) |
-| the 100 ms sampler, the session check, writing the halt file | `guard.rs`: `Watch` (read the card every 100 ms inside every engine start, stop at 90% of the way to the cap; once a second the kernel log and the desktop's compositor and the engine's own budget refusal), `halt`; `nv-rs-scene guard status \| clear-halt` |
+| start check (VRAM and GTT, the engine's budget, the halt file) | `crates/nv-scene/src/guard.rs` (`start_check`) |
+| the 100 ms sampler, the session check, writing the halt file | `guard.rs`: `Watch` (read the card every 100 ms inside every engine start, stop at 90% of the way to the cap; once a second the kernel log and the desktop's compositor and the engine's own budget refusal), `halt`; `nv-scene guard status \| clear-halt` |
 | `nv-rs-dev bench` | forwards to `scene bench`; `bench clear-halt` is `guard clear-halt`, `bench compare` is `bench-compare` |
-| `nv-rs-dev matrix`, `compare`, `clean` (`matrix.py`) | `nv-rs-scene matrix`, `clean` (`crates/fork-scene/src/matrix.rs`); remote hosts, the old harness's configuration axes and the HTML page are not carried over |
-| `nv-rs-dev replay` (`d3d9replay.py`) | `nv-rs-scene replay` (`crates/fork-scene/src/replay.rs`) |
-| `nv-rs-dev smoke`'s checklist (`smoke_report.py`) | `nv-rs-scene smoke-report` (`crates/fork-scene/src/smoke.rs`) |
+| `nv-rs-dev matrix`, `compare`, `clean` (`matrix.py`) | `nv-scene matrix`, `clean` (`crates/nv-scene/src/matrix.rs`); remote hosts, the old harness's configuration axes and the HTML page are not carried over |
+| `nv-rs-dev replay` (`d3d9replay.py`) | `nv-scene replay` (`crates/nv-scene/src/replay.rs`) |
+| `nv-rs-dev smoke`'s checklist (`smoke_report.py`) | `nv-scene smoke-report` (`crates/nv-scene/src/smoke.rs`) |
 | nested window session (`nested.py`), input driver (`vinput.py`, `driver.py`, `drivers.py`), views (`views.py`, `menu_view.py`) | not needed: the offscreen run has no window and no input; the runner places the player itself |
 | noisy-run scan | `noisy` in `summary.json` (another `nv-viewer` running at the start or end) |
 | scenarios that play the game with real input: new game, character creation, Doc Mitchell's house from the first start, combat, save and continue, the Ctrl (sneak) check, the 20-minute walk (`scenarios.py`) | gone, not ported: the tool tests places, not the opening. Release test steps 3 and 5 are done by hand (RELEASE-TEST.md) |
@@ -810,14 +810,14 @@ call cargo or the tool); `scripts/fork/hitches.py`, `runs.py`, `logs.py` (read t
 
 ## Bench
 
-`nv-rs-scene bench --lock GAME.LOCK --viewer BIN --game DIR --places FILE --out DIR [--frames N] [--warmup N] [--passes N]`
+`nv-scene bench --lock GAME.LOCK --viewer BIN --game DIR --places FILE --out DIR [--frames N] [--warmup N] [--passes N]`
 is a soak on the real clock that takes the lock exclusively (`flock -x`, waiting for shared runs to end) and writes
 `OUT/soak/bench.json`. At each place the engine runs `--warmup` frames that are not timed (default 120: texture uploads
 and pipeline compiles), then `--passes` timed passes (default 5) of `--frames` frames each (default 600). Per place the
 file holds the frames, `avg_ms` (the median of the passes' averages: one pass slowed by outside load does not move it),
 `p99_ms` and `max_ms` over all timed frames, `low1_fps`, `passes` and `spread_pct` (slowest pass against fastest, over the
 median), and for the run the CPU model, the CPU frequency governor and the load average at the end (`machine`).
-`nv-rs-scene bench-compare A.json B.json` prints each place's average, 1% low and worst frame in both and the change
+`nv-scene bench-compare A.json B.json` prints each place's average, 1% low and worst frame in both and the change
 of the average in percent (positive: B is slower). A `soak` without `--exclusive` prints "timing rows not valid, machine
 shared".
 
@@ -862,7 +862,7 @@ largest 104 ms; a soak, so not a valid timing).
 
 ### Routes: a walk planned with the game's own pathing
 
-A place may have a route, a `[[route]]` table with the place's name (`fork_scene::routes`; the bench route's five places
+A place may have a route, a `[[route]]` table with the place's name (`nv_scene::routes`; the bench route's five places
 all have one): `world`, the end `to = "RefEditorId"` (or `to_door = "Door"`, where a door leads, or `to = [x, y, z]`),
 optionally `from` / `from_door` (default: where the place stands) and `via = ["Ref", [x, y, z], ...]`, `speed` (units a
 frame, default 1.5: 90 units a second at 60 frames a second, a chosen pace), and what the bake writes: `points` (the
@@ -875,7 +875,7 @@ path's nodes) and `plugin_hash` (FNV-1a 64 of the load order's plugin names, low
   solution's `CurrentPathingNodes` (each `PathingNode`'s location). A leg whose path runs past the loaded navmesh
   (`bIncompletePath`, or virtual nodes not loaded) is asked again every 10 frames, 12 times; then, or when the solver finds
   nothing, the place is skipped with `scene: place NAME skipped: no path (...)` (counted as skipped, not missing) and the
-  run goes on. `nv-rs-scene route-bake --viewer BIN --game DIR (--suite route | --places FILE) --out DIR [--draw]` plans
+  run goes on. `nv-scene route-bake --viewer BIN --game DIR (--suite route | --places FILE) --out DIR [--draw]` plans
   every route on the engine's fixed step (`NV_SCENE_ROUTE_BAKE=1`, no soak) and writes `OUT/NAME-baked.toml`: the place
   file with each planned route's `points` and `plugin_hash` lines put in, every other line kept.
 - **Walking.** In a soak a place whose route has points for this load order walks them instead of the look: the warm-up

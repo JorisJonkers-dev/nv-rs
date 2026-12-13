@@ -61,4 +61,4 @@ run never does. `nv-rs-dev replay synth OUT` writes a made-up scene (no game dat
 
 `cargo test -p d3d9-replay`: the container round trip and its refusals, the cut of a window, the rescale, the null
 backend's determinism, and the synthetic scene replayed into wgpu (on lavapipe in CI; it skips without an adapter).
-`cargo test -p fork-scene replay`: the wrapper (the stream names, the lock, the status codes, the timeout).
+`cargo test -p nv-scene replay`: the wrapper (the stream names, the lock, the status codes, the timeout).

@@ -3,7 +3,7 @@
 # limit, so the camera sits 1047 units off the centre, south, to look at it) with a narrow lens and no fog.
 #
 # The game's field of view is the angle of a 4:3 picture: the vertical half-angle's tangent is 0.75 * tan(fov / 2) whatever
-# the picture's shape, so a square picture (nv-rs-scene run --resolution 1024x1024) shows a square. The ground is
+# the picture's shape, so a square picture (nv-scene run --resolution 1024x1024) shows a square. The ground is
 # not at one height; the fov below was set by looking (23.9 fills a 16384 block at Goodsprings: two pictures with the
 # camera 2048 apart shifted 136 pixels, 15400 units across the picture's ground).
 version = 1

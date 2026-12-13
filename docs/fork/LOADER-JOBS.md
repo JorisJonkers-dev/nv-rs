@@ -135,7 +135,7 @@ is before, `=1` after. The walk place streams cells in as a walking player does;
 inside a worldspace is play, while loading screens and world changes are loads (`docs/fork/HITCHES.md`).
 
 ```
-nv-rs-scene bench --lock GAME.LOCK --viewer BIN --game DIR \
+nv-scene bench --lock GAME.LOCK --viewer BIN --game DIR \
   --places docs/fork/scenes/bench-walk.toml --out /tmp/loader-after \
   --frames 300 --warmup 30 --passes 5
 NV_LOADER_JOBS=1 NV_HITCH=on NV_HITCH_CSV=/tmp/loader-on.csv nv-rs-dev run --label loader-after

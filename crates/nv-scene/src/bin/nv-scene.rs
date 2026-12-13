@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! `nv-rs-scene`: the command-line face of the scene tool. It reads the arguments into the typed requests of
-//! `fork_scene::tool` (the library, docs/fork/SCENE.md "Using this from another program"), calls the library, and prints
+//! `nv-scene`: the command-line face of the scene tool. It reads the arguments into the typed requests of
+//! `nv_scene::tool` (the library, docs/fork/SCENE.md "Using this from another program"), calls the library, and prints
 //! what the library returns. `compare A B` exits 0 when every pair was compared; with `--max-mean N` it exits 1 when a
 //! pair's mean difference is above N. Every command exits 2 for a request it cannot carry out.
 
-use fork_scene::tool::{
+use nv_scene::tool::{
     self, BenchCompareRequest, BenchRequest, Cap, CappedLauncher, CompareRequest, LightRequest,
     RunRequest, SoakRequest, Start, SweepRequest, Variant,
 };
@@ -69,7 +69,7 @@ fn run(args: &[String]) -> Result<bool, String> {
     }
     let [a, b] = paths.as_slice() else {
         return Err(
-            "usage: nv-rs-scene compare [--max-mean N] [--diff-out DIR] [--noise A2] A B  (two PNGs or two folders)".into(),
+            "usage: nv-scene compare [--max-mean N] [--diff-out DIR] [--noise A2] A B  (two PNGs or two folders)".into(),
         );
     };
     (req.a, req.b) = (a.clone(), b.clone());
@@ -101,7 +101,7 @@ fn light(args: &[String]) -> Result<bool, String> {
     }
     let [a, b] = paths.as_slice() else {
         return Err(
-            "usage: nv-rs-scene light [--within PCT] [--max-lost-detail POINTS] A B  (two folders of pictures)".into(),
+            "usage: nv-scene light [--within PCT] [--max-lost-detail POINTS] A B  (two folders of pictures)".into(),
         );
     };
     (req.a, req.b) = (a.clone(), b.clone());
@@ -213,7 +213,7 @@ fn run_variants(args: &[String]) -> Result<RunEnd, String> {
             }
         }
     }
-    let usage = "usage: nv-rs-scene run --viewer BIN --game DIR --places FILE --out DIR [--userdata TEMPLATE] [--variant NAME[=OVERLAY]]... [--variant-env NAME:KEY=VALUE]... [--settle N] [--timeout S] [--wall-limit S] [--resolution WxH] [--only a,b] [--quick] [--grids N] [--ini KEY=VALUE]... [--gpu-sysfs DIR] [--jobs N] [--game-lock FILE --label NAME [--who NAME]] [--wrap WORD]...";
+    let usage = "usage: nv-scene run --viewer BIN --game DIR --places FILE --out DIR [--userdata TEMPLATE] [--variant NAME[=OVERLAY]]... [--variant-env NAME:KEY=VALUE]... [--settle N] [--timeout S] [--wall-limit S] [--resolution WxH] [--only a,b] [--quick] [--grids N] [--ini KEY=VALUE]... [--gpu-sysfs DIR] [--jobs N] [--game-lock FILE --label NAME [--who NAME]] [--wrap WORD]...";
     complete(&req.start, usage)?;
     req.variants = variants
         .iter()
@@ -274,7 +274,7 @@ fn parse_soak(
     Ok(req)
 }
 
-const SOAK_USAGE: &str = "usage: nv-rs-scene soak --viewer BIN --game DIR --places FILE --out DIR [--frames N] [--warmup N] [--passes N] [--timeout S] [--realtime] [--userdata TPL] [--grids N] [--ini KEY=VALUE]... [--wrap WORD]...";
+const SOAK_USAGE: &str = "usage: nv-scene soak --viewer BIN --game DIR --places FILE --out DIR [--frames N] [--warmup N] [--passes N] [--timeout S] [--realtime] [--userdata TPL] [--grids N] [--ini KEY=VALUE]... [--wrap WORD]...";
 
 fn soak(args: &[String]) -> Result<bool, String> {
     let mut launcher = CappedLauncher::default();
@@ -297,7 +297,7 @@ fn killed_by(_: &std::process::ExitStatus) -> Option<i32> {
     None
 }
 
-/// `nv-rs-scene sweep`: the stability sweep. Like `soak` (same arguments, `--frames` 300 and `--timeout` 120 unless given,
+/// `nv-scene sweep`: the stability sweep. Like `soak` (same arguments, `--frames` 300 and `--timeout` 120 unless given,
 /// `--stall` 120), but a place that stops, hangs or is put back does not end it: the failure is recorded with the end of the
 /// log, and the engine is started again at the places after it. The report is `OUT/sweep.md`; the exit status is 0 only
 /// when every place loaded, held its frames and the engine left cleanly.
@@ -391,7 +391,7 @@ fn bench(args: &[String]) -> Result<bool, String> {
                 "--baseline" => req.baseline = Some(value(a)?),
                 "--window" => {
                     let word = value(a)?;
-                    req.window = fork_scene::tool::BenchWindow::parse(&word).ok_or(format!(
+                    req.window = nv_scene::tool::BenchWindow::parse(&word).ok_or(format!(
                         "--window {word}: headless, minimized or fullscreen"
                     ))?;
                 }
@@ -421,9 +421,9 @@ fn bench(args: &[String]) -> Result<bool, String> {
     Ok(result.ok)
 }
 
-const ROUTE_BAKE_USAGE: &str = "usage: nv-rs-scene route-bake --viewer BIN --game DIR (--places FILE | --suite NAME) --out DIR [--draw] [--timeout S] [--userdata TPL] [--game-lock FILE]";
+const ROUTE_BAKE_USAGE: &str = "usage: nv-scene route-bake --viewer BIN --game DIR (--places FILE | --suite NAME) --out DIR [--draw] [--timeout S] [--userdata TPL] [--game-lock FILE]";
 
-/// `nv-rs-scene route-bake`: plans every place's route with the game's own pathing and writes the place file again with
+/// `nv-scene route-bake`: plans every place's route with the game's own pathing and writes the place file again with
 /// the points (`<out>/<name>-baked.toml`).
 fn route_bake(args: &[String]) -> Result<bool, String> {
     let mut launcher = CappedLauncher::default();
@@ -454,12 +454,12 @@ fn route_bake(args: &[String]) -> Result<bool, String> {
     Ok(result.ok)
 }
 
-/// `nv-rs-scene guard status | clear-halt`: the halt file the memory guard writes when it stops a run.
+/// `nv-scene guard status | clear-halt`: the halt file the memory guard writes when it stops a run.
 fn guard_command(args: &[String]) -> Result<bool, String> {
-    let file = fork_scene::guard::halt_path();
+    let file = nv_scene::guard::halt_path();
     match args.first().map(String::as_str) {
         Some("status") => {
-            match fork_scene::guard::halted(&file) {
+            match nv_scene::guard::halted(&file) {
                 Some(reason) => println!("runs are halted: {reason} ({})", file.display()),
                 None => println!("runs are not halted"),
             }
@@ -468,7 +468,7 @@ fn guard_command(args: &[String]) -> Result<bool, String> {
         Some("clear-halt") => {
             println!(
                 "{}",
-                if fork_scene::guard::clear_halt(&file) {
+                if nv_scene::guard::clear_halt(&file) {
                     "the halt is cleared"
                 } else {
                     "runs were not halted"
@@ -476,7 +476,7 @@ fn guard_command(args: &[String]) -> Result<bool, String> {
             );
             Ok(true)
         }
-        _ => Err("usage: nv-rs-scene guard status | clear-halt".into()),
+        _ => Err("usage: nv-scene guard status | clear-halt".into()),
     }
 }
 
@@ -490,11 +490,11 @@ fn dev_target() -> PathBuf {
         .unwrap_or_else(|| home().join(".cache/nv-rs/target"))
 }
 
-/// `nv-rs-scene matrix --ref R ... [--baseline R] [--suite quick] --game DIR --lock FILE [--repo DIR] [--out DIR]
+/// `nv-scene matrix --ref R ... [--baseline R] [--suite quick] --game DIR --lock FILE [--repo DIR] [--out DIR]
 /// [--no-test] [--no-bench]`: builds, tests and benches many refs and compares each with the baseline.
 fn matrix_command(args: &[String]) -> Result<bool, String> {
     let mut launcher = CappedLauncher::default();
-    let mut req = fork_scene::matrix::MatrixRequest {
+    let mut req = nv_scene::matrix::MatrixRequest {
         repo: std::env::current_dir().unwrap_or_default(),
         refs: Vec::new(),
         baseline: None,
@@ -532,15 +532,15 @@ fn matrix_command(args: &[String]) -> Result<bool, String> {
         }
     }
     if req.bench && (req.game.as_os_str().is_empty() || req.lock.as_os_str().is_empty()) {
-        return Err("usage: nv-rs-scene matrix --ref R [--ref R]... [--baseline R] [--suite quick|mojave|soak|capital] --game DIR --lock FILE [--repo DIR] [--out DIR] [--no-test] [--no-bench]".into());
+        return Err("usage: nv-scene matrix --ref R [--ref R]... [--baseline R] [--suite quick|mojave|soak|capital] --game DIR --lock FILE [--repo DIR] [--out DIR] [--no-test] [--no-bench]".into());
     }
-    let result = fork_scene::matrix::matrix(&req, &launcher, &say)?;
+    let result = nv_scene::matrix::matrix(&req, &launcher, &say)?;
     println!("{}", result.markdown);
     println!("report: {}", result.dir.join("matrix.md").display());
     Ok(result.ok)
 }
 
-/// `nv-rs-scene clean [--all] [--yes] [--repo DIR]`: lists what it would remove with sizes; `--yes` removes it.
+/// `nv-scene clean [--all] [--yes] [--repo DIR]`: lists what it would remove with sizes; `--yes` removes it.
 fn clean_command(args: &[String]) -> Result<bool, String> {
     let mut repo = std::env::current_dir().unwrap_or_default();
     let (mut all, mut apply) = (false, false);
@@ -553,7 +553,7 @@ fn clean_command(args: &[String]) -> Result<bool, String> {
             other => return Err(format!("unknown argument {other}")),
         }
     }
-    let lines = fork_scene::matrix::clean(
+    let lines = nv_scene::matrix::clean(
         &repo,
         &home().join(".cache/nv-rs/matrix-bin"),
         &dev_target(),
@@ -572,10 +572,10 @@ fn clean_command(args: &[String]) -> Result<bool, String> {
     Ok(true)
 }
 
-/// `nv-rs-scene replay streams | info|pack|synth ARGS | run STREAM [ARGS] [--lock FILE] [--wait-timeout S] [--no-lock]`.
+/// `nv-scene replay streams | info|pack|synth ARGS | run STREAM [ARGS] [--lock FILE] [--wait-timeout S] [--no-lock]`.
 fn replay_command(args: &[String]) -> Result<bool, String> {
-    use fork_scene::replay as r;
-    let usage = "usage: nv-rs-scene replay streams | info|pack|synth ARGS | run STREAM [ARGS] [--lock FILE] [--wait-timeout SECONDS] [--no-lock] [--label NAME] [--no-cap]";
+    use nv_scene::replay as r;
+    let usage = "usage: nv-scene replay streams | info|pack|synth ARGS | run STREAM [ARGS] [--lock FILE] [--wait-timeout SECONDS] [--no-lock] [--label NAME] [--no-cap]";
     let (cmd, rest) = args.split_first().ok_or(usage)?;
     if cmd == "streams" {
         for (name, size) in r::listing(&r::streams_dir()) {
@@ -652,21 +652,21 @@ fn replay_command(args: &[String]) -> Result<bool, String> {
     Ok(code == 0)
 }
 
-/// `nv-rs-scene smoke-report LOG RC SECONDS`: the checklist of `nv-rs-dev smoke`.
+/// `nv-scene smoke-report LOG RC SECONDS`: the checklist of `nv-rs-dev smoke`.
 fn smoke_report(args: &[String]) -> Result<bool, String> {
     let [log, rc, secs] = args else {
-        return Err("usage: nv-rs-scene smoke-report LOG RC SECONDS".into());
+        return Err("usage: nv-scene smoke-report LOG RC SECONDS".into());
     };
     let text = String::from_utf8_lossy(&std::fs::read(log).map_err(|e| format!("{log}: {e}"))?)
         .into_owned();
-    let (out, ok) = fork_scene::smoke::report(&text, log, rc, secs);
+    let (out, ok) = nv_scene::smoke::report(&text, log, rc, secs);
     print!("{out}");
     Ok(ok)
 }
 
 fn bench_compare(args: &[String]) -> Result<bool, String> {
     let [a, b] = args else {
-        return Err("usage: nv-rs-scene bench-compare A.json B.json".into());
+        return Err("usage: nv-scene bench-compare A.json B.json".into());
     };
     let result = tool::bench_compare(&BenchCompareRequest {
         a: PathBuf::from(a),
@@ -736,7 +736,7 @@ fn main() -> ExitCode {
         Some("run") => match run_variants(&args[1..]) {
             Ok(RunEnd::TimedOut(limit)) => {
                 eprintln!(
-                    "nv-rs-scene: an engine start ran past the time limit of {limit} s and was stopped (a hung engine; \
+                    "nv-scene: an engine start ran past the time limit of {limit} s and was stopped (a hung engine; \
                      thread stacks in its stacks.txt when a stack tool was found; --wall-limit or {} changes the limit)",
                     tool::WALL_LIMIT_ENV
                 );
@@ -756,7 +756,7 @@ fn main() -> ExitCode {
         Some("clean") => clean_command(&args[1..]),
         Some("replay") => replay_command(&args[1..]),
         _ => {
-            eprintln!("usage: nv-rs-scene compare [--max-mean N] [--diff-out DIR] A B | run --viewer BIN --game DIR --places FILE --out DIR [--variant NAME[=OVERLAY]]...");
+            eprintln!("usage: nv-scene compare [--max-mean N] [--diff-out DIR] A B | run --viewer BIN --game DIR --places FILE --out DIR [--variant NAME[=OVERLAY]]...");
             return ExitCode::from(2);
         }
     };
@@ -773,10 +773,10 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fork_scene::png::encode_rgb;
+    use nv_scene::png::encode_rgb;
 
     fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("nv-rs-scene-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("nv-scene-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -1182,7 +1182,7 @@ mod tests {
         // route-bake: the same start flags, a suite or a place file, and the out folder.
         assert!(route_bake(&s(&["--suite", "route"]))
             .unwrap_err()
-            .contains("usage: nv-rs-scene route-bake"));
+            .contains("usage: nv-scene route-bake"));
         assert!(route_bake(&s(&["--bogus"]))
             .unwrap_err()
             .contains("unknown flag --bogus"));

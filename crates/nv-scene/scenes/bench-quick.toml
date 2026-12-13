@@ -1,4 +1,4 @@
-# The quick bench suite (`nv-rs-scene bench --suite quick`): Goodsprings, Novac and the Strip, then two interiors (Doc
+# The quick bench suite (`nv-scene bench --suite quick`): Goodsprings, Novac and the Strip, then two interiors (Doc
 # Mitchell's house and the Tops casino floor, a large one), the player standing, the world frozen, one place after the
 # other in one start.
 version = 1

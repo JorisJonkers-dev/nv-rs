@@ -88,7 +88,7 @@ release after v0.24.0; the other settings are in v0.24.0.
 - **A library for other programs.** The crates `fork-api` and `fork-play` let a program link the engine and start
   a game from its own binary; that is how raul runs it ([ADR-0017](adr/0017-engine-linked-into-another-program.md),
   [CONSUMING.md](CONSUMING.md)).
-- **Tools for checking the game.** `nv-rs-scene` takes pictures of named places with several settings in one run,
+- **Tools for checking the game.** `nv-scene` takes pictures of named places with several settings in one run,
   compares them, and runs soaks, sweeps and benchmarks ([SCENE.md](SCENE.md)). Logs, stop reports and a hitch
   recorder help find faults ([LOGGING.md](LOGGING.md), [HITCHES.md](HITCHES.md)).
 - **Discord Rich Presence** while the game runs ([DISCORD.md](DISCORD.md)).

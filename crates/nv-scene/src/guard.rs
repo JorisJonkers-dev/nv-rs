@@ -2,13 +2,13 @@
 //! The start check of the memory guard (the card's part of `scripts/fork/bench/guard.py`): a run is refused when
 //! the bench runs are halted or when the card's free VRAM or GTT cannot hold the run's budget plus a margin kept for
 //! the desktop, and the engine gets the VRAM budget as `NV_GPU_BUDGET_MB` (it refuses allocations past it with a
-//! `stop:` line). The host memory cap is the `gamerun` scope's (`nv-rs-scene` `--mem`).
+//! `stop:` line). The host memory cap is the `gamerun` scope's (`nv-scene` `--mem`).
 //! The shape is the old guard's with a quarter of the VRAM (it was half; nv-rs#899) and margin 2048 MiB, GTT margin 1024 MiB; the GTT share is 0.4 (it was the
 //! old guard's 0.25, too little for the modded load orders' textures), `NV_GUARD_GTT_SHARE` sets it, at most 0.5.
 //! Also here, the other pieces of the old Python guard: the sampler that stops a run before the card's use reaches its
 //! cap ([`stop_at`], [`over`]; the scene tool reads the card every 100 ms while an engine runs), the session check (a GPU reset
 //! or an out-of-memory command submission in the kernel log, or the desktop's compositor gone: [`session_trouble`]) and the
-//! halt file ([`halt`], [`clear_halt`]; a run stopped by the guard halts every later run until `nv-rs-scene guard clear-halt`).
+//! halt file ([`halt`], [`clear_halt`]; a run stopped by the guard halts every later run until `nv-scene guard clear-halt`).
 
 use std::path::{Path, PathBuf};
 
@@ -263,7 +263,7 @@ pub struct Guarded {
 pub fn start_check(sysfs_root: &Path, halt_file: &Path) -> Result<Option<Guarded>, String> {
     if let Some(reason) = halted(halt_file) {
         return Err(format!(
-            "bench runs are halted: {reason} (`nv-rs-scene guard clear-halt` removes {})",
+            "bench runs are halted: {reason} (`nv-scene guard clear-halt` removes {})",
             halt_file.display()
         ));
     }
@@ -559,7 +559,7 @@ mod tests {
     }
 
     fn tmp(n: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("fork-scene-guard-{n}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("nv-scene-guard-{n}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d

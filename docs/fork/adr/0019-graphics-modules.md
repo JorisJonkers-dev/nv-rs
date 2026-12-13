@@ -42,7 +42,7 @@ plugin DLLs, no scripting), registered in one list. Its declaration is plain dat
 | `settings` | typed entries: a toggle, a slider (range and step) or a choice (named options); each with the value that draws the original picture as its default |
 | `applies` (per setting) | `live` (in the next frame) or `next_start` (some switches are fixed when the game makes its device: the overlay and raul say so) |
 | `owns` | what it switches or adds: a switch of existing code (`NV_AO`), a value of the game's own data it scales (a fog distance, an image-space field), or a pass with its insertion point (after the world, inside the HDR chain, where AO and the sun shadows hook in today; or at the present) |
-| `cost` | where its measured cost is written (`docs/fork/GRAPHICS.md`), filled from `nv-rs-scene bench` |
+| `cost` | where its measured cost is written (`docs/fork/GRAPHICS.md`), filled from `nv-scene bench` |
 
 The trait (`fork_gfx::GraphicsModule`) has two methods: `spec()` and `apply(&ModuleSettings)`. `apply` is called once
 when the module is registered and again only when one of its values changes; the values are used from the next frame on.
@@ -85,7 +85,7 @@ quality = "off"
   cannot be used (an unknown module or key, a value of the wrong type, a number outside its range, which is clamped) is
   named once in the log and left to the weaker layers.
 - **Versions.** `version = 1`. A newer version is read for what this engine knows; the rest is kept.
-- **No dependency.** The reader and writer are this crate's own (as `fork-scene`'s place files are): the TOML crates in the
+- **No dependency.** The reader and writer are this crate's own (as `nv-scene`'s place files are): the TOML crates in the
   lock file come in only as a build-time dependency of a macro crate, and a format-preserving writer for this small subset
   is about 1,000 lines with its tests.
 
@@ -103,8 +103,8 @@ to the layer the overlay is showing; "back to the preset" removes it.
   today's `NV_AO=0` and `NV_SUN_SHADOWS=0` do (`ModuleSettings::is_original`).
 - The overlay, closed, draws nothing; open, it is drawn like the F11 counter, into the window's frame after the frame's
   capture is taken, so it is never in the back buffer, an `NV_SHOT` capture, or a scene picture.
-- Proof in every pull request that adds a module or changes one: the standard views of `nv-rs-scene` with `Original`
-  against the last good set, mean 0.000 (`nv-rs-scene compare`), each view opened.
+- Proof in every pull request that adds a module or changes one: the standard views of `nv-scene` with `Original`
+  against the last good set, mean 0.000 (`nv-scene compare`), each view opened.
 
 ### 5. Scripted selection
 
@@ -141,7 +141,7 @@ scene tool's `--env`, and a place file's `gfx = "..."` for one place. A scripted
 
 ### 8. Cost
 
-Each module's cost is measured with `nv-rs-scene bench` at 1440p, per quality level, on the plain game and on the full
+Each module's cost is measured with `nv-scene bench` at 1440p, per quality level, on the plain game and on the full
 modded profile, and written in `docs/fork/GRAPHICS.md` and the pull request that exposes it. The budget for `Modern`
 inside 8.3 ms is the graphics atlas's estimate until then: ambient occlusion about 0.8 ms, sun shadows on medium about
 1.5 ms of GPU time plus their caster draws (the largest risk; shadows fall back to low on the Strip).

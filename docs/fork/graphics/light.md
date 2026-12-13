@@ -95,7 +95,7 @@ The picture case: draw the standard day views (`docs/fork/scenes/mojave-far.toml
 modern --variant-env modern:NV_GFX_PRESET=modern` in one run, then
 
 ```
-nv-rs-scene light OUT/original/pictures OUT/modern/pictures --within 5
+nv-scene light OUT/original/pictures OUT/modern/pictures --within 5
 ```
 
 prints, per view, the sunlit, shade and ground light of `modern` against `original` (linear light of the lower 45% of

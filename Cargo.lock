@@ -1254,13 +1254,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fork-scene"
-version = "0.1.0"
-dependencies = [
- "flate2",
-]
-
-[[package]]
 name = "fork-scene-run"
 version = "0.1.0"
 dependencies = [
@@ -1268,8 +1261,8 @@ dependencies = [
  "engine",
  "engine-core",
  "fork-log",
- "fork-scene",
  "host",
+ "nv-scene",
  "nvse",
 ]
 
@@ -1956,6 +1949,13 @@ dependencies = [
  "wgpu",
  "winit",
  "xkbcommon-dl",
+]
+
+[[package]]
+name = "nv-scene"
+version = "0.1.0"
+dependencies = [
+ "flate2",
 ]
 
 [[package]]

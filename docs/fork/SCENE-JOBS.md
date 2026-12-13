@@ -38,10 +38,10 @@ The stepped scene tool's pictures must match too (`NV_REPEATABLE` is set by its 
 ```
 nv-rs-dev scene run --places docs/fork/scenes/camera-seam.toml --out /tmp/scene-jobs-off --env NV_SCENE_JOBS=0 --game-lock "$GAME" --label scene-jobs-off
 nv-rs-dev scene run --places docs/fork/scenes/camera-seam.toml --out /tmp/scene-jobs-on --env NV_SCENE_JOBS=1 --game-lock "$GAME" --label scene-jobs-on
-nv-rs-scene compare /tmp/scene-jobs-off/pictures /tmp/scene-jobs-on/pictures
+nv-scene compare /tmp/scene-jobs-off/pictures /tmp/scene-jobs-on/pictures
 ```
 
-The comparison must show no changed pixels. `nv-rs-scene compare --diff-out <dir>` writes a difference picture when it does not.
+The comparison must show no changed pixels. `nv-scene compare --diff-out <dir>` writes a difference picture when it does not.
 
 For the speed gate, use `NV_PERF=1` and ABBA runs of at least one bench scene (`nv-rs-dev bench list` names them), each with the same preset, resolution and threads, alternating the switch. Take the main-thread stage times from the perf timeline and `bench report` for the run directories; the candidate must lower main-thread time on at least one scene and stay within noise on every other.
 

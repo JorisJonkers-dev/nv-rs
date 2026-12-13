@@ -12,8 +12,8 @@ mod world;
 pub use hook::{exit_status, install};
 pub use world::EngineWorld;
 
-use fork_scene::routes::{Route, RouteEnd, RouteRow};
-use fork_scene::{Place, Request};
+use nv_scene::routes::{Route, RouteEnd, RouteRow};
+use nv_scene::{Place, Request};
 
 /// What main's frame shows (the viewer maps `host::uncap::Screen` to this).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -279,7 +279,7 @@ fn bake(w: &mut dyn World, route: &Route) -> PathAnswer {
             other => return other,
         }
     }
-    PathAnswer::Found(fork_scene::routes::join_legs(legs))
+    PathAnswer::Found(nv_scene::routes::join_legs(legs))
 }
 
 /// Frames of `sorted` (frame times in ms, sorted) that are hitches: at least 8 ms and at least twice the median frame,
@@ -331,7 +331,7 @@ pub struct Runner {
     hidden: u32,
     /// The places' plugins were looked for in the load order (the places without theirs were skipped).
     plugins_checked: bool,
-    /// The load order's hash, once read ([`fork_scene::routes::load_order_hash`]).
+    /// The load order's hash, once read ([`nv_scene::routes::load_order_hash`]).
     load_hash: Option<String>,
     /// The route the soak at the current place walks: its points and its speed (units a frame).
     walk: Option<(Vec<[f64; 3]>, f64)>,
@@ -600,9 +600,9 @@ impl Runner {
                 fork_log::info!(target: "scene", "scene: sending the player to {} from the {:?} screen", place.name, w.screen());
                 self.live_at = None;
                 if let Some(file) = &self.request.live {
-                    fork_scene::request::write_live(
+                    nv_scene::request::write_live(
                         file,
-                        &fork_scene::request::live_line(&place.name, &[]),
+                        &nv_scene::request::live_line(&place.name, &[]),
                     );
                 }
                 match w.go_to(place) {
@@ -770,7 +770,7 @@ impl Runner {
                     // A route: the warm-up stands at its start, the timed frames walk it once at its speed, facing along it.
                     let total = self.request.soak_warmup
                         + self.request.soak_frames.unwrap_or(1) * self.request.soak_passes;
-                    if let Some((heading, at, what)) = fork_scene::routes::route_walk_pose(
+                    if let Some((heading, at, what)) = nv_scene::routes::route_walk_pose(
                         total - left,
                         self.request.soak_warmup,
                         *speed,
@@ -791,7 +791,7 @@ impl Runner {
                         + self.request.soak_frames.unwrap_or(1) * self.request.soak_passes;
                     let (heading, at, what) = if self.request.look_each_pass {
                         // A bench: the same moves in every timed pass, so the passes and two runs time the same path.
-                        fork_scene::look_pass_pose(
+                        nv_scene::look_pass_pose(
                             total - left,
                             self.request.soak_warmup,
                             self.request.soak_frames.unwrap_or(1),
@@ -799,7 +799,7 @@ impl Runner {
                             pos,
                         )
                     } else {
-                        fork_scene::look_pose(total - left, total, place.heading, pos)
+                        nv_scene::look_pose(total - left, total, place.heading, pos)
                     };
                     if what != self.look_did {
                         self.look_did = what;
@@ -814,7 +814,7 @@ impl Runner {
                     let total = self.request.soak_warmup
                         + self.request.soak_frames.unwrap_or(1) * self.request.soak_passes;
                     let done = f64::from(total - left);
-                    if let Some(at) = fork_scene::path_point(&place.path, done * place.path_speed) {
+                    if let Some(at) = nv_scene::path_point(&place.path, done * place.path_speed) {
                         if let Err(e) = w.move_player(at) {
                             return Step::Failed(format!("scene: place {}: {e}", place.name));
                         }
@@ -829,8 +829,8 @@ impl Runner {
                     {
                         self.live_at = Some(std::time::Instant::now());
                         let from = self.ms.len().saturating_sub(60);
-                        let line = fork_scene::request::live_line(&place.name, &self.ms[from..]);
-                        fork_scene::request::write_live(file, &line);
+                        let line = nv_scene::request::live_line(&place.name, &self.ms[from..]);
+                        nv_scene::request::write_live(file, &line);
                     }
                 }
                 if left > 1 {
@@ -891,7 +891,7 @@ impl Runner {
                 match bake(w, &route) {
                     PathAnswer::Found(points) => {
                         fork_log::info!(target: "scene", "scene: route {} planned by the game's pathing: {} points, {:.0} units (load order {})",
-                            route.name, points.len(), fork_scene::routes::route_length(&points), self.load_hash.as_deref().unwrap_or("?"));
+                            route.name, points.len(), nv_scene::routes::route_length(&points), self.load_hash.as_deref().unwrap_or("?"));
                         self.walk_route(w, &route, points, true);
                         if self.request.route_bake {
                             return self.after_ready(w, name, since, pos);
@@ -942,7 +942,7 @@ impl Runner {
                 let Ok(bytes) = std::fs::read(bmp) else {
                     return Step::Continue;
                 };
-                let Ok(png) = fork_scene::png::bmp_to_png(&bytes) else {
+                let Ok(png) = nv_scene::png::bmp_to_png(&bytes) else {
                     return Step::Continue;
                 };
                 let out = bmp.with_extension("png");
@@ -1095,7 +1095,7 @@ impl Runner {
             return h.clone();
         }
         let plugins = w.load_order().unwrap_or_default();
-        let h = fork_scene::routes::load_order_hash(&plugins);
+        let h = nv_scene::routes::load_order_hash(&plugins);
         fork_log::info!(target: "scene", "scene: load order {h} ({} plugins)", plugins.len());
         self.load_hash = Some(h.clone());
         h
@@ -1127,10 +1127,7 @@ impl Runner {
         self.route_rows.retain(|r| r.place() != row.place());
         self.route_rows.push(row);
         if let Some(file) = &self.request.routes {
-            fork_scene::request::write_live(
-                file,
-                &fork_scene::routes::routes_json(&self.route_rows),
-            );
+            nv_scene::request::write_live(file, &nv_scene::routes::routes_json(&self.route_rows));
         }
     }
 
@@ -1164,7 +1161,7 @@ impl Runner {
                 (at.pos[0] / 4096.0).floor() as i32,
                 (at.pos[1] / 4096.0).floor() as i32,
             );
-            (cell == fork_scene::cell_of(self.target)).then_some(at)
+            (cell == nv_scene::cell_of(self.target)).then_some(at)
         }
     }
 
@@ -1183,7 +1180,7 @@ impl Runner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fork_scene::PlaceFile;
+    use nv_scene::PlaceFile;
 
     struct Fake {
         screen: Screen,
@@ -2107,7 +2104,7 @@ mod tests {
     }
 
     fn hash_of(w: &Fake) -> String {
-        fork_scene::routes::load_order_hash(w.plugins.as_ref().unwrap())
+        nv_scene::routes::load_order_hash(w.plugins.as_ref().unwrap())
     }
 
     #[test]
@@ -2145,7 +2142,7 @@ mod tests {
             "facing north along it"
         );
         let rows =
-            fork_scene::routes::read_routes_json(&std::fs::read_to_string(file).unwrap()).unwrap();
+            nv_scene::routes::read_routes_json(&std::fs::read_to_string(file).unwrap()).unwrap();
         assert_eq!(rows.len(), 1);
         assert!(
             matches!(&rows[0], RouteRow::Walked { place, baked: false, points, .. } if place == "a" && points.len() == 3)
@@ -2184,9 +2181,8 @@ mod tests {
                 ]
             );
             assert_eq!(w.moves[2], [0.0, 50.0, 0.0]);
-            let rows =
-                fork_scene::routes::read_routes_json(&std::fs::read_to_string(&file).unwrap())
-                    .unwrap();
+            let rows = nv_scene::routes::read_routes_json(&std::fs::read_to_string(&file).unwrap())
+                .unwrap();
             match &rows[0] {
                 RouteRow::Walked {
                     baked,
@@ -2242,9 +2238,8 @@ mod tests {
                 ["a", "b"],
                 "the place was visited, then the run went on"
             );
-            let rows =
-                fork_scene::routes::read_routes_json(&std::fs::read_to_string(&file).unwrap())
-                    .unwrap();
+            let rows = nv_scene::routes::read_routes_json(&std::fs::read_to_string(&file).unwrap())
+                .unwrap();
             assert!(
                 matches!(&rows[0], RouteRow::NoPath { place, why: w } if place == "a" && w.contains(why)),
                 "{rows:?}"
@@ -2277,7 +2272,7 @@ mod tests {
         );
         assert!(w.moves.is_empty(), "no walk in a bake");
         let rows =
-            fork_scene::routes::read_routes_json(&std::fs::read_to_string(&file).unwrap()).unwrap();
+            nv_scene::routes::read_routes_json(&std::fs::read_to_string(&file).unwrap()).unwrap();
         assert!(
             matches!(&rows[0], RouteRow::Walked { baked: true, points, .. } if points[1] == [5.0, 0.0, 0.0])
         );

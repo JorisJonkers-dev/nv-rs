@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! `nv-rs-scene matrix` and `compare` (docs/fork/LOCAL.md, "Matrix runs"): build many refs (a commit, a branch, a tag, a pull
+//! `nv-scene matrix` and `compare` (docs/fork/LOCAL.md, "Matrix runs"): build many refs (a commit, a branch, a tag, a pull
 //! request number or the working tree) into worktrees, bench each with a built-in suite and say which one is better or worse
 //! than the baseline. Local only: one machine, one game folder, the exclusive game lock. The Python version's remote hosts, its
 //! configuration axes (the old harness's window sessions and modes) and its HTML page are not here.
@@ -12,7 +12,7 @@ use std::process::Command;
 /// The worktrees this tool makes are named with this prefix, so `clean` never touches the user's own.
 pub const WT_PREFIX: &str = "matrix-";
 
-/// `nv-rs-scene matrix`.
+/// `nv-scene matrix`.
 #[derive(Clone, Debug)]
 pub struct MatrixRequest {
     /// A checkout of the repository (a worktree is fine).
@@ -523,7 +523,7 @@ fn du(path: &Path) -> u64 {
     }
 }
 
-/// `nv-rs-scene clean`: removes the `matrix-` worktrees and the matrix binary cache (with `all`: the shared target folder and
+/// `nv-scene clean`: removes the `matrix-` worktrees and the matrix binary cache (with `all`: the shared target folder and
 /// the matrix reports too). Returns one line per thing, with its size; nothing is removed unless `apply`. Never touches a
 /// worktree without the prefix.
 pub fn clean(
@@ -674,7 +674,7 @@ mod tests {
 
     #[test]
     fn clean_lists_without_removing_unless_applied_and_keeps_worktrees_without_the_prefix() {
-        let t = std::env::temp_dir().join(format!("fork-scene-clean-{}", std::process::id()));
+        let t = std::env::temp_dir().join(format!("nv-scene-clean-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&t);
         let repo = t.join("owner/repo");
         std::fs::create_dir_all(&repo).unwrap();
@@ -749,7 +749,7 @@ mod tests {
     #[test]
     fn labels_are_safe_names_and_a_pull_request_number_is_recognised() {
         assert_eq!(safe("feat/x y"), "feat-x-y");
-        let t = std::env::temp_dir().join(format!("fork-scene-matrix-{}", std::process::id()));
+        let t = std::env::temp_dir().join(format!("nv-scene-matrix-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&t);
         std::fs::create_dir_all(&t).unwrap();
         let g = |a: &[&str]| {

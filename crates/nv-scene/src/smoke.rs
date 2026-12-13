@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! `nv-rs-scene smoke-report LOG RC SECONDS`: the checklist `nv-rs-dev smoke` prints for the log of one windowed run
+//! `nv-scene smoke-report LOG RC SECONDS`: the checklist `nv-rs-dev smoke` prints for the log of one windowed run
 //! (docs/fork/LOCAL.md). Numbers and verdicts only; it never echoes game data.
 
 /// One line of the checklist.
