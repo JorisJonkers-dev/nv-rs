@@ -659,7 +659,8 @@ pub fn fn_00458620(e: &mut Engine, out: Ptr, vector: Ptr) -> Ptr {
 // Typed from 004586d0
 /// Lane 0 of the vector at `this`, as a `float`.
 pub fn fn_004586d0(e: &mut Engine, this: Ptr) -> f32 {
-    e.mem.f32(this.addr())
+    // Fork: the exe loads the lane on the x87, which quiets a signalling NaN.
+    f32::from_bits(engine_core::x87::x87_quiet_bits(e.mem.u32(this.addr())))
 }
 
 // Typed from 00458700

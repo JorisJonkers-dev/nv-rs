@@ -181,7 +181,6 @@ pub fn delete_effect(e: &mut Engine, this: Ptr<ActiveEffect>, flags: u32) -> Ptr
 }
 
 /// The unit's functions, by exe address.
-#[allow(dead_code)]
 pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
         entry!(

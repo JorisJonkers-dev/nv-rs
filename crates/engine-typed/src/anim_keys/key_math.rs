@@ -59,10 +59,12 @@ fn quat_lerp_words<R: Real>(e: &Engine, time: f32, first: u32, second: u32) -> [
 /// first key, second key, result)): `result = first * (1 - time) + second * time`, word by word,
 /// each product and sum stored as a `float`.
 pub fn quat_lerp(e: &mut Engine, time: f32, first: Ptr, second: Ptr, result: Ptr) {
+    // Fork: `Single` and `Double` take the x87's NaN for an invalid operation (infinity times zero),
+    // which a host float gives another sign on arm64.
     let words = if crate::native::float_precision() {
-        quat_lerp_words::<f32>(e, time, first.addr(), second.addr())
+        quat_lerp_words::<crate::native::Single>(e, time, first.addr(), second.addr())
     } else {
-        quat_lerp_words::<f64>(e, time, first.addr(), second.addr())
+        quat_lerp_words::<crate::native::Double>(e, time, first.addr(), second.addr())
     };
     for (word, bits) in (0u32..).zip(words) {
         e.mem.set_u32(result.addr() + 4 * word, bits);

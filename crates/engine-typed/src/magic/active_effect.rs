@@ -1984,7 +1984,9 @@ pub fn active_effect_revert_active_effect_list(e: &mut Engine, argument: u32, li
 
 /// This unit's functions, by exe address.
 pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
-    vec![
+    // Fork: slaterain/nv-rs#1517's four members of this unit stay in the family.
+    let mut all = from_1517::funcs();
+    all.extend(vec![
         entry!(
             0x007a_7eb0,
             bs_simple_list_active_effect_insert(Ptr, u32, u32)
@@ -2069,7 +2071,8 @@ pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
             0x0080_6ba0,
             active_effect_revert_active_effect_list(u32, u32)
         ),
-    ]
+    ]);
+    all
 }
 
 /// The members slaterain/nv-rs#1517 typed in this unit, imported before #1501 added this file;

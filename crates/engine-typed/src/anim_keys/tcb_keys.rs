@@ -55,10 +55,12 @@ pub fn tangents(
     previous_span: f32,
     next_span: f32,
 ) {
+    // Fork: `Single` and `Double` take the x87's NaN for an invalid operation (infinity times zero),
+    // which a host float gives another sign on arm64.
     if crate::native::float_precision() {
-        tangents_at::<f32>(e, this, previous, next, previous_span, next_span);
+        tangents_at::<crate::native::Single>(e, this, previous, next, previous_span, next_span);
     } else {
-        tangents_at::<f64>(e, this, previous, next, previous_span, next_span);
+        tangents_at::<crate::native::Double>(e, this, previous, next, previous_span, next_span);
     }
 }
 
