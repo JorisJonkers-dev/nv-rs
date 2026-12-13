@@ -64,9 +64,9 @@ pub fn bhk_telekinesis_listener_finish(
     this: Ptr<BhkTelekinesisListener>,
     argument: u32,
 ) {
-    let reference = e.get(this, BhkTelekinesisListener::pRef);
+    let reference = engine_core::bhk::get(e, this, BhkTelekinesisListener::pRef);
     if reference != 0 {
-        let reference = e.get(this, BhkTelekinesisListener::pRef);
+        let reference = engine_core::bhk::get(e, this, BhkTelekinesisListener::pRef);
         let object = e.vcall(reference, 0x1d0, &[]).u32();
         let node = e
             .call(
@@ -78,8 +78,8 @@ pub fn bhk_telekinesis_listener_finish(
             e.call(BS_FADE_NODE_SET_LOD_MULT_TYPE, &args![node, 2u32]);
         }
     }
-    let filter = e.get(this, BhkTelekinesisListener::DefaultFilter);
-    let body = e.get(this, BhkTelekinesisListener::pBody);
+    let filter = engine_core::bhk::get(e, this, BhkTelekinesisListener::DefaultFilter);
+    let body = engine_core::bhk::get(e, this, BhkTelekinesisListener::pBody);
     e.call(BODY_SET_FILTER, &args![body, filter]);
     e.call(FINISH_HELPER, &args![this, argument]);
     if this.addr() != 0 {

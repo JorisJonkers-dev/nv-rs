@@ -627,7 +627,7 @@ mod point_collector {
             e.map(EARLY_OUT, 4);
             e.mem.set_u32(EARLY_OUT, 0x7f7f_ffee);
             let c = e.new_object::<BhkCharacterPointCollector>();
-            e.set(c, BhkCharacterPointCollector::m_hitsSize, 5);
+            engine_core::bhk::set(e, c, BhkCharacterPointCollector::m_hitsSize, 5);
             vec![c.addr()]
         })
         .run()
@@ -679,7 +679,8 @@ mod point_collector {
             let start = e.new_object::<BhkCharacterPointCollector>();
             let theirs = array(e, start.addr() + HITS, POINT_SIZE, 1, 1);
             hit(e, theirs, 1, 10.0);
-            e.set(
+            engine_core::bhk::set(
+                e,
                 collector,
                 BhkCharacterPointCollector::pStartCollector,
                 start,
@@ -701,7 +702,7 @@ mod point_collector {
         .setup(|e, _| {
             let collector = world(e);
             let t = collector.addr();
-            e.set(collector, BhkCharacterPointCollector::m_hitsSize, 3);
+            engine_core::bhk::set(e, collector, BhkCharacterPointCollector::m_hitsSize, 3);
             let objects = array(e, t + OBJECTS, 4, 2, 2);
             let states = array(e, t + STATES, 4, 2, 2);
             let points = array(e, t + POINTS, POINT_SIZE, 2, 2);

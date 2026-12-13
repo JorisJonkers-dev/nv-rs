@@ -313,7 +313,7 @@ pub fn fn_00624d70(e: &mut Engine, this: Ptr<HavokError>, path: Ptr) {
     }
     if found != 0 {
         let length = found.wrapping_sub(path.addr());
-        let root = this.byte_add(HavokError::pRootDir.off);
+        let root = engine_core::bhk::byte_add(this, HavokError::pRootDir.off);
         e.call(COPY_BYTES, &args![root, path, length]);
         e.mem
             .set_u8(this.addr().wrapping_add(length).wrapping_add(0x20), 0);
@@ -391,7 +391,10 @@ pub fn havok_error_havok_error(e: &mut Engine, this: Ptr<HavokError>) -> Ptr<Hav
     typed_call!(
         FAMILY,
         0x0062_6450,
-        fn_00626450(e, this.byte_add(HavokError::m_disabledAssertIds.off))
+        fn_00626450(
+            e,
+            engine_core::bhk::byte_add(this, HavokError::m_disabledAssertIds.off)
+        )
     );
     for id in INITIALLY_DISABLED_IDS {
         let disabled = hk_bool_word(e, false);
@@ -408,7 +411,7 @@ pub fn havok_error_havok_error(e: &mut Engine, this: Ptr<HavokError>) -> Ptr<Hav
             havok_error_disable_report(e, this, Ptr::new(VISUAL_DEBUGGER_FILE), line)
         );
     }
-    e.set(this, HavokError::pRootDir, 0);
+    engine_core::bhk::set(e, this, HavokError::pRootDir, 0);
     this
 }
 
@@ -416,7 +419,7 @@ pub fn havok_error_havok_error(e: &mut Engine, this: Ptr<HavokError>) -> Ptr<Hav
 /// `HavokError::setEnabled` (engine map): `enabled` is an `hkBool` word. Enabling an id removes
 /// it from the disabled map, disabling it stores it there with the value 1.
 pub fn havok_error_set_enabled(e: &mut Engine, this: Ptr<HavokError>, id: u32, enabled: u32) {
-    let map = this.byte_add(HavokError::m_disabledAssertIds.off);
+    let map = engine_core::bhk::byte_add(this, HavokError::m_disabledAssertIds.off);
     let on = e.with_stack(4, |e, temp| {
         e.mem.set_u32(temp.addr(), enabled);
         e.call(HK_BOOL_GET, &args![temp]).bool()
@@ -432,7 +435,7 @@ pub fn havok_error_set_enabled(e: &mut Engine, this: Ptr<HavokError>, id: u32, e
 /// `HavokError::isEnabled` (engine map): writes into the `hkBool` at `result` whether the id is
 /// absent from the disabled map (default 0), and returns `result`.
 pub fn havok_error_is_enabled(e: &mut Engine, this: Ptr<HavokError>, result: Ptr, id: u32) -> Ptr {
-    let map = this.byte_add(HavokError::m_disabledAssertIds.off);
+    let map = engine_core::bhk::byte_add(this, HavokError::m_disabledAssertIds.off);
     let value = typed_call!(FAMILY, 0x0062_6490, fn_00626490(e, map, id, 0));
     e.call(HK_BOOL_CONSTRUCT, &args![result, (value == 0) as u32]);
     result
@@ -444,7 +447,10 @@ pub fn havok_error_enable_all(e: &mut Engine, this: Ptr<HavokError>) {
     typed_call!(
         FAMILY,
         0x0062_64d0,
-        fn_006264d0(e, this.byte_add(HavokError::m_disabledAssertIds.off))
+        fn_006264d0(
+            e,
+            engine_core::bhk::byte_add(this, HavokError::m_disabledAssertIds.off)
+        )
     );
 }
 
@@ -520,9 +526,9 @@ pub fn havok_error_assert_message(
             e.call(STR_CAT, &args![buffer, 0x400u32, TEXT_SEPARATOR]);
             e.call(STR_CAT, &args![buffer, 0x400u32, text]);
         }
-        let root = this.byte_add(HavokError::pRootDir.off);
+        let root = engine_core::bhk::byte_add(this, HavokError::pRootDir.off);
         let mut shown = 0;
-        if e.get(this, HavokError::pRootDir) != 0 {
+        if engine_core::bhk::get(e, this, HavokError::pRootDir) != 0 {
             let mut found = e.call(STRSTR, &args![file, TES4_UPPER]).u32();
             if found == 0 {
                 found = e.call(STRSTR, &args![file, TES4_LOWER]).u32();
@@ -646,12 +652,15 @@ pub fn havok_error_scalar_deleting_destructor(
 /// named in the engine map.
 pub fn fn_00625b40(e: &mut Engine, this: Ptr<HavokError>) {
     e.mem.set_u32(this.addr(), VTABLE_ERROR);
-    let reports = this.byte_add(HavokError::m_disabledReports.off);
+    let reports = engine_core::bhk::byte_add(this, HavokError::m_disabledReports.off);
     typed_call!(FAMILY, 0x0062_5bf0, fn_00625bf0(e, this.cast(), reports));
     typed_call!(
         FAMILY,
         0x0062_5bd0,
-        fn_00625bd0(e, this.byte_add(HavokError::m_disabledAssertIds.off))
+        fn_00625bd0(
+            e,
+            engine_core::bhk::byte_add(this, HavokError::m_disabledAssertIds.off)
+        )
     );
     e.call(ARRAY_DESTRUCT, &args![reports]);
     e.call(REFERENCED_OBJECT_DESTRUCT, &args![this]);
@@ -676,7 +685,7 @@ pub fn fn_00625bf0(e: &mut Engine, _this: Ptr, array: Ptr) {
         let element = e
             .call(ARRAY_ELEMENT, &args![array, index])
             .ptr::<HkFileLine>();
-        let file = e.get(element, HkFileLine::m_file);
+        let file = engine_core::bhk::get(e, element, HkFileLine::m_file);
         typed_call!(FAMILY, 0x0062_6760, fn_00626760(e, file));
         index += 1;
     }
@@ -692,7 +701,7 @@ pub fn havok_error_is_report_enabled(
     file: Ptr,
     line: u32,
 ) -> bool {
-    let reports = this.byte_add(HavokError::m_disabledReports.off);
+    let reports = engine_core::bhk::byte_add(this, HavokError::m_disabledReports.off);
     if typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, reports)) == 0 {
         return true;
     }
@@ -708,8 +717,8 @@ pub fn havok_error_is_report_enabled(
             let element = e
                 .call(ARRAY_ELEMENT, &args![reports, index])
                 .ptr::<HkFileLine>();
-            let report_file = e.get(element, HkFileLine::m_file);
-            let report_line = e.get(element, HkFileLine::m_line);
+            let report_file = engine_core::bhk::get(e, element, HkFileLine::m_file);
+            let report_line = engine_core::bhk::get(e, element, HkFileLine::m_line);
             let same_file = e.call(STR_CASECMP, &args![name, report_file]).i32() == 0;
             if same_file && line == report_line as u32 {
                 return false;
@@ -724,7 +733,7 @@ pub fn havok_error_is_report_enabled(
 /// `HavokError::enableReport` (engine map): finds the disabled-list entry for this file's base
 /// name and line, frees its file name and removes it.
 pub fn havok_error_enable_report(e: &mut Engine, this: Ptr<HavokError>, file: Ptr, line: u32) {
-    let reports = this.byte_add(HavokError::m_disabledReports.off);
+    let reports = engine_core::bhk::byte_add(this, HavokError::m_disabledReports.off);
     e.with_stack(0xa0, |e, locals| {
         let name = locals.addr();
         base_name_with_extension(e, file, name, name + 0x80);
@@ -737,8 +746,8 @@ pub fn havok_error_enable_report(e: &mut Engine, this: Ptr<HavokError>, file: Pt
             let element = e
                 .call(ARRAY_ELEMENT, &args![reports, index])
                 .ptr::<HkFileLine>();
-            let report_file = e.get(element, HkFileLine::m_file);
-            let report_line = e.get(element, HkFileLine::m_line);
+            let report_file = engine_core::bhk::get(e, element, HkFileLine::m_file);
+            let report_line = engine_core::bhk::get(e, element, HkFileLine::m_line);
             let same_file = e.call(STR_CASECMP, &args![name, report_file]).i32() == 0;
             if same_file && line == report_line as u32 {
                 typed_call!(FAMILY, 0x0062_6760, fn_00626760(e, report_file));
@@ -754,14 +763,14 @@ pub fn havok_error_enable_report(e: &mut Engine, this: Ptr<HavokError>, file: Pt
 /// `HavokError::disableReport` (engine map): appends (a copy of this file's base name with
 /// extension, `line`) to the disabled list.
 pub fn havok_error_disable_report(e: &mut Engine, this: Ptr<HavokError>, file: Ptr, line: u32) {
-    let reports = this.byte_add(HavokError::m_disabledReports.off);
+    let reports = engine_core::bhk::byte_add(this, HavokError::m_disabledReports.off);
     e.with_stack(0xa0 + 8, |e, locals| {
         let name = locals.addr();
         base_name_with_extension(e, file, name, name + 0x80);
         let copy = e.call(STR_DUP, &args![name]).u32();
         let entry = locals.byte_add(0xa0).cast::<HkFileLine>();
-        e.set(entry, HkFileLine::m_file, copy);
-        e.set(entry, HkFileLine::m_line, line as i32);
+        engine_core::bhk::set(e, entry, HkFileLine::m_file, copy);
+        engine_core::bhk::set(e, entry, HkFileLine::m_line, line as i32);
         typed_call!(FAMILY, 0x0062_6420, fn_00626420(e, reports, entry.addr()));
     });
 }
