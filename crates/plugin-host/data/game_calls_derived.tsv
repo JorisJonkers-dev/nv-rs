@@ -8,6 +8,7 @@
 # address, then: c cdecl, s stdcall, t thiscall (ecx is the first word), f fastcall (ecx, edx);
 # the stack words; a trailing f when the result is a float in ST(0).
 00401010	c5
+00401080	c2
 00401090	c1
 004010a0	c1
 004010b0	t0
@@ -2146,7 +2147,6 @@
 0044e440	c4
 0044e460	c5
 0044e480	c4
-0044e4a0	c3
 0044e4f0	t1
 0044e550	t3
 0044e680	t3
