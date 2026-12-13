@@ -3645,6 +3645,7 @@ fn main_p2_draw() {
             e.mem.set_u32(0x011c_3ea4, 1);
             vec![e.mem.alloc(0x100), 0, 1, 0]
         })
+        .goes_by_address(&[0x0087_09f0])
         .run()
         .assert_same();
     // 008707c0: the menu-background sequence, without and with the pipboy up.
@@ -3661,6 +3662,7 @@ fn main_p2_draw() {
                 e.register_double(0x0070_5a00, move |_: &mut Engine, _: &[u32]| ret(pipboy));
                 vec![e.mem.alloc(0x100), c.word(1), c.word(2)]
             })
+            .goes_by_address(&[0x0087_09f0])
             .run()
             .assert_same();
     }
@@ -3676,6 +3678,7 @@ fn main_p2_draw() {
                 p2_world(e);
                 vec![e.mem.alloc(0x100), c.word(1), skip]
             })
+            .goes_by_address(&[0x0087_09f0])
             .run()
             .assert_same();
     }
@@ -3690,6 +3693,7 @@ fn main_p2_draw() {
             p2_world(e);
             vec![e.mem.alloc(0x100), c.word(1)]
         })
+        .goes_by_address(&[0x0087_09f0])
         .run()
         .assert_same();
 }
@@ -4174,6 +4178,7 @@ fn misc_018_free_scope() {
         e.mem.set_u32(0x011a_95fc, 77);
         vec![e.mem.alloc(0xc), c.word(0), c.word(1), c.word(2)]
     })
+    .goes_by_address(&[0x0087_81f0])
     .run()
     .assert_same();
     Diff::new(entry!(0x0087_8200, misc_018::fn_00878200(Ptr<_>)))
@@ -4211,6 +4216,7 @@ fn misc_018_memory_helpers() {
             e.register_double(0x0065_0a30, |_, _| Ret::default());
             vec![]
         })
+        .goes_by_address(&[0x0087_81f0])
         .run()
         .assert_same();
     // The player's byte clear: no object lookup at all.
@@ -4229,6 +4235,7 @@ fn misc_018_memory_helpers() {
             e.register_double(0x0065_0a30, |_, _| Ret::default());
             vec![]
         })
+        .goes_by_address(&[0x0087_81f0])
         .run()
         .assert_same();
     Diff::new(entry!(0x0087_8340, misc_018::fn_00878340(Ptr) -> u8))

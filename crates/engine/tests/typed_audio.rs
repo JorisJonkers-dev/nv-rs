@@ -7,6 +7,26 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_typed::audio;
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x00ad_79f0, 0x00ad_7ab0, 0x00ad_7ae0];
+
+/// Fork: [`AUDIO`] without [`FORK_STOOD_IN`].
+static FORK_AUDIO: engine_core::typed::Family = engine_core::typed::Family {
+    name: audio::AUDIO.name,
+    id: audio::AUDIO.id,
+    past_gate: audio::AUDIO.past_gate,
+    threads: audio::AUDIO.threads,
+    stage2: audio::AUDIO.stage2,
+    funcs: || {
+        (audio::AUDIO.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 /// The statics page the channels and the lock live in.
 const STATICS: u32 = 0x011d_d000;
 /// `FalloutAudioMedia::CriticalSection`.
@@ -68,7 +88,8 @@ fn world(e: &mut Engine) {
 #[test]
 fn audio_00830470() {
     Diff::new(entry!(0x00830470, audio::media::fn_00830470()))
-        .family(&audio::AUDIO)
+        .family(&FORK_AUDIO)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             world(e);
             vec![]
@@ -80,7 +101,8 @@ fn audio_00830470() {
 #[test]
 fn audio_00830490() {
     Diff::new(entry!(0x00830490, audio::media::fn_00830490()))
-        .family(&audio::AUDIO)
+        .family(&FORK_AUDIO)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             world(e);
             vec![]
@@ -95,7 +117,8 @@ fn audio_0082fa30() {
         0x0082fa30,
         audio::media::fallout_audio_media_media_clear()
     ))
-    .family(&audio::AUDIO)
+    .family(&FORK_AUDIO)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         world(e);
         e.mem.set_u32(0x011d_d0f0, 0x4141_4141);
@@ -115,7 +138,8 @@ fn audio_008304a0() {
         0x008304a0,
         audio::media::fallout_audio_media_media_close()
     ))
-    .family(&audio::AUDIO)
+    .family(&FORK_AUDIO)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         world(e);
         vec![]
@@ -127,7 +151,8 @@ fn audio_008304a0() {
 #[test]
 fn audio_008304c0() {
     Diff::new(entry!(0x008304c0, audio::media::fn_008304c0()))
-        .family(&audio::AUDIO)
+        .family(&FORK_AUDIO)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             world(e);
             e.mem.set_u32(A_FLAGS, 0xffff_ffff);
@@ -144,7 +169,8 @@ fn audio_008305e0() {
         0x008305e0,
         audio::media::fallout_audio_media_media_pause()
     ))
-    .family(&audio::AUDIO)
+    .family(&FORK_AUDIO)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         world(e);
         vec![]
@@ -159,7 +185,8 @@ fn audio_00830610() {
         0x00830610,
         audio::media::fallout_audio_media_media_un_pause()
     ))
-    .family(&audio::AUDIO)
+    .family(&FORK_AUDIO)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         world(e);
         e.mem.set_u32(A_FLAGS, 0xffff_ffff);
@@ -173,7 +200,8 @@ fn audio_00830610() {
 #[test]
 fn audio_00830640() {
     Diff::new(entry!(0x00830640, audio::media::fn_00830640()))
-        .family(&audio::AUDIO)
+        .family(&FORK_AUDIO)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             world(e);
             vec![]
@@ -185,7 +213,8 @@ fn audio_00830640() {
 #[test]
 fn audio_00830660() {
     Diff::new(entry!(0x00830660, audio::media::fn_00830660()))
-        .family(&audio::AUDIO)
+        .family(&FORK_AUDIO)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             world(e);
             vec![]
@@ -200,7 +229,8 @@ fn audio_00830750() {
         0x00830750,
         audio::media::fallout_audio_media_media_is_playing(i32, bool) -> bool
     ))
-    .family(&audio::AUDIO)
+    .family(&FORK_AUDIO)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 2, 6, 7]), Input::Flag])
     .setup(|e, c| {
         world(e);
@@ -221,7 +251,8 @@ fn audio_00830750() {
 #[test]
 fn audio_008308c0() {
     Diff::new(entry!(0x008308c0, audio::media::fn_008308c0(i32) -> u32))
-        .family(&audio::AUDIO)
+        .family(&FORK_AUDIO)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 3])])
         .setup(|e, c| {
             world(e);
@@ -241,7 +272,8 @@ fn audio_008308c0() {
 #[test]
 fn audio_00830970() {
     Diff::new(entry!(0x00830970, audio::media::fn_00830970(i32) -> u32))
-        .family(&audio::AUDIO)
+        .family(&FORK_AUDIO)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 3])])
         .setup(|e, c| {
             world(e);
@@ -261,7 +293,8 @@ fn audio_00830970() {
 #[test]
 fn audio_00830a20() {
     Diff::new(entry!(0x00830a20, audio::media::fn_00830a20(i32) -> u32))
-        .family(&audio::AUDIO)
+        .family(&FORK_AUDIO)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 3])])
         .setup(|e, c| {
             world(e);
@@ -280,7 +313,8 @@ fn audio_00830a20() {
 #[test]
 fn audio_00830ad0() {
     Diff::new(entry!(0x00830ad0, audio::media::fn_00830ad0() -> bool))
-        .family(&audio::AUDIO)
+        .family(&FORK_AUDIO)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, c| {
             world(e);
@@ -299,7 +333,8 @@ fn audio_00830ad0() {
 #[test]
 fn audio_0082f790() {
     Diff::new(entry!(0x0082f790, audio::media::fam_thread_wait(Ptr) -> u32))
-        .family(&audio::AUDIO)
+        .family(&FORK_AUDIO)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .setup(|e, _| {
             world(e);
@@ -319,7 +354,8 @@ fn audio_0082f790() {
 #[test]
 fn audio_0082f9c0() {
     Diff::new(entry!(0x0082f9c0, audio::media::fn_0082f9c0()))
-        .family(&audio::AUDIO)
+        .family(&FORK_AUDIO)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, c| {
             world(e);
@@ -346,7 +382,8 @@ fn audio_0082f9c0() {
 #[test]
 fn audio_00830050() {
     Diff::new(entry!(0x00830050, audio::media::fn_00830050(Ptr) -> bool))
-        .family(&audio::AUDIO)
+        .family(&FORK_AUDIO)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::F32])
         .setup(|e, c| {
             world(e);
@@ -363,7 +400,8 @@ fn audio_00830050() {
 #[test]
 fn audio_00830080() {
     Diff::new(entry!(0x00830080, audio::media::fn_00830080(Ptr) -> f32))
-        .family(&audio::AUDIO)
+        .family(&FORK_AUDIO)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::F32])
         .setup(|e, c| {
             world(e);
@@ -401,7 +439,8 @@ fn thread_world(e: &mut Engine) {
 #[test]
 fn audio_0082f6c0() {
     Diff::new(entry!(0x0082f6c0, audio::media::fn_0082f6c0(Ptr)))
-        .family(&audio::AUDIO)
+        .family(&FORK_AUDIO)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 2])])
         .setup(|e, c| {
             world(e);
@@ -421,7 +460,8 @@ fn audio_0082f950() {
         0x0082f950,
         audio::media::fam_thread_vector_deleting_destructor(Ptr, u32) -> u32
     ))
-    .family(&audio::AUDIO)
+    .family(&FORK_AUDIO)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, c| {
         world(e);
@@ -449,7 +489,8 @@ fn crt_double(_e: &mut Engine, a: &[u32]) -> Ret {
 #[test]
 fn audio_0082ffd0() {
     Diff::new(entry!(0x0082ffd0, audio::media::fn_0082ffd0(f32) -> f32))
-        .family(&audio::AUDIO)
+        .family(&FORK_AUDIO)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::F32])
         .setup(|e, c| {
             world(e);
@@ -463,7 +504,8 @@ fn audio_0082ffd0() {
 #[test]
 fn audio_0082fff0() {
     Diff::new(entry!(0x0082fff0, audio::media::fn_0082fff0(f32) -> f32))
-        .family(&audio::AUDIO)
+        .family(&FORK_AUDIO)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::F32])
         .setup(|e, c| {
             world(e);
@@ -477,7 +519,8 @@ fn audio_0082fff0() {
 #[test]
 fn audio_00830010() {
     Diff::new(entry!(0x00830010, audio::media::fn_00830010(Ptr)))
-        .family(&audio::AUDIO)
+        .family(&FORK_AUDIO)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::F32, Input::Flag])
         .setup(|e, c| {
             world(e);
@@ -509,7 +552,8 @@ fn audio_0082f830() {
         0x0082f830,
         audio::media::fallout_audio_media_startup()
     ))
-    .family(&audio::AUDIO)
+    .family(&FORK_AUDIO)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         world(e);
         e.register(0x0040_1000, |e, a| ret(e.mem.alloc(a[0].min(0x1000))));
@@ -535,7 +579,8 @@ fn audio_0082f830() {
 #[test]
 fn audio_00830680() {
     Diff::new(entry!(0x00830680, audio::media::fn_00830680(u32, i32)))
-        .family(&audio::AUDIO)
+        .family(&FORK_AUDIO)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 2, 3]), Input::Word])
         .setup(|e, c| {
             world(e);
@@ -561,7 +606,8 @@ fn audio_0082f7b0() {
         0x0082f7b0,
         audio::media::fam_thread_thread_proc(Ptr) -> u32
     ))
-    .family(&audio::AUDIO)
+    .family(&FORK_AUDIO)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 2])])
     .setup(|e, c| {
         world(e);
@@ -611,7 +657,8 @@ fn text(e: &mut Engine, s: &str) -> u32 {
 #[test]
 fn audio_0082f010() {
     Diff::new(entry!(0x0082f010, audio::media::fn_0082f010(Ptr, Ptr) -> Ptr))
-        .family(&audio::AUDIO)
+        .family(&FORK_AUDIO)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::Flag])
         .setup(|e, c| {
             world(e);
@@ -687,7 +734,8 @@ fn volume_world(e: &mut Engine, base: f64, master: f64) {
 #[test]
 fn audio_0082fec0() {
     Diff::new(entry!(0x0082fec0, audio::media::fn_0082fec0(i32, f32) -> f32))
-        .family(&audio::AUDIO)
+        .family(&FORK_AUDIO)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 7, 8]), Input::F32])
         .setup(|e, c| {
             world(e);
@@ -701,7 +749,8 @@ fn audio_0082fec0() {
 #[test]
 fn audio_008304f0() {
     Diff::new(entry!(0x008304f0, audio::media::fn_008304f0()))
-        .family(&audio::AUDIO)
+        .family(&FORK_AUDIO)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, c| {
             world(e);
@@ -721,7 +770,8 @@ fn audio_008304f0() {
 #[test]
 fn audio_00831de0() {
     Diff::new(entry!(0x00831de0, audio::media::fn_00831de0(Ptr) -> bool))
-        .family(&audio::AUDIO)
+        .family(&FORK_AUDIO)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag])
         .setup(|e, c| {
             world(e);
@@ -742,7 +792,8 @@ fn audio_00831e20() {
         0x00831e20,
         audio::media::fn_00831e20(Ptr, Ptr, Ptr, Ptr) -> Ptr
     ))
-    .family(&audio::AUDIO)
+    .family(&FORK_AUDIO)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         world(e);
         for address in [0x009f_ddf0u32, 0x009f_9d30] {
@@ -766,7 +817,8 @@ fn audio_00831e20() {
 #[test]
 fn audio_0082fb70() {
     Diff::new(entry!(0x0082fb70, audio::media::fn_0082fb70()))
-        .family(&audio::AUDIO)
+        .family(&FORK_AUDIO)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[
             0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
             24, 25, 26, 27, 28, 29, 30, 31,
@@ -834,7 +886,8 @@ fn audio_008300c0() {
         0x008300c0,
         audio::media::fn_008300c0(i32, Ptr, u32, u8, u8, f32, u32)
     ))
-    .family(&audio::AUDIO)
+    .family(&FORK_AUDIO)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[
         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
         25, 26, 27, 28, 29, 30, 31,
@@ -893,7 +946,8 @@ fn audio_00830b30() {
         0x00830b30,
         audio::media::fallout_audio_media_thread_proc(Ptr) -> u32
     ))
-    .family(&audio::AUDIO)
+    .family(&FORK_AUDIO)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, c| {
         world(e);

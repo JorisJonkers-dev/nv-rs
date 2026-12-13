@@ -11,6 +11,26 @@ use engine_typed::magic::{self, bhk_telekinesis_listener as listener};
 
 use listener::BhkTelekinesisListener;
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0080_7cb0];
+
+/// Fork: [`MAGIC`] without [`FORK_STOOD_IN`].
+static FORK_MAGIC: engine_core::typed::Family = engine_core::typed::Family {
+    name: magic::MAGIC.name,
+    id: magic::MAGIC.id,
+    past_gate: magic::MAGIC.past_gate,
+    threads: magic::MAGIC.threads,
+    stage2: magic::MAGIC.stage2,
+    funcs: || {
+        (crate::FORK_MAGIC_ALL.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 fn ret(eax: u32) -> Ret {
     Ret {
         eax,
@@ -69,7 +89,8 @@ fn remove_finishes_each_listener_and_restarts_at_one() {
         0x0080_7ac0,
         listener::bhk_telekinesis_listener_remove_telekinesis_listeners(u32)
     ))
-    .family(&magic::MAGIC)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         let owner = e.mem.alloc(0x220);
         let array = e.mem.alloc(0x10);

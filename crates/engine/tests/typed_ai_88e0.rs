@@ -13,6 +13,41 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_typed::ai::{run_009b88e0, AI};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0096_69c0, 0x009b_c8f0, 0x009b_f470, 0x009c_5ba0];
+
+/// Fork: [`AI`] without [`FORK_STOOD_IN`].
+static FORK_AI: engine_core::typed::Family = engine_core::typed::Family {
+    name: AI.name,
+    id: AI.id,
+    past_gate: AI.past_gate,
+    threads: AI.threads,
+    stage2: AI.stage2,
+    funcs: || {
+        (AI.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`AI_STOOD_IN`] without [`FORK_STOOD_IN`].
+static FORK_AI_STOOD_IN: engine_core::typed::Family = engine_core::typed::Family {
+    name: AI_STOOD_IN.name,
+    id: AI_STOOD_IN.id,
+    past_gate: AI_STOOD_IN.past_gate,
+    threads: AI_STOOD_IN.threads,
+    stage2: AI_STOOD_IN.stage2,
+    funcs: || {
+        (AI_STOOD_IN.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 /// Fork: callees the limb cut's cases stand in that are ai members now: the node scale `008d01e0`
 /// and the hinge step `008cdd90` in the same pull request (slaterain/nv-rs#1517, ai-060; its CI has
 /// not run upstream), `008b6df0` in slaterain/nv-rs#1498 (open upstream, stacked here). A stand-in
@@ -313,7 +348,8 @@ fn globals(e: &mut Engine) {
 #[test]
 fn bounce() {
     Diff::new(entry!(0x009b_8c90, run_009b88e0::bounce(Ptr) -> bool))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .goes_by_address(&[
             0x0082_56d0,
@@ -618,7 +654,8 @@ const CUT_TYPED: &[u32] = &[
 #[test]
 fn cut_limb_paths() {
     Diff::new(entry!(0x009b_90b0, run_009b88e0::cut_limb(Ptr)))
-        .family(&AI_STOOD_IN)
+        .family(&FORK_AI_STOOD_IN)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(CUT_TYPED)
         .goes_by_address(STOOD_IN)
         .ignore_calls(&[0x0043_0830])
@@ -648,7 +685,8 @@ fn cut_limb_paths() {
 #[test]
 fn cut_limb_cuts() {
     Diff::new(entry!(0x009b_90b0, run_009b88e0::cut_limb(Ptr)))
-        .family(&AI_STOOD_IN)
+        .family(&FORK_AI_STOOD_IN)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(CUT_TYPED)
         .goes_by_address(STOOD_IN)
         .ignore_calls(&[0x0043_0830])
@@ -689,7 +727,8 @@ fn hinge_helpers() {
     .assert_same();
     // The hinge constraint counts itself.
     Diff::new(entry!(0x009b_a410, run_009b88e0::hinge_constraint_construct(Ptr, u32) -> Ptr))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             e.map(0x0126_8434 & !0xfff, 0x1000);
             e.map(0x0126_8188 & !0xfff, 0x1000);

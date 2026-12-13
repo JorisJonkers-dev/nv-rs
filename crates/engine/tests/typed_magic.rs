@@ -3,6 +3,29 @@
 //! family's row is `Threads::Both`, so each comparison runs under both control words.
 
 use engine as _;
+
+/// Fork: the magic family with the modules slaterain/nv-rs#1501 carries but leaves out of the
+/// family's list (its `magic/mod.rs` is upstream main's, which declares none of them). The game
+/// does not run those bodies; their cases name this family so the bodies call each other as the
+/// cases were written, and each still compares with its translation.
+static FORK_MAGIC_ALL: engine_core::typed::Family = engine_core::typed::Family {
+    name: engine_typed::magic::MAGIC.name,
+    id: engine_typed::magic::MAGIC.id,
+    past_gate: engine_typed::magic::MAGIC.past_gate,
+    threads: engine_typed::magic::MAGIC.threads,
+    stage2: engine_typed::magic::MAGIC.stage2,
+    funcs: || {
+        let mut all = (engine_typed::magic::MAGIC.funcs)();
+        let listed: Vec<u32> = all.iter().map(|&(addr, _)| addr).collect();
+        let unlisted = engine_typed::magic::fork_unlisted();
+        all.extend(
+            unlisted
+                .into_iter()
+                .filter(|(addr, _)| !listed.contains(addr)),
+        );
+        all
+    },
+};
 use engine_core::{Engine, Ret};
 
 /// What a stand-in that answers in `EAX` returns.

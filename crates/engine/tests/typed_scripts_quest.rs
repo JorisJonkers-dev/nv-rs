@@ -14,6 +14,41 @@ use engine_core::typed::diff::{Diff, Input};
 use engine_core::types::NiTArray;
 use engine_typed::scripts::{self, quest};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0060_f260];
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`SCRIPTS`] without [`FORK_STOOD_IN`].
+static FORK_SCRIPTS: engine_core::typed::Family = engine_core::typed::Family {
+    name: scripts::SCRIPTS.name,
+    id: scripts::SCRIPTS.id,
+    past_gate: scripts::SCRIPTS.past_gate,
+    threads: scripts::SCRIPTS.threads,
+    stage2: scripts::SCRIPTS.stage2,
+    funcs: || {
+        (scripts::SCRIPTS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 /// The vtable slots' doubles: the quest's `AddChange` (slot 0x48) and a list item's destructor
 /// (slot 0).
 const ADD_CHANGE: u32 = 0x00ff_0000;
@@ -158,7 +193,8 @@ fn item(e: &mut Engine, vtable: u32) -> u32 {
 #[test]
 fn scripts_quest_thunks() {
     Diff::new(entry!(0x0060_c440, quest::fn_0060c440(Ptr<_>, u32) -> u32))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word, Input::Word])
         .setup(|e, case| {
             e.register(0x0060_1370, |_, a| ret(a[0].wrapping_add(a[1])));
@@ -167,7 +203,8 @@ fn scripts_quest_thunks() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0060_c450, quest::fn_0060c450(Ptr<_>, u32) -> u16))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word, Input::Word])
         .setup(|e, case| {
             e.register(0x0060_8da0, |_, a| ret(a[0] ^ a[1]));
@@ -176,7 +213,8 @@ fn scripts_quest_thunks() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0060_c460, quest::fn_0060c460(Ptr<_>, u32, u32)))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word, Input::Word, Input::Word])
         .setup(|e, case| {
             e.register(0x0060_8e80, |_, _| ret(0));
@@ -185,7 +223,8 @@ fn scripts_quest_thunks() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0060_c470, quest::fn_0060c470(Ptr<_>, u32)))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word, Input::Word])
         .setup(|e, case| {
             e.register(0x0060_8e00, |_, _| ret(0));
@@ -194,7 +233,8 @@ fn scripts_quest_thunks() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0060_c480, quest::fn_0060c480(Ptr<_>, u32, u32)))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word, Input::Word, Input::Word])
         .setup(|e, case| {
             e.register(0x0060_8e80, |_, _| ret(0));
@@ -203,7 +243,8 @@ fn scripts_quest_thunks() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0060_c490, quest::fn_0060c490(Ptr<_>, u32) -> u16))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word, Input::Word])
         .setup(|e, case| {
             e.register(0x0060_8da0, |_, a| ret(a[0] ^ a[1]));
@@ -212,7 +253,8 @@ fn scripts_quest_thunks() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0060_c4a0, quest::fn_0060c4a0(Ptr<_>, u32)))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word, Input::Word])
         .setup(|e, case| {
             e.register(0x0060_8e00, |_, _| ret(0));
@@ -226,7 +268,8 @@ fn scripts_quest_thunks() {
 #[test]
 fn scripts_quest_copy_templates() {
     Diff::new(entry!(0x0060_c3c0, quest::fn_0060c3c0(u32, u32, u32, u32, u32, u32) -> u32))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[
             Input::Of(&[0x100, 0x108, 0x110, 0x0, 0x104, 0x200]),
             Input::Of(&[0x100, 0x0, 0x10c, 0x104, 0x200]),
@@ -249,7 +292,8 @@ fn scripts_quest_copy_templates() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0060_c290, quest::fn_0060c290(u32, u32, u32) -> u32))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[
             Input::Of(&[0x1000, 0x1008, 0x1004, 0x0]),
             Input::Of(&[0x100c, 0x1000, 0x0]),
@@ -267,7 +311,8 @@ fn scripts_quest_copy_templates() {
 #[test]
 fn scripts_quest_fill_templates() {
     Diff::new(entry!(0x0060_c410, quest::fn_0060c410(u32, u32, u32, u32)))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[
             Input::Of(&[0, 1, 3]),
             Input::Of(&[0x3f80_0000, 0x7f80_0001, 0xff80_0001, 0x7fc1_2345]),
@@ -284,7 +329,8 @@ fn scripts_quest_fill_templates() {
         0x0060_c380,
         quest::fn_0060c380(u32, u32, u32, u32, u32)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 1, 3]),
         Input::Of(&[0x3f80_0000, 0x7f80_0001, 0xff80_0001]),
@@ -299,7 +345,8 @@ fn scripts_quest_fill_templates() {
     .run()
     .assert_same();
     Diff::new(entry!(0x0060_c2e0, quest::fn_0060c2e0(u32, u32, u32)))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[
             Input::Of(&[0, 1, 3]),
             Input::Of(&[0x3f80_0000, 0x7f80_0001, 0xff80_0001]),
@@ -320,7 +367,8 @@ fn scripts_quest_fill_templates() {
 #[test]
 fn scripts_quest_copy_entries() {
     Diff::new(entry!(0x0060_c320, quest::fn_0060c320(u32, u32, u32, u32) -> u32))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[
             Input::Of(&[0x100, 0x108, 0x110, 0x104]),
             Input::Of(&[0x100, 0x0, 0x10c]),
@@ -336,7 +384,8 @@ fn scripts_quest_copy_entries() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0060_c270, quest::fn_0060c270(u32, u32, u32, u32, u32, u32) -> u32))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[
             Input::Of(&[0x100, 0x108, 0x110, 0x104]),
             Input::Of(&[0x100, 0x0, 0x10c]),
@@ -370,7 +419,8 @@ fn scripts_quest_data() {
         0x0060_c5c0,
         quest::fn_0060c5c0(Ptr<quest::QuestData>) -> Ptr<quest::QuestData>
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         let data = e.mem.alloc(8);
@@ -388,7 +438,8 @@ fn scripts_quest_enable_and_stage() {
         0x0060_c9c0,
         quest::fn_0060c9c0(Ptr<quest::TESQuest>, u8)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag, Input::Of(&[0, 1, 2, 0xfe, 0xff])])
     .setup(|e, case| {
         let quest = quest_world(e);
@@ -402,7 +453,8 @@ fn scripts_quest_enable_and_stage() {
         0x0060_c740,
         quest::fn_0060c740(Ptr<quest::TESQuest>)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 0xfe, 0xff]), Input::Of(&[0, 9])])
     .setup(|e, case| {
         let quest = quest_world(e);
@@ -412,6 +464,7 @@ fn scripts_quest_enable_and_stage() {
             .set_u8(quest + 0x60, u8::try_from(case.word(1)).unwrap());
         vec![quest]
     })
+    .goes_by_address(&[0x0060_c9c0])
     .run()
     .assert_same();
 }
@@ -419,8 +472,10 @@ fn scripts_quest_enable_and_stage() {
 #[test]
 fn scripts_quest_editor_id() {
     Diff::new(entry!(0x0060_c5f0, quest::fn_0060c5f0(Ptr<_>) -> u32))
-        .family(&scripts::SCRIPTS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 0x1000]), Input::Of(&[0, 0x5555])])
         .setup(|e, case| {
             e.map(0, 0x1000);
@@ -441,7 +496,8 @@ fn scripts_quest_construct() {
         0x0060_c4b0,
         quest::fn_0060c4b0(Ptr<quest::TESQuest>) -> Ptr<quest::TESQuest>
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 0x1234, 0xffff_ffff])])
     .setup(|e, case| {
         let quest = quest_world(e);
@@ -449,6 +505,7 @@ fn scripts_quest_construct() {
         e.mem.set_u8(quest + 0x60, 9);
         vec![quest]
     })
+    .goes_by_address(&[0x0060_c9c0])
     .run()
     .assert_same();
 }
@@ -456,8 +513,10 @@ fn scripts_quest_construct() {
 #[test]
 fn scripts_quest_clear() {
     Diff::new(entry!(0x0060_c760, quest::fn_0060c760(Ptr)))
-        .family(&scripts::SCRIPTS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::Flag])
         .setup(|e, case| {
             let quest = quest_world(e);
@@ -480,8 +539,10 @@ fn scripts_quest_clear() {
 #[test]
 fn scripts_quest_destructor() {
     Diff::new(entry!(0x0060_c660, quest::fn_0060c660(Ptr)))
-        .family(&scripts::SCRIPTS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag])
         .setup(|e, case| {
             let quest = quest_world(e);
@@ -497,7 +558,8 @@ fn scripts_quest_destructor() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0060_c840, quest::fn_0060c840(Ptr, u32) -> Ptr))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
             e.register(0x0060_f260, |_, _| ret(0));
@@ -507,8 +569,10 @@ fn scripts_quest_destructor() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0060_c630, quest::fn_0060c630(Ptr, u32) -> Ptr))
-        .family(&scripts::SCRIPTS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::Flag])
         .setup(|e, case| {
             let quest = quest_world(e);
@@ -529,8 +593,10 @@ fn scripts_quest_destructor() {
 #[test]
 fn scripts_quest_lists() {
     Diff::new(entry!(0x0060_c7d0, quest::fn_0060c7d0(Ptr)))
-        .family(&scripts::SCRIPTS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::Of(&[0x5000, 0x5001])])
         .setup(|e, case| {
             let quest = quest_world(e);
@@ -542,8 +608,10 @@ fn scripts_quest_lists() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0060_c870, quest::fn_0060c870(Ptr)))
-        .family(&scripts::SCRIPTS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag])
         .setup(|e, case| {
             let quest = quest_world(e);
@@ -557,8 +625,10 @@ fn scripts_quest_lists() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0060_c8e0, quest::fn_0060c8e0(Ptr, u32) -> u32))
-        .family(&scripts::SCRIPTS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0x33, 0x34, 0x35])])
         .setup(|e, case| {
             let quest = quest_world(e);
@@ -575,8 +645,10 @@ fn scripts_quest_lists() {
         0x0060_c950,
         quest::fn_0060c950(Ptr<quest::TESQuest>, u32)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag])
     .setup(|e, case| {
         let quest = quest_world(e);
@@ -596,7 +668,8 @@ fn scripts_quest_lists() {
 #[test]
 fn scripts_quest_change_flag() {
     Diff::new(entry!(0x0060_ca30, quest::fn_0060ca30(Ptr, u8)))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::Of(&[0, 1, 2, 3, 0xfd, 0xff])])
         .setup(|e, case| {
             let quest = quest_world(e);
@@ -607,7 +680,8 @@ fn scripts_quest_change_flag() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0060_cad0, quest::fn_0060cad0(u32)))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 0x1b, 0xffff_ffff])])
         .setup(|e, case| {
             e.register(0x004d_5e10, |_, _| ret(0));
@@ -622,7 +696,8 @@ fn scripts_quest_change_flag() {
 #[test]
 fn scripts_quest_ni_pointer_store() {
     Diff::new(entry!(0x0060_c120, quest::fn_0060c120(Ptr, u32, u32)))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[
             Input::Of(&[0, 1, 2]), // index
             Input::Flag,           // the pointer to store: null or not
@@ -657,7 +732,8 @@ fn scripts_quest_ni_pointer_store() {
 #[test]
 fn scripts_quest_ni_array_resize() {
     Diff::new(entry!(0x0060_bef0, quest::fn_0060bef0(Ptr<NiTArray>, u32)))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[
             Input::Of(&[0, 1, 2, 4, 6]), // the new capacity
             Input::Of(&[0, 1, 2, 4]),    // m_usSize

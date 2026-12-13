@@ -20,6 +20,50 @@ use engine_core::typed::diff::{Case, Diff, Input, MAIN_THREAD};
 use engine_core::typed::leaf;
 use engine_typed::ai::actor_core;
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[
+    0x0096_7350,
+    0x0096_a2d0,
+    0x0096_d450,
+    0x0096_d470,
+    0x0096_e6f0,
+    0x0096_f400,
+    0x0097_5320,
+    0x0097_8660,
+];
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`AI_STOOD_IN`] without [`FORK_STOOD_IN`].
+static FORK_AI_STOOD_IN: engine_core::typed::Family = engine_core::typed::Family {
+    name: super::AI_STOOD_IN.name,
+    id: super::AI_STOOD_IN.id,
+    past_gate: super::AI_STOOD_IN.past_gate,
+    threads: super::AI_STOOD_IN.threads,
+    stage2: super::AI_STOOD_IN.stage2,
+    funcs: || {
+        (super::AI_STOOD_IN.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 const VT_FN: u32 = 0x00ff_4000;
 const VT_SLOTS: u32 = 0x800;
 /// The stand-ins' answers (one word a tag), the gate's word and the settings' values.
@@ -562,9 +606,11 @@ fn on_seeds(
 ) -> Diff {
     let mut inputs = vec![Input::Of(seeds)];
     inputs.extend_from_slice(extra);
-    diff.family(&super::AI_STOOD_IN)
+    diff.family(&FORK_AI_STOOD_IN)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(super::AI_STOOD_IN_ADDRS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(BY_ADDRESS)
         .max_calls(4000)
         .inputs(&inputs)

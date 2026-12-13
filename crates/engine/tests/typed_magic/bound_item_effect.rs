@@ -13,6 +13,41 @@ use engine_typed::magic::{self, bound_item_effect as effect};
 
 use effect::BoundItemEffect;
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0080_6c20, 0x0080_d930, 0x0082_2b40];
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`MAGIC`] without [`FORK_STOOD_IN`].
+static FORK_MAGIC: engine_core::typed::Family = engine_core::typed::Family {
+    name: magic::MAGIC.name,
+    id: magic::MAGIC.id,
+    past_gate: magic::MAGIC.past_gate,
+    threads: magic::MAGIC.threads,
+    stage2: magic::MAGIC.stage2,
+    funcs: || {
+        (crate::FORK_MAGIC_ALL.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 const LOADER: u32 = 0x0600_0000;
 
 fn ret(eax: u32) -> Ret {
@@ -124,8 +159,10 @@ fn scalar_deleting_destructor_deletes_only_with_bit_0() {
         0x0080_7eb0,
         effect::bound_item_effect_scalar_deleting_destructor(Ptr<BoundItemEffect>, u32) -> u32
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag])
     .setup(|e, case| {
         let this = rig(e);
@@ -143,7 +180,8 @@ fn destructor_releases_cached_models_and_item_changes() {
         0x0080_7ee0,
         effect::fn_00807ee0(Ptr<BoundItemEffect>)
     ))
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         let this = rig(e);
         e.register(0x0044_5300, ok);
@@ -188,8 +226,10 @@ fn copy_copies_items_and_queues_the_cached_models() {
         0x0080_82c0,
         effect::bound_item_effect_copy(Ptr<BoundItemEffect>) -> u32
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         let this = rig(e);
         e.register(0x0040_1000, |e, a| e.mem.alloc(a[0]).into_ret());
@@ -228,7 +268,8 @@ fn fn_008085f0_allocates_and_constructs() {
         0x0080_85f0,
         effect::fn_008085f0(u32, u32, u32) -> u32
     ))
-    .family(&magic::MAGIC)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word, Input::Word, Input::Word, Input::Flag])
     .max_cases(32)
     .setup(|e, case| {
@@ -249,7 +290,8 @@ fn start_dispels_without_an_actor_or_item() {
         0x0080_8680,
         effect::bound_item_effect_start(Ptr<BoundItemEffect>)
     ))
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         let this = rig(e);
         e.register(0x0059_bb30, |_, _| ret(0));
@@ -267,7 +309,8 @@ fn start_loads_the_setting_model_and_reads_its_time() {
         0x0080_8680,
         effect::bound_item_effect_start(Ptr<BoundItemEffect>)
     ))
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag])
     .setup(|e, case| {
         let this = rig(e);
@@ -296,8 +339,10 @@ fn update_waits_for_the_appear_time_then_summons() {
         0x0080_8800,
         effect::bound_item_effect_update(Ptr<BoundItemEffect>, u32)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::F32, Input::F32])
     .max_cases(64)
     .setup(|e, case| {
@@ -321,8 +366,10 @@ fn update_keeps_the_weapon_set_up_and_dispels_for_the_player() {
         0x0080_8800,
         effect::bound_item_effect_update(Ptr<BoundItemEffect>, u32)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         let this = rig(e);
         e.set(Ptr::new(this), BoundItemEffect::bItemSummoned, 1);
@@ -354,8 +401,10 @@ fn update_sets_up_a_worn_armor() {
         0x0080_8800,
         effect::bound_item_effect_update(Ptr<BoundItemEffect>, u32)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         let this = rig(e);
         e.set(Ptr::new(this), BoundItemEffect::bItemSummoned, 1);
@@ -380,7 +429,8 @@ fn summon_swaps_the_held_weapon() {
         0x0080_8a30,
         effect::fn_00808a30(Ptr<BoundItemEffect>)
     ))
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         let this = rig(e);
         e.register(0x0040_a300, |_, _| ret(0));
@@ -429,7 +479,8 @@ fn summon_remembers_the_worn_items_an_armor_displaces() {
         0x0080_8a30,
         effect::fn_00808a30(Ptr<BoundItemEffect>)
     ))
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         let this = rig(e);
         e.register(0x0040_a300, |_, _| ret(0));
@@ -474,8 +525,10 @@ fn finish_gives_the_displaced_weapon_back() {
         0x0080_91a0,
         effect::bound_item_effect_finish(Ptr<BoundItemEffect>)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         let this = rig(e);
         e.set(Ptr::new(this), BoundItemEffect::bItemSummoned, 1);
@@ -510,7 +563,8 @@ fn finish_releases_armor_slots_and_makes_the_hit_effect() {
         0x0080_91a0,
         effect::bound_item_effect_finish(Ptr<BoundItemEffect>)
     ))
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         let this = rig(e);
         e.set(Ptr::new(this), BoundItemEffect::bItemSummoned, 1);
@@ -632,7 +686,8 @@ fn load_game_reads_the_items_and_drops_formless_ones() {
         0x0080_9e60,
         effect::bound_item_effect_load_game(Ptr<BoundItemEffect>, u32)
     ))
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         let this = rig(e);
         e.register(0x0080_6e30, ok);
@@ -678,7 +733,8 @@ fn init_load_game_requeues_models_and_unequips_displaced_items() {
         0x0080_a2d0,
         effect::bound_item_effect_init_load_game(Ptr<BoundItemEffect>, u32)
     ))
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         let this = rig(e);
         e.register(0x0080_6e70, ok);
@@ -720,7 +776,8 @@ fn fn_0080a700_hands_the_item_to_another_bound_armor() {
         0x0080_a700,
         effect::fn_0080a700(u32, u32, u32) -> bool
     ))
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag])
     .setup(|e, case| {
         let this = rig(e);

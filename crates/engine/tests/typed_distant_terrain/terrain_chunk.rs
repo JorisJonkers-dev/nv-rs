@@ -12,13 +12,124 @@ use engine_typed::{ai, dispatch, pathing, scene};
 use super::world::{shape, storage, World};
 use engine_typed::distant_terrain::layout::SLOT_POSITION;
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0045_36e0];
+
+/// Fork: [`DISTANT_TERRAIN`] without [`FORK_STOOD_IN`].
+static FORK_DISTANT_TERRAIN: engine_core::typed::Family = engine_core::typed::Family {
+    name: DISTANT_TERRAIN.name,
+    id: DISTANT_TERRAIN.id,
+    past_gate: DISTANT_TERRAIN.past_gate,
+    threads: DISTANT_TERRAIN.threads,
+    stage2: DISTANT_TERRAIN.stage2,
+    funcs: || {
+        (DISTANT_TERRAIN.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`AI`] without [`FORK_STOOD_IN`].
+static FORK_AI: engine_core::typed::Family = engine_core::typed::Family {
+    name: ai::AI.name,
+    id: ai::AI.id,
+    past_gate: ai::AI.past_gate,
+    threads: ai::AI.threads,
+    stage2: ai::AI.stage2,
+    funcs: || {
+        (ai::AI.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`DISPATCH`] without [`FORK_STOOD_IN`].
+static FORK_DISPATCH: engine_core::typed::Family = engine_core::typed::Family {
+    name: dispatch::DISPATCH.name,
+    id: dispatch::DISPATCH.id,
+    past_gate: dispatch::DISPATCH.past_gate,
+    threads: dispatch::DISPATCH.threads,
+    stage2: dispatch::DISPATCH.stage2,
+    funcs: || {
+        (dispatch::DISPATCH.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`DISPATCH`] without [`FORK_STOOD_IN`].
+static FORK_DISPATCH: engine_core::typed::Family = engine_core::typed::Family {
+    name: engine_typed::dispatch::DISPATCH.name,
+    id: engine_typed::dispatch::DISPATCH.id,
+    past_gate: engine_typed::dispatch::DISPATCH.past_gate,
+    threads: engine_typed::dispatch::DISPATCH.threads,
+    stage2: engine_typed::dispatch::DISPATCH.stage2,
+    funcs: || {
+        (engine_typed::dispatch::DISPATCH.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`PATHING`] without [`FORK_STOOD_IN`].
+static FORK_PATHING: engine_core::typed::Family = engine_core::typed::Family {
+    name: pathing::PATHING.name,
+    id: pathing::PATHING.id,
+    past_gate: pathing::PATHING.past_gate,
+    threads: pathing::PATHING.threads,
+    stage2: pathing::PATHING.stage2,
+    funcs: || {
+        (pathing::PATHING.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`SCENE`] without [`FORK_STOOD_IN`].
+static FORK_SCENE: engine_core::typed::Family = engine_core::typed::Family {
+    name: scene::SCENE.name,
+    id: scene::SCENE.id,
+    past_gate: scene::SCENE.past_gate,
+    threads: scene::SCENE.threads,
+    stage2: scene::SCENE.stage2,
+    funcs: || {
+        (scene::SCENE.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 #[test]
 fn reads_the_persistent_node_byte() {
     Diff::new(entry!(
         0x006f_b150,
         terrain_chunk::node_is_persistent(Ptr<BGSTerrainNode>) -> u8
     ))
-    .family(&DISTANT_TERRAIN)
+    .family(&FORK_DISTANT_TERRAIN)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 0xfe])])
     .setup(|e, case| {
         let node = World::new(e).children[0];
@@ -55,9 +166,12 @@ fn hides_each_present_geometry() {
         0x006f_b6e0,
         terrain_chunk::hide_geometry(Ptr<BGSTerrainChunk>)
     ))
-    .family(&DISTANT_TERRAIN)
-    .family(&leaf::LEAVES)
-    .family(&scene::SCENE)
+    .family(&FORK_DISTANT_TERRAIN)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_SCENE)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 4, 7])])
     .setup(|e, case| geometry(e, case.word(0), 0x20))
     .run()
@@ -70,9 +184,12 @@ fn shows_each_present_geometry() {
         0x006f_b760,
         terrain_chunk::show_geometry(Ptr<BGSTerrainChunk>)
     ))
-    .family(&DISTANT_TERRAIN)
-    .family(&leaf::LEAVES)
-    .family(&scene::SCENE)
+    .family(&FORK_DISTANT_TERRAIN)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_SCENE)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 4, 7])])
     .setup(|e, case| geometry(e, case.word(0), 0x21))
     .run()
@@ -85,7 +202,8 @@ fn writes_lighting_weights_in_order() {
         0x006f_b940,
         terrain_chunk::set_blend_weights(Ptr, f32, f32, f32)
     ))
-    .family(&DISTANT_TERRAIN)
+    .family(&FORK_DISTANT_TERRAIN)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::F32, Input::F32, Input::F32])
     .setup(|e, case| {
         let chunk = World::new(e).chunks[0];
@@ -104,7 +222,8 @@ fn writes_lighting_weights_in_order() {
 #[test]
 fn reads_segments_or_returns_one() {
     Diff::new(entry!(0x006f_bfe0, terrain_chunk::num_segments(Ptr) -> u32))
-        .family(&DISTANT_TERRAIN)
+        .family(&FORK_DISTANT_TERRAIN)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 0xff])])
         .setup(|e, case| {
             let chunk = World::new(e).chunks[0];
@@ -122,9 +241,12 @@ fn drops_tree_types_through_the_real_array_clear() {
         0x006f_a160,
         runs::drop_tree_type_array(Ptr<SimpleArray>)
     ))
-    .family(&DISTANT_TERRAIN)
-    .family(&pathing::PATHING)
-    .family(&engine_typed::dispatch::DISPATCH)
+    .family(&FORK_DISTANT_TERRAIN)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_DISPATCH)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag])
     .setup(|e, case| {
         World::new(e);
@@ -145,9 +267,12 @@ fn copies_the_object_tasks_mesh() {
         0x006f_aa30,
         runs::copy_loaded_mesh(Ptr<BGSDistantObjectBlockLoadTask>, Ptr) -> Ptr
     ))
-    .family(&DISTANT_TERRAIN)
-    .family(&ai::AI)
-    .family(&dispatch::DISPATCH)
+    .family(&FORK_DISTANT_TERRAIN)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_DISPATCH)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         let block = World::new(e).blocks[0];
@@ -171,9 +296,12 @@ fn morphs_only_a_chunk_with_a_mesh_and_property() {
         0x006f_aa90,
         runs::set_morph_factor(Ptr<BGSTerrainChunk>, f32)
     ))
-    .family(&DISTANT_TERRAIN)
-    .family(&leaf::LEAVES)
-    .family(&scene::SCENE)
+    .family(&FORK_DISTANT_TERRAIN)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_SCENE)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2]), Input::F32])
     .setup(|e, case| {
         let chunk = World::new(e).chunks[0];

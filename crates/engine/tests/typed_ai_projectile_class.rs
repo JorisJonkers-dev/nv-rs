@@ -14,6 +14,41 @@ use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::leaf;
 use engine_typed::ai::{run_009b7a20, AI};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0096_6980, 0x009b_bc70, 0x009b_c470, 0x009b_da10];
+
+/// Fork: [`AI`] without [`FORK_STOOD_IN`].
+static FORK_AI: engine_core::typed::Family = engine_core::typed::Family {
+    name: AI.name,
+    id: AI.id,
+    past_gate: AI.past_gate,
+    threads: AI.threads,
+    stage2: AI.stage2,
+    funcs: || {
+        (AI.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 fn ret(eax: u32) -> Ret {
     Ret {
         eax,
@@ -45,7 +80,8 @@ fn deleting_destructor() {
         0x009b_7a20,
         run_009b7a20::deleting_destructor(Ptr, u32) -> Ptr
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         stub(
@@ -73,7 +109,8 @@ fn construct_with() {
         0x009b_7af0,
         run_009b7a20::construct_with(Ptr, u32, u32, u32, u32, u32, u32, f32, f32) -> Ptr
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::F32, Input::F32])
     .setup(|e, case| {
         stub(e, &[BASE_CONSTRUCTOR, SET_KIND]);
@@ -101,7 +138,8 @@ fn construct() {
     const PROJECTILE_CONSTRUCT: u32 = 0x009bbc70;
     const SET_KIND: u32 = 0x004f_15a0;
     Diff::new(entry!(0x009b_7a50, run_009b7a20::construct(Ptr, u8) -> Ptr))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 0x301])])
         .setup(|e, case| {
             stub(e, &[PROJECTILE_CONSTRUCT, SET_KIND]);
@@ -119,7 +157,8 @@ fn destruct() {
     const GET_NODE: u32 = 0x0043fcd0;
     const BASE_DESTRUCTOR: u32 = 0x009bc470;
     Diff::new(entry!(0x009b_7bc0, run_009b7a20::destruct(Ptr)))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 0x101])])
         .setup(|e, case| {
             let flag = case.word(0);
@@ -152,7 +191,8 @@ fn destruct() {
 fn flag_test() {
     const HAS_FLAG: u32 = 0x004fd420;
     Diff::new(entry!(0x009b_7c90, run_009b7a20::flag_test(Ptr) -> u32))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0x5000, 0x6000])])
         .setup(|e, case| {
             e.register(HAS_FLAG, |_, a| ret(a[0] + a[1]));
@@ -223,8 +263,10 @@ fn set_nine_flags() {
 fn set_nine_flags_diff() {
     const STATE_OWNER: u32 = 0x011f_2250;
     Diff::new(entry!(0x009b_7cc0, run_009b7a20::set_nine_flags(Ptr)))
-        .family(&AI)
-        .family(&leaf::LEAVES)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 4])])
         .setup(|e, case| {
             e.map(0x0101_2060 & !0xfff, 0x1000);
@@ -262,7 +304,8 @@ fn update_node() {
     const LIMIT: u32 = 0x00508070;
     const ELAPSED: u32 = 0x00979260;
     Diff::new(entry!(0x009b_7e40, run_009b7a20::update_node(Ptr)))
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             e.map(0x0101_2060 & !0xfff, 0x1000);
@@ -331,7 +374,8 @@ fn update_node() {
 fn global_key() {
     const GLOBAL_KEY: u32 = 0x011c_6278;
     Diff::new(entry!(0x009b_7cb0, run_009b7a20::global_key() -> u32))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             e.map(GLOBAL_KEY & !0xfff, 0x1000);
             e.mem.set_u32(GLOBAL_KEY, 0x4321);

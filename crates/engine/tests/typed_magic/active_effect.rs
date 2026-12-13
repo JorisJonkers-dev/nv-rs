@@ -12,6 +12,47 @@ use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::leaf;
 use engine_typed::magic::{self, active_effect as effect};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[
+    0x0081_c530,
+    0x0081_f220,
+    0x0082_2b40,
+    0x0082_54c0,
+    0x0082_5550,
+];
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`MAGIC`] without [`FORK_STOOD_IN`].
+static FORK_MAGIC: engine_core::typed::Family = engine_core::typed::Family {
+    name: magic::MAGIC.name,
+    id: magic::MAGIC.id,
+    past_gate: magic::MAGIC.past_gate,
+    threads: magic::MAGIC.threads,
+    stage2: magic::MAGIC.stage2,
+    funcs: || {
+        (magic::MAGIC.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 /// The knobs a test sets before the call, and the objects the stand-ins read.
 const CONFIG: u32 = 0x0300_0000;
 /// The save-load game object, its buffer and where `StartVariableSizedValue` hands the size.
@@ -149,7 +190,8 @@ fn insert_keeps_the_list_in_order() {
         0x007a_7eb0,
         effect::bs_simple_list_active_effect_insert(Ptr, u32, u32)
     ))
-    .family(&magic::MAGIC)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 5, 15, 25]), Input::Of(&[0, 1])])
     .setup(|e, c| {
         world(e);
@@ -197,7 +239,8 @@ fn copy_makes_a_new_effect_and_copies_its_data() {
         0x0080_3fe0,
         effect::active_effect_copy(Ptr<effect::ActiveEffect>) -> u32
     ))
-    .family(&magic::MAGIC)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag])
     .setup(|e, c| {
         world(e);
@@ -241,7 +284,8 @@ fn copy_data_copies_the_state_and_quiets_float_nans() {
         0x0080_4090,
         effect::active_effect_copy_data(Ptr<effect::ActiveEffect>, Ptr<effect::ActiveEffect>)
     ))
-    .family(&magic::MAGIC)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0]), Input::Of(&[0])])
     .setup(|e, _| {
         world(e);
@@ -268,8 +312,10 @@ fn finalize_reevaluates_only_when_allowed() {
         0x0080_4160,
         effect::active_effect_finalize(Ptr<effect::ActiveEffect>)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, c| {
         world(e);
@@ -289,8 +335,10 @@ fn dispel_marks_done_and_updates_when_asked() {
         0x0080_4210,
         effect::active_effect_dispel(Ptr<effect::ActiveEffect>, bool)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag])
     .setup(|e, c| {
         world(e);
@@ -313,8 +361,10 @@ fn find_blocking_effect_checks_the_target_and_the_spells() {
         0x0080_4250,
         effect::fn_00804250(Ptr<effect::ActiveEffect>) -> bool
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7])])
     .setup(|e, c| {
         world(e);
@@ -364,8 +414,10 @@ fn re_evaluate_needs_a_boundary_unless_forced() {
         0x0080_43f0,
         effect::fn_008043f0(Ptr<effect::ActiveEffect>, f32, bool)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 1, 2, 3]),
         Input::Of(&[0x3f80_0000, 0x4000_0000, 0x0000_0000]),
@@ -419,8 +471,10 @@ fn update_advances_starts_and_finishes_the_effect() {
         0x0080_4560,
         effect::fn_00804560(Ptr<effect::ActiveEffect>, f32)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[
             0, 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 0x1ff, 0xfff, 0xaaa, 0x555,
@@ -541,7 +595,8 @@ fn flag_test_reads_the_effect_flags() {
         0x0080_4b60,
         effect::fn_00804b60(Ptr<effect::ActiveEffect>) -> bool
     ))
-    .family(&magic::MAGIC)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, c| {
         world(e);
@@ -560,7 +615,8 @@ fn any_flag_tests_the_mask() {
         0x0080_4b80,
         effect::fn_00804b80(Ptr<effect::ActiveEffect>, u32) -> bool
     ))
-    .family(&magic::MAGIC)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 0x160, 0xffff_ffff]),
         Input::Of(&[0, 1, 0x40, 0x81, 0xffff_ffff]),
@@ -581,7 +637,8 @@ fn clear_flags_clears_the_mask() {
         0x0080_4ba0,
         effect::fn_00804ba0(Ptr<effect::ActiveEffect>, u32)
     ))
-    .family(&magic::MAGIC)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 0x160, 0xffff_ffff]),
         Input::Of(&[0, 1, 0x140, 0xffff_ffff]),
@@ -599,7 +656,8 @@ fn clear_flags_clears_the_mask() {
 #[test]
 fn spell_type_1_4_and_10_have_no_duration() {
     Diff::new(entry!(0x0080_4b30, effect::fn_00804b30(i32) -> bool))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .run()
         .assert_same();
@@ -611,7 +669,8 @@ fn set_magnitude_quiets_a_signalling_nan() {
         0x0080_4cb0,
         effect::fn_00804cb0(Ptr<effect::ActiveEffect>, f32)
     ))
-    .family(&magic::MAGIC)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0]), Input::F32])
     .setup(|e, c| {
         world(e);
@@ -630,8 +689,10 @@ fn adjust_effectiveness_scales_or_clamps_the_magnitude() {
         0x0080_4bc0,
         effect::active_effect_adjust_effectiveness(Ptr<effect::ActiveEffect>, f32)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::F32])
     .setup(|e, c| {
         world(e);
@@ -674,7 +735,8 @@ fn check_deleted_caster_clears_only_its_own_caster() {
         0x0080_6200,
         effect::active_effect_check_deleted_caster(Ptr<effect::ActiveEffect>, u32) -> bool
     ))
-    .family(&magic::MAGIC)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, c| {
         world(e);
@@ -695,7 +757,8 @@ fn set_flags_calls_the_flag_setter_twice() {
         0x0080_5650,
         effect::fn_00805650(Ptr<effect::ActiveEffect>)
     ))
-    .family(&magic::MAGIC)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0])])
     .setup(|e, _| {
         world(e);
@@ -988,8 +1051,10 @@ fn get_save_size_counts_the_hit_effects() {
         0x0080_4f80,
         effect::active_effect_get_save_size(Ptr<effect::ActiveEffect>, u32) -> u16
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1])])
     .setup(|e, c| {
         let version = [0x29u8, 0x2a, 0x41, 0x48][c.word(0) as usize];
@@ -1029,8 +1094,10 @@ fn save_game_writes_the_effect_and_its_hit_effects() {
         0x0080_50d0,
         effect::active_effect_save_game(Ptr<effect::ActiveEffect>, u32)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1])])
     .setup(|e, c| {
         let version = [0x29u8, 0x2a, 0x41, 0x48][c.word(0) as usize];
@@ -1058,8 +1125,10 @@ fn load_game_reads_the_effect_and_its_hit_effects() {
         0x0080_5330,
         effect::active_effect_load_game(Ptr<effect::ActiveEffect>, u32)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 1, 2, 3]),
         Input::Of(&[0, 1, 2]),
@@ -1095,8 +1164,10 @@ fn init_load_game_turns_ids_into_objects() {
         0x0080_5670,
         effect::active_effect_init_load_game(Ptr<effect::ActiveEffect>, u32)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1])])
     .setup(|e, c| {
         let selector = c.word(0);
@@ -1132,8 +1203,10 @@ fn finish_init_load_game_adds_temp_effects_and_restarts_the_sound() {
         0x0080_5760,
         effect::active_effect_finish_init_load_game(Ptr<effect::ActiveEffect>, u32)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1])])
     .setup(|e, c| {
         let version = if c.word(0) != 0 { 0x2a } else { 0x29 };
@@ -1166,7 +1239,8 @@ fn one_effect_size_counts_its_own() {
         0x0080_5810,
         effect::fn_00805810(Ptr<effect::ActiveEffect>, u32) -> u16
     ))
-    .family(&magic::MAGIC)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0])])
     .setup(|e, c| {
         let version = if c.word(0) != 0 { 0x2a } else { 0x29 };
@@ -1187,8 +1261,10 @@ fn save_active_effect_writes_its_size_id_and_index() {
         0x0080_5880,
         effect::active_effect_save_active_effect(Ptr<effect::ActiveEffect>, u32)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0])])
     .setup(|e, c| {
         let version = if c.word(0) != 0 { 0x2a } else { 0x29 };
@@ -1212,8 +1288,10 @@ fn load_active_effect_makes_it_or_skips_it() {
         0x0080_5920,
         effect::active_effect_load_active_effect(u32) -> u32
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, c| {
         save_world(e, if c.word(0) != 0 { 0x2a } else { 0x29 }, false);
@@ -1241,8 +1319,10 @@ fn list_size_counts_the_effects() {
         0x0080_5a00,
         effect::fn_00805a00(u32, u32) -> u16
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1])])
     .setup(|e, c| {
         save_world(e, 0x2a, c.word(0) & 1 != 0);
@@ -1264,8 +1344,10 @@ fn list_size_counts_the_effects() {
 #[test]
 fn save_effect_list_writes_a_block_and_a_count() {
     Diff::new(entry!(0x0080_5b40, effect::fn_00805b40(u32, u32)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1])])
         .setup(|e, c| {
             save_world(e, 0x2a, c.word(0) & 1 != 0);
@@ -1282,8 +1364,10 @@ fn save_effect_list_writes_a_block_and_a_count() {
 #[test]
 fn load_effect_list_reverts_then_inserts() {
     Diff::new(entry!(0x0080_5d40, effect::fn_00805d40(u32, u32)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1])])
         .setup(|e, c| {
             let blocks = c.word(0) != 0;
@@ -1314,8 +1398,10 @@ fn load_effect_list_reverts_then_inserts() {
 #[test]
 fn walk_effects_calls_slot_28() {
     Diff::new(entry!(0x0080_60e0, effect::fn_008060e0(u32, u32)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0])])
         .setup(|e, c| {
             save_world(e, 0x2a, false);
@@ -1331,8 +1417,10 @@ fn walk_effects_calls_slot_28() {
 #[test]
 fn walk_effects_calls_slot_34() {
     Diff::new(entry!(0x0080_61b0, effect::fn_008061b0(u32, u32)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0])])
         .setup(|e, c| {
             save_world(e, 0x2a, false);
@@ -1348,8 +1436,10 @@ fn walk_effects_calls_slot_34() {
 #[test]
 fn actor_list_effects_also_touch_the_actor_object() {
     Diff::new(entry!(0x0080_6130, effect::fn_00806130(u32, u32)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1])])
         .setup(|e, c| {
             save_world(e, 0x2a, false);
@@ -1375,8 +1465,10 @@ fn save_game_buffer_writes_the_effect_and_hit_effects() {
         0x0080_6230,
         effect::active_effect_save_game_ov2(Ptr<effect::ActiveEffect>, u32)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, c| {
         save_world(e, 0x2a, false);
@@ -1400,8 +1492,10 @@ fn load_game_buffer_reads_the_effect_and_hit_effects() {
         0x0080_6420,
         effect::active_effect_load_game_ov2(Ptr<effect::ActiveEffect>, u32)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, c| {
         save_world(e, 0x2a, false);
@@ -1430,8 +1524,10 @@ fn init_load_game_buffer_turns_ids_into_objects() {
         0x0080_66d0,
         effect::active_effect_init_load_game_ov2(Ptr<effect::ActiveEffect>, u32)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, c| {
         let selector = c.word(0);
@@ -1467,8 +1563,10 @@ fn finish_load_game_runs_the_hit_effects() {
         0x0080_67b0,
         effect::active_effect_finish_load_game(Ptr<effect::ActiveEffect>, u32)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, c| {
         save_world(e, 0x2a, false);
@@ -1495,8 +1593,10 @@ fn save_one_effect_of_a_list() {
         0x0080_6840,
         effect::fn_00806840(u32, Ptr<effect::ActiveEffect>)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, c| {
         save_world(e, 0x2a, false);
@@ -1531,8 +1631,10 @@ fn load_one_effect_of_a_list() {
         0x0080_6910,
         effect::active_effect_load_active_effect_ov2(u32) -> u32
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, c| {
         save_world(e, 0x2a, false);
@@ -1560,8 +1662,10 @@ fn save_effect_list_buffer_writes_each_effect() {
         0x0080_6a10,
         effect::active_effect_save_active_effect_list(u32, u32)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, c| {
         save_world(e, 0x2a, false);
@@ -1587,8 +1691,10 @@ fn load_effect_list_buffer_reverts_then_loads() {
         0x0080_6a90,
         effect::active_effect_load_active_effect_list(u32, u32)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, c| {
         save_world(e, 0x2a, false);
@@ -1614,8 +1720,10 @@ fn load_effect_list_buffer_reverts_then_loads() {
 #[test]
 fn walk_items_runs_their_slots() {
     Diff::new(entry!(0x0080_6b00, effect::fn_00806b00(u32, u32)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0])])
         .setup(|e, c| {
             save_world(e, 0x2a, false);
@@ -1634,8 +1742,10 @@ fn finish_load_list_runs_their_slots() {
         0x0080_6b50,
         effect::active_effect_finish_load_active_effect_list(u32, u32)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0])])
     .setup(|e, c| {
         save_world(e, 0x2a, false);
@@ -1654,8 +1764,10 @@ fn revert_list_destroys_the_effects() {
         0x0080_6ba0,
         effect::active_effect_revert_active_effect_list(u32, u32)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0])])
     .setup(|e, c| {
         save_world(e, 0x2a, false);
@@ -1676,8 +1788,10 @@ fn start_sound_plays_through_the_actor_or_the_reference() {
         0x0080_4cd0,
         effect::fn_00804cd0(Ptr<effect::ActiveEffect>)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7])])
     .setup(|e, c| {
         let selector = c.word(0);

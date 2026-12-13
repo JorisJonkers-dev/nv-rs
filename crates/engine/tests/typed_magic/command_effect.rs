@@ -10,6 +10,41 @@ use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::leaf;
 use engine_typed::magic::{self, command_effect as effect};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0082_2b40];
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`MAGIC`] without [`FORK_STOOD_IN`].
+static FORK_MAGIC: engine_core::typed::Family = engine_core::typed::Family {
+    name: magic::MAGIC.name,
+    id: magic::MAGIC.id,
+    past_gate: magic::MAGIC.past_gate,
+    threads: magic::MAGIC.threads,
+    stage2: magic::MAGIC.stage2,
+    funcs: || {
+        (crate::FORK_MAGIC_ALL.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 fn ret(eax: u32) -> Ret {
     Ret {
         eax,
@@ -126,8 +161,10 @@ fn command_copy_allocates_constructs_and_copies_data() {
 #[test]
 fn command_start_puts_the_actor_under_command() {
     Diff::new(entry!(0x0080_b660, effect::command_effect_start(Ptr)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             let rig = rig(e, 0, 0x2700, 0, 0);
             vec![rig.this]
@@ -139,8 +176,10 @@ fn command_start_puts_the_actor_under_command() {
 #[test]
 fn command_update_dispels_a_busy_actor_or_keeps_the_command() {
     Diff::new(entry!(0x0080_b6f0, effect::command_effect_update(Ptr, u32)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::Flag])
         .setup(|e, case| {
             let rig = rig(e, 0, 0, case.word(0), case.word(1));
@@ -153,8 +192,10 @@ fn command_update_dispels_a_busy_actor_or_keeps_the_command() {
 #[test]
 fn command_finish_releases_the_actor() {
     Diff::new(entry!(0x0080_b7c0, effect::command_effect_finish(Ptr)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             let rig = rig(e, 0, 0, 0, 0);
             vec![rig.this]
@@ -166,7 +207,8 @@ fn command_finish_releases_the_actor() {
 #[test]
 fn fn_0080b8f0_follows_only_when_the_packages_allow() {
     Diff::new(entry!(0x0080_b8f0, effect::fn_0080b8f0(u32, u32)))
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::Flag, Input::Flag, Input::Flag])
         .max_cases(64)
         .setup(|e, case| {
@@ -192,7 +234,8 @@ fn command_init_sets_the_command_up() {
         0x0080_b850,
         effect::command_effect_init_commanded_actor(u32, u32)
     ))
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag])
     .setup(|e, case| {
         let rig = rig(e, 0, 0x2700, 0, 0);
@@ -211,7 +254,8 @@ fn command_cleanup_releases_the_actor() {
         0x0080_b9e0,
         effect::command_effect_cleanup_commanded_actor(u32, u32, u8)
     ))
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word])
     .max_cases(16)
     .setup(|e, case| {

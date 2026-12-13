@@ -16,6 +16,66 @@ use engine_core::typed::diff::{Case, Diff, Input};
 use engine_typed::ai::{playercharacter_p4, AI};
 use engine_typed::ai_queries;
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[
+    0x008a_6ce0,
+    0x008a_8060,
+    0x008b_06d0,
+    0x008b_73f0,
+    0x008b_78c0,
+    0x008b_cbd0,
+    0x008b_cc60,
+    0x008b_ffc0,
+    0x008d_3fa0,
+];
+
+/// Fork: [`AI`] without [`FORK_STOOD_IN`].
+static FORK_AI: engine_core::typed::Family = engine_core::typed::Family {
+    name: AI.name,
+    id: AI.id,
+    past_gate: AI.past_gate,
+    threads: AI.threads,
+    stage2: AI.stage2,
+    funcs: || {
+        (AI.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`AI_QUERIES`] without [`FORK_STOOD_IN`].
+static FORK_AI_QUERIES: engine_core::typed::Family = engine_core::typed::Family {
+    name: ai_queries::AI_QUERIES.name,
+    id: ai_queries::AI_QUERIES.id,
+    past_gate: ai_queries::AI_QUERIES.past_gate,
+    threads: ai_queries::AI_QUERIES.threads,
+    stage2: ai_queries::AI_QUERIES.stage2,
+    funcs: || {
+        (ai_queries::AI_QUERIES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 /// The player singleton.
 const PLAYER: u32 = 0x011d_ea3c;
 
@@ -602,8 +662,10 @@ trait Common {
 
 impl Common for Diff {
     fn common(self) -> Diff {
-        self.family(&AI)
-            .family(&leaf::LEAVES)
+        self.family(&FORK_AI)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_LEAVES)
+            .goes_by_address(FORK_STOOD_IN)
             // The process array's accessors, which the now-native ProcessLists calls reach.
             .goes_by_address(&[0x005d_e0f0, 0x005b_e5c0, 0x0096_8670])
     }
@@ -1803,7 +1865,8 @@ fn pc_p4_sleep_request() {
     const REASONS: [u32; 12] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
     Diff::new(entry!(0x0096_9fa0, playercharacter_p4::fn_00969fa0(Ptr<_>)))
         .common()
-        .family(&ai_queries::AI_QUERIES)
+        .family(&FORK_AI_QUERIES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&SEEDS), Input::Of(&REASONS)])
         .setup(|e, case| {
             stand_ins(e);

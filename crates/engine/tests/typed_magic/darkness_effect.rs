@@ -8,6 +8,26 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_typed::magic::{self, darkness_effect as effect};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0082_2b40, 0x0082_ba60];
+
+/// Fork: [`MAGIC`] without [`FORK_STOOD_IN`].
+static FORK_MAGIC: engine_core::typed::Family = engine_core::typed::Family {
+    name: magic::MAGIC.name,
+    id: magic::MAGIC.id,
+    past_gate: magic::MAGIC.past_gate,
+    threads: magic::MAGIC.threads,
+    stage2: magic::MAGIC.stage2,
+    funcs: || {
+        (crate::FORK_MAGIC_ALL.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 fn ret(eax: u32) -> Ret {
     Ret {
         eax,
@@ -85,7 +105,8 @@ fn constructor_sets_the_vtable() {
 #[test]
 fn copy_builds_a_darkness_effect() {
     Diff::new(entry!(0x0080_c4c0, effect::darkness_effect_copy(Ptr) -> u32))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag])
         .setup(|e, case| {
             let _ = rig(e, 0.0);
@@ -137,7 +158,8 @@ fn fn_0080c730_allocates_and_constructs() {
         0x0080_c730,
         effect::fn_0080c730(u32, u32, u32) -> u32
     ))
-    .family(&magic::MAGIC)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word, Input::Word, Input::Word, Input::Flag])
     .max_cases(32)
     .setup(|e, case| {

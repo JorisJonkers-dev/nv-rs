@@ -119,7 +119,7 @@ fn cast_ability_only_for_kind_four() {
         0x0081_5600,
         magic_caster::magic_caster_cast_ability(Ptr, u32, u8)
     ))
-    .family(&magic::MAGIC)
+    .family(&crate::FORK_MAGIC_ALL)
     .inputs(&[Input::Of(&[4, 2]), Input::Flag])
     .setup(|e, case| {
         let caster = idle_caster(e);
@@ -197,7 +197,7 @@ fn cast_addiction_and_radiation_set_the_spell() {
         0x0081_5670,
         magic_caster::magic_caster_cast_addiction(Ptr, u32, u8)
     ))
-    .family(&magic::MAGIC)
+    .family(&crate::FORK_MAGIC_ALL)
     .inputs(&[Input::Of(&[0xa, 1]), Input::Flag])
     .setup(|e, case| {
         let caster = idle_caster(e);
@@ -214,7 +214,7 @@ fn cast_radiation_sets_the_spell() {
         0x0081_56e0,
         magic_caster::magic_caster_cast_radiation(Ptr, u32, u8)
     ))
-    .family(&magic::MAGIC)
+    .family(&crate::FORK_MAGIC_ALL)
     .inputs(&[Input::Flag, Input::Flag])
     .setup(|e, case| {
         let caster = idle_caster(e);
@@ -235,7 +235,7 @@ fn cast_spell_immediate_sets_the_target_and_spell() {
         0x0081_5740,
         magic_caster::magic_caster_cast_spell_immediate(Ptr, u32, u8, u32, f32, u8)
     ))
-    .family(&magic::MAGIC)
+    .family(&crate::FORK_MAGIC_ALL)
     .inputs(&[Input::Flag, Input::Flag, Input::F32, Input::Flag])
     .setup(|e, case| {
         let caster = idle_caster(e);
@@ -259,7 +259,7 @@ fn transfer_disease_only_for_kind_one_and_a_target() {
         0x0081_57a0,
         magic_caster::magic_caster_transfer_disease(Ptr, u32, u32, u8)
     ))
-    .family(&magic::MAGIC)
+    .family(&crate::FORK_MAGIC_ALL)
     .inputs(&[Input::Of(&[1, 2]), Input::Flag])
     .setup(|e, case| {
         let caster = idle_caster(e);
@@ -276,7 +276,7 @@ fn cast_worn_enchantment_sets_the_spell() {
         0x0081_5820,
         magic_caster::magic_caster_cast_worn_enchantment(Ptr, u32, u32, u8)
     ))
-    .family(&magic::MAGIC)
+    .family(&crate::FORK_MAGIC_ALL)
     .inputs(&[Input::Flag, Input::Word])
     .setup(|e, case| {
         let caster = idle_caster(e);
@@ -297,7 +297,7 @@ fn start_cast_releases_with_no_source() {
         0x0081_5380,
         magic_caster::magic_caster_start_cast(Ptr)
     ))
-    .family(&magic::MAGIC)
+    .family(&crate::FORK_MAGIC_ALL)
     .setup(|e, _| {
         let caster = idle_caster(e);
         vec![caster]
@@ -395,7 +395,7 @@ fn the_caster_form_id_of_an_actor_or_a_non_actor() {
         0x0081_8be0,
         magic_caster::magic_caster_get_magic_caster_form_id(Ptr) -> u32
     ))
-    .family(&magic::MAGIC)
+    .family(&crate::FORK_MAGIC_ALL)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
@@ -486,7 +486,7 @@ fn target_self_applies_the_effect_to_the_caster_as_target() {
         0x0081_5c50,
         magic_caster::magic_caster_target_self(Ptr, u32) -> bool
     ))
-    .family(&magic::MAGIC)
+    .family(&crate::FORK_MAGIC_ALL)
     .inputs(&[Input::Flag, Input::Word])
     .setup(|e, case| {
         e.map(0x011f_4000, 0x1000);
@@ -511,7 +511,7 @@ fn interrupt_cast_stops_the_node_and_releases_the_model() {
         0x0081_5b00,
         magic_caster::magic_caster_interrupt_cast(Ptr)
     ))
-    .family(&magic::MAGIC)
+    .family(&crate::FORK_MAGIC_ALL)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7])])
     .setup(|e, case| {
         let w = case.word(0);
@@ -568,7 +568,7 @@ fn release_cast_handles_a_failed_check() {
         0x0081_5870,
         magic_caster::magic_caster_release_cast(Ptr, u32) -> bool
     ))
-    .family(&magic::MAGIC)
+    .family(&crate::FORK_MAGIC_ALL)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {

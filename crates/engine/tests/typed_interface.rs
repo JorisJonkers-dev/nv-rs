@@ -625,8 +625,8 @@ const CALLEES: &[u32] = &[
     0x00fd_f298,
     0x00fd_f29c,
     0x00fd_f398,
-    // The dialogue topic menu's (`menutopic`) callees.
-    0x0040_fbe0,
+    // The dialogue topic menu's (`menutopic`) callees. Fork: without the empty `0040fbe0`, a leaf
+    // here, which runs as itself.
     0x0041_3f40,
     0x0042_dee0,
     0x0042_df90,
@@ -5693,7 +5693,6 @@ const KNOWN_TO_GO_BY_ADDRESS: &[(&str, u32)] = &[
     // the family goes by address while one runs.
     ("interface", 0x0073_04b0),
     ("interface", 0x0073_08e0),
-    ("interface", 0x0073_0950),
     ("scripts", 0x005a_5e70),
     ("havok", 0x00c6_5a80),
     ("havok", 0x00d5_3a80),
@@ -6864,9 +6863,8 @@ fn no_family_past_its_gate_holds_an_overridable_address() {
         ("ai", 0x008b_39f0),
         // cell-024: a script or frame function; the family goes by address while it runs.
         ("cell_refs", 0x0045_5490),
-        // misc-013: script or frame functions; the family goes by address while one runs.
-        ("main", 0x0086_e650),
-        ("main", 0x0086_ff70),
+        // Fork: slaterain/nv-rs#1501's misc-013 pair (0086e650, 0086ff70) is not here: both stay on
+        // the fork's translations (`engine_typed::kept`), so `main` does not hold them.
         // gamebryo-015: kNVSE overrides it; the family goes by address while it runs.
         ("anim_keys", 0x00a2_e1b0),
     ];
@@ -7137,14 +7135,11 @@ fn no_member_of_a_family_on_by_default_holds_a_seam() {
         (0x0072fe3e, "interface"),
         (0x0072ff20, "interface"),
         (0x0072d661, "interface"),
-        (0x0072d8b4, "interface"),
         (0x0072f33d, "interface"),
         (0x0073005c, "interface"),
         (0x00454576, "cell_refs"),
         (0x00452737, "cell_refs"),
         (0x0083d413, "interface"),
-        (0x00870244, "main"),
-        (0x008702a9, "main"),
         (0x006b_10a3, "pathing"),
         (0x0063_4b30, "sky"),
         (0x0040_f9d7, "cell_refs"),
@@ -7159,10 +7154,6 @@ fn no_member_of_a_family_on_by_default_holds_a_seam() {
         (0x00a7_d6e2, "geometry"),
         (0x0055_18a5, "game_update"),
         (0x0086_fe75, "game_update"),
-        (0x0094_0998, "game_update"),
-        (0x0094_3279, "game_update"),
-        (0x0094_3748, "game_update"),
-        (0x0094_38f6, "game_update"),
         (0x0096_4675, "game_update"),
         (0x0041_1978, "extra_data"),
         (0x0041_2675, "extra_data"),
@@ -7203,7 +7194,6 @@ fn no_member_of_a_family_on_by_default_holds_a_seam() {
         (0x007a_c179, "interface"),
         (0x0079_d330, "interface"),
         (0x00a7_d7c3, "nimain"),
-        (0x007e_0c1f, "interface"),
         (0x0040_6720, "magic"),
         (0x0040_686d, "magic"),
         (0x0040_69d4, "magic"),
@@ -7265,30 +7255,24 @@ fn no_member_of_a_family_on_by_default_holds_a_seam() {
         (0x0086_b386, "main"),
         (0x0086_b1ee, "main"),
         (0x0086_ac60, "main"),
-        // misc-013: the present notification inside Main::Swap (0086ff70).
-        (0x0087_055e, "main"),
+        // Fork: the seams of #1501's members kept on the fork's translations (`engine_typed::kept`)
+        // and of the modules #1501 leaves out of the families' lists are not here.
         // ai-054: `PlayerCharacter::AddNote` (00966a70) keeps JIP LN's AddNote seam.
         (0x0096_6af9, "ai"),
         // ai-055: the audio marker search (00969930) keeps JIP LN's G26 seam and the hardcore
         // update (00969c30) keeps its G114 seam.
         (0x0096_99c5, "ai"),
         (0x0096_9c41, "ai"),
-        // The save functions keep JIP LN's seams: the two form-id maps' bucket counts
-        // (00846ffb, 008497cd), the save name it writes (00847c45, 00847fd9), the load
+        // The save functions keep JIP LN's seams: a form-id map's bucket count
+        // (00846ffb), the save name it writes (00847c45, 00847fd9), the load
         // name it reads (00848c3c, 00848c91).
         (0x0084_6ffb, "save"),
-        (0x0084_97cd, "save"),
         (0x0084_7c45, "save"),
         (0x0084_7fd9, "save"),
         (0x0084_8c3c, "save"),
         (0x0084_8c91, "save"),
-        // The magic caster keeps JIP LN's alchemy seams.
-        (0x0081_5ee6, "magic"),
-        (0x0081_6519, "magic"),
         // The interior seen-data pass keeps JIP LN's seam.
         (0x0087_a12a, "dispatch"),
-        // The draw pass keeps JIP LN's seam.
-        (0x0087_51c6, "main"),
         // The loaded-area bound keeps JIP LN's ToggleNoZPosReset seam.
         (0x0062_95e9, "env"),
         // The batches converted since keep their extenders' seams in the typed bodies.
@@ -7305,16 +7289,10 @@ fn no_member_of_a_family_on_by_default_holds_a_seam() {
         (0x005b_1c65, "scripts"),
         (0x005b_2fa2, "scripts"),
         (0x005b_3a8d, "scripts"),
-        (0x0066_ee72, "forms"),
-        (0x0066_ff57, "forms"),
         (0x009c_20bf, "ai"),
         (0x009c_35f7, "ai"),
-        (0x009c_3bd6, "ai"),
-        (0x009b_c241, "ai"),
         (0x009b_c6d9, "ai"),
         (0x009b_dc92, "ai"),
-        (0x0080_ea39, "magic"),
-        (0x0080_eca8, "magic"),
         (0x00cd_3fdd, "havok"),
         (0x00cd_4468, "havok"),
     ];
@@ -16839,6 +16817,7 @@ fn barter_menu_item_select_callback_diff() {
     ))
     .in_arena_and(&[Arg::Int], CALLEES, &[], &[0], put_barter)
     .max_calls(2000)
+    .goes_by_address(&[0x0072_dc30])
     .run()
     .assert_same();
 }
@@ -16916,6 +16895,7 @@ fn barter_menu_fn_00730690_diff() {
         interface::barter_menu::fn_00730690(u8)
     ))
     .in_arena(&[Arg::Byte], CALLEES, &[])
+    .goes_by_address(&[0x0072_dc30])
     .run()
     .assert_same();
 }

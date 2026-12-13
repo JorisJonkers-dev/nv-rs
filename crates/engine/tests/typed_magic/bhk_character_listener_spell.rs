@@ -8,6 +8,26 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_typed::magic::{self, bhk_character_listener_spell as listener};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0080_7730, 0x0080_7770];
+
+/// Fork: [`MAGIC`] without [`FORK_STOOD_IN`].
+static FORK_MAGIC: engine_core::typed::Family = engine_core::typed::Family {
+    name: magic::MAGIC.name,
+    id: magic::MAGIC.id,
+    past_gate: magic::MAGIC.past_gate,
+    threads: magic::MAGIC.threads,
+    stage2: magic::MAGIC.stage2,
+    funcs: || {
+        (crate::FORK_MAGIC_ALL.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 fn ret(eax: u32) -> Ret {
     Ret {
         eax,
@@ -92,7 +112,8 @@ fn rig(e: &mut Engine, count: i32, tests: &'static [u32]) -> (u32, u32) {
 #[test]
 fn fn_00806f20_stores_velocity_for_untested_entries_except_kind_0x1e() {
     Diff::new(entry!(0x0080_6f20, listener::fn_00806f20(Ptr, u32, u32)))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             let (source, table) = rig(e, 3, &[0, 0, 0]);
             vec![0x1000, source, table]
@@ -104,7 +125,8 @@ fn fn_00806f20_stores_velocity_for_untested_entries_except_kind_0x1e() {
 #[test]
 fn fn_00806f20_stops_at_the_players_entry() {
     Diff::new(entry!(0x0080_6f20, listener::fn_00806f20(Ptr, u32, u32)))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             let (source, table) = rig(e, 4, &[1, 1, 1, 1]);
             vec![0x1000, source, table]

@@ -25,6 +25,56 @@ use engine_core::typed::diff::{Diff, Input};
 use engine_typed::ai::{mobile_object, movement, movement_step, AI};
 use engine_typed::distant_terrain::DISTANT_TERRAIN;
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x009b_ec10];
+
+/// Fork: [`AI`] without [`FORK_STOOD_IN`].
+static FORK_AI: engine_core::typed::Family = engine_core::typed::Family {
+    name: AI.name,
+    id: AI.id,
+    past_gate: AI.past_gate,
+    threads: AI.threads,
+    stage2: AI.stage2,
+    funcs: || {
+        (AI.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`DISTANT_TERRAIN`] without [`FORK_STOOD_IN`].
+static FORK_DISTANT_TERRAIN: engine_core::typed::Family = engine_core::typed::Family {
+    name: DISTANT_TERRAIN.name,
+    id: DISTANT_TERRAIN.id,
+    past_gate: DISTANT_TERRAIN.past_gate,
+    threads: DISTANT_TERRAIN.threads,
+    stage2: DISTANT_TERRAIN.stage2,
+    funcs: || {
+        (DISTANT_TERRAIN.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 /// The game update family's functions these tests reach through `typed_call!`: their own tests run
 /// them, so here they go by address.
 const NATIVES_BY_ADDRESS: &[u32] = &[0x0045_cbc0];
@@ -311,7 +361,15 @@ fn stand_ins(e: &mut Engine) {
     e.register(0x00ad_7550, logged::<0x2e>);
     e.register(0x0041_8900, logged_this::<0x2f>);
     e.register(0x00ad_8830, logged::<0x30>);
-    e.register(0x0062_96b0, logged::<0x31>);
+    // Fork: the clear itself, where upstream has a logged stand-in. With slaterain/nv-rs#1501 the
+    // translation of `00629670` reaches `006296b0` by address, and the typed callers of
+    // `00629670` do its set or clear in place, so a log entry would be on one side only.
+    e.register(0x0062_96b0, |e, a| {
+        let at = a[0].wrapping_add(4);
+        let flags = e.mem.u32(at) & !a[1];
+        e.mem.set_u32(at, flags);
+        ret(0)
+    });
     e.register(0x0048_7f50, logged::<0x32>);
     // `Actor::TriggerPain`'s (`008a7d50`, this family's) first test outside the family: it holds,
     // so the pain stops there.
@@ -950,17 +1008,22 @@ trait Common {
 
 impl Common for Diff {
     fn common(self) -> Diff {
-        self.family(&AI)
-            .family(&leaf::LEAVES)
-            .family(&DISTANT_TERRAIN)
+        self.family(&FORK_AI)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_LEAVES)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_DISTANT_TERRAIN)
+            .goes_by_address(FORK_STOOD_IN)
             .goes_by_address(BY_ADDRESS)
             .ignore_calls(IN_PLACE)
             .max_calls(8000)
             .stack_bytes(0x40)
     }
     fn plain(self) -> Diff {
-        self.family(&AI)
-            .family(&leaf::LEAVES)
+        self.family(&FORK_AI)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_LEAVES)
+            .goes_by_address(FORK_STOOD_IN)
             .goes_by_address(BY_ADDRESS)
             .ignore_calls(&[0x0062_1270, 0x0062_9670, 0x0055_9450])
             .max_calls(8000)

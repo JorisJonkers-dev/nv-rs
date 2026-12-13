@@ -19,6 +19,56 @@ use engine_typed::crt;
 use engine_typed::script_lines::{self, runner};
 use engine_typed::scripts;
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x005a_8bc0, 0x005a_bed0, 0x005a_bf60];
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`SCRIPT_LINES`] without [`FORK_STOOD_IN`].
+static FORK_SCRIPT_LINES: engine_core::typed::Family = engine_core::typed::Family {
+    name: script_lines::SCRIPT_LINES.name,
+    id: script_lines::SCRIPT_LINES.id,
+    past_gate: script_lines::SCRIPT_LINES.past_gate,
+    threads: script_lines::SCRIPT_LINES.threads,
+    stage2: script_lines::SCRIPT_LINES.stage2,
+    funcs: || {
+        (script_lines::SCRIPT_LINES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`SCRIPTS`] without [`FORK_STOOD_IN`].
+static FORK_SCRIPTS: engine_core::typed::Family = engine_core::typed::Family {
+    name: scripts::SCRIPTS.name,
+    id: scripts::SCRIPTS.id,
+    past_gate: scripts::SCRIPTS.past_gate,
+    threads: scripts::SCRIPTS.threads,
+    stage2: scripts::SCRIPTS.stage2,
+    funcs: || {
+        (scripts::SCRIPTS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 const TABLE_PAGE: u32 = 0x0118_c000;
 const OPERATOR_TABLE: u32 = 0x0118_cad0;
 const ERROR_NAMES: u32 = 0x0118_c594;
@@ -426,10 +476,13 @@ trait Common {
 
 impl Common for Diff {
     fn common(self) -> Diff {
-        self.family(&script_lines::SCRIPT_LINES)
-            .family(&scripts::SCRIPTS)
+        self.family(&FORK_SCRIPT_LINES)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_SCRIPTS)
+            .goes_by_address(FORK_STOOD_IN)
             .goes_by_address(&crt_members())
-            .family(&leaf::LEAVES)
+            .family(&FORK_LEAVES)
+            .goes_by_address(FORK_STOOD_IN)
             .allow_nan_payloads()
             // The natives read the console-echo byte in their own bodies; the translation calls
             // 005e23f0 for it.

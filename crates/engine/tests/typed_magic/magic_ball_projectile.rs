@@ -11,6 +11,41 @@ use engine_core::typed::diff::{Diff, Input, F32_VALUES};
 use engine_core::typed::leaf;
 use engine_typed::magic::{self, magic_ball_projectile as projectile};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0080_6eb0];
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`MAGIC`] without [`FORK_STOOD_IN`].
+static FORK_MAGIC: engine_core::typed::Family = engine_core::typed::Family {
+    name: magic::MAGIC.name,
+    id: magic::MAGIC.id,
+    past_gate: magic::MAGIC.past_gate,
+    threads: magic::MAGIC.threads,
+    stage2: magic::MAGIC.stage2,
+    funcs: || {
+        (crate::FORK_MAGIC_ALL.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 // The exe's globals and constants (the addresses the translation reads).
 const PROXY_OF_OBJECT: u32 = 0x0062_0b80;
 const PROXY_SET_LINEAR_VELOCITY: u32 = 0x00ca_c960;
@@ -418,7 +453,8 @@ fn word_at_0x98() {
 #[test]
 fn world_object_of_the_slot_at_0x594() {
     Diff::new(entry!(0x0081_0660, projectile::fn_00810660(Ptr) -> u32))
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 0x1234])])
         .setup(|e, case| {
             let this = e.mem.alloc(0x600);
@@ -436,7 +472,8 @@ fn collision_filter_set_on_the_slot_object() {
         0x0081_0ff0,
         projectile::bhk_character_controller_set_collision_filter(Ptr, u32)
     ))
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 0x9000]), Input::Word])
     .setup(|e, case| {
         let this = e.mem.alloc(0x600);
@@ -451,7 +488,8 @@ fn collision_filter_set_on_the_slot_object() {
 #[test]
 fn state_and_flag_gate() {
     Diff::new(entry!(0x0081_1030, projectile::fn_00811030(Ptr) -> bool))
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7])])
         .setup(|e, case| {
             let this = e.mem.alloc(0x100);
@@ -521,7 +559,8 @@ fn velocity_set_only_with_a_proxy() {
 #[test]
 fn destructor_releases_the_sound_and_the_light() {
     Diff::new(entry!(0x0080_fb30, projectile::fn_0080fb30(Ptr)))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 0x4400])])
         .setup(|e, case| {
             world(e);
@@ -633,8 +672,10 @@ fn init_3d_places_the_node_and_starts_the_sequence() {
         0x0080_fcf0,
         projectile::magic_ball_projectile_init_3d(Ptr)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         world(e);
@@ -765,8 +806,10 @@ fn controller_rig(e: &mut Engine, word: u32) -> u32 {
 #[test]
 fn controller_setup_reuses_or_builds_one() {
     Diff::new(entry!(0x0080_feb0, projectile::fn_0080feb0(Ptr)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[
             0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
         ])])
@@ -784,8 +827,10 @@ fn controller_setup_reuses_or_builds_one() {
 #[test]
 fn update_flies_and_stops_beyond_the_distance() {
     Diff::new(entry!(0x0081_06d0, projectile::fn_008106d0(Ptr, f32)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5]), Input::F32])
         .setup(|e, case| {
             world(e);
@@ -970,8 +1015,10 @@ fn init_load_game_remakes_the_light() {
         0x0081_12c0,
         projectile::magic_ball_projectile_init_load_game(Ptr, u32, u32)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7])])
     .setup(|e, case| {
         world(e);
@@ -1048,8 +1095,10 @@ fn finish_init_load_game_sets_the_collision_filter() {
         0x0081_15c0,
         projectile::magic_ball_projectile_finish_init_load_game(Ptr, u32, u32)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7])])
     .setup(|e, case| {
         world(e);

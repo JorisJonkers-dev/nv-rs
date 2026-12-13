@@ -22,6 +22,107 @@ use engine_core::typed::diff::{Diff, Input};
 use engine_typed::ai::{process_lists, AI};
 use engine_typed::cell_refs::CELL_REFS;
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[
+    0x0045_11e0,
+    0x0045_9870,
+    0x0056_4db0,
+    0x0056_53d0,
+    0x0056_5450,
+    0x0056_7790,
+    0x0056_7d20,
+    0x005a_c190,
+    0x0087_f3d0,
+    0x0087_f4a0,
+    0x0088_1510,
+    0x0088_42c0,
+    0x0088_4480,
+    0x0088_6080,
+    0x0088_d2f0,
+    0x0089_1d30,
+    0x0089_3340,
+    0x0089_3530,
+    0x0089_82c0,
+    0x008a_0d10,
+    0x008a_1800,
+    0x008a_3b30,
+    0x008a_61b0,
+    0x008a_67f0,
+    0x008a_78f0,
+    0x008a_d910,
+    0x008b_39f0,
+    0x008b_3bb0,
+    0x008b_87a0,
+    0x008b_8ca0,
+    0x008b_c3d0,
+    0x008b_c700,
+    0x008b_cb40,
+    0x008b_cc60,
+    0x008b_cc80,
+    0x008c_1c00,
+    0x008c_30a0,
+    0x008c_4330,
+    0x0092_f160,
+    0x0093_1e80,
+    0x0093_36c0,
+    0x0096_6f20,
+    0x0096_7350,
+    0x0097_0ee0,
+    0x009b_acb0,
+    0x009b_c8f0,
+    0x009b_ec10,
+    0x009b_ec50,
+    0x009c_1a50,
+    0x00b5_d9f0,
+];
+
+/// Fork: [`AI`] without [`FORK_STOOD_IN`].
+static FORK_AI: engine_core::typed::Family = engine_core::typed::Family {
+    name: AI.name,
+    id: AI.id,
+    past_gate: AI.past_gate,
+    threads: AI.threads,
+    stage2: AI.stage2,
+    funcs: || {
+        (AI.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`CELL_REFS`] without [`FORK_STOOD_IN`].
+static FORK_CELL_REFS: engine_core::typed::Family = engine_core::typed::Family {
+    name: CELL_REFS.name,
+    id: CELL_REFS.id,
+    past_gate: CELL_REFS.past_gate,
+    threads: CELL_REFS.threads,
+    stage2: CELL_REFS.stage2,
+    funcs: || {
+        (CELL_REFS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 /// The scene family's functions these tests reach through `typed_call!`: their own tests run them,
 /// so here they go by address.
 const NATIVES_BY_ADDRESS: &[u32] = &[0x0046_ffb0, 0x0047_02f0, 0x0047_0470];
@@ -802,9 +903,12 @@ trait Common {
 
 impl Common for Diff {
     fn common(self) -> Diff {
-        self.family(&AI)
-            .family(&leaf::LEAVES)
-            .family(&CELL_REFS)
+        self.family(&FORK_AI)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_LEAVES)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_CELL_REFS)
+            .goes_by_address(FORK_STOOD_IN)
             .goes_by_address(&[ENABLE_CHILDREN])
             .goes_by_address(&[
                 0x0042_2480,

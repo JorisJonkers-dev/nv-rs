@@ -16,6 +16,41 @@ use engine_typed::forms::{
     bgsbipedmodellist, bgsbodypart, bgsbodypartdata, bgscamerapath, bgscamerapathmanager, FORMS,
 };
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x005e_58f0];
+
+/// Fork: [`FORMS`] without [`FORK_STOOD_IN`].
+static FORK_FORMS: engine_core::typed::Family = engine_core::typed::Family {
+    name: FORMS.name,
+    id: FORMS.id,
+    past_gate: FORMS.past_gate,
+    threads: FORMS.threads,
+    stage2: FORMS.stage2,
+    funcs: || {
+        (FORMS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 fn ret(eax: u32) -> Ret {
     Ret {
         eax,
@@ -38,7 +73,10 @@ trait Cases {
 
 impl Cases for Diff {
     fn cases(self) -> Diff {
-        self.family(&FORMS).family(&leaf::LEAVES)
+        self.family(&FORK_FORMS)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_LEAVES)
+            .goes_by_address(FORK_STOOD_IN)
     }
 }
 
@@ -154,9 +192,12 @@ fn ap_0066dca0_scaled_cost() {
             ap_world(e);
             ap_costs(e, 20.0);
             e.mem.set_f32(RUN_AND_GUN + 4, 1.5);
-            vec![w0, w1]
+            // Fork: the translation declares the two words JIP's caller also pushes
+            // (`jip_call_arity`), so the call carries them.
+            vec![w0, w1, 0, 0]
         })
         .float_sweep(16)
+        .goes_by_address(&[0x0066_dc70])
         .run()
         .assert_same();
 }
@@ -186,6 +227,7 @@ fn ap_0066dce0_weapon_cost() {
         vec![weapon]
     })
     .float_sweep(16)
+    .goes_by_address(&[0x0066_dba0, 0x0066_dc70, 0x0066_dd80])
     .run()
     .assert_same();
 }
@@ -1219,6 +1261,7 @@ fn bp_005e4100_load_reads_the_chunks() {
             vec![this, file]
         })
         .max_cases(9)
+        .goes_by_address(&[0x005e_3fe0])
         .run()
         .assert_same();
 }
@@ -1659,6 +1702,7 @@ fn bd_005e5130_get_body_part_ov2() {
         e.mem.set_u32(this + 0x34 + 4, 0);
         vec![this, w0]
     })
+    .goes_by_address(&[0x005e_5190])
     .run()
     .assert_same();
 }
@@ -1755,6 +1799,7 @@ fn bd_005e5320_append_flagged_parts() {
             let list = if w0 == 1 { e.mem.alloc(0x10) } else { 0 };
             vec![this, list]
         })
+        .goes_by_address(&[0x005e_5380])
         .run()
         .assert_same();
 }
@@ -2077,6 +2122,7 @@ fn ac_0066e300_scalar_deleting_destructor() {
             e.register_double(AC_GAME_STATE_TEST, |_, _| false.into_ret());
             vec![e.mem.alloc(0x1c), w0]
         })
+        .goes_by_address(&[0x0066_df40])
         .run()
         .assert_same();
 }
@@ -2153,6 +2199,7 @@ fn ac_0066e6d0_save_list() {
         }
         vec![0x9000]
     })
+    .goes_by_address(&[0x0066_e390])
     .run()
     .assert_same();
 }
@@ -2227,6 +2274,7 @@ fn ac_0066e440_load_game() {
         }
         vec![this, 0x9000]
     })
+    .goes_by_address(&[0x0066_e590])
     .run()
     .assert_same();
 }
@@ -2778,6 +2826,7 @@ fn cp_0058b190_fix_next_paths() {
         vec![this, if w0 == 0 { 0 } else { array }]
     })
     .max_cases(7)
+    .goes_by_address(&[0x0058_b190])
     .run()
     .assert_same();
 }
@@ -3182,6 +3231,7 @@ fn af_00644300_comparator() {
             e.mem.set_f32(second + 8, if w0 == 2 { 2.0 } else { 1.0 });
             vec![first, second]
         })
+        .goes_by_address(&[0x0064_4350])
         .run()
         .assert_same();
 }
@@ -3222,6 +3272,7 @@ fn af_006443d0_array_deleting_destructor() {
             e.register_double(0x0040_1030, |_, _| Ret::default());
             vec![e.mem.alloc(0x10), w0]
         })
+        .goes_by_address(&[0x0064_42e0])
         .run()
         .assert_same();
 }

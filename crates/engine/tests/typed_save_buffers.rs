@@ -770,6 +770,7 @@ fn sub_buffer_00865870_makes_a_map_item() {
             let this = e.mem.alloc(0x10);
             vec![this]
         })
+        .goes_by_address(&[0x0086_5980])
         .run()
         .assert_same();
 }
@@ -1192,6 +1193,7 @@ fn sub_buffer_00865900_makes_an_item() {
             });
             vec![0x10u32]
         })
+        .goes_by_address(&[0x0086_5980])
         .run()
         .assert_same();
 }

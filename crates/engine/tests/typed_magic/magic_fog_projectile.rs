@@ -379,7 +379,7 @@ fn list_free_releases_each_record() {
 #[test]
 fn particles_are_scaled_through_the_tree() {
     Diff::new(entry!(0x0081_9890, fog::fn_00819890(Ptr, u32)))
-        .family(&magic::MAGIC)
+        .family(&crate::FORK_MAGIC_ALL)
         .inputs(&[Input::Flag, Input::Flag])
         .setup(|e, case| {
             let is_system = case.word(0) != 0;

@@ -14,6 +14,71 @@ use engine_core::typed::leaf;
 use engine_typed::scripts::{self, conditions};
 use engine_typed::{dispatch, game_update};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0086_7ef0];
+
+/// Fork: [`DISPATCH`] without [`FORK_STOOD_IN`].
+static FORK_DISPATCH: engine_core::typed::Family = engine_core::typed::Family {
+    name: dispatch::DISPATCH.name,
+    id: dispatch::DISPATCH.id,
+    past_gate: dispatch::DISPATCH.past_gate,
+    threads: dispatch::DISPATCH.threads,
+    stage2: dispatch::DISPATCH.stage2,
+    funcs: || {
+        (dispatch::DISPATCH.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`GAME_UPDATE`] without [`FORK_STOOD_IN`].
+static FORK_GAME_UPDATE: engine_core::typed::Family = engine_core::typed::Family {
+    name: game_update::GAME_UPDATE.name,
+    id: game_update::GAME_UPDATE.id,
+    past_gate: game_update::GAME_UPDATE.past_gate,
+    threads: game_update::GAME_UPDATE.threads,
+    stage2: game_update::GAME_UPDATE.stage2,
+    funcs: || {
+        (game_update::GAME_UPDATE.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`SCRIPTS`] without [`FORK_STOOD_IN`].
+static FORK_SCRIPTS: engine_core::typed::Family = engine_core::typed::Family {
+    name: scripts::SCRIPTS.name,
+    id: scripts::SCRIPTS.id,
+    past_gate: scripts::SCRIPTS.past_gate,
+    threads: scripts::SCRIPTS.threads,
+    stage2: scripts::SCRIPTS.stage2,
+    funcs: || {
+        (scripts::SCRIPTS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 // ---- The world -------------------------------------------------------------------------
 
 /// The scratch area: the configuration block, the objects and buffers every case builds.
@@ -423,7 +488,10 @@ trait Common {
 
 impl Common for Diff {
     fn common(self) -> Diff {
-        self.family(&scripts::SCRIPTS).family(&leaf::LEAVES)
+        self.family(&FORK_SCRIPTS)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_LEAVES)
+            .goes_by_address(FORK_STOOD_IN)
     }
 }
 
@@ -434,8 +502,10 @@ trait WithReaders {
 
 impl WithReaders for Diff {
     fn with_readers(self) -> Diff {
-        self.family(&game_update::GAME_UPDATE)
-            .family(&dispatch::DISPATCH)
+        self.family(&FORK_GAME_UPDATE)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_DISPATCH)
+            .goes_by_address(FORK_STOOD_IN)
     }
 }
 
@@ -2320,7 +2390,8 @@ fn script_get_vats_target_height_condition_function_is_the_translation() {
         conditions::script_get_vats_target_height_condition_function(u32, u32, u32, Ptr<_>) -> bool
     ))
     .common()
-    .family(&dispatch::DISPATCH)
+    .family(&FORK_DISPATCH)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
     .setup(|e, case| {
         world(e);

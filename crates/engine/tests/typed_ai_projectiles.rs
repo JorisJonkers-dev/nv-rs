@@ -14,6 +14,41 @@ use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::leaf;
 use engine_typed::ai::{run_009b30b0, run_009baee0, AI};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x009b_bc70, 0x009b_c470, 0x009b_da10, 0x009c_2ff0];
+
+/// Fork: [`AI`] without [`FORK_STOOD_IN`].
+static FORK_AI: engine_core::typed::Family = engine_core::typed::Family {
+    name: AI.name,
+    id: AI.id,
+    past_gate: AI.past_gate,
+    threads: AI.threads,
+    stage2: AI.stage2,
+    funcs: || {
+        (AI.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 fn ret(eax: u32) -> Ret {
     Ret {
         eax,
@@ -42,7 +77,8 @@ fn compare_slot_3() {
         0x009b_30b0,
         run_009b30b0::compare_slot_3(Ptr, Ptr, Ptr) -> Ptr
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::F32, Input::F32])
     .setup(|e, case| {
         e.register(FLOAT_SLOT_GETTER, |_, a| ret(a[0] + 0x40 + 4 * a[1]));
@@ -65,7 +101,8 @@ fn compare_slot_3() {
 fn slot_3() {
     const FLOAT_SLOT_GETTER: u32 = 0x0056_0d30;
     Diff::new(entry!(0x009b_3100, run_009b30b0::slot_3(Ptr) -> f32))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::F32])
         .setup(|e, case| {
             e.register(FLOAT_SLOT_GETTER, |_, a| ret(a[0] + 0x40 + 4 * a[1]));
@@ -81,7 +118,8 @@ fn slot_3() {
 #[test]
 fn constant_two() {
     Diff::new(entry!(0x009b_3120, run_009b30b0::constant_two(Ptr) -> u32))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| vec![e.mem.alloc(4)])
         .run()
         .assert_same();
@@ -94,7 +132,8 @@ fn flame_scalar_deleting_destructor() {
         0x009b_3130,
         run_009b30b0::flame_scalar_deleting_destructor(Ptr, u32) -> Ptr
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         stub(e, &[0x009b_c470, RELEASE]);
@@ -112,7 +151,8 @@ fn havok_object_scalar_deleting_destructor() {
         0x009b_3490,
         run_009b30b0::havok_object_scalar_deleting_destructor(Ptr, u32) -> Ptr
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         e.register(RELEASE, |_, _| Ret::default());
@@ -130,7 +170,8 @@ fn flame_construct() {
     const PROJECTILE_CONSTRUCT: u32 = 0x009b_bc70;
     const SET_KIND: u32 = 0x004f_15a0;
     Diff::new(entry!(0x009b_3160, run_009b30b0::flame_construct(Ptr, u8) -> Ptr))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 0x101])])
         .setup(|e, case| {
             stub(e, &[PROJECTILE_CONSTRUCT, SET_KIND]);
@@ -150,7 +191,8 @@ fn flame_construct_with() {
         0x009b_31f0,
         run_009b30b0::flame_construct_with(Ptr, u32, u32, u32, u32, u32, u32, f32, f32) -> Ptr
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::F32, Input::F32])
     .setup(|e, case| {
         stub(e, &[PROJECTILE_CONSTRUCT_WITH, SET_KIND]);
@@ -177,7 +219,8 @@ fn flame_set_flags() {
     const SET_FLAG: u32 = 0x005d_e0a0;
     const PROJECTILE_INITIALIZE: u32 = 0x009b_da10;
     Diff::new(entry!(0x009b_32b0, run_009b30b0::flame_set_flags(Ptr)))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             stub(e, &[SET_FLAG, PROJECTILE_INITIALIZE]);
             vec![e.mem.alloc(4)]
@@ -198,7 +241,8 @@ fn flame_update_rotation() {
         0x009b_3320,
         run_009b30b0::flame_update_rotation(Ptr)
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         e.map(EXTENT_SCALE & !0xfff, 0x1000);
@@ -257,8 +301,10 @@ fn flame_clear_impacts() {
     const PROJECTILE_CLEAR_IMPACTS: u32 = 0x009c_2ff0;
     const RELEASE: u32 = 0x0040_1030;
     Diff::new(entry!(0x009b_3400, run_009b30b0::flame_clear_impacts(Ptr)))
-        .family(&AI)
-        .family(&leaf::LEAVES)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             e.register(LIST_REMOVE_HEAD, |e, a| {
                 e.mem.set_u32(a[0], 0);
@@ -283,7 +329,8 @@ fn object_entry() {
     const HAS_FLAG: u32 = 0x004f_d420;
     const GET_ENTRY: u32 = 0x006a_b360;
     Diff::new(entry!(0x009b_aee0, run_009baee0::object_entry(Ptr) -> u32))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 0x5000, 0x5100])])
         .setup(|e, case| {
             e.register(HAS_FLAG, |_, a| {
@@ -302,7 +349,8 @@ fn object_entry() {
 fn flag_test() {
     const HAS_FLAG: u32 = 0x004f_d420;
     Diff::new(entry!(0x009b_af30, run_009baee0::flag_test(Ptr) -> u32))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0x5000, 0x6000])])
         .setup(|e, case| {
             e.register(HAS_FLAG, |_, a| ret(a[0] + a[1]));
@@ -331,7 +379,8 @@ fn refresh_model() {
     const GAME_TIME: u32 = 0x011c_3c08;
     const TIME_STEP: u32 = 0x0109_0008;
     Diff::new(entry!(0x009b_af50, run_009baee0::refresh_model(Ptr, u32)))
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(&[FLAG_TEST, 0x009b_aee0])
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {

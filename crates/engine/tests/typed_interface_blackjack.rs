@@ -143,6 +143,11 @@ const CALLEES: &[u32] = &[
 /// The other families' typed functions this unit's code reaches through `typed_call!`: they go
 /// by address in these tests (their stand-ins answer), and their own families' tests run them.
 const OTHER_FAMILIES: &[u32] = &[
+    // Fork: this file's members kept on the fork's translations (`engine_typed::kept`).
+    0x0073_1d70,
+    0x0073_3630,
+    0x0073_9090,
+    0x0073_99d0,
     0x0043_d450,
     0x0045_cd60,
     0x0055_9450,
@@ -772,6 +777,7 @@ fn blackjack_create_diff() {
         put_blackjack,
         5000,
     )
+    .goes_by_address(&[0x0040_4eb0, 0x0040_4ee0])
     .run()
     .assert_same();
 }

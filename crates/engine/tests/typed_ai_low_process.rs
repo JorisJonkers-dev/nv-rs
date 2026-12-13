@@ -507,7 +507,7 @@ const DOUBLES_5: &[(u32, &[u32])] = &[
     (0x0041_8660, &[0, 0, FORM, RECORD]), // the extra data list's owner (GetOwner runs as itself)
     (0x0048_e8a0, &[0, 5, 0x8000_0000]), // a form's value
     (0x004c_b320, &[0, 10, 0xffff_ffff]), // the changes' gold (`Actor::GetGoldAmount`'s)
-    (0x0097_0a20, &[0, OTHER]), // ProcessLists::GetActorRefInHigh
+    (0x0097_0a20, &[0, OTHER]), // ProcessLists::GetActorRefInHigh (native now: stream only)
     (0x0041_81e0, &[FORM, RECORD]), // the base object (in place since)
     (0x0047_f600, BOOLS),  // the AI form's sells-buys test
     (0x0041_c8d0, &[0, 0, TARGET]), // ExtraDataList::GetReferencePointer
@@ -541,6 +541,10 @@ const BY_ADDRESS_5: &[u32] = &[
     0x0041_cf00,
     0x0071_9b20,
     0x0041_8830,
+    // The process array's accessors, which `GetActorRefInHigh` (native now) reaches.
+    0x005d_e0f0,
+    0x005b_e5c0,
+    0x0096_8670,
 ];
 /// The callees outside the family under `Actor::GetShouldAttackActor` (its own callees run as
 /// themselves), doubled in the alarm's world with an answer drawn from the sixth stream: the player
@@ -1877,6 +1881,8 @@ impl World {
             0x0101_e000,
             0x0108_4000,
             0x011a_4000,
+            // `GetActorRefInHigh` runs for real now: its process array.
+            0x011e_0000,
         ] {
             if !e.mem.is_mapped(page) {
                 e.map(page, 0x1000);
@@ -4781,6 +4787,7 @@ fn reaches_6_in(
         let mut w = World::new(&mut e, one);
         w.seed_part_5(&mut e);
         w.seed_part_6(&mut e);
+        REACHING.with(|r| r.set(false));
         seed(&mut w, &mut e);
         REACHING.with(|r| r.set(false));
         let args = words(&mut w);

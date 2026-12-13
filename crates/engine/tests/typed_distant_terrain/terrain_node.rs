@@ -25,6 +25,236 @@ use engine_typed::distant_terrain::calls::{
     TASK_MANAGER_CANCEL_TASK, TES_CREATE_TEXTURE_IMAGE, WORLD_GET_CELL,
 };
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0045_68c0];
+
+/// Fork: [`DISTANT_TERRAIN`] without [`FORK_STOOD_IN`].
+static FORK_DISTANT_TERRAIN: engine_core::typed::Family = engine_core::typed::Family {
+    name: DISTANT_TERRAIN.name,
+    id: DISTANT_TERRAIN.id,
+    past_gate: DISTANT_TERRAIN.past_gate,
+    threads: DISTANT_TERRAIN.threads,
+    stage2: DISTANT_TERRAIN.stage2,
+    funcs: || {
+        (DISTANT_TERRAIN.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`AI`] without [`FORK_STOOD_IN`].
+static FORK_AI: engine_core::typed::Family = engine_core::typed::Family {
+    name: ai::AI.name,
+    id: ai::AI.id,
+    past_gate: ai::AI.past_gate,
+    threads: ai::AI.threads,
+    stage2: ai::AI.stage2,
+    funcs: || {
+        (ai::AI.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`AI_QUERIES`] without [`FORK_STOOD_IN`].
+static FORK_AI_QUERIES: engine_core::typed::Family = engine_core::typed::Family {
+    name: ai_queries::AI_QUERIES.name,
+    id: ai_queries::AI_QUERIES.id,
+    past_gate: ai_queries::AI_QUERIES.past_gate,
+    threads: ai_queries::AI_QUERIES.threads,
+    stage2: ai_queries::AI_QUERIES.stage2,
+    funcs: || {
+        (ai_queries::AI_QUERIES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`ANIMATION`] without [`FORK_STOOD_IN`].
+static FORK_ANIMATION: engine_core::typed::Family = engine_core::typed::Family {
+    name: animation::ANIMATION.name,
+    id: animation::ANIMATION.id,
+    past_gate: animation::ANIMATION.past_gate,
+    threads: animation::ANIMATION.threads,
+    stage2: animation::ANIMATION.stage2,
+    funcs: || {
+        (animation::ANIMATION.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`CELL_REFS`] without [`FORK_STOOD_IN`].
+static FORK_CELL_REFS: engine_core::typed::Family = engine_core::typed::Family {
+    name: cell_refs::CELL_REFS.name,
+    id: cell_refs::CELL_REFS.id,
+    past_gate: cell_refs::CELL_REFS.past_gate,
+    threads: cell_refs::CELL_REFS.threads,
+    stage2: cell_refs::CELL_REFS.stage2,
+    funcs: || {
+        (cell_refs::CELL_REFS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`CRT`] without [`FORK_STOOD_IN`].
+static FORK_CRT: engine_core::typed::Family = engine_core::typed::Family {
+    name: crt::CRT.name,
+    id: crt::CRT.id,
+    past_gate: crt::CRT.past_gate,
+    threads: crt::CRT.threads,
+    stage2: crt::CRT.stage2,
+    funcs: || {
+        (crt::CRT.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`DISPATCH`] without [`FORK_STOOD_IN`].
+static FORK_DISPATCH: engine_core::typed::Family = engine_core::typed::Family {
+    name: dispatch::DISPATCH.name,
+    id: dispatch::DISPATCH.id,
+    past_gate: dispatch::DISPATCH.past_gate,
+    threads: dispatch::DISPATCH.threads,
+    stage2: dispatch::DISPATCH.stage2,
+    funcs: || {
+        (dispatch::DISPATCH.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`DRAW`] without [`FORK_STOOD_IN`].
+static FORK_DRAW: engine_core::typed::Family = engine_core::typed::Family {
+    name: draw::DRAW.name,
+    id: draw::DRAW.id,
+    past_gate: draw::DRAW.past_gate,
+    threads: draw::DRAW.threads,
+    stage2: draw::DRAW.stage2,
+    funcs: || {
+        (draw::DRAW.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`DRAW_F`] without [`FORK_STOOD_IN`].
+static FORK_DRAW_F: engine_core::typed::Family = engine_core::typed::Family {
+    name: engine_typed::draw_f::DRAW_F.name,
+    id: engine_typed::draw_f::DRAW_F.id,
+    past_gate: engine_typed::draw_f::DRAW_F.past_gate,
+    threads: engine_typed::draw_f::DRAW_F.threads,
+    stage2: engine_typed::draw_f::DRAW_F.stage2,
+    funcs: || {
+        (engine_typed::draw_f::DRAW_F.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`FORMS`] without [`FORK_STOOD_IN`].
+static FORK_FORMS: engine_core::typed::Family = engine_core::typed::Family {
+    name: forms::FORMS.name,
+    id: forms::FORMS.id,
+    past_gate: forms::FORMS.past_gate,
+    threads: forms::FORMS.threads,
+    stage2: forms::FORMS.stage2,
+    funcs: || {
+        (forms::FORMS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`GAME_UPDATE`] without [`FORK_STOOD_IN`].
+static FORK_GAME_UPDATE: engine_core::typed::Family = engine_core::typed::Family {
+    name: game_update::GAME_UPDATE.name,
+    id: game_update::GAME_UPDATE.id,
+    past_gate: game_update::GAME_UPDATE.past_gate,
+    threads: game_update::GAME_UPDATE.threads,
+    stage2: game_update::GAME_UPDATE.stage2,
+    funcs: || {
+        (game_update::GAME_UPDATE.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`MULTIBOUND`] without [`FORK_STOOD_IN`].
+static FORK_MULTIBOUND: engine_core::typed::Family = engine_core::typed::Family {
+    name: multibound::MULTIBOUND.name,
+    id: multibound::MULTIBOUND.id,
+    past_gate: multibound::MULTIBOUND.past_gate,
+    threads: multibound::MULTIBOUND.threads,
+    stage2: multibound::MULTIBOUND.stage2,
+    funcs: || {
+        (multibound::MULTIBOUND.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`PATHING`] without [`FORK_STOOD_IN`].
+static FORK_PATHING: engine_core::typed::Family = engine_core::typed::Family {
+    name: pathing::PATHING.name,
+    id: pathing::PATHING.id,
+    past_gate: pathing::PATHING.past_gate,
+    threads: pathing::PATHING.threads,
+    stage2: pathing::PATHING.stage2,
+    funcs: || {
+        (pathing::PATHING.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`SCENE`] without [`FORK_STOOD_IN`].
+static FORK_SCENE: engine_core::typed::Family = engine_core::typed::Family {
+    name: scene::SCENE.name,
+    id: scene::SCENE.id,
+    past_gate: scene::SCENE.past_gate,
+    threads: scene::SCENE.threads,
+    stage2: scene::SCENE.stage2,
+    funcs: || {
+        (scene::SCENE.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 /// The file finder (`011f81dc`).
 const FILE_FINDER: u32 = 0x011f_81dc;
 const ARCHIVE_LOOKUP: u32 = 0x00af_6540;
@@ -38,7 +268,8 @@ const TASK_CANCEL_SLOT: u32 = 0xc;
 #[test]
 fn reads_the_active_manager() {
     Diff::new(entry!(0x006f_d8e0, terrain_node::active_manager() -> Ptr<BGSTerrainManager>))
-        .family(&DISTANT_TERRAIN)
+        .family(&FORK_DISTANT_TERRAIN)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag])
         .setup(|e, case| {
             let world = World::new(e);
@@ -87,21 +318,36 @@ trait TerrainNodeDiff {
 
 impl TerrainNodeDiff for Diff {
     fn with_node_families(self) -> Diff {
-        self.family(&DISTANT_TERRAIN)
-            .family(&engine_typed::draw_f::DRAW_F)
-            .family(&leaf::LEAVES)
-            .family(&scene::SCENE)
-            .family(&pathing::PATHING)
-            .family(&ai::AI)
-            .family(&ai_queries::AI_QUERIES)
-            .family(&dispatch::DISPATCH)
-            .family(&forms::FORMS)
-            .family(&game_update::GAME_UPDATE)
-            .family(&multibound::MULTIBOUND)
-            .family(&animation::ANIMATION)
-            .family(&cell_refs::CELL_REFS)
-            .family(&crt::CRT)
-            .family(&draw::DRAW)
+        self.family(&FORK_DISTANT_TERRAIN)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_DRAW_F)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_LEAVES)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_SCENE)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_PATHING)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_AI)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_AI_QUERIES)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_DISPATCH)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_FORMS)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_GAME_UPDATE)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_MULTIBOUND)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_ANIMATION)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_CELL_REFS)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_CRT)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_DRAW)
+            .goes_by_address(FORK_STOOD_IN)
     }
 
     fn with_node_cases(

@@ -11,6 +11,26 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_typed::ai::{run_009ab9c0, AI};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x009c_2c80, 0x009c_5870, 0x009c_58e0];
+
+/// Fork: [`AI`] without [`FORK_STOOD_IN`].
+static FORK_AI: engine_core::typed::Family = engine_core::typed::Family {
+    name: AI.name,
+    id: AI.id,
+    past_gate: AI.past_gate,
+    threads: AI.threads,
+    stage2: AI.stage2,
+    funcs: || {
+        (AI.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 fn ret(eax: u32) -> Ret {
     Ret {
         eax,
@@ -39,7 +59,8 @@ fn beam_impact() {
         0x009a_b9c0,
         run_009ab9c0::beam_impact(Ptr, u32, u32, u32, u32, u32, u32) -> bool
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         let allowed = case.word(0) == 0;
@@ -70,7 +91,8 @@ fn forward_first() {
         0x009a_bef0,
         run_009ab9c0::forward_projectile_first(Ptr, Ptr)
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         e.register(0x009c_5870, |_, _| Ret::default());
         vec![0x1000, 0x2000]
@@ -85,7 +107,8 @@ fn forward_second() {
         0x009a_bf10,
         run_009ab9c0::forward_projectile_second(Ptr, Ptr)
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         e.register(0x009c_58e0, |_, _| Ret::default());
         vec![0x1000, 0x2000]
@@ -120,7 +143,8 @@ fn scale_geometry_particle_system() {
         0x009a_ba90,
         run_009ab9c0::scale_geometry(Ptr, u32, f32)
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::F32])
     .setup(|e, case| {
         scale_doubles(e);
@@ -153,7 +177,8 @@ fn scale_geometry_locked_points() {
         0x009a_ba90,
         run_009ab9c0::scale_geometry(Ptr, u32, f32)
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::F32])
     .setup(|e, case| {
         scale_doubles(e);
@@ -198,7 +223,8 @@ fn scale_geometry_arrays() {
         0x009a_ba90,
         run_009ab9c0::scale_geometry(Ptr, u32, f32)
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(&[0x007a_f430])
     .inputs(&[Input::F32])
     .setup(|e, _| {
@@ -265,7 +291,8 @@ fn fit_tree() {
         0x009a_bd00,
         run_009ab9c0::fit_tree(Ptr, u32, f32, f32)
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::F32, Input::F32])
     .setup(|e, case| {
         tree_doubles(e);
@@ -281,7 +308,8 @@ fn fit_tree() {
 fn mark_changed() {
     const RTTI_NI_GEOMETRY: u32 = 0x011f_4acc;
     Diff::new(entry!(0x009a_be40, run_009ab9c0::mark_changed(Ptr, u32)))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             tree_doubles(e);
             let geometry = object(e, RTTI_NI_GEOMETRY);

@@ -17,6 +17,56 @@ use engine_core::AbiFn;
 use engine_typed::crt;
 use engine_typed::scripts::{self, commands::p6 as commands};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x005a_c730, 0x005a_c740, 0x0060_f4a0];
+
+/// Fork: [`CRT`] without [`FORK_STOOD_IN`].
+static FORK_CRT: engine_core::typed::Family = engine_core::typed::Family {
+    name: crt::CRT.name,
+    id: crt::CRT.id,
+    past_gate: crt::CRT.past_gate,
+    threads: crt::CRT.threads,
+    stage2: crt::CRT.stage2,
+    funcs: || {
+        (crt::CRT.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`SCRIPTS`] without [`FORK_STOOD_IN`].
+static FORK_SCRIPTS: engine_core::typed::Family = engine_core::typed::Family {
+    name: scripts::SCRIPTS.name,
+    id: scripts::SCRIPTS.id,
+    past_gate: scripts::SCRIPTS.past_gate,
+    threads: scripts::SCRIPTS.threads,
+    stage2: scripts::SCRIPTS.stage2,
+    funcs: || {
+        (scripts::SCRIPTS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 /// Where a case's answers live: the doubles read them, so they need no state of their own.
 const CONFIG: u32 = 0x0300_0000;
 const PARSE_OK: u32 = CONFIG;
@@ -311,7 +361,8 @@ fn scripts_condition_commands() {
 fn scripts_parameter_wrappers() {
     // 005d24a0: an object, updated when not null.
     Diff::new(entry!(0x005d_24a0, commands::fn_005d24a0(commands::ScriptArgs) -> bool))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::Flag])
         .setup(|e, case| {
             world(e);
@@ -324,7 +375,8 @@ fn scripts_parameter_wrappers() {
         .assert_same();
     // 005d2520: a stat and an amount.
     Diff::new(entry!(0x005d_2520, commands::script_mod_pc_misc_stat(commands::ScriptArgs) -> bool))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::Of(&[0, 7, 0xffff_ffff])])
         .setup(|e, case| {
             world(e);
@@ -349,7 +401,8 @@ fn scripts_parameter_wrappers() {
         .assert_same();
     // 005d4190: the cell test on the TES singleton.
     Diff::new(entry!(0x005d_4190, commands::script_run_cell_test(commands::ScriptArgs) -> bool))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::Of(&[0, 7])])
         .setup(|e, case| {
             world(e);
@@ -367,7 +420,8 @@ fn scripts_parameter_wrappers() {
 #[test]
 fn scripts_tiny_helpers() {
     Diff::new(entry!(0x005d_2780, commands::fn_005d2780(Ptr<_>) -> u8))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .setup(|e, case| {
             world(e);
@@ -381,13 +435,15 @@ fn scripts_tiny_helpers() {
         .run()
         .assert_same();
     Diff::new(entry!(0x005d_43e0, commands::fn_005d43e0(u32) -> u32))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 0x1000, 0xffff_ffff])])
         .setup(|_e, case| vec![case.word(0)])
         .run()
         .assert_same();
     Diff::new(entry!(0x005d_4a30, commands::fn_005d4a30(u8)))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 0x7f, 0xff])])
         .setup(|e, case| {
             world(e);
@@ -396,7 +452,8 @@ fn scripts_tiny_helpers() {
         .run()
         .assert_same();
     Diff::new(entry!(0x005d_4a40, commands::fn_005d4a40() -> u8))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[])
         .run()
         .assert_same();
@@ -405,7 +462,8 @@ fn scripts_tiny_helpers() {
 #[test]
 fn scripts_map_menu_helpers() {
     Diff::new(entry!(0x005d_45c0, commands::fn_005d45c0()))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag])
         .setup(|e, case| {
             world(e);
@@ -422,7 +480,8 @@ fn scripts_map_menu_helpers() {
         .run()
         .assert_same();
     Diff::new(entry!(0x005d_45e0, commands::fn_005d45e0()))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag])
         .setup(|e, case| {
             world(e);
@@ -440,8 +499,10 @@ fn scripts_map_menu_helpers() {
 #[test]
 fn scripts_alpha_command() {
     Diff::new(entry!(0x005d_23d0, commands::fn_005d23d0(commands::ScriptArgs) -> bool))
-        .family(&scripts::SCRIPTS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9])])
         .setup(|e, case| {
             world(e);
@@ -491,7 +552,8 @@ fn scripts_stop_magic_effect() {
     Diff::new(
         entry!(0x005d_21e0, commands::script_stop_magic_effect(commands::ScriptArgs) -> bool),
     )
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6])])
     .setup(|e, case| {
         world(e);
@@ -526,7 +588,8 @@ fn scripts_preload_magic_effect() {
     Diff::new(
         entry!(0x005d_22d0, commands::script_preload_magic_effect(commands::ScriptArgs) -> bool),
     )
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
     .setup(|e, case| {
         world(e);
@@ -554,7 +617,7 @@ fn scripts_preload_magic_effect() {
 #[test]
 fn scripts_trigger_hit_shader() {
     Diff::new(entry!(0x005d_2800, commands::script_trigger_hit_shader_function(commands::ScriptArgs) -> bool))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS).goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::F32, Input::Flag])
         .setup(|e, case| {
             world(e);
@@ -574,7 +637,8 @@ fn scripts_trigger_hit_shader() {
 #[test]
 fn scripts_actor_flag_command() {
     Diff::new(entry!(0x005d_26b0, commands::fn_005d26b0(commands::ScriptArgs) -> bool))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .translation_calls_plainly(&[0x005d_43c0])
         .inputs(&[Input::Flag, Input::Flag, Input::Flag, Input::Flag])
         .setup(|e, case| {
@@ -603,7 +667,8 @@ fn scripts_actor_flag_command() {
 #[test]
 fn scripts_entity_calls() {
     Diff::new(entry!(0x005d_3c20, commands::fn_005d3c20(Ptr<_>, f32)))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::F32])
         .setup(|e, case| {
             world(e);
@@ -615,7 +680,8 @@ fn scripts_entity_calls() {
         .run()
         .assert_same();
     Diff::new(entry!(0x005d_3c70, commands::fn_005d3c70(u32, Ptr<_>)))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::Flag, Input::Flag])
         .setup(|e, case| {
             world(e);
@@ -636,7 +702,8 @@ fn scripts_entity_calls() {
         .run()
         .assert_same();
     Diff::new(entry!(0x005d_3ce0, commands::fn_005d3ce0(u32, f32)))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::F32])
         .setup(|e, case| {
             world(e);
@@ -648,7 +715,8 @@ fn scripts_entity_calls() {
         .run()
         .assert_same();
     Diff::new(entry!(0x005d_3d10, commands::fn_005d3d10(u32) -> u32))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::Flag])
         .setup(|e, case| {
             world(e);
@@ -667,7 +735,8 @@ fn scripts_entity_calls() {
 #[test]
 fn scripts_flag_and_value_commands() {
     Diff::new(entry!(0x005d_3d50, commands::fn_005d3d50(commands::ScriptArgs) -> bool))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::Of(&[0xffff_ffff, 0, 1, 2])])
         .setup(|e, case| {
             world(e);
@@ -680,7 +749,8 @@ fn scripts_flag_and_value_commands() {
         .run()
         .assert_same();
     Diff::new(entry!(0x005d_4600, commands::fn_005d4600(commands::ScriptArgs) -> bool))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::F32])
         .setup(|e, case| {
             world(e);
@@ -691,7 +761,8 @@ fn scripts_flag_and_value_commands() {
         .run()
         .assert_same();
     Diff::new(entry!(0x005d_4740, commands::fn_005d4740(commands::ScriptArgs) -> bool))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::F32])
         .setup(|e, case| {
             world(e);
@@ -701,7 +772,8 @@ fn scripts_flag_and_value_commands() {
         .run()
         .assert_same();
     Diff::new(entry!(0x005d_47c0, commands::fn_005d47c0(commands::ScriptArgs) -> bool))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag])
         .setup(|e, case| {
             world(e);
@@ -714,7 +786,8 @@ fn scripts_flag_and_value_commands() {
     Diff::new(
         entry!(0x005d_4870, commands::script_toggle_cast_shadows(commands::ScriptArgs) -> bool),
     )
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 0xffff_ffff]),
         Input::Flag,
@@ -732,7 +805,8 @@ fn scripts_flag_and_value_commands() {
     .run()
     .assert_same();
     Diff::new(entry!(0x005d_49c0, commands::fn_005d49c0(commands::ScriptArgs) -> bool))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::Word])
         .setup(|e, case| {
             world(e);
@@ -748,8 +822,10 @@ fn scripts_flag_and_value_commands() {
 #[test]
 fn scripts_anisotropy_command() {
     Diff::new(entry!(0x005d_4660, commands::fn_005d4660(commands::ScriptArgs) -> bool))
-        .family(&scripts::SCRIPTS)
-        .family(&crt::CRT)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_CRT)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::F32, Input::Flag])
         .setup(|e, case| {
             world(e);
@@ -770,8 +846,10 @@ fn scripts_item_value_command() {
     Diff::new(
         entry!(0x005d_3e30, commands::script_set_item_value_function(commands::ScriptArgs) -> bool),
     )
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag, Input::Flag, Input::Flag, Input::Flag])
     .setup(|e, case| {
         world(e);
@@ -796,8 +874,10 @@ fn scripts_item_value_command() {
 #[test]
 fn scripts_refraction_command() {
     Diff::new(entry!(0x005d_3f10, commands::fn_005d3f10(commands::ScriptArgs) -> bool))
-        .family(&scripts::SCRIPTS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .translation_calls_plainly(&[0x005b_9b00])
         .inputs(&[Input::Flag, Input::Flag, Input::Flag, Input::Flag])
         .setup(|e, case| {
@@ -858,7 +938,8 @@ fn scripts_quest_walkers() {
     Diff::new(entry!(0x005d_41f0, commands::script_start_all_quests(commands::ScriptArgs) -> bool))
         // No scripts family: 0060c9c0 is a stand-in here, and a family's member may not be
         // doubled. The function under test runs either way.
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::Flag])
         .setup(|e, case| {
             world(e);
@@ -881,8 +962,8 @@ fn scripts_quest_walkers() {
         .run()
         .assert_same();
     Diff::new(entry!(0x005d_4280, commands::script_complete_all_quest_stages(commands::ScriptArgs) -> bool))
-        .family(&scripts::SCRIPTS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_SCRIPTS).goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES).goes_by_address(FORK_STOOD_IN)
         .translation_calls_plainly(&[0x005d_43c0])
         .inputs(&[Input::Flag, Input::Flag])
         .setup(|e, case| {
@@ -927,7 +1008,8 @@ fn scripts_reference_and_event_commands() {
     Diff::new(
         entry!(0x005d_3ae0, commands::script_reset_3d_state_function(commands::ScriptArgs) -> bool),
     )
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x005d_43c0])
     .inputs(&[Input::Flag])
     .setup(|e, case| {
@@ -943,7 +1025,8 @@ fn scripts_reference_and_event_commands() {
     Diff::new(
         entry!(0x005d_4400, commands::script_flush_persistant_actors(commands::ScriptArgs) -> bool),
     )
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag, Input::Flag, Input::Word])
     .setup(|e, case| {
         world(e);
@@ -956,7 +1039,8 @@ fn scripts_reference_and_event_commands() {
     .run()
     .assert_same();
     Diff::new(entry!(0x005d_4480, commands::script_delete_reference(commands::ScriptArgs) -> bool))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::Flag])
         .setup(|e, case| {
             world(e);
@@ -976,7 +1060,8 @@ fn scripts_reference_and_event_commands() {
     Diff::new(
         entry!(0x005d_4510, commands::script_toggle_fog_of_war(commands::ScriptArgs) -> bool),
     )
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag, Input::Flag])
     .setup(|e, case| {
         world(e);
@@ -994,7 +1079,8 @@ fn scripts_reference_and_event_commands() {
     .run()
     .assert_same();
     Diff::new(entry!(0x005d_4580, commands::fn_005d4580(commands::ScriptArgs) -> bool))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag])
         .setup(|e, case| {
             world(e);
@@ -1014,7 +1100,8 @@ fn scripts_reference_and_event_commands() {
 #[test]
 fn scripts_actor_commands() {
     Diff::new(entry!(0x005d_3b90, commands::fn_005d3b90(commands::ScriptArgs) -> bool))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
             world(e);
@@ -1033,8 +1120,10 @@ fn scripts_actor_commands() {
         .run()
         .assert_same();
     Diff::new(entry!(0x005d_47e0, commands::fn_005d47e0(commands::ScriptArgs) -> bool))
-        .family(&scripts::SCRIPTS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::Flag, Input::Flag])
         .setup(|e, case| {
             world(e);

@@ -28,6 +28,41 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input, OTHER_THREADS};
 use engine_typed::ai::{actor_reactions, AI};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0096_d470, 0x0097_0a20, 0x0097_0b30];
+
+/// Fork: [`AI`] without [`FORK_STOOD_IN`].
+static FORK_AI: engine_core::typed::Family = engine_core::typed::Family {
+    name: AI.name,
+    id: AI.id,
+    past_gate: AI.past_gate,
+    threads: AI.threads,
+    stage2: AI.stage2,
+    funcs: || {
+        (AI.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 const VT_FN: u32 = 0x00ff_4000;
 const VT_SLOTS: u32 = 0x800;
 /// The log (a count, then tag and word pairs), the stand-ins' answers (one word a tag) and the
@@ -578,8 +613,10 @@ impl OnWorld for Diff {
     fn on_world(self, seeds: &'static [u32], extra: &[Input], words: Words) -> Diff {
         let mut inputs = vec![Input::Of(seeds)];
         inputs.extend_from_slice(extra);
-        self.family(&AI)
-            .family(&leaf::LEAVES)
+        self.family(&FORK_AI)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_LEAVES)
+            .goes_by_address(FORK_STOOD_IN)
             .goes_by_address(BY_ADDRESS)
             .control_words(&[OTHER_THREADS])
             .max_calls(4000)
@@ -681,7 +718,8 @@ fn actor_p5_reactions_death() {
     // Without the AI family: its typed callees go by address, and the members it reaches are
     // stand-ins.
     Diff::new(entry!(0x008b_01c0, actor_reactions::do_death_stuff(Ptr<_>)))
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(BY_ADDRESS)
         .control_words(&[OTHER_THREADS])
         .max_calls(4000)
@@ -793,8 +831,10 @@ fn actor_p5_reactions_gun_skill_with_the_o19_seam() {
         0x008b_0dd0,
         actor_reactions::gun_skill(Ptr<_>, i32) -> f32
     ))
-    .family(&AI)
-    .family(&leaf::LEAVES)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(BY_ADDRESS)
     .max_calls(4000)
     .inputs(&[

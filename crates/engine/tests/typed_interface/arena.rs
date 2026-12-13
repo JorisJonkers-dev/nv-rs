@@ -296,6 +296,26 @@ fn list_count_small(e: &mut Engine) {
 /// the members' code did: a stand-in would replace the translation their own cases compare with.
 const KEPT_MEMBERS: &[u32] = &[0x0071_d0a0];
 
+/// Fork: the members of slaterain/nv-rs#1501 that the lock pick menu's cases stand in (the blackjack
+/// menu's `00733fd0` and the caravan menu's `007408d0`). The arena names the family without them,
+/// and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0073_3fd0, 0x0074_08d0];
+
+/// Fork: the interface family without [`FORK_STOOD_IN`].
+static FORK_INTERFACE: engine_core::typed::Family = engine_core::typed::Family {
+    name: engine_typed::interface::INTERFACE.name,
+    id: engine_typed::interface::INTERFACE.id,
+    past_gate: engine_typed::interface::INTERFACE.past_gate,
+    threads: engine_typed::interface::INTERFACE.threads,
+    stage2: engine_typed::interface::INTERFACE.stage2,
+    funcs: || {
+        (engine_typed::interface::INTERFACE.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 /// Whether `addr` is a member of the interface family (the one these tests run).
 fn is_family_member(addr: u32) -> bool {
     use std::collections::HashSet;
@@ -303,7 +323,7 @@ fn is_family_member(addr: u32) -> bool {
     static MEMBERS: OnceLock<HashSet<u32>> = OnceLock::new();
     MEMBERS
         .get_or_init(|| {
-            (engine_typed::interface::INTERFACE.funcs)()
+            (FORK_INTERFACE.funcs)()
                 .into_iter()
                 .map(|(addr, _)| addr)
                 .collect()
@@ -1116,7 +1136,7 @@ fn arena_diff(
         inputs.push(Input::Of(list));
     }
     let diff = if family {
-        diff.family(&engine_typed::interface::INTERFACE)
+        diff.family(&FORK_INTERFACE).goes_by_address(FORK_STOOD_IN)
     } else {
         diff
     };

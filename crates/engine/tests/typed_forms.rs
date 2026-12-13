@@ -17668,6 +17668,7 @@ fn av_owner_clamped_actor_value() {
         });
         vec![owner, case.word(0)]
     })
+    .goes_by_address(&[0x0066_ef50])
     .run()
     .assert_same();
 }
@@ -17692,6 +17693,7 @@ fn av_owner_clamped_float_value() {
         let owner = av_owner_slot_c(e, case.word(1));
         vec![owner, case.word(0)]
     })
+    .goes_by_address(&[0x0066_f190])
     .run()
     .assert_same();
 }
@@ -17731,6 +17733,7 @@ fn av_unregister_all() {
             e.mem.set_u8(AV_REGISTERED, 1);
             vec![0]
         })
+        .goes_by_address(&[0x0066_f110])
         .run()
         .assert_same();
 }
@@ -17767,6 +17770,7 @@ fn av_register_info() {
         }
         words
     })
+    .goes_by_address(&[0x0066_fe40])
     .run()
     .assert_same();
 }
@@ -17844,6 +17848,7 @@ fn av_section_of() {
             e.register(0x005d_1260, |_, a| ret(u32::from(a[0] == 0x30)));
             vec![case.word(0)]
         })
+        .goes_by_address(&[0x0066_fd90, 0x0066_fdc0])
         .run()
         .assert_same();
 }
@@ -17894,6 +17899,7 @@ fn av_form_id() {
             e.register(0x005d_1260, |_, a| ret(u32::from(a[0] == 0x30)));
             vec![case.word(0)]
         })
+        .goes_by_address(&[0x0066_fd20, 0x0066_ec80])
         .run()
         .assert_same();
 }
@@ -17925,6 +17931,7 @@ fn av_info_construct() {
         e.mem.write(this, &[0xcd; AV_SIZE as usize]);
         vec![this, case.word(0), case.word(1)]
     })
+    .goes_by_address(&[0x0066_fdf0])
     .run()
     .assert_same();
 }
@@ -17942,6 +17949,7 @@ fn av_deleting_destructor() {
         e.register(0x0040_2c40, |_, _| Ret::default());
         vec![f, case.word(0)]
     })
+    .goes_by_address(&[0x0067_0080, 0x0047_0470, 0x0046_ffb0])
     .run()
     .assert_same();
 }
@@ -17956,6 +17964,7 @@ fn av_destructor() {
             e.register(0x0040_2c40, |_, _| Ret::default());
             vec![f]
         })
+        .goes_by_address(&[0x0059_1300, 0x0047_0470, 0x0046_ffb0])
         .run()
         .assert_same();
 }

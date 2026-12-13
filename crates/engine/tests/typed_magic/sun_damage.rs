@@ -9,6 +9,41 @@ use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::leaf;
 use engine_typed::magic::{self, sun_damage_effect as sun};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0080_4f80, 0x0080_50d0, 0x0080_5330];
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`MAGIC`] without [`FORK_STOOD_IN`].
+static FORK_MAGIC: engine_core::typed::Family = engine_core::typed::Family {
+    name: magic::MAGIC.name,
+    id: magic::MAGIC.id,
+    past_gate: magic::MAGIC.past_gate,
+    threads: magic::MAGIC.threads,
+    stage2: magic::MAGIC.stage2,
+    funcs: || {
+        (magic::MAGIC.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 const SPELL: u32 = 0x8;
 const EFFECT: u32 = 0xc;
 const CASTER: u32 = 0x28;
@@ -194,7 +229,8 @@ fn constructor_copy_and_factory() {
         0x0082_9a70,
         sun::sun_construct(Ptr, u32, u32, u32) -> Ptr
     ))
-    .family(&magic::MAGIC)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(&[0x0068_15c0, 0x0082_56d0])
     .inputs(&[
         Input::Word,
@@ -212,7 +248,8 @@ fn constructor_copy_and_factory() {
     .run()
     .assert_same();
     Diff::new(entry!(0x0082_a0d0, sun::sun_make(u32, u32, u32) -> u32))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word, Input::Word, Input::Word])
         .setup(|e, c| {
             world(e, false, 0.0);
@@ -226,7 +263,8 @@ fn constructor_copy_and_factory() {
 #[test]
 fn copy_carries_the_fields() {
     Diff::new(entry!(0x0082_9ac0, sun::sun_copy(Ptr) -> u32))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(&[0x0068_15c0, 0x0082_56d0])
         .inputs(&[])
         .setup(|e, _| {
@@ -252,8 +290,10 @@ fn copy_carries_the_fields() {
 fn damage_gets_its_inputs() {
     let words: &'static [u32] = &[0, 1, 2, 3];
     Diff::new(entry!(0x0082_a1b0, sun::sun_damage(Ptr) -> f64))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(words)])
         .setup(|e, c| {
             let w = world(e, false, 2.5);
@@ -273,8 +313,10 @@ fn damage_gets_its_inputs() {
 fn is_causing_damage_only_for_the_player_target() {
     let words: &'static [u32] = &[0, 1, 2, 3];
     Diff::new(entry!(0x0082_a150, sun::sun_is_causing_damage(Ptr) -> bool))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(words)])
         .setup(|e, c| {
             let w = world(e, true, 2.5);
@@ -303,8 +345,10 @@ fn update_damages_the_player() {
     // 32 it is 1 (the equal restart).
     let words: &'static [u32] = &[0, 1, 3, 7, 8, 19, 35, 39];
     Diff::new(entry!(0x0082_9bb0, sun::sun_update(Ptr, f32)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(words), Input::F32])
         .setup(|e, c| {
             let w = world(
@@ -333,8 +377,10 @@ fn update_damages_the_player() {
 fn hit_effect_on_is_skipped_or_deleted() {
     let words: &'static [u32] = &[0, 1, 2, 3];
     Diff::new(entry!(0x0082_9e00, sun::sun_set_hit_effect(Ptr, u8)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(words)])
         .setup(|e, c| {
             let w = world(e, false, 2.5);
@@ -363,19 +409,22 @@ fn save_size_save_and_load_by_version() {
             vec![w.this, 9]
         };
         Diff::new(entry!(0x0082_a390, sun::sun_get_save_size(Ptr, u32) -> u16))
-            .family(&magic::MAGIC)
+            .family(&FORK_MAGIC)
+            .goes_by_address(FORK_STOOD_IN)
             .inputs(&[])
             .setup(setup)
             .run()
             .assert_same();
         Diff::new(entry!(0x0082_a3e0, sun::sun_save_game(Ptr, u32)))
-            .family(&magic::MAGIC)
+            .family(&FORK_MAGIC)
+            .goes_by_address(FORK_STOOD_IN)
             .inputs(&[])
             .setup(setup)
             .run()
             .assert_same();
         Diff::new(entry!(0x0082_a420, sun::sun_load_game(Ptr, u32)))
-            .family(&magic::MAGIC)
+            .family(&FORK_MAGIC)
+            .goes_by_address(FORK_STOOD_IN)
             .inputs(&[])
             .setup(setup)
             .run()

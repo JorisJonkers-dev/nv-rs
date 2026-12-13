@@ -241,7 +241,7 @@ fn a_body_gets_the_explosions_impulse() {
         0x0081_8150,
         explosion::fn_00818150(Ptr, u32, u32, u32, u32, u32, f32)
     ))
-    .family(&magic::MAGIC)
+    .family(&crate::FORK_MAGIC_ALL)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Flag, Input::F32])
     .setup(|e, case| {
@@ -318,7 +318,7 @@ fn an_actor_explosion_pushes_or_knocks_down() {
         0x0081_8310,
         explosion::magic_caster_explode_actor(Ptr, u32, u32, u32, u32, u32, f32)
     ))
-    .family(&magic::MAGIC)
+    .family(&crate::FORK_MAGIC_ALL)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
     .setup(|e, case| {
@@ -413,7 +413,7 @@ fn an_explosion_makes_its_phantom_and_tests_the_actors() {
         0x0081_7b90,
         explosion::magic_caster_do_explosion(Ptr, u32, u32, u32, u32, u32, u32, u32, f32, f32)
     ))
-    .family(&magic::MAGIC)
+    .family(&crate::FORK_MAGIC_ALL)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Flag])
     .setup(|e, case| {

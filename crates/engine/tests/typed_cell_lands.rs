@@ -14,6 +14,41 @@ use engine_core::typed::leaf;
 use engine_typed::cell_refs::tesland;
 use engine_typed::cell_refs::CELL_REFS;
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0054_ddd0, 0x0055_1680, 0x0056_53d0, 0x0056_d280];
+
+/// Fork: [`CELL_REFS`] without [`FORK_STOOD_IN`].
+static FORK_CELL_REFS: engine_core::typed::Family = engine_core::typed::Family {
+    name: CELL_REFS.name,
+    id: CELL_REFS.id,
+    past_gate: CELL_REFS.past_gate,
+    threads: CELL_REFS.threads,
+    stage2: CELL_REFS.stage2,
+    funcs: || {
+        (CELL_REFS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 /// Fixed objects of the mesh-builder test.
 const SCHEDULER: u32 = 0x0301_0000;
 const RENDERER: u32 = 0x0301_0100;
@@ -182,8 +217,10 @@ fn loaded(e: &mut Engine) -> u32 {
 #[test]
 fn fn_00533240_stores_the_child_cell_vtable() {
     Diff::new(entry!(0x0053_3240, tesland::fn_00533240(u32) -> u32))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 0x1234_5678])])
         .setup(|e, _| {
             map_unit(e);
@@ -196,8 +233,10 @@ fn fn_00533240_stores_the_child_cell_vtable() {
 #[test]
 fn fn_005331f0_reads_the_parent_cell() {
     Diff::new(entry!(0x0053_31f0, tesland::fn_005331f0(u32) -> u32))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
         .setup(|e, case| {
             map_unit(e);
@@ -217,8 +256,10 @@ fn fn_005331f0_reads_the_parent_cell() {
 #[test]
 fn fn_00534140_reads_the_world_space_flag() {
     Diff::new(entry!(0x0053_4140, tesland::fn_00534140(u32) -> bool))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 0x3ff, 0x400, 0x800, 0x401, 0xffff_ffff])])
         .setup(|e, case| {
             map_unit(e);
@@ -233,8 +274,10 @@ fn fn_00534140_reads_the_world_space_flag() {
 #[test]
 fn fn_00534160_sets_or_clears_the_world_space_flag() {
     Diff::new(entry!(0x0053_4160, tesland::fn_00534160(u32, bool)))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 0x400, 0x800, 0xffff_ffff]), Input::Flag])
         .setup(|e, case| {
             map_unit(e);
@@ -249,8 +292,10 @@ fn fn_00534160_sets_or_clears_the_world_space_flag() {
 #[test]
 fn fn_005341a0_sets_or_clears_the_mopp_flag() {
     Diff::new(entry!(0x0053_41a0, tesland::fn_005341a0(u32, bool)))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 0x400, 0x800, 0xffff_ffff]), Input::Flag])
         .setup(|e, case| {
             map_unit(e);
@@ -265,8 +310,10 @@ fn fn_005341a0_sets_or_clears_the_mopp_flag() {
 #[test]
 fn fn_005341e0_reads_the_edited_flag() {
     Diff::new(entry!(0x0053_41e0, tesland::fn_005341e0(u32) -> bool))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 0x10, 0x8, 0x18, 0xffff_ffff])])
         .setup(|e, case| {
             map_unit(e);
@@ -281,8 +328,10 @@ fn fn_005341e0_reads_the_edited_flag() {
 #[test]
 fn fn_00534200_sets_or_clears_the_edited_flag() {
     Diff::new(entry!(0x0053_4200, tesland::fn_00534200(u32, bool)))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 0x10, 0x8, 0xffff_ffff]), Input::Flag])
         .setup(|e, case| {
             map_unit(e);
@@ -297,8 +346,10 @@ fn fn_00534200_sets_or_clears_the_edited_flag() {
 #[test]
 fn fn_00539460_checks_the_data_flags() {
     Diff::new(entry!(0x0053_9460, tesland::fn_00539460(u32) -> bool))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 7, 8, 0x10, 0xffff_ffff])])
         .setup(|e, case| {
             map_unit(e);
@@ -313,8 +364,10 @@ fn fn_00539460_checks_the_data_flags() {
 #[test]
 fn fn_005394a0_reads_the_loaded_flag() {
     Diff::new(entry!(0x0053_94a0, tesland::fn_005394a0(u32) -> bool))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 8, 7, 0x10, 0xffff_ffff])])
         .setup(|e, case| {
             map_unit(e);
@@ -329,8 +382,10 @@ fn fn_005394a0_reads_the_loaded_flag() {
 #[test]
 fn fn_005394c0_sets_or_clears_the_loaded_flag() {
     Diff::new(entry!(0x0053_94c0, tesland::fn_005394c0(u32, bool)))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 8, 0xf, 0xffff_ffff]), Input::Flag])
         .setup(|e, case| {
             map_unit(e);
@@ -345,8 +400,10 @@ fn fn_005394c0_sets_or_clears_the_loaded_flag() {
 #[test]
 fn fn_00535ae0_reads_the_default_land_texture() {
     Diff::new(entry!(0x0053_5ae0, tesland::fn_00535ae0() -> u32))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             map_unit(e);
@@ -363,8 +420,10 @@ fn ni_additional_geometry_data_get_rtti_answers_the_rtti() {
         0x0053_7ca0,
         tesland::ni_additional_geometry_data_get_rtti() -> u32
     ))
-    .family(&CELL_REFS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[])
     .setup(|e, _| {
         map_unit(e);
@@ -380,8 +439,10 @@ fn bs_packed_additional_geometry_data_get_rtti_answers_the_rtti() {
         0x0053_7d00,
         tesland::bs_packed_additional_geometry_data_get_rtti() -> u32
     ))
-    .family(&CELL_REFS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[])
     .setup(|e, _| {
         map_unit(e);
@@ -394,8 +455,10 @@ fn bs_packed_additional_geometry_data_get_rtti_answers_the_rtti() {
 #[test]
 fn fn_00538e30_stores_the_base_object_vtable() {
     Diff::new(entry!(0x0053_8e30, tesland::fn_00538e30(u32)))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, _| {
             map_unit(e);
@@ -408,8 +471,10 @@ fn fn_00538e30_stores_the_base_object_vtable() {
 #[test]
 fn fn_00538f20_stores_the_base_object_vtable() {
     Diff::new(entry!(0x0053_8f20, tesland::fn_00538f20(u32) -> u32))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, _| {
             map_unit(e);
@@ -422,8 +487,10 @@ fn fn_00538f20_stores_the_base_object_vtable() {
 #[test]
 fn fn_00538f40_clears_four_words() {
     Diff::new(entry!(0x0053_8f40, tesland::fn_00538f40(u32)))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, _| {
             map_unit(e);
@@ -440,8 +507,10 @@ fn fn_00538f40_clears_four_words() {
 #[test]
 fn fn_00537d40_stores_the_vtable_and_destructs() {
     Diff::new(entry!(0x0053_7d40, tesland::fn_00537d40(u32)))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, _| {
             map_unit(e);
@@ -455,8 +524,10 @@ fn fn_00537d40_stores_the_vtable_and_destructs() {
 #[test]
 fn fn_00537ce0_runs_the_member_destructor() {
     Diff::new(entry!(0x0053_7ce0, tesland::fn_00537ce0(u32)))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, _| {
             map_unit(e);
@@ -470,8 +541,10 @@ fn fn_00537ce0_runs_the_member_destructor() {
 #[test]
 fn fn_00533fd0_reads_the_cell_x() {
     Diff::new(entry!(0x0053_3fd0, tesland::fn_00533fd0(u32) -> i32))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
         .setup(|e, case| {
             map_unit(e);
@@ -507,8 +580,10 @@ fn fn_00533fd0_reads_the_cell_x() {
 #[test]
 fn fn_00534010_reads_the_cell_y() {
     Diff::new(entry!(0x0053_4010, tesland::fn_00534010(u32) -> i32))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
         .setup(|e, case| {
             map_unit(e);
@@ -544,8 +619,10 @@ fn fn_00534010_reads_the_cell_y() {
 #[test]
 fn fn_00534050_returns_the_cell_corner_x() {
     Diff::new(entry!(0x0053_4050, tesland::fn_00534050(u32) -> f64))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 0x7fff, 0xffff_ffff])])
         .setup(|e, case| {
             map_unit(e);
@@ -573,8 +650,10 @@ fn fn_00534050_returns_the_cell_corner_x() {
 #[test]
 fn fn_00534080_returns_the_cell_corner_y() {
     Diff::new(entry!(0x0053_4080, tesland::fn_00534080(u32) -> f64))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 0x7fff, 0xffff_ffff])])
         .setup(|e, case| {
             map_unit(e);
@@ -602,8 +681,10 @@ fn fn_00534080_returns_the_cell_corner_y() {
 #[test]
 fn fn_005340b0_reads_the_parent_world_space() {
     Diff::new(entry!(0x0053_40b0, tesland::fn_005340b0(u32) -> u32))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             map_unit(e);
@@ -626,8 +707,10 @@ fn tes_object_land_set_cell_stores_the_cell_and_the_flag() {
         0x0053_40e0,
         tesland::tes_object_land_set_cell(u32, u32)
     ))
-    .family(&CELL_REFS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag, Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         map_unit(e);
@@ -656,8 +739,10 @@ fn tes_object_land_tes_object_land_builds_the_form() {
         0x0053_3120,
         tesland::tes_object_land_tes_object_land(u32) -> u32
     ))
-    .family(&CELL_REFS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, _case| {
         map_unit(e);
@@ -721,8 +806,10 @@ fn tes_object_land_destructor_releases_the_land() {
         0x0053_3260,
         tesland::tes_object_land_destructor(u32)
     ))
-    .family(&CELL_REFS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         map_unit(e);
@@ -739,8 +826,10 @@ fn tes_object_land_scalar_deleting_destructor_frees_when_asked() {
         0x0053_3210,
         tesland::tes_object_land_scalar_deleting_destructor(u32, u32) -> u32
     ))
-    .family(&CELL_REFS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         map_unit(e);
@@ -814,8 +903,10 @@ fn array_set(e: &mut Engine, a: &[u32]) -> Ret {
 #[test]
 fn fn_00533fb0_sets_the_property_mode() {
     Diff::new(entry!(0x0053_3fb0, tesland::fn_00533fb0(u32, u16)))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .setup(|e, case| {
             map_unit(e);
@@ -833,8 +924,10 @@ fn fn_00533fb0_sets_the_property_mode() {
 #[test]
 fn fn_00533f40_sets_the_first_map_of_the_table() {
     Diff::new(entry!(0x0053_3f40, tesland::fn_00533f40(u32, u32)))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
             map_unit(e);
@@ -862,8 +955,10 @@ fn tes_object_land_initialize_statics_builds_the_shared_blocks() {
         0x0053_3420,
         tesland::tes_object_land_initialize_statics()
     ))
-    .family(&CELL_REFS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         map_unit(e);
@@ -977,8 +1072,10 @@ fn lock_check_index(_e: &mut Engine, _a: &[u32]) -> Ret {
 #[test]
 fn fn_00534550_constructs_a_lock() {
     Diff::new(entry!(0x0053_4550, tesland::fn_00534550(u32) -> u32))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, _| {
             map_unit(e);
@@ -992,8 +1089,10 @@ fn fn_00534550_constructs_a_lock() {
 #[test]
 fn fn_00534570_reads_a_vertex_from_a_lock() {
     Diff::new(entry!(0x0053_4570, tesland::fn_00534570(u32, i32, u32)))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             map_unit(e);
@@ -1017,8 +1116,10 @@ fn fn_00534570_reads_a_vertex_from_a_lock() {
 #[test]
 fn fn_00534780_reads_a_locked_colour() {
     Diff::new(entry!(0x0053_4780, tesland::fn_00534780(u32, i32, u32)))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1])])
         .setup(|e, case| {
             map_unit(e);
@@ -1046,8 +1147,10 @@ fn fn_00534240_reads_a_vertex_position() {
         0x0053_4240,
         tesland::fn_00534240(u32, u32, i32, u32)
     ))
-    .family(&CELL_REFS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5]), Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         map_unit(e);
@@ -1099,8 +1202,10 @@ fn fn_00534390_reads_a_vertex_normal() {
         0x0053_4390,
         tesland::fn_00534390(u32, u32, i32, u32)
     ))
-    .family(&CELL_REFS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5]), Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         map_unit(e);
@@ -1165,8 +1270,10 @@ fn fn_005345c0_reads_a_vertex_colour() {
         0x0053_45c0,
         tesland::fn_005345c0(u32, u32, i32, u32)
     ))
-    .family(&CELL_REFS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5]), Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         map_unit(e);
@@ -1229,8 +1336,10 @@ fn fn_005345c0_reads_a_vertex_colour() {
 #[test]
 fn fn_00534880_looks_a_land_up() {
     Diff::new(entry!(0x0053_4880, tesland::fn_00534880(u32, u32, u32) -> u32))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 0x42])])
         .setup(|e, case| {
             map_unit(e);
@@ -1273,8 +1382,10 @@ fn swap16(e: &mut Engine, a: &[u32]) -> Ret {
 #[test]
 fn fn_00535a60_swaps_a_texture_record() {
     Diff::new(entry!(0x0053_5a60, tesland::fn_00535a60(u32)))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, _| {
             map_unit(e);
@@ -1292,8 +1403,10 @@ fn fn_00535a60_swaps_a_texture_record() {
 #[test]
 fn fn_00535aa0_swaps_a_vertex_texture_entry() {
     Diff::new(entry!(0x0053_5aa0, tesland::fn_00535aa0(u32)))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, _| {
             map_unit(e);
@@ -1311,8 +1424,10 @@ fn fn_00535aa0_swaps_a_vertex_texture_entry() {
 #[test]
 fn fn_00535af0_reads_a_quadrant_node() {
     Diff::new(entry!(0x0053_5af0, tesland::fn_00535af0(u32, i32) -> u32))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1, 2, 3, 4, 5])])
         .setup(|e, case| {
             map_unit(e);
@@ -1345,8 +1460,10 @@ fn tes_object_land_get_world_offset_for_block_writes_the_centre() {
         0x0053_5b30,
         tesland::tes_object_land_get_world_offset_for_block(u32, u32, u32) -> u32
     ))
-    .family(&CELL_REFS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         map_unit(e);
@@ -1367,8 +1484,10 @@ fn tes_object_land_get_world_offset_for_block_writes_the_centre() {
 #[test]
 fn fn_00537130_destructs_the_loaded_data() {
     Diff::new(entry!(0x0053_7130, tesland::fn_00537130(u32)))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, _| {
             map_unit(e);
@@ -1384,8 +1503,10 @@ fn fn_00537130_destructs_the_loaded_data() {
 #[test]
 fn fn_00537100_frees_the_loaded_data_when_asked() {
     Diff::new(entry!(0x0053_7100, tesland::fn_00537100(u32, u32) -> u32))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             map_unit(e);
@@ -1405,8 +1526,10 @@ fn tes_object_land_un_load_vertices_frees_the_loaded_data() {
         0x0053_6d80,
         tesland::tes_object_land_un_load_vertices(u32) -> bool
     ))
-    .family(&CELL_REFS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         map_unit(e);
@@ -1452,8 +1575,10 @@ fn tes_object_land_un_load_vertices_frees_the_loaded_data() {
 #[test]
 fn fn_00537b10_reads_the_bound_object() {
     Diff::new(entry!(0x0053_7b10, tesland::fn_00537b10(u32) -> u32))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             map_unit(e);
@@ -1471,8 +1596,10 @@ fn fn_00537b10_reads_the_bound_object() {
 #[test]
 fn fn_00537b30_reads_the_cell_mopp_holder() {
     Diff::new(entry!(0x0053_7b30, tesland::fn_00537b30(u32) -> u32))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, _case| {
             map_unit(e);
@@ -1490,8 +1617,10 @@ fn fn_00537b30_reads_the_cell_mopp_holder() {
 #[test]
 fn fn_00537b50_tests_the_reference_list() {
     Diff::new(entry!(0x0053_7b50, tesland::fn_00537b50(u32) -> bool))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
             map_unit(e);
@@ -1507,8 +1636,10 @@ fn fn_00537b50_tests_the_reference_list() {
 #[test]
 fn fn_00537bb0_runs_the_base_constructor() {
     Diff::new(entry!(0x0053_7bb0, tesland::fn_00537bb0(u32) -> u32))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, _| {
             map_unit(e);
@@ -1527,8 +1658,10 @@ fn fn_00537bb0_runs_the_base_constructor() {
 #[test]
 fn fn_00537b80_constructs_the_local() {
     Diff::new(entry!(0x0053_7b80, tesland::fn_00537b80(u32) -> u32))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, _| {
             map_unit(e);
@@ -1542,8 +1675,10 @@ fn fn_00537b80_constructs_the_local() {
 #[test]
 fn fn_00537bd0_reads_the_render_task() {
     Diff::new(entry!(0x0053_7bd0, tesland::fn_00537bd0(u32) -> u32))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, _case| {
             map_unit(e);
@@ -1563,8 +1698,10 @@ fn ni_additional_geometry_data_ni_additional_geometry_data_constructs() {
         0x0053_7bf0,
         tesland::ni_additional_geometry_data_ni_additional_geometry_data(u32, u16) -> u32
     ))
-    .family(&CELL_REFS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         map_unit(e);
@@ -1583,8 +1720,10 @@ fn ni_additional_geometry_data_scalar_deleting_destructor_frees() {
         0x0053_7cb0,
         tesland::ni_additional_geometry_data_scalar_deleting_destructor(u32, u32) -> u32
     ))
-    .family(&CELL_REFS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         map_unit(e);
@@ -1602,8 +1741,10 @@ fn bs_packed_additional_geometry_data_scalar_deleting_destructor_frees() {
         0x0053_7d10,
         tesland::bs_packed_additional_geometry_data_scalar_deleting_destructor(u32, u32) -> u32
     ))
-    .family(&CELL_REFS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         map_unit(e);
@@ -1618,8 +1759,10 @@ fn bs_packed_additional_geometry_data_scalar_deleting_destructor_frees() {
 #[test]
 fn fn_00538d70_constructs_the_mopp_code() {
     Diff::new(entry!(0x0053_8d70, tesland::fn_00538d70(u32) -> u32))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, _| {
             map_unit(e);
@@ -1635,8 +1778,10 @@ fn fn_00538d70_constructs_the_mopp_code() {
 #[test]
 fn fn_00538e10_runs_the_base_destructor() {
     Diff::new(entry!(0x0053_8e10, tesland::fn_00538e10(u32)))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, _| {
             map_unit(e);
@@ -1652,8 +1797,10 @@ fn hk_base_object_scalar_deleting_destructor_frees() {
         0x0053_8e50,
         tesland::hk_base_object_scalar_deleting_destructor(u32, u32) -> u32
     ))
-    .family(&CELL_REFS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         map_unit(e);
@@ -1667,8 +1814,10 @@ fn hk_base_object_scalar_deleting_destructor_frees() {
 #[test]
 fn fn_00538eb0_frees_through_the_havok_allocator() {
     Diff::new(entry!(0x0053_8eb0, tesland::fn_00538eb0(u32)))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, _| {
             map_unit(e);
@@ -1690,8 +1839,10 @@ fn fn_00538eb0_frees_through_the_havok_allocator() {
 #[test]
 fn fn_00538ef0_constructs_the_referenced_object() {
     Diff::new(entry!(0x0053_8ef0, tesland::fn_00538ef0(u32) -> u32))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, _| {
             map_unit(e);
@@ -1704,8 +1855,10 @@ fn fn_00538ef0_constructs_the_referenced_object() {
 #[test]
 fn fn_00538e80_deletes_the_referenced_object() {
     Diff::new(entry!(0x0053_8e80, tesland::fn_00538e80(u32, u32) -> u32))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             map_unit(e);
@@ -1730,8 +1883,10 @@ fn hkp_mopp_code_scalar_deleting_destructor_frees() {
         0x0053_8f80,
         tesland::hkp_mopp_code_scalar_deleting_destructor(u32, u32) -> u32
     ))
-    .family(&CELL_REFS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         map_unit(e);
@@ -1758,8 +1913,10 @@ fn hkp_mopp_code_scalar_deleting_destructor_frees() {
 #[test]
 fn fn_00539010_sets_the_form_flag_and_marks_the_cell() {
     Diff::new(entry!(0x0053_9010, tesland::fn_00539010(u32, u8)))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1]), Input::Word])
         .setup(|e, case| {
             map_unit(e);
@@ -1784,8 +1941,10 @@ fn fn_00539010_sets_the_form_flag_and_marks_the_cell() {
 #[test]
 fn fn_00539060_decides_whether_a_form_is_saved() {
     Diff::new(entry!(0x0053_9060, tesland::fn_00539060(u32, u32) -> u8))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7])])
         .setup(|e, case| {
             map_unit(e);
@@ -1839,8 +1998,10 @@ fn fn_00539060_decides_whether_a_form_is_saved() {
 #[test]
 fn fn_005391d0_reads_a_save_reference() {
     Diff::new(entry!(0x0053_91d0, tesland::fn_005391d0(u32, u32) -> u8))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
             map_unit(e);
@@ -1887,8 +2048,10 @@ fn fn_00539280_checks_a_save_reference() {
         0x0053_9280,
         tesland::fn_00539280(u32, u32, u8, u8) -> u8
     ))
-    .family(&CELL_REFS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4]), Input::Flag, Input::Flag])
     .setup(|e, case| {
         map_unit(e);
@@ -1919,8 +2082,10 @@ fn fn_00539280_checks_a_save_reference() {
 #[test]
 fn fn_00539360_fills_a_save_reference_record() {
     Diff::new(entry!(0x0053_9360, tesland::fn_00539360(u32, u32, u32)))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
         .setup(|e, case| {
             map_unit(e);
@@ -1963,8 +2128,10 @@ fn fn_00539360_fills_a_save_reference_record() {
 #[test]
 fn fn_00538fb0_destructs_the_mopp_code() {
     Diff::new(entry!(0x0053_8fb0, tesland::fn_00538fb0(u32)))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, _| {
             map_unit(e);
@@ -1989,8 +2156,10 @@ fn fn_00538c00_builds_a_mopp_object() {
         0x0053_8c00,
         tesland::fn_00538c00(u32, u32, u32, u32) -> bool
     ))
-    .family(&CELL_REFS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         map_unit(e);
@@ -2019,8 +2188,10 @@ fn fn_00538c00_builds_a_mopp_object() {
 #[test]
 fn fn_00539500_allocates_the_loaded_data() {
     Diff::new(entry!(0x0053_9500, tesland::fn_00539500(u32, u32) -> bool))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
             map_unit(e);
@@ -2058,8 +2229,10 @@ fn fn_00539500_allocates_the_loaded_data() {
 #[test]
 fn fn_005348c0_copies_another_land() {
     Diff::new(entry!(0x0053_48c0, tesland::fn_005348c0(u32, u32)))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             map_unit(e);
@@ -2125,8 +2298,10 @@ fn fn_005348c0_copies_another_land() {
 #[test]
 fn fn_00537eb0_releases_the_scene_objects() {
     Diff::new(entry!(0x0053_7eb0, tesland::fn_00537eb0(u32)))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             map_unit(e);
@@ -2184,8 +2359,10 @@ fn tes_object_land_make_land_tri_strips_builds_a_quadrant() {
         0x0053_71b0,
         tesland::tes_object_land_make_land_tri_strips(u32, u8) -> u32
     ))
-    .family(&CELL_REFS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
     .setup(|e, case| {
         map_unit(e);
@@ -2230,8 +2407,10 @@ fn tes_object_land_make_land_tri_strips_builds_a_quadrant() {
 #[test]
 fn fn_005374f0_builds_and_hides_the_quadrant_meshes() {
     Diff::new(entry!(0x0053_74f0, tesland::fn_005374f0(u32)))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
             map_unit(e);
@@ -2396,8 +2575,10 @@ fn tes_object_land_load_reads_the_record() {
         0x0053_4ad0,
         tesland::tes_object_land_load(u32, u32) -> bool
     ))
-    .family(&CELL_REFS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         map_unit(e);
@@ -2446,8 +2627,10 @@ fn tes_object_land_load_vertices_reads_the_arrays() {
         0x0053_5b90,
         tesland::tes_object_land_load_vertices(u32, bool) -> bool
     ))
-    .family(&CELL_REFS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         map_unit(e);
@@ -2487,8 +2670,10 @@ fn tes_object_land_load_vertices_into_arrays_reads_the_chunks() {
         0x0053_5d00,
         tesland::tes_object_land_load_vertices_into_arrays(u32) -> bool
     ))
-    .family(&CELL_REFS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(&[0x0040_b460])
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
@@ -2630,8 +2815,10 @@ fn int_abs(_e: &mut Engine, a: &[u32]) -> Ret {
 #[test]
 fn tes_object_land_save_writes_the_record() {
     Diff::new(entry!(0x0053_8110, tesland::tes_object_land_save(u32)))
-        .family(&CELL_REFS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_CELL_REFS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 8, 1, 2, 4, 7])])
         .setup(|e, case| {
             map_unit(e);
