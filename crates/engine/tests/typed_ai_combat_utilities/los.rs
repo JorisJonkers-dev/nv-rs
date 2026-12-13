@@ -1,12 +1,12 @@
 //! Differential tests for `combat_utilities::los` (`009a6e90`..`009a7f80`).
 
+use super::AI;
 use engine_core::entry;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::leaf;
 use engine_core::x87::{control_word, set_control_word, X87Ext};
 use engine_typed::ai::combat_utilities::{los, PointArg};
-use engine_typed::ai::AI;
 
 /// Control words covering 24-bit main-thread modes and 53-bit AI-thread mode.
 const ROUNDING_BY_THREAD: [u16; 5] = [0x007f, 0x047f, 0x087f, 0x0c7f, 0x027f];
@@ -176,6 +176,7 @@ trait LosDiffExt {
 impl LosDiffExt for Diff {
     fn los_families(self) -> Diff {
         self.family(&AI)
+            .goes_by_address(super::STOOD_IN_MEMBERS)
             .family(&leaf::LEAVES)
             .goes_by_address(EXTERNAL_NATIVES)
     }

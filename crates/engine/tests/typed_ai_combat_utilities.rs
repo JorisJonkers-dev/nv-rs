@@ -16,6 +16,53 @@ mod projection;
 #[path = "typed_ai_combat_utilities/sectors.rs"]
 mod sectors;
 
+/// Fork: the members of `ai` and `cell_refs` these cases stand in (slaterain/nv-rs#1498 and #1501 type them, stacked
+/// here before this suite's pull request). A stand-in over a member would run on one side only, so
+/// the cases name [`AI`] without them and reach them by address, as the translation does.
+const STOOD_IN_MEMBERS: &[u32] = &[
+    0x0088_54d0,
+    0x008b_e1b0,
+    0x008b_e420,
+    0x0093_6da0,
+    0x0096_3730,
+    0x0096_5620,
+    0x0096_6980,
+    0x0096_69c0,
+    0x009c_0d80,
+    // In `cell_refs` since slaterain/nv-rs#1501.
+    0x0045_7910,
+];
+
+/// Fork: [`engine_typed::ai::AI`] without [`STOOD_IN_MEMBERS`].
+static AI: engine_core::typed::Family = engine_core::typed::Family {
+    name: "ai",
+    id: engine_typed::ai::FAMILY,
+    past_gate: engine_typed::ai::AI.past_gate,
+    threads: engine_typed::ai::AI.threads,
+    stage2: engine_typed::ai::AI.stage2,
+    funcs: || {
+        (engine_typed::ai::AI.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !STOOD_IN_MEMBERS.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`engine_typed::cell_refs::CELL_REFS`] without [`STOOD_IN_MEMBERS`].
+static CELL_REFS: engine_core::typed::Family = engine_core::typed::Family {
+    name: "cell_refs",
+    id: engine_typed::cell_refs::FAMILY,
+    past_gate: engine_typed::cell_refs::CELL_REFS.past_gate,
+    threads: engine_typed::cell_refs::CELL_REFS.threads,
+    stage2: engine_typed::cell_refs::CELL_REFS.stage2,
+    funcs: || {
+        (engine_typed::cell_refs::CELL_REFS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !STOOD_IN_MEMBERS.contains(addr))
+            .collect()
+    },
+};
+
 /// Faithful `GetUnclampedZAngleFromVector` (`004b1550`) stand-in shared by `facing`, `los`, and
 /// `projection`: follows `004b1550..004b15db` and `004b1460..004b147e` (`x / y`, `atan`, `+ pi`
 /// when `y < 0`, `pi/2` / `3*pi/2` when `y == 0`), rounding each dword store under the guest x87

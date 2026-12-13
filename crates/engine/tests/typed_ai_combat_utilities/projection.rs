@@ -1,5 +1,6 @@
 //! Differential tests for `combat_utilities::projection` (`009a7fa0`..`009a8f00`).
 
+use super::AI;
 use engine as _;
 use engine_core::entry;
 use engine_core::prelude::*;
@@ -7,7 +8,6 @@ use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::leaf;
 use engine_core::x87::{control_word, x87_add, x87_m32, x87_mul, x87_sqrt, x87_store32, x87_sub};
 use engine_typed::ai::combat_utilities::{projection, PointArg};
-use engine_typed::ai::AI;
 
 /// Control-word-aware `FSTP dword` matching `0057dda5`/`005b9e8a`.
 fn round_f32_cw(value: f64) -> f32 {
@@ -507,6 +507,7 @@ trait ProjectionDiff {
 impl ProjectionDiff for Diff {
     fn proj(self) -> Diff {
         self.family(&AI)
+            .goes_by_address(super::STOOD_IN_MEMBERS)
             .family(&leaf::LEAVES)
             .goes_by_address(NATIVES_BY_ADDRESS)
             .stack_bytes(12)

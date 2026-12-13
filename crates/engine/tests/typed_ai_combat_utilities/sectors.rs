@@ -1,11 +1,12 @@
 //! Differential tests for `combat_utilities::sectors` (`009a9180`..`009a9f20`).
 
+use super::AI;
 use engine as _;
 use engine_core::entry;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_core::x87::{x87_add, x87_m32, x87_mul, x87_store32, x87_sub};
-use engine_typed::ai::{combat_utilities::sectors, AI};
+use engine_typed::ai::combat_utilities::sectors;
 
 /// Control words covering 24-bit main-thread modes and 53-bit AI-thread mode.
 const ROUNDING_BY_THREAD: [u16; 5] = [0x007f, 0x047f, 0x087f, 0x0c7f, 0x027f];
@@ -249,6 +250,7 @@ fn compute_optimal_weapon_ranges() {
         sectors::combat_utilities_compute_optimal_weapon_ranges(Ptr, Ptr, Ptr, Ptr, Ptr)
     ))
     .family(&AI)
+    .goes_by_address(super::STOOD_IN_MEMBERS)
     .goes_by_address(NATIVES_BY_ADDRESS)
     .control_words(&ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
@@ -325,6 +327,7 @@ fn compute_optimal_weapon_ranges() {
 fn float_at_38() {
     let report = Diff::new(entry!(0x009a_9350, sectors::float_at_38(Ptr) -> f32))
         .family(&AI)
+        .goes_by_address(super::STOOD_IN_MEMBERS)
         .inputs(&[Input::Word])
         .max_cases(8)
         .setup(|e, case| {
@@ -351,6 +354,7 @@ fn calculate_cover_positions() {
         sectors::combat_utilities_calculate_cover_positions(Ptr, Ptr, Ptr, Ptr)
     ))
     .family(&AI)
+    .goes_by_address(super::STOOD_IN_MEMBERS)
     .goes_by_address(NATIVES_BY_ADDRESS)
     .control_words(&ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1])])
@@ -390,6 +394,7 @@ fn calculate_cover_edge_positions() {
         sectors::calculate_cover_edge_positions(Ptr, Ptr, Ptr, Ptr, Ptr)
     ))
     .family(&AI)
+    .goes_by_address(super::STOOD_IN_MEMBERS)
     .goes_by_address(NATIVES_BY_ADDRESS)
     .control_words(&ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1])])
@@ -428,6 +433,7 @@ fn calculate_cover_edge_positions_for_radius() {
         sectors::calculate_cover_edge_positions_for_radius(f32, Ptr, Ptr, Ptr, Ptr)
     ))
     .family(&AI)
+    .goes_by_address(super::STOOD_IN_MEMBERS)
     .goes_by_address(NATIVES_BY_ADDRESS)
     .control_words(&ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7])])
@@ -479,6 +485,7 @@ fn calculate_cover_edge_positions_for_radius() {
 fn cover_info_width() {
     let report = Diff::new(entry!(0x009a_95f0, sectors::cover_info_width(Ptr) -> f32))
         .family(&AI)
+        .goes_by_address(super::STOOD_IN_MEMBERS)
         .control_words(&ROUNDING_BY_THREAD)
         .inputs(&[Input::Word])
         .max_cases(8)
@@ -546,6 +553,7 @@ fn is_actor_using_melee() {
         sectors::combat_utilities_is_actor_using_melee(Ptr) -> bool
     ))
     .family(&AI)
+    .goes_by_address(super::STOOD_IN_MEMBERS)
     .goes_by_address(NATIVES_BY_ADDRESS)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6])])
     .setup(|e, case| {
@@ -582,6 +590,7 @@ fn is_actor_using_ranged() {
         sectors::combat_utilities_is_actor_using_ranged(Ptr) -> bool
     ))
     .family(&AI)
+    .goes_by_address(super::STOOD_IN_MEMBERS)
     .goes_by_address(NATIVES_BY_ADDRESS)
     .inputs(&[Input::Word])
     .max_cases(4)
@@ -604,6 +613,7 @@ fn can_actor_exist_in_space() {
         sectors::combat_utilities_can_actor_exist_in_space(Ptr, Ptr) -> bool
     ))
     .family(&AI)
+    .goes_by_address(super::STOOD_IN_MEMBERS)
     .goes_by_address(NATIVES_BY_ADDRESS)
     .inputs(&[Input::Word])
     .max_cases(4)
@@ -628,6 +638,7 @@ fn is_dangerous_explosion() {
         sectors::combat_utilities_is_dangerous_explosion(Ptr) -> bool
     ))
     .family(&AI)
+    .goes_by_address(super::STOOD_IN_MEMBERS)
     .goes_by_address(NATIVES_BY_ADDRESS)
     .control_words(&ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
@@ -668,6 +679,7 @@ fn is_dangerous_explosion() {
 fn wrap_sector() {
     let report = Diff::new(entry!(0x009a_97b0, sectors::wrap_sector(i8, i8) -> i8))
         .family(&AI)
+        .goes_by_address(super::STOOD_IN_MEMBERS)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
         .setup(|e, case| {
             map_sector_pages(e);
@@ -690,6 +702,7 @@ fn is_sector_taken() {
         sectors::is_sector_taken(u32, i8) -> bool
     ))
     .family(&AI)
+    .goes_by_address(super::STOOD_IN_MEMBERS)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
     .setup(|e, case| {
         map_sector_pages(e);
@@ -713,6 +726,7 @@ fn find_nearest_free_sector() {
         sectors::find_nearest_free_sector(u32, i8) -> i8
     ))
     .family(&AI)
+    .goes_by_address(super::STOOD_IN_MEMBERS)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         map_sector_pages(e);
@@ -734,6 +748,7 @@ fn mark_sector_taken() {
         sectors::mark_sector_taken(u32, i8) -> u32
     ))
     .family(&AI)
+    .goes_by_address(super::STOOD_IN_MEMBERS)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         map_sector_pages(e);
@@ -751,6 +766,7 @@ fn mark_sector_taken() {
 fn angle_to_sector() {
     let report = Diff::new(entry!(0x009a_99d0, sectors::angle_to_sector(f32) -> i32))
         .family(&AI)
+        .goes_by_address(super::STOOD_IN_MEMBERS)
         .goes_by_address(NATIVES_BY_ADDRESS)
         .control_words(&ROUNDING_BY_THREAD)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
@@ -774,6 +790,7 @@ fn angle_to_sector() {
 fn sector_to_angle() {
     let report = Diff::new(entry!(0x009a_99f0, sectors::sector_to_angle(i8) -> f32))
         .family(&AI)
+        .goes_by_address(super::STOOD_IN_MEMBERS)
         .control_words(&ROUNDING_BY_THREAD)
         .inputs(&[Input::Word])
         .max_cases(6)
@@ -801,6 +818,7 @@ fn assign_melee_attack_sectors() {
         sectors::assign_melee_attack_sectors(Ptr, Ptr) -> bool
     ))
     .family(&AI)
+    .goes_by_address(super::STOOD_IN_MEMBERS)
     .goes_by_address(NATIVES_BY_ADDRESS)
     .control_words(&ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6])])
@@ -922,6 +940,7 @@ fn set_combat_sector_angle() {
         sectors::set_combat_sector_angle(Ptr, f32)
     ))
     .family(&AI)
+    .goes_by_address(super::STOOD_IN_MEMBERS)
     .inputs(&[Input::Word])
     .max_cases(4)
     .setup(|e, case| {
@@ -946,6 +965,7 @@ fn add_los_debug_geomtry() {
         sectors::combat_utilities_add_los_debug_geomtry(Ptr, Ptr, u32, f32, Ptr, Ptr)
     ))
     .family(&AI)
+    .goes_by_address(super::STOOD_IN_MEMBERS)
     .goes_by_address(NATIVES_BY_ADDRESS)
     .control_words(&ROUNDING_BY_THREAD)
     .inputs(&[Input::Word])
