@@ -15,9 +15,12 @@
 //! | `0x20` | process id | 1, as `GetCurrentProcessId` answers |
 //! | `0x24` | thread id | 1, as `GetCurrentThreadId` answers |
 //! | `0x2c` | `ThreadLocalStoragePointer` | the array of each image's TLS block |
-//! | `0x30` | `ProcessEnvironmentBlock` | a zeroed block |
+//! | `0x30` | `ProcessEnvironmentBlock` | a block, zero but for its `ProcessParameters` |
 //!
-//! Every other word is 0.
+//! Every other word is 0. The process block's `ProcessParameters` (its documented field at
+//! `0x10`) points at a zeroed block: the C runtime linked into kNVSE.dll reads the word at `+8`
+//! of it when a thread starts and tests its top bit (nv-rs#1392), and a zero there says nothing
+//! special about the process.
 
 use crate::state;
 use engine_core::prelude::*;
@@ -30,6 +33,8 @@ pub const PROCESS_ID: u32 = 0x20;
 pub const THREAD_ID: u32 = 0x24;
 pub const TLS_POINTER: u32 = 0x2c;
 pub const PEB: u32 = 0x30;
+/// `PEB::ProcessParameters`.
+pub const PROCESS_PARAMETERS: u32 = 0x10;
 /// The end of the SEH chain.
 pub const CHAIN_END: u32 = 0xffff_ffff;
 const BLOCK: u32 = 0x1000;
@@ -52,6 +57,9 @@ pub fn block(e: &mut Engine, base: u32, limit: u32) -> u32 {
     e.mem.zero(at, BLOCK);
     let peb = e.mem.alloc(BLOCK);
     e.mem.zero(peb, BLOCK);
+    let parameters = e.mem.alloc(BLOCK);
+    e.mem.zero(parameters, BLOCK);
+    e.mem.set_u32(peb + PROCESS_PARAMETERS, parameters);
     let tls = e.mem.alloc(4 * TLS_SLOTS);
     e.mem.zero(tls, 4 * TLS_SLOTS);
     for (off, v) in [

@@ -120,8 +120,8 @@ const ANSWERED: &[&str] = &[
     "vcruntime140.dll!memchr",
 ];
 
-/// Their imports that stay unbound: gdiplus, wininet, msvcp140 (the user's own file, when
-/// supplied) and oleaut32 (reached only through a COM object): `winapi_ui` says why.
+/// Their imports that stay unbound: gdiplus, wininet, msvcp140 (what `msvcp.rs` does not have yet; the user's own
+/// file, when supplied) and oleaut32 (reached only through a COM object): `winapi_ui` says why.
 const NOT_BUILT: &[&str] = &[
     "gdiplus.dll!GdipAlloc",
     "gdiplus.dll!GdipCloneBrush",
@@ -153,10 +153,8 @@ const NOT_BUILT: &[&str] = &[
     "gdiplus.dll!GdiplusShutdown",
     "gdiplus.dll!GdiplusStartup",
     "msvcp140.dll!??0_Locinfo@std@@QAE@PBD@Z",
-    "msvcp140.dll!??0_Lockit@std@@QAE@H@Z",
     "msvcp140.dll!??0facet@locale@std@@IAE@I@Z",
     "msvcp140.dll!??1_Locinfo@std@@QAE@XZ",
-    "msvcp140.dll!??1_Lockit@std@@QAE@XZ",
     "msvcp140.dll!??1facet@locale@std@@MAE@XZ",
     "msvcp140.dll!??Bid@locale@std@@QAEIXZ",
     "msvcp140.dll!?_Decref@facet@locale@std@@UAEPAV_Facet_base@3@XZ",
@@ -167,8 +165,6 @@ const NOT_BUILT: &[&str] = &[
     "msvcp140.dll!?_Incref@facet@locale@std@@UAEXXZ",
     "msvcp140.dll!?_Init@locale@std@@CAPAV_Locimp@12@_N@Z",
     "msvcp140.dll!?_Raise_handler@std@@3P6AXABVexception@stdext@@@ZA",
-    "msvcp140.dll!?_Xbad_alloc@std@@YAXXZ",
-    "msvcp140.dll!?_Xlength_error@std@@YAXPBD@Z",
     "msvcp140.dll!?c_str@?$_Yarn@D@std@@QBEPBDXZ",
     "msvcp140.dll!?id@?$numpunct@D@std@@2V0locale@2@A",
     "oleaut32.dll!#10",
@@ -350,10 +346,12 @@ fn paths_are_under_the_game_folder() {
 }
 
 #[test]
-fn no_thread_process_or_pipe_is_made() {
+fn no_suspended_thread_process_or_pipe_is_made() {
     let mut e = Engine::new();
+    // A thread that starts suspended (CREATE_SUSPENDED); any other is a task for the game's
+    // thread (`threads_tests`).
     assert_eq!(
-        call(&mut e, k32("CreateThread"), &[0, 0, 0x1000_1234, 0, 0, 0]),
+        call(&mut e, k32("CreateThread"), &[0, 0, 0x1000_1234, 0, 4, 0]),
         0
     );
     assert_eq!(last_error(&mut e), 50);

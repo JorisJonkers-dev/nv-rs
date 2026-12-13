@@ -163,3 +163,55 @@ fn an_address_not_in_the_table_or_not_registered_is_refused_by_name() {
         "{r:?}"
     );
 }
+
+/// nv-rs#1393: four DLLs loaded and were marked failed in the first frames, each at its first
+/// call of a game function the table did not have. Each row is the translation's own signature;
+/// a call made as the row says reaches the function with those words and leaves the stack as
+/// the function's own `ret` does.
+#[test]
+fn the_four_functions_of_in_game_pass_6_are_called_as_their_translations_take_them() {
+    // (address, convention, stack words, ret, the caller removes its words)
+    let rows = [
+        (0x004a_4020u32, Conv::Thiscall, 0u32, 0u32),
+        (0x005b_4be0, Conv::Cdecl, 8, 0),
+        (0x0063_4110, Conv::Thiscall, 2, 8),
+        (0x00b9_7fa0, Conv::Cdecl, 2, 0),
+    ];
+    for (addr, conv, words, ret) in rows {
+        let row = table()
+            .get(&addr)
+            .unwrap_or_else(|| panic!("{addr:08x} has no row"));
+        assert_eq!(
+            (row.conv, row.stack_words, row.ret, row.returns),
+            (conv, words, ret, Returns::Int),
+            "{addr:08x}"
+        );
+        let mut e = engine();
+        let seen = double(
+            &mut e,
+            addr,
+            Ret {
+                eax: 0x77,
+                ..Ret::default()
+            },
+        );
+        // push words..1; mov ecx, 0x5555; mov eax, addr; call eax; (cdecl: add esp, 4 * words)
+        let mut body = Vec::new();
+        for w in (1..=words as u8).rev() {
+            body.extend([0x6a, w]);
+        }
+        body.extend([0xb9, 0x55, 0x55, 0, 0]);
+        body.extend(mov_eax_call(addr));
+        if !conv.callee_cleans() {
+            body.extend([0x83, 0xc4, 4 * words as u8]);
+        }
+        let at = stub(&mut e, &body);
+        assert_eq!(call_guest(&mut e, 0, at, &[]), Ok(0x77), "{addr:08x}");
+        let mut want: Vec<u32> = Vec::new();
+        if conv == Conv::Thiscall {
+            want.push(0x5555);
+        }
+        want.extend(1..=words);
+        assert_eq!(*seen.borrow(), vec![want], "{addr:08x}");
+    }
+}

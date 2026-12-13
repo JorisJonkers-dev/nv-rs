@@ -13,7 +13,7 @@ use crate::winapi::{
     INVALID_HANDLE,
 };
 use crate::x86::Stop;
-use crate::{report, state, HostFn};
+use crate::{state, HostFn};
 use engine_core::prelude::*;
 
 const ERROR_ACCESS_DENIED: u32 = 5;
@@ -33,7 +33,7 @@ fn fail(e: &mut Engine, code: u32, answer: u32) -> Result<u32, Stop> {
     Ok(answer)
 }
 
-fn who(e: &mut Engine) -> String {
+pub(crate) fn who(e: &mut Engine) -> String {
     let st = state(e);
     st.running
         .last()
@@ -265,25 +265,25 @@ fn drive_type(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
 
 // ---- threads, processes, pipes: none here ----------------------------------------------------
 
-/// `CreateThread(...)`: no thread (`NULL`, `ERROR_NOT_SUPPORTED`), reported once a call: plugin
-/// code runs on the game's one thread.
+/// `CreateThread(...)`: a task for the game's thread, not a second thread ([`crate::threads`]).
 fn create_thread(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
-    let file = who(e);
-    report(
-        e,
-        format!(
-            "{file}: CreateThread({:#010x}) refused: plugin code runs on the game's thread",
-            a[2]
-        ),
-    );
-    fail(e, ERROR_NOT_SUPPORTED, 0)
+    crate::threads::create_thread(e, a)
 }
-/// `ExitThread(code)` and `FreeLibraryAndExitThread(module, code)`: only a thread the plugin made
-/// calls them, and none exists; on the game's thread the call stops.
-fn exit_thread(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
-    Err(Stop::Missing(
-        "ExitThread on the game's thread (no plugin thread exists)".into(),
-    ))
+/// `ExitThread(code)` and `FreeLibraryAndExitThread(module, code)`: end the started thread whose
+/// function runs; on the game's own thread the call stops.
+fn exit_thread(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    crate::threads::exit_thread(e, a[0])
+}
+fn free_library_and_exit_thread(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    crate::threads::exit_thread(e, a[1])
+}
+/// `GetExitCodeThread(thread, code_out)`: a started thread's result, `STILL_ACTIVE` until it
+/// ended; any other handle is no thread (`ERROR_INVALID_HANDLE`).
+fn exit_code_thread(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    match crate::threads::exit_code(e, a[0], a[1]) {
+        Some(r) => r,
+        None => fail(e, ERROR_INVALID_HANDLE, 0),
+    }
 }
 /// `CreateProcessW`, `CreateNamedPipeA`, `CreateToolhelp32Snapshot`: not done here
 /// (`ERROR_NOT_SUPPORTED`); the handle-returning ones answer `INVALID_HANDLE_VALUE`, the others 0.
@@ -293,7 +293,7 @@ fn not_supported(e: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
 fn not_supported_handle(e: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
     fail(e, ERROR_NOT_SUPPORTED, INVALID_HANDLE)
 }
-/// `GetExitCodeThread`, `GetExitCodeProcess`, `ConnectNamedPipe`, `DisconnectNamedPipe`,
+/// `GetExitCodeProcess`, `ConnectNamedPipe`, `DisconnectNamedPipe`,
 /// `PeekNamedPipe`: no such handle exists here (`ERROR_INVALID_HANDLE`).
 fn invalid_handle(e: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
     fail(e, ERROR_INVALID_HANDLE, 0)
@@ -740,8 +740,8 @@ pub const KERNEL32: &[(&str, HostFn, u32)] = &[
     ("GetDriveTypeW", drive_type, 1),
     ("CreateThread", create_thread, 6),
     ("ExitThread", exit_thread, 1),
-    ("FreeLibraryAndExitThread", exit_thread, 2),
-    ("GetExitCodeThread", invalid_handle, 2),
+    ("FreeLibraryAndExitThread", free_library_and_exit_thread, 2),
+    ("GetExitCodeThread", exit_code_thread, 2),
     ("CreateProcessW", not_supported, 10),
     ("GetExitCodeProcess", invalid_handle, 2),
     ("CreateNamedPipeA", not_supported_handle, 8),

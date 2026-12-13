@@ -8,8 +8,8 @@
 //!
 //! Not built, with the reason: gdiplus (29 imports, supNVSE's screenshots: an image library over
 //! a device the engine does not have), wininet (9, a web request: the engine makes no network
-//! connection for a plugin), msvcp140 (19, the C++ library, mapped from the user's own file:
-//! ADR-0018 "The C++ runtime"), oleaut32 (6, by ordinal: `BSTR` and `VARIANT` helpers reached only
+//! connection for a plugin), msvcp140 (the C++ library: the names `msvcp.rs` does not have yet, or the user's
+//! own file: ADR-0018 "The C++ runtime"), oleaut32 (6, by ordinal: `BSTR` and `VARIANT` helpers reached only
 //! through a COM object, which ole32 here never makes).
 
 use crate::crt::{rd, rt, wr};

@@ -35,10 +35,12 @@ mod crt_math;
 mod crt_more;
 mod cxx_eh;
 mod interfaces;
+mod msvcp;
 mod printf;
 mod profile;
 mod seh;
 pub mod thread;
+mod threads;
 mod winapi;
 mod winapi_more;
 mod winapi_ui;
@@ -152,6 +154,21 @@ pub struct State {
     ifaces: interfaces::Ifaces,
     /// C++ exceptions in flight ([`cxx_eh`]).
     eh: cxx_eh::Eh,
+    /// The threads plugins started ([`threads`]).
+    threads: threads::Threads,
+    /// Told when a plugin is marked failed after its load ([`set_failed_hook`]).
+    failed_hook: Option<FailedHook>,
+}
+
+/// What the embedder is told when a plugin that had loaded is marked failed: the DLL's file name
+/// and what it stopped at. Called once a plugin, after its commands are off and its table words
+/// are given back.
+pub type FailedHook = fn(&mut Engine, &str, &str);
+
+/// Sets what is told when a loaded plugin is marked failed (nv-rs#1393: such a failure was only a
+/// line on the error stream; the play log and the verdict file did not say it).
+pub fn set_failed_hook(e: &mut Engine, hook: Option<FailedHook>) {
+    state(e).failed_hook = hook;
 }
 
 fn state(e: &mut Engine) -> &mut State {
@@ -528,6 +545,8 @@ pub(crate) fn call_guest_regs(
     }
     if outermost {
         interfaces::di_hook_out(e);
+        // The threads this call started run now, before the game goes on ([`threads`]).
+        threads::drain(e);
     }
     r.map(|()| cpu.r[EAX])
 }
@@ -548,13 +567,18 @@ pub(crate) fn guest_stack(e: &mut Engine) -> (u32, u32) {
 /// Marks a plugin failed, takes its commands out of the table (a script that calls one then
 /// fails at that line, as without the DLL) and writes the report line.
 fn fail(e: &mut Engine, plugin: usize, doing: &str, stop: &Stop) {
-    let (name, commands) = {
+    let (name, commands, after_load) = {
         let p = &mut state(e).plugins[plugin];
         let line = format!("{doing}: {stop}");
-        if p.failed.is_none() {
-            p.failed = Some(line);
+        let first = p.failed.is_none();
+        if first {
+            p.failed = Some(line.clone());
         }
-        (p.file.clone(), p.commands.clone())
+        (
+            p.file.clone(),
+            p.commands.clone(),
+            (first && p.loaded).then_some(line),
+        )
     };
     for (opcode, _) in commands {
         let record = table::record_of(e, opcode);
@@ -565,6 +589,9 @@ fn fail(e: &mut Engine, plugin: usize, doing: &str, stop: &Stop) {
     }
     report(e, format!("{name}: {doing}: {stop}"));
     unhook(e, plugin);
+    if let (Some(why), Some(hook)) = (after_load, state(e).failed_hook) {
+        hook(e, &name, &why);
+    }
 }
 
 /// A failed plugin gives the game's tables back (#1385): each word of the game's image it had
@@ -742,8 +769,15 @@ fn k32_one(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
 fn k32_feature(_: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     Ok(u32::from(matches!(a[0], 2 | 3 | 6 | 8 | 10 | 13)))
 }
+/// The id of the one thread that runs plugin code (what `GetCurrentThreadId` answers there, and
+/// the owner a mutex it holds records: [`msvcp`]). A thread a plugin started has an id of its
+/// own while its function runs ([`threads`]).
+pub(crate) const MAIN_THREAD_ID: u32 = 1;
 fn k32_pid(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
-    Ok(1)
+    Ok(MAIN_THREAD_ID)
+}
+fn k32_tid(e: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
+    Ok(threads::current_id(e))
 }
 fn k32_pseudo_handle(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
     Ok(u32::MAX)
@@ -793,7 +827,7 @@ fn k32_terminate(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
 const SHIMS: &[(&str, &str, HostFn, u32, bool)] = &[
     ("kernel32.dll", "GetTickCount", k32_tick, 0, true),
     ("kernel32.dll", "GetCurrentProcessId", k32_pid, 0, true),
-    ("kernel32.dll", "GetCurrentThreadId", k32_pid, 0, true),
+    ("kernel32.dll", "GetCurrentThreadId", k32_tid, 0, true),
     (
         "kernel32.dll",
         "GetCurrentProcess",
@@ -842,6 +876,7 @@ fn bind_known(e: &mut Engine, dll: &str, name: &str) -> Option<u32> {
     let known = state(e)
         .runtime_exports
         .contains_key(&(dll.to_ascii_lowercase(), name.to_string()))
+        || msvcp::lookup(dll, name).is_some()
         || cxx_eh::lookup(dll, name).is_some()
         || seh::lookup_cpu(dll, name).is_some()
         || seh::lookup_host(dll, name).is_some()
@@ -858,6 +893,12 @@ fn bind_import(e: &mut Engine, dll: &str, name: &str) -> (u32, bool) {
         .get(&(dll.to_ascii_lowercase(), name.to_string()))
     {
         return (addr, true);
+    }
+    // The C++ library: the host's own function, unless the user's file answered above.
+    match msvcp::lookup(dll, name) {
+        Some(msvcp::Entry::Cdecl(f, argc)) => return (thunk(e, &key, Some(f), argc, false), true),
+        Some(msvcp::Entry::This(fc, argc)) => return (thunk_cpu(e, &key, fc, argc, true), true),
+        None => {}
     }
     if let Some((fc, argc, stdcall)) = cxx_eh::lookup(dll, name) {
         return (thunk_cpu(e, &key, fc, argc, stdcall), true);

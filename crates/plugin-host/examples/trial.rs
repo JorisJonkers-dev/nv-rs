@@ -4,7 +4,10 @@
 //! all in one engine as xNVSE loads them (every file mapped, then queried, then loaded).
 //! `TRIAL_RUNTIME=DIR` supplies runtime DLLs, `TRIAL_NO_ENTRY` skips entry points, `TRIAL_LIST`
 //! lists every missing import, `TRIAL_PATCHES` lists the writes into the game's code,
-//! `TRIAL_CODE=FalloutNV.exe` supplies the executable's code bytes.
+//! `TRIAL_CODE=FalloutNV.exe` supplies the executable's code bytes, `TRIAL_MESSAGES=18,20` sends
+//! those xNVSE message types to the loaded plugins afterwards (18 is `DeferredInit`) and prints
+//! which plugins are still working; `TRIAL_STUBS=0071b160,...` puts a stand-in that answers 0 at
+//! those game addresses (no game function exists here), so a handler gets past its game calls.
 
 use engine_core::prelude::*;
 
@@ -23,6 +26,14 @@ fn fresh() -> Engine {
             let bytes = std::fs::read(f.path()).expect("read");
             let r = plugin_host::supply_runtime(&mut e, &name, &bytes);
             println!("runtime {name}: {r:?}");
+        }
+    }
+    if let Ok(stubs) = std::env::var("TRIAL_STUBS") {
+        for addr in stubs
+            .split(',')
+            .filter_map(|a| u32::from_str_radix(a.trim(), 16).ok())
+        {
+            e.register_double(addr, |_, _| Ret::default());
         }
     }
     if let Ok(exe) = std::env::var("TRIAL_CODE") {
@@ -76,6 +87,18 @@ fn show(
         std::fs::write(&path, plugin_host::verdicts::to_json(&v)).expect("write");
         for x in &v {
             println!("   verdict {}: {} ({})", x.file, x.verdict, x.reason);
+        }
+    }
+    if let Ok(kinds) = std::env::var("TRIAL_MESSAGES") {
+        for kind in kinds
+            .split(',')
+            .filter_map(|k| k.trim().parse::<u32>().ok())
+        {
+            println!("   message {kind}");
+            nvse::plugins::dispatch(e, kind, 0, 0);
+        }
+        for p in plugin_host::plugins_loaded(e) {
+            println!("   after the messages: {} failed {:?}", p.file, p.failed);
         }
     }
     if std::env::var_os("TRIAL_PATCHES").is_some() {

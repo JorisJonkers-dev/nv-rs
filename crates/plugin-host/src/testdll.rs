@@ -29,6 +29,16 @@
 //! for (id in 0, 1, 3, 4, 5, 6, 7, 8, 9) g_iface[id] = nvse->QueryInterface(id);
 //! g_found = ((NVSECommandTableInterface *)g_iface[3])->GetByName("TestPluginAnswer");
 //! ```
+//!
+//! [`build_mutex`] adds, at the end of `Load`, the shape of ShowOffNVSE.dll's own (a static
+//! `std::mutex` taken and given back four times, eight calls into `msvcp140.dll`):
+//!
+//! ```c++
+//! static std::mutex g_mtx;   // static data: type word 2, owner -1, count 0 (48 bytes)
+//! int ok = 1;
+//! for (int i = 4; i; --i) { if (_Mtx_lock(&g_mtx)) { ok = 0; break; } _Mtx_unlock(&g_mtx); }
+//! g_extra = ok;
+//! ```
 
 pub const IMAGE_BASE: u32 = 0x1000_0000;
 const SECTION_RVA: u32 = 0x1000;
@@ -55,6 +65,12 @@ const IAT2: u32 = 0x148;
 const HINT: u32 = 0x150;
 const DLL_NAME: u32 = 0x1c0;
 const DLL_NAME2: u32 = 0x1e0;
+/// [`build_mutex`]'s second import table, its function and its mutex object.
+const MTX_ILT: u32 = 0x740;
+const MTX_IAT: u32 = 0x750;
+const MTX_HINT: u32 = 0x760;
+const MTX_CODE: u32 = 0x780;
+pub const G_MTX: u32 = 0x7c0;
 const RELOCS: u32 = 0x200;
 const CODE: u32 = 0x300;
 
@@ -84,18 +100,24 @@ pub fn build(extra_import: Option<&str>, spin: bool) -> Vec<u8> {
 
 /// [`build`] with the second import from a DLL of its own; its answer is stored in `G_EXTRA`.
 pub fn build_from(extra_import: Option<(&str, &str)>, spin: bool) -> Vec<u8> {
-    assemble(extra_import, spin, false, false)
+    assemble(extra_import, spin, false, false, false)
+}
+
+/// [`build`] whose `Load` also takes and gives back a static `std::mutex` four times through
+/// `MSVCP140.dll!_Mtx_lock` and `_Mtx_unlock`; `G_EXTRA` is 1 when every lock answered 0.
+pub fn build_mutex() -> Vec<u8> {
+    assemble(None, false, false, false, true)
 }
 
 /// [`build`] whose `Load` also asks for every interface and looks its own command up by name.
 pub fn build_ifaces() -> Vec<u8> {
-    assemble(None, false, false, true)
+    assemble(None, false, false, true, false)
 }
 
 /// [`build`] whose `Load` also writes `0xCAFEBABE` to the game's address `0x00500123` and keeps
 /// the word it reads from `0x00500200` in `G_EXTRA`.
 pub fn build_patching() -> Vec<u8> {
-    assemble(None, false, true, false)
+    assemble(None, false, true, false, false)
 }
 
 /// [`build`] with the base-relocation data directory cleared: the declared image has no
@@ -122,7 +144,14 @@ pub fn build_with_entry(code: &[u8]) -> Vec<u8> {
     f
 }
 
-fn assemble(extra_import: Option<(&str, &str)>, spin: bool, patch: bool, ifaces: bool) -> Vec<u8> {
+fn assemble(
+    extra_import: Option<(&str, &str)>,
+    spin: bool,
+    patch: bool,
+    ifaces: bool,
+    mutex: bool,
+) -> Vec<u8> {
+    assert!(!(mutex && extra_import.is_some()));
     let mut s = vec![0u8; 0x800];
     let mut relocs: Vec<u32> = Vec::new();
     put_str(&mut s, NAME, "TestPlugin");
@@ -205,6 +234,14 @@ fn assemble(extra_import: Option<(&str, &str)>, spin: bool, patch: bool, ifaces:
         let next = CODE + c.len() as u32 + 5;
         c.push(0xe8); // call walk
         c.extend((walk_at.wrapping_sub(next)).to_le_bytes());
+    }
+    if mutex {
+        let next = CODE + c.len() as u32 + 5;
+        c.push(0xe8); // call the mutex loop
+        c.extend((MTX_CODE.wrapping_sub(next)).to_le_bytes());
+        c.push(0xa3); // mov [G_EXTRA],eax
+        relocs.push(CODE + c.len() as u32);
+        c.extend(abs(G_EXTRA).to_le_bytes());
     }
     c.extend([0xb8, 1, 0, 0, 0, 0x5f, 0x5e, 0x5b, 0xc3]); // mov eax,1; pop edi; pop esi; pop ebx; ret
     assert!(CODE + (c.len() as u32) <= execute_at);
@@ -296,6 +333,48 @@ fn assemble(extra_import: Option<(&str, &str)>, spin: bool, patch: bool, ifaces:
         put32(&mut s, IMPORTS + 20, SECTION_RVA + ILT2);
         put32(&mut s, IMPORTS + 20 + 12, SECTION_RVA + DLL_NAME2);
         put32(&mut s, IMPORTS + 20 + 16, SECTION_RVA + IAT2);
+    }
+
+    if mutex {
+        // The static mutex as the plugins' own data has it: type 2, owner -1, count 0.
+        put32(&mut s, G_MTX, 2);
+        put32(&mut s, G_MTX + 40, u32::MAX);
+        // The second descriptor: MSVCP140.dll with two functions.
+        put_str(&mut s, DLL_NAME2, "MSVCP140.dll");
+        put_str(&mut s, MTX_HINT + 2, "_Mtx_lock");
+        put_str(&mut s, MTX_HINT + 0x0c + 2, "_Mtx_unlock");
+        for (i, hint) in [MTX_HINT, MTX_HINT + 0x0c].into_iter().enumerate() {
+            put32(&mut s, MTX_ILT + 4 * i as u32, SECTION_RVA + hint);
+            put32(&mut s, MTX_IAT + 4 * i as u32, SECTION_RVA + hint);
+        }
+        put32(&mut s, IMPORTS + 20, SECTION_RVA + MTX_ILT);
+        put32(&mut s, IMPORTS + 20 + 12, SECTION_RVA + DLL_NAME2);
+        put32(&mut s, IMPORTS + 20 + 16, SECTION_RVA + MTX_IAT);
+        // The loop.
+        let mut m: Vec<u8> = Vec::new();
+        let mut call = |m: &mut Vec<u8>, slot: u32| {
+            m.push(0x68); // push &g_mtx
+            relocs.push(MTX_CODE + m.len() as u32);
+            m.extend(abs(G_MTX).to_le_bytes());
+            m.extend([0xff, 0x15]); // call [slot]
+            relocs.push(MTX_CODE + m.len() as u32);
+            m.extend(abs(slot).to_le_bytes());
+            m.extend([0x83, 0xc4, 0x04]); // add esp,4
+        };
+        m.extend([0x56, 0xbe, 4, 0, 0, 0]); // push esi; mov esi,4
+        let top = m.len();
+        call(&mut m, MTX_IAT);
+        m.extend([0x85, 0xc0, 0x75, 0]); // test eax,eax; jnz bad
+        let jnz = m.len();
+        call(&mut m, MTX_IAT + 4);
+        m.push(0x4e); // dec esi
+        let back = top as i32 - (m.len() as i32 + 2);
+        m.extend([0x75, back as i8 as u8]); // jnz top
+        m.extend([0xb8, 1, 0, 0, 0, 0x5e, 0xc3]); // mov eax,1; pop esi; ret
+        m[jnz - 1] = (m.len() - jnz) as u8;
+        m.extend([0x31, 0xc0, 0x5e, 0xc3]); // bad: xor eax,eax; pop esi; ret
+        assert!(MTX_CODE + m.len() as u32 <= G_MTX);
+        s[MTX_CODE as usize..MTX_CODE as usize + m.len()].copy_from_slice(&m);
     }
 
     // Relocations: one block for the page.
