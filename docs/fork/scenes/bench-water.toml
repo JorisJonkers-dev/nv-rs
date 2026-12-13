@@ -1,7 +1,7 @@
 # Places with water in view under an open sky, and the sun in view (the draw gate's scenes for the sun's occlusion query
 # and the water shader, which the quick suite does not exercise): Lake Mead's Boulder Beach looking up the sun in the
 # morning (`hour`, a low sun in the east), the Colorado at Cottonwood Cove at noon, and Hoover Dam's river from the south.
-# Run with `nv-rs-scene bench --places docs/fork/scenes/bench-water.toml`.
+# Run with `nv-scene bench --places docs/fork/scenes/bench-water.toml`.
 version = 1
 [[place]]
 name = "boulder-beach-morning-sun"

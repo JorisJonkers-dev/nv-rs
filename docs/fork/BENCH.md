@@ -1,11 +1,11 @@
 # Benchmark runs
 
-Benchmarks of the game are made by the Rust scene tool, `nv-rs-scene bench` (also `nv-rs-dev bench` and
+Benchmarks of the game are made by the Rust scene tool, `nv-scene bench` (also `nv-rs-dev bench` and
 `nv-rs-dev scene bench`): one engine start visits the places of a built-in suite (`quick`, `mojave`, `soak`, `capital`) on the real
 clock under the exclusive game lock, with a warm-up and five passes whose median is kept, and writes `summary.json`,
 `suite.md` and the numbers per place. The guide, the suites, the baselines and the noise figures are in
 [SCENE.md](SCENE.md), section "Bench". `nv-rs-dev bench clear-halt` removes the memory guard's halt file
-(`nv-rs-scene guard status` says whether runs are halted).
+(`nv-scene guard status` says whether runs are halted).
 
 ## The memory guard (every start)
 
@@ -24,9 +24,9 @@ submissions and the session crashed. So every engine start of the tool (`run`, `
 - is stopped, once a second, when the session is in trouble: a GPU reset or an out-of-memory command submission in the kernel
   log, the desktop's compositor gone, or the engine's own refusal of an allocation past its budget;
 - halts every later run when the guard stopped it (the halt file `~/.cache/nv-rs/bench.halt`, fixed, no override) until
-  `nv-rs-scene guard clear-halt`.
+  `nv-scene guard clear-halt`.
 
-The code is `crates/fork-scene/src/guard.rs`; its tests use a fake card and a fake kernel log.
+The code is `crates/nv-scene/src/guard.rs`; its tests use a fake card and a fake kernel log.
 
 ## What was retired
 

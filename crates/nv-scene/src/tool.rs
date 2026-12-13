@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The scene tool as a library (docs/fork/SCENE.md, "Using this from another program").
 //!
-//! One public function per command of `nv-rs-scene`, each taking a typed request and returning a typed result:
+//! One public function per command of `nv-scene`, each taking a typed request and returning a typed result:
 //!
 //! | command | function | request | result |
 //! | --- | --- | --- | --- |
@@ -20,7 +20,7 @@
 //! the game as its own child with its own label and memory cap writes its own.
 //!
 //! ```no_run
-//! use fork_scene::tool::{self, CappedLauncher, SoakRequest, Start};
+//! use nv_scene::tool::{self, CappedLauncher, SoakRequest, Start};
 //! use std::path::PathBuf;
 //!
 //! let start = Start::new(
@@ -1121,7 +1121,7 @@ fn start_one(
                 kill_start(&mem, &mut child);
                 let _ = crate::guard::halt(&halt_file, &why);
                 say(&format!(
-                    "{name}: memory guard: {why}: the start was stopped; later runs are halted (`nv-rs-scene guard clear-halt`)"
+                    "{name}: memory guard: {why}: the start was stopped; later runs are halted (`nv-scene guard clear-halt`)"
                 ));
                 return Ok(StartEnd::Stopped(why));
             }
@@ -2773,7 +2773,7 @@ mod tests {
     }
 
     fn setup(name: &str, place_names: &[&str]) -> (PathBuf, Start) {
-        let t = std::env::temp_dir().join(format!("fork-scene-tool-{name}-{}", std::process::id()));
+        let t = std::env::temp_dir().join(format!("nv-scene-tool-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&t);
         let game = t.join("install");
         std::fs::create_dir_all(game.join("Data")).unwrap();
@@ -3124,7 +3124,7 @@ done"#;
             Some(5)
         );
         assert_eq!(line_frame(r#"{"message":"no frame"}"#), None);
-        let t = std::env::temp_dir().join(format!("fork-scene-frames-{}", std::process::id()));
+        let t = std::env::temp_dir().join(format!("nv-scene-frames-{}", std::process::id()));
         let log = t.with_extension("jsonl");
         std::fs::write(&log, "{\"frame\":0}\n{\"frame\":0}\n{\"frame\":9").unwrap();
         let limit = std::time::Duration::from_secs(5);
@@ -3174,7 +3174,7 @@ done"#;
 
     #[test]
     fn bench_compare_gives_the_change_per_place() {
-        let t = std::env::temp_dir().join(format!("fork-scene-tool-bc-{}", std::process::id()));
+        let t = std::env::temp_dir().join(format!("nv-scene-tool-bc-{}", std::process::id()));
         std::fs::create_dir_all(&t).unwrap();
         let row = |p: &str, avg: f64| {
             format!("{{\"place\":\"{p}\",\"frames\":10,\"avg_ms\":{avg},\"p99_ms\":9,\"max_ms\":10,\"low1_fps\":100}}")

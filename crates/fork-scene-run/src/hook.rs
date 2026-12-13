@@ -46,7 +46,7 @@ pub fn skip_intro_movie() {
 /// The movie player plays nothing: the intro sequence is not started, and a single movie answers "not every frame shown"
 /// at once (its callers go on as after a skipped movie: `PlayBink` returns true and the quest sets its next stage). The
 /// intro sequence alone is not enough: `sIntroSequence` is empty in the game's own INI, and the movie a start without the
-/// menu showed (nv-rs-scene bench, Raul's Toolbox issue 984: `movie.frame x2145` in the log) is the opening quest's
+/// menu showed (nv-scene bench, Raul's Toolbox issue 984: `movie.frame x2145` in the log) is the opening quest's
 /// `PlayBink "FNVIntro.bik"`, played through `MoviePlayer::Play`.
 pub(crate) fn no_movies(e: &mut Engine) {
     e.register(MOVIE_START_SEQUENCE, |_, _| Ret::default());

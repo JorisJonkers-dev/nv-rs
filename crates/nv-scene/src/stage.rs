@@ -256,8 +256,7 @@ mod tests {
     use super::*;
 
     fn tmp(name: &str) -> PathBuf {
-        let d =
-            std::env::temp_dir().join(format!("fork-scene-stage-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("nv-scene-stage-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
@@ -498,7 +497,7 @@ mod damaged_tests {
 
     fn tmp(name: &str) -> PathBuf {
         let d =
-            std::env::temp_dir().join(format!("fork-scene-damaged-{name}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("nv-scene-damaged-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(d.join("Data")).unwrap();
         d

@@ -14,7 +14,7 @@ from today, so the build is small, and say how each is checked.
 The engine is a program, `nv-rs-engine` (the name is confirmed by the pull request that builds it), that a launcher
 starts as a process. It is the only way a launcher uses the engine once an engine program is active: the game, the
 install check, the benchmark and the pictures all go through it, so one engine version is in play at a time. A
-launcher that carries a linked copy of the engine (`fork-api`, `fork-play`, `fork-scene`) keeps it as a fallback only
+launcher that carries a linked copy of the engine (`fork-api`, `fork-play`, `nv-scene`) keeps it as a fallback only
 (Toolbox ADR-0026, decision 2).
 
 | Call | What it does | Made from today |
@@ -22,7 +22,7 @@ launcher that carries a linked copy of the engine (`fork-api`, `fork-play`, `for
 | `nv-rs-engine describe --json` | prints the describe document below | `fork_api::API_VERSION`, `fork_api::CAPABILITIES`, the release manifest's version |
 | `nv-rs-engine check --instance <dir> --json` | the install check of the game data | `fork_api::check` (`nv-viewer --check`) |
 | `nv-rs-engine play <DATA> [viewer arguments]` | runs the game; the stop file, the environment and the exit codes are PLAY-MODE.md's | `fork_play::play_main` |
-| `nv-rs-engine scene <command> ...` | the scene tool: `run`, `sweep`, `soak`, `compare`, `bench`, `bench-compare` | `fork_scene::tool` (`nv-rs-scene`) |
+| `nv-rs-engine scene <command> ...` | the scene tool: `run`, `sweep`, `soak`, `compare`, `bench`, `bench-compare` | `nv_scene::tool` (`nv-scene`) |
 
 A call that takes long writes `raul-events` lines on stdout (one JSON object per line, the same schema the Toolbox's
 `raul-events` uses) and stops at the next safe point when the stop file named in `NV_STOP_FILE` appears. A call the

@@ -54,6 +54,6 @@ qos
 stewie
 vorbis
 fork-gfx
-fork-scene
+nv-scene
 fork-scene-run
 fork-tables

@@ -52,7 +52,7 @@ crates/fork-window/
 crates/d3dx-shader/
 crates/fork-api/
 crates/fork-play/
-crates/fork-scene/
+crates/nv-scene/
 crates/fork-scene-run/
 crates/esm/tests/bench_route_real.rs
 crates/fork-gfx/

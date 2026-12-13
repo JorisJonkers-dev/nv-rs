@@ -18,7 +18,7 @@ or a copy where a link cannot be made. The link is removed when the run ends.
 
 ## The scene tool
 
-`nv-rs-scene` starts every engine as a `gamerun` scope labelled `<--label>-<variant>` (`scene-<kind>-<variant>-<pid>` without
+`nv-scene` starts every engine as a `gamerun` scope labelled `<--label>-<variant>` (`scene-<kind>-<variant>-<pid>` without
 `--label`), with `--who` as the owner and a memory limit (docs/fork/SCENE.md, "What caps a run's memory").
 
 ## Other runs: `gamerun`

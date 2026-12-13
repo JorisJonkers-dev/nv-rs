@@ -8,7 +8,7 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
-fork-scene = { path = "../fork-scene" }
+nv-scene = { path = "../nv-scene" }
 fork-log = { path = "../fork-log" }
 engine-core = { path = "../engine-core" }
 engine = { path = "../engine" }

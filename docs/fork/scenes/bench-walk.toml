@@ -1,6 +1,6 @@
 # A walking bench place (`path`): the player is moved 6 units a frame along a loop through Goodsprings' valley during the
 # soak's timed frames (the cells around it stream in as it goes), then the next place. Run as
-# `nv-rs-scene bench --places docs/fork/scenes/bench-walk.toml ...`.
+# `nv-scene bench --places docs/fork/scenes/bench-walk.toml ...`.
 version = 1
 [[place]]
 name = "goodsprings-walk"

@@ -15,7 +15,7 @@ tasks:
       - zizmor --offline --no-progress .github/workflows/fork-*.yml .github/workflows/release.yml
 
   publish:dry-run:
-    desc: What the release workflow publishes to crates.io (PACKAGES in release.yml, fork-scene), up to the upload; needs a clean tree
+    desc: What the release workflow publishes to crates.io (PACKAGES in release.yml, nv-scene), up to the upload; needs a clean tree
     cmds:
       - |
         for pkg in $(sed -n 's/^ *PACKAGES: *//p' .github/workflows/release.yml); do
@@ -26,7 +26,7 @@ tasks:
   # Upstream's crate manifests are not changed (verify-sync would call that divergence), so they do not say
   # `publish = false`; the release names its packages, one by one, and never runs `cargo publish --workspace`.
   publish:consistency:
-    desc: PACKAGES in release.yml are publishable, every other crate of the fork's own (.fork/overlay-paths) is publish = false, and the licence and suite copies of fork-scene equal their originals
+    desc: PACKAGES in release.yml are publishable, every other crate of the fork's own (.fork/overlay-paths) is publish = false, and the licence and suite copies of nv-scene equal their originals
     cmd: |
       set -eu
       listed="$(sed -n 's/^ *PACKAGES: *//p' .github/workflows/release.yml)"
@@ -43,8 +43,8 @@ tasks:
             fi ;;
         esac
       done
-      cmp -s LICENSE crates/fork-scene/LICENSE || { echo "crates/fork-scene/LICENSE differs from the root LICENSE" >&2; exit 1; }
-      for f in crates/fork-scene/scenes/*.toml; do
+      cmp -s LICENSE crates/nv-scene/LICENSE || { echo "crates/nv-scene/LICENSE differs from the root LICENSE" >&2; exit 1; }
+      for f in crates/nv-scene/scenes/*.toml; do
         cmp -s "$f" "docs/fork/scenes/$(basename "$f")" || { echo "$f differs from docs/fork/scenes/$(basename "$f")" >&2; exit 1; }
       done
 

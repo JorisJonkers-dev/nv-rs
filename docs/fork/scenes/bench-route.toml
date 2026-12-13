@@ -1,4 +1,4 @@
-# The bench route (`nv-rs-scene bench --suite route`, Raul's Toolbox's benchmark): the places known to be heavy, one after
+# The bench route (`nv-scene bench --suite route`, Raul's Toolbox's benchmark): the places known to be heavy, one after
 # the other in one start: Goodsprings's street, the top of Hoover Dam, Freeside's main street, the Strip's street and Big
 # MT's plaza in front of the Think Tank. A bench walks the same short look at each (NV_SCENE_LOOK=pass: a full turn, a few
 # steps out along the place's heading and back in every timed pass), with the people and creatures kept and their AI
@@ -15,7 +15,7 @@
 #
 # Each place has a route (the `[[route]]` tables at the end): the walk a player makes there, planned with the game's own
 # pathing on the navmesh (the search NPCs travel with) and walked at a fixed speed in every timed run instead of the turn
-# and steps (Raul's Toolbox #1006). The tables name where the walk goes; `nv-rs-scene route-bake --suite route` plans them
+# and steps (Raul's Toolbox #1006). The tables name where the walk goes; `nv-scene route-bake --suite route` plans them
 # and writes the points and the load order's hash in. A run whose load order hashes differently (or a route without
 # points) plans the route at the place before it walks it; a route the pathing finds no path for skips its place (logged
 # `no path`). The editor ids are checked against the game's data by the same test as the places.

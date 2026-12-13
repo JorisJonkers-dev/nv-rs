@@ -1,7 +1,7 @@
 [package]
-name = "fork-scene"
+name = "nv-scene"
 version = "0.1.0"
-description = "Fork-owned scene capture: the place file (versioned TOML subset) and the request the engine reads at start (docs/fork/SCENE.md). Pure: no engine, no game data"
+description = "Scene capture for nv-rs: the place file (versioned TOML subset) and the request the engine reads at start (docs/fork/SCENE.md). Pure: no engine, no game data"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -9,7 +9,7 @@ repository = "https://github.com/JorisJonkers-dev/nv-rs"
 readme = "README.md"
 keywords = ["fallout", "scene", "capture", "benchmark", "png"]
 categories = ["game-development", "development-tools"]
-# Published on crates.io from CI (docs/adr/0017-publish-fork-scene-on-crates-io.md); every other crate of the
+# Published on crates.io from CI (docs/adr/0017-publish-nv-scene-on-crates-io.md); every other crate of the
 # workspace is `publish = false`. The package holds the sources, the five built-in suite files and the licence.
 include = ["/src/**", "/scenes/**", "/Cargo.toml", "/README.md", "/LICENSE"]
 

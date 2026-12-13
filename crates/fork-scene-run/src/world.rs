@@ -5,8 +5,8 @@
 
 use crate::{PathAnswer, Screen, Standing, Target, World};
 use engine_core::prelude::*;
-use fork_scene::Place;
-use fork_scene::RouteEnd;
+use nv_scene::Place;
+use nv_scene::RouteEnd;
 
 /// `PlayerCharacter` (the pointer).
 const PLAYER: u32 = 0x011d_ea3c;
@@ -306,7 +306,7 @@ impl EngineWorld<'_> {
         let mut pitch = p.pitch;
         if let Some(name) = &p.look_at {
             let t = find_ref(e, name)?;
-            let (h, pi) = fork_scene::aim(pos, t.pos);
+            let (h, pi) = nv_scene::aim(pos, t.pos);
             if !p.heading_given {
                 heading = h;
             }
@@ -805,7 +805,7 @@ impl World for EngineWorld<'_> {
         let (mut heading, mut pitch) = (p.heading, p.pitch);
         if let Some(name) = &p.look_at {
             let t = find_ref(e, name)?;
-            let (h, pi) = fork_scene::aim(pos, t.pos);
+            let (h, pi) = nv_scene::aim(pos, t.pos);
             if !p.heading_given {
                 heading = h;
             }
@@ -921,8 +921,8 @@ impl World for EngineWorld<'_> {
             e.call(TOGGLE_FLY_CAM, &args![player, 0u32]);
         }
         let pos = match camera {
-            fork_scene::Camera::At(at) => at,
-            fork_scene::Camera::Above(d) => {
+            nv_scene::Camera::At(at) => at,
+            nv_scene::Camera::Above(d) => {
                 [standing[0] + d[0], standing[1] + d[1], standing[2] + d[2]]
             }
         };
@@ -933,7 +933,7 @@ impl World for EngineWorld<'_> {
             _ => None,
         };
         if let Some(t) = target {
-            let (h, pi) = fork_scene::aim(pos, t);
+            let (h, pi) = nv_scene::aim(pos, t);
             if !p.heading_given {
                 heading = h;
             }

@@ -17,7 +17,7 @@ use engine::prelude::*;
 use engine::units::fallout_ai::middlehighprocess::fn_00923000;
 use engine::units::fallout_ai::playercharacter_p3::fn_0095de30;
 use engine::units::fallout_misc::scenegraph::scene_graph_get_far_distance;
-use fork_scene::Place;
+use nv_scene::Place;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 /// `SceneGraph::GetFarDistance`: the game's scene graph's own (`BSSceneGraph`'s is only for menu scene graphs).
@@ -129,7 +129,7 @@ pub fn install(e: &mut Engine) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fork_scene::PlaceFile;
+    use nv_scene::PlaceFile;
     use std::sync::Mutex;
 
     /// The lens is process-wide state (the game has one): the tests take turns.
