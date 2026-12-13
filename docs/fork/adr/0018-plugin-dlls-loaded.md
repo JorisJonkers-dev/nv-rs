@@ -143,13 +143,15 @@ When `NV_PLUGIN_VERDICTS` names a file, the host writes one verdict per plugin D
 
 ```json
 {"plugins": [{"file": "name.dll", "mod": "Mod name", "verdict": "...", "reason": "...", "ticket": 550,
-  "mapped": true, "queried": true, "loaded": true, "commands": 0, "patch_writes": 1, "missing_imports": 0}]}
+  "mapped": true, "queried": true, "loaded": true, "failed_after_load": false, "commands": 0, "patch_writes": 1,
+  "missing_imports": 0}]}
 ```
 
 - `verdict` is one of: `built into the engine`, `loads`, `serves commands`, `engine already has the fix`, `not needed here`, `feature missing`, `not working`, `turned off by the player`.
 - `reason` is plain text for the user, with what the host saw (the instruction it stopped at, the number of writes into the game's code it dropped).
 - `ticket` is the nv-rs issue that tracks the plugin (0 when none); a file the table does not know is judged by the run alone.
 - The booleans and counters are what the host observed: mapped, `NVSEPlugin_Query` and `NVSEPlugin_Load` answered yes, commands registered, writes into the game's code recorded, imports with no answer.
+- `failed_after_load` is true for a plugin that loaded and was marked failed later, in a frame, a message or a command (#1393: four DLLs did, each at a game function without a game-call row, and the record still said `loaded: true` and `loads`). Its `reason` then holds "failed after load" and what it stopped at, and a plugin judged by the run alone is `not working`. The file is written after the load and written again each time a loaded plugin fails; the play log gets one warning line for it (`plugin DLLs: <file> failed after its load ...`), where before only the error stream had the plugin host's line.
 - The verdicts of the patch-only plugins rest on the plugin's published purpose, not on a run of the game; the reason says so.
 
 ## Consequences

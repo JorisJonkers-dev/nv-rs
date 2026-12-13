@@ -96,6 +96,9 @@ pub struct Observed {
     pub patch_bytes: usize,
     /// Why it stopped, when it did.
     pub stopped: Option<String>,
+    /// It loaded and was marked failed later (in a frame, a message or a command): `stopped`
+    /// says where. From then on its commands are off and its table hooks given back.
+    pub failed_after_load: bool,
     /// Imports the host does not provide.
     pub missing_imports: usize,
 }
@@ -224,6 +227,14 @@ pub fn verdict_with(file: &str, seen: Option<Observed>, choice: &Choice) -> Verd
     };
     let ran = match &seen {
         None => String::new(),
+        Some(o) if o.failed_after_load => format!(
+            "; failed after load: the host loaded it ({} command(s), {} write(s) into the \
+             game's code dropped) and it stopped later: {}; its commands are off and the game's \
+             table words it had replaced are the game's again",
+            o.commands,
+            o.patch_writes,
+            o.stopped.as_deref().unwrap_or("unknown reason")
+        ),
         Some(o) if o.loaded => format!(
             "; the host loads it, {} command(s), {} write(s) into the game's code dropped",
             o.commands, o.patch_writes
@@ -234,6 +245,7 @@ pub fn verdict_with(file: &str, seen: Option<Observed>, choice: &Choice) -> Verd
         ),
     };
     let judged = |why: String| match &seen {
+        Some(o) if o.failed_after_load => ("not working", format!("{why}{ran}")),
         Some(o) if o.loaded && o.commands > 0 => ("serves commands", format!("{why}{ran}")),
         Some(o) if o.loaded => ("loads", format!("{why}{ran}")),
         Some(_) => ("not working", format!("{why}{ran}")),
@@ -300,6 +312,7 @@ pub fn observed(e: &mut Engine) -> Vec<(String, Observed)> {
                 patch_writes: mine.len(),
                 patch_bytes: mine.iter().map(|s| s.bytes.len()).sum(),
                 stopped: p.failed.clone(),
+                failed_after_load: p.loaded && p.failed.is_some(),
                 missing_imports: p.unresolved.len(),
             };
             (p.file, o)
@@ -347,7 +360,7 @@ pub fn to_json(v: &[Verdict]) -> String {
     let mut o = String::from("{\n  \"plugins\": [\n");
     for (i, x) in v.iter().enumerate() {
         o.push_str(&format!(
-            "    {{\"file\": \"{}\", \"mod\": \"{}\", \"verdict\": \"{}\", \"reason\": \"{}\", \"ticket\": {}, \"mapped\": {}, \"queried\": {}, \"loaded\": {}, \"commands\": {}, \"patch_writes\": {}, \"missing_imports\": {}}}{}\n",
+            "    {{\"file\": \"{}\", \"mod\": \"{}\", \"verdict\": \"{}\", \"reason\": \"{}\", \"ticket\": {}, \"mapped\": {}, \"queried\": {}, \"loaded\": {}, \"failed_after_load\": {}, \"commands\": {}, \"patch_writes\": {}, \"missing_imports\": {}}}{}\n",
             esc(&x.file),
             esc(&x.mod_name),
             x.verdict,
@@ -356,6 +369,7 @@ pub fn to_json(v: &[Verdict]) -> String {
             x.observed.mapped,
             x.observed.queried,
             x.observed.loaded,
+            x.observed.failed_after_load,
             x.observed.commands,
             x.observed.patch_writes,
             x.observed.missing_imports,

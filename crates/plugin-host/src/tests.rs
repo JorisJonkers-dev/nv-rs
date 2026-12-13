@@ -2196,3 +2196,73 @@ fn only_a_failed_plugins_own_live_hooks_are_put_back() {
     assert!(shadow.take_hooks(3).is_empty(), "taken once");
     assert_eq!(shadow.take_hooks(4).len(), 1, "the other plugin's stay");
 }
+
+thread_local! {
+    static FAILED: std::cell::RefCell<Vec<(String, String)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn note_failed(_: &mut Engine, file: &str, why: &str) {
+    FAILED.with(|f| f.borrow_mut().push((file.to_string(), why.to_string())));
+}
+
+/// nv-rs#1393: a plugin that loads and stops later (in a frame, a message, a command) was still
+/// `loaded: true` with the verdict `loads` or `serves commands`, and only the error stream said
+/// it had failed. The embedder is told once, and the record says "failed after load" and where.
+#[test]
+fn a_plugin_that_fails_after_its_load_is_told_and_its_verdict_says_so() {
+    FAILED.with(|f| f.borrow_mut().clear());
+    let mut e = engine();
+    set_enabled(&mut e, true);
+    set_failed_hook(&mut e, Some(note_failed));
+    set_budget(&mut e, 100_000);
+    load(&mut e, "test.dll", &build(None, true)).expect("loads");
+    let files = ["test.dll".to_string()];
+    let before = verdicts::verdicts(&mut e, &files);
+    assert_eq!(before[0].verdict, "serves commands");
+    assert!(!before[0].observed.failed_after_load);
+    assert!(verdicts::to_json(&before).contains("\"failed_after_load\": false"));
+    assert!(FAILED.with(|f| f.borrow().is_empty()));
+
+    let (ok, _) = run_command(&mut e, dll::OPCODE_BASE);
+    assert_eq!(ok, 0);
+    let told = FAILED.with(|f| f.borrow().clone());
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0].0, "test.dll");
+    assert!(told[0].1.contains("budget"), "{told:?}");
+
+    let after = verdicts::verdicts(&mut e, &files);
+    let v = &after[0];
+    assert!(v.observed.loaded && v.observed.failed_after_load);
+    assert_eq!(v.verdict, "not working");
+    assert!(
+        v.reason.contains("failed after load") && v.reason.contains("budget"),
+        "{}",
+        v.reason
+    );
+    let json = verdicts::to_json(&after);
+    assert!(json.contains("\"failed_after_load\": true"), "{json}");
+}
+
+/// A plugin that stops in its load is "not loaded" as before: no "failed after load".
+#[test]
+fn a_plugin_that_fails_in_its_load_is_not_a_failure_after_load() {
+    FAILED.with(|f| f.borrow_mut().clear());
+    let mut e = engine();
+    set_enabled(&mut e, true);
+    set_failed_hook(&mut e, Some(note_failed));
+    let r = load(
+        &mut e,
+        "test.dll",
+        &build_from_test(("MSVCP140.dll", "?answer@@YAHXZ")),
+    );
+    assert!(r.is_err(), "{r:?}");
+    assert!(FAILED.with(|f| f.borrow().is_empty()));
+    let v = verdicts::verdicts(&mut e, &["test.dll".to_string()]);
+    assert!(!v[0].observed.failed_after_load);
+    assert!(
+        !v[0].reason.contains("failed after load"),
+        "{}",
+        v[0].reason
+    );
+}

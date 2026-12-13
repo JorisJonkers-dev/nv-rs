@@ -24,6 +24,19 @@
 # Added from a run's report line, not the static walk (a call through a pointer the plugin read
 # from a game vtable): 00a3fdb0, NiTransformInterpolator::Update, which kNVSE.dll's function in
 # the loading menu's model slot calls (nv-rs#1385: without the row the DLL failed in frame 0).
+# Added from report lines of in-game pass 6 (nv-rs#1393: each DLL loaded and was marked failed in
+# the first frames at its first call of the function). The convention and words are the
+# translation's own signature, the `ret` is the function's own in the executable:
+#   004a4020  improved_console: `byte_is_positive(this)` (engine-typed f004a4020, "thiscall, no
+#             stack argument"), plain `ret`.
+#   005b4be0  nvse_stewie_tweaks (built-in off): a script command's execute function, the eight
+#             words of COMMAND_ARGS (`fn_005b4be0(ScriptArgs) -> bool`, tesscriptfunctions.rs),
+#             plain `ret`.
+#   00634110  CloudUpgrade: `Clouds::Update(this, sky, time)` (`clouds_update(Ptr<Clouds>, u32,
+#             f32)`, "thiscall, two words"), `ret 8`; the float is a stack word and nothing comes
+#             back.
+#   00b97fa0  Alpha Fixes: the render state's alpha-blend setter (`fn_00b97fa0(u8, i32)`,
+#             bsrenderstate_xenon.rs, "cdecl, two words"), plain `ret`.
 #address	convention	stack_words	returns	ret	plugins
 00401000	cdecl	1	int	0	kNVSE,supNVSE
 00401030	cdecl	1	int	0	BetterCaravan,kNVSE,supNVSE
@@ -74,6 +87,7 @@
 004994f0	thiscall	2	int	8	kNVSE
 004997b0	thiscall	0	int	0	kNVSE
 0049c390	thiscall	2	int	8	kNVSE
+004a4020	thiscall	0	int	0	improved_console
 004a49e0	thiscall	1	int	4	race_menu_presets
 004aae30	cdecl	2	int	0	BetterCaravan,kNVSE
 004ab0c0	cdecl	1	int	0	kNVSE
@@ -110,6 +124,7 @@
 005ae490	thiscall	0	int	0	kNVSE
 005ae5c0	thiscall	0	int	0	kNVSE
 005aeb90	thiscall	2	int	8	kNVSE
+005b4be0	cdecl	8	int	0	nvse_stewie_tweaks
 005c0880	thiscall	0	int	0	kNVSE
 005ccb20	cdecl	5	int	0	supNVSE
 005f2440	cdecl	1	int	0	kNVSE
@@ -117,6 +132,7 @@
 005f3a20	cdecl	2	int	0	kNVSE
 0060b240	thiscall	2	int	8	race_menu_presets
 00613fd0	thiscall	0	int	0	race_menu_presets
+00634110	thiscall	2	int	8	CloudUpgrade
 00646020	thiscall	1	float	4	kNVSE
 00653290	thiscall	1	int	4	kNVSE
 006b05a0	thiscall	0	int	0	kNVSE
@@ -266,6 +282,7 @@
 00afe420	cdecl	4	int	0	kNVSE
 00b6b610	cdecl	8	int	0	ModernMinimap
 00b6d370	thiscall	4	int	16	ModernMinimap
+00b97fa0	cdecl	2	int	0	Alpha Fixes
 00c3a8a0	thiscall	2	int	8	kNVSE
 00c6bd00	cdecl	2	int	0	supNVSE
 00c75b40	thiscall	0	int	0	kNVSE

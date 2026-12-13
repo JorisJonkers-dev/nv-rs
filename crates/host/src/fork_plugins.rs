@@ -326,6 +326,40 @@ pub fn write_verdicts(e: &mut Engine, path: &str) -> String {
     }
 }
 
+/// A plugin that had loaded was marked failed (nv-rs#1393): one warning in the play log, where
+/// before only the error stream had the plugin host's line, and the verdict file written again
+/// so its record says "failed after load" and where. Returns the lines for the log.
+pub fn failed_after_load_lines(
+    e: &mut Engine,
+    file: &str,
+    why: &str,
+    verdicts: Option<&str>,
+) -> Vec<String> {
+    let mut lines = vec![format!(
+        "plugin DLLs: {file} failed after its load and is off from here on (its commands are \
+         out of the table, the game's table words it replaced are the game's again): {why}"
+    )];
+    if let Some(path) = verdicts.filter(|p| !p.is_empty()) {
+        lines.push(write_verdicts(e, path));
+    }
+    lines
+}
+
+/// [`failed_after_load_lines`] as the plugin host calls it, the lines to the play log.
+fn failed_after_load(e: &mut Engine, file: &str, why: &str) {
+    let path = std::env::var(VERDICTS_ENV).ok();
+    for (i, line) in failed_after_load_lines(e, file, why, path.as_deref())
+        .into_iter()
+        .enumerate()
+    {
+        if i == 0 {
+            fork_log::warn!(target: "host", "{line}");
+        } else {
+            fork_log::info!(target: "host", "{line}");
+        }
+    }
+}
+
 /// Switches the loader on when the variable says so and loads the folder's DLLs. Returns the lines
 /// for the log: first the one on the kNVSE the player gets ([`knvse_line`]), in every run.
 pub fn load_all(e: &mut Engine, var: Option<&str>) -> Vec<String> {
@@ -376,6 +410,7 @@ pub fn load_with(e: &mut Engine, var: Option<&str>, runtime: Option<&str>) -> Ve
         return Vec::new();
     }
     plugin_host::set_enabled(e, true);
+    plugin_host::set_failed_hook(e, Some(failed_after_load));
     let files = dll_names(e);
     let mut lines = vec![format!(
         "plugin DLLs: on ({ENV}), {} in Data\\NVSE\\Plugins",
@@ -1002,6 +1037,7 @@ mod tests {
             patch_writes: 20,
             patch_bytes: 62,
             stopped: None,
+            failed_after_load: false,
             missing_imports: 32,
         };
         let v = verdict_with(ttw_nvse::FILE, Some(seen), &verdict_choice(&mut e));
@@ -1017,6 +1053,35 @@ mod tests {
         list(&mut e, ttw_nvse::FILE, ttw_nvse::NAME, 0x3800, true);
         let v = verdict_with(ttw_nvse::FILE, None, &verdict_choice(&mut e));
         assert_eq!(v.verdict, "built into the engine");
+    }
+
+    /// nv-rs#1393: a plugin marked failed after its load gets a line for the play log, and the
+    /// verdict file is written again when the run writes one.
+    #[test]
+    fn a_failure_after_load_gets_a_log_line_and_the_verdict_file_again() {
+        let path = std::env::temp_dir().join(format!(
+            "nv-plugin-verdicts-after-{}.json",
+            std::process::id()
+        ));
+        let mut e = Engine::new();
+        let why = "the game's call into 0x20102700: wanted the game's function 0x00b97fa0";
+        let lines =
+            failed_after_load_lines(&mut e, "Alpha Fixes.dll", why, Some(path.to_str().unwrap()));
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(
+            lines[0].starts_with("plugin DLLs: Alpha Fixes.dll failed after its load")
+                && lines[0].ends_with(why),
+            "{lines:?}"
+        );
+        assert!(lines[1].contains("verdict(s) written"), "{lines:?}");
+        assert!(path.exists());
+        std::fs::remove_file(&path).unwrap();
+        // No verdict file asked for: the line alone.
+        assert_eq!(failed_after_load_lines(&mut e, "a.dll", why, None).len(), 1);
+        assert_eq!(
+            failed_after_load_lines(&mut e, "a.dll", why, Some("")).len(),
+            1
+        );
     }
 
     #[test]

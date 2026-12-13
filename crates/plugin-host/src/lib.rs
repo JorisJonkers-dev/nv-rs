@@ -153,6 +153,19 @@ pub struct State {
     ifaces: interfaces::Ifaces,
     /// C++ exceptions in flight ([`cxx_eh`]).
     eh: cxx_eh::Eh,
+    /// Told when a plugin is marked failed after its load ([`set_failed_hook`]).
+    failed_hook: Option<FailedHook>,
+}
+
+/// What the embedder is told when a plugin that had loaded is marked failed: the DLL's file name
+/// and what it stopped at. Called once a plugin, after its commands are off and its table words
+/// are given back.
+pub type FailedHook = fn(&mut Engine, &str, &str);
+
+/// Sets what is told when a loaded plugin is marked failed (nv-rs#1393: such a failure was only a
+/// line on the error stream; the play log and the verdict file did not say it).
+pub fn set_failed_hook(e: &mut Engine, hook: Option<FailedHook>) {
+    state(e).failed_hook = hook;
 }
 
 fn state(e: &mut Engine) -> &mut State {
@@ -549,13 +562,18 @@ pub(crate) fn guest_stack(e: &mut Engine) -> (u32, u32) {
 /// Marks a plugin failed, takes its commands out of the table (a script that calls one then
 /// fails at that line, as without the DLL) and writes the report line.
 fn fail(e: &mut Engine, plugin: usize, doing: &str, stop: &Stop) {
-    let (name, commands) = {
+    let (name, commands, after_load) = {
         let p = &mut state(e).plugins[plugin];
         let line = format!("{doing}: {stop}");
-        if p.failed.is_none() {
-            p.failed = Some(line);
+        let first = p.failed.is_none();
+        if first {
+            p.failed = Some(line.clone());
         }
-        (p.file.clone(), p.commands.clone())
+        (
+            p.file.clone(),
+            p.commands.clone(),
+            (first && p.loaded).then_some(line),
+        )
     };
     for (opcode, _) in commands {
         let record = table::record_of(e, opcode);
@@ -566,6 +584,9 @@ fn fail(e: &mut Engine, plugin: usize, doing: &str, stop: &Stop) {
     }
     report(e, format!("{name}: {doing}: {stop}"));
     unhook(e, plugin);
+    if let (Some(why), Some(hook)) = (after_load, state(e).failed_hook) {
+        hook(e, &name, &why);
+    }
 }
 
 /// A failed plugin gives the game's tables back (#1385): each word of the game's image it had
