@@ -145,7 +145,7 @@ file. Runtime access counts from `NV_TOUCH` are a separate, private measurement.
 | renderer | scene | BSFadeNode::m_uFlags | 24 | 17 | `bs_fade_node_construct` at crates/engine-bs/src/units/bsshader/bsfadenode.rs:336; `bs_fade_node_create_clone` at crates/engine-bs/src/units/bsshader/bsfadenode.rs:464 |
 | renderer | scene | BSFogProperty::m_fDepth | 1 | 1 | `bs_fog_property_bs_fog_property` at crates/engine-bs/src/units/bsshader/bsfogproperty.rs:60; `constructor_sets_the_vtables_colour_plane_and_distances` at crates/engine-bs/src/units/bsshader/bsfogproperty.rs:162 |
 | renderer | scene | BSFogProperty::m_uFlags | 1 | 1 | `bs_fog_property_bs_fog_property` at crates/engine-bs/src/units/bsshader/bsfogproperty.rs:59; `constructor_sets_the_vtables_colour_plane_and_distances` at crates/engine-bs/src/units/bsshader/bsfogproperty.rs:161 |
-| renderer | scene | BSTreeManager::m_bForceFullLOD | 0 | 1 | `construct` at crates/engine-typed/src/scene/tree_manager.rs:252 |
+| renderer | scene | BSTreeManager::m_bForceFullLOD | 0 | 1 | `construct` at crates/engine-typed/src/scene/tree_manager.rs:249 |
 | renderer | scene | CBillboardLeaf::m_cBinormal | 1 | 0 | `construct` at crates/engine-typed/src/speedtree/billboardleaf.rs:113 |
 | renderer | scene | CBillboardLeaf::m_cNormal | 1 | 0 | `construct` at crates/engine-typed/src/speedtree/billboardleaf.rs:111 |
 | renderer | scene | CBillboardLeaf::m_cTangent | 1 | 0 | `construct` at crates/engine-typed/src/speedtree/billboardleaf.rs:112 |
@@ -500,6 +500,6 @@ file. Runtime access counts from `NV_TOUCH` are a separate, private measurement.
 
 14462 accesses skipped: not cross-component, or their type has no owner.
 
-Scanned 7126 Rust source files under `crates/` (2545 with no declared reader).
+Scanned 7128 Rust source files under `crates/` (2546 with no declared reader).
 
 Skipped accesses by reader: ai: 263, audio: 154, forms: 960, havok: 1916, interface: 465, renderer: 785, scene: 9919.

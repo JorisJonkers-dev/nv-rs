@@ -39,7 +39,7 @@ Map provenance:
 | open | 0 | 0.0% |
 | **all** | **69488** | |
 
-**18442** functions have a typed version in an engine crate (`// Typed from <addr>`, docs/ENGINE_CRATE.md "Typed code"); they count among the translated.
+**18599** functions have a typed version in an engine crate (`// Typed from <addr>`, docs/ENGINE_CRATE.md "Typed code"); they count among the translated.
 
 Translation totals count engine-crate markers, not complete behavior; a marker outside the engine crates counts as `traced`. **5944** engine functions
 have explicit incomplete markers and remain `partial` in the task queue.
@@ -385,12 +385,12 @@ have explicit incomplete markers and remain `partial` in the task queue.
 | `004f6060` | `crates/engine-fallout-env/src/units/fallout_shared_region_system/run_004f5e80.rs:132` |
 | `004f6320` | `crates/engine-fallout-env/src/units/fallout_shared_region_system/tesregionlist.rs:41` |
 | `004f64b0` | `crates/engine-fallout-env/src/units/fallout_shared_region_system/tesregionlist.rs:158` |
-| `004f6850` | `crates/engine-fallout-env/src/units/fallout_shared_region_system/tesregionlist.rs:287` |
+| `004f6850` | `crates/engine-fallout-env/src/units/fallout_shared_region_system/tesregionlist.rs:288` |
 | `004f7130` | `crates/engine-fallout-env/src/units/fallout_shared_region_system/run_004f7030.rs:291` |
 | `004f7680` | `crates/engine-fallout-env/src/units/fallout_shared_region_system/run_004f7030.rs:190` |
 | `004f7740` | `crates/engine-fallout-env/src/units/fallout_shared_region_system/run_004f7030.rs:224` |
-| `004f77c0` | `crates/engine-fallout-env/src/units/fallout_shared_region_system/run_004f7030.rs:392` |
-| `004f79f0` | `crates/engine-fallout-env/src/units/fallout_shared_region_system/tesregionpointlist.rs:79` |
+| `004f77c0` | `crates/engine-fallout-env/src/units/fallout_shared_region_system/run_004f7030.rs:393` |
+| `004f79f0` | `crates/engine-fallout-env/src/units/fallout_shared_region_system/tesregionpointlist.rs:80` |
 | `004f80c0` | `crates/engine-fallout-unplaced-a/src/units/unplaced/run_004f7ca0.rs:390` |
 | `004f8560` | `crates/engine-fallout-unplaced-a/src/units/unplaced/run_004f7ca0.rs:428` |
 | `004f8860` | `crates/engine-fallout-misc/src/units/fallout_shared_settings/xgamesetting.rs:85` |
@@ -6026,16 +6026,16 @@ One state per function (the `state` column of `--tsv`). A typed marker makes `ty
 | State | Functions |
 | --- | ---: |
 | open | 21755 |
-| translated | 29291 |
-| typed | 18442 |
+| translated | 29134 |
+| typed | 18599 |
 | reference-verified | 0 |
 | moved | 0 |
 | retired | 0 |
 
 | Reference level | Functions |
 | --- | ---: |
-| none | 51046 |
-| translation | 18442 |
+| none | 50889 |
+| translation | 18599 |
 | translation and backend | 0 |
 
 No rejected function has a failure class recorded.
@@ -6076,7 +6076,7 @@ Largest first. `Named` counts functions with an Xbox PDB (or, in the runtime lib
 | BSCore | 197 | 22 | 45 | 195 | 0 | 0 | 0 | 2 | 0 | 0 | 99.0% |
 | fallout/audio | 190 | 55 | 49 | 190 | 107 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | fallout shared/sky | 164 | 59 | 51 | 164 | 100 | 0 | 0 | 0 | 0 | 0 | 100.0% |
-| fallout shared/region system | 159 | 26 | 74 | 159 | 1 | 0 | 0 | 0 | 0 | 0 | 100.0% |
+| fallout shared/region system | 159 | 26 | 74 | 159 | 158 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | fallout shared/tempeffects | 149 | 48 | 58 | 149 | 2 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | fallout shared/speedtree | 115 | 33 | 57 | 115 | 115 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | NiSystem | 96 | 7 | 39 | 96 | 92 | 0 | 0 | 0 | 0 | 0 | 100.0% |
