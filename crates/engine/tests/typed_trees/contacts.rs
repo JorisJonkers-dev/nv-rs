@@ -534,6 +534,10 @@ const UPDATE_LOCALS: &[(u32, usize, u32)] = &[
     (0x0066_ca00, 1, 0),
     (0x0045_8620, 0, 0),
     (0x0045_8620, 1, 0x10),
+    // Fork: the vector lane copy under `00458620`, which slaterain/nv-rs#1501's translation of it
+    // calls by address.
+    (0x0045_8700, 0, 0x10),
+    (0x0045_8700, 1, 0x10),
     (0x0045_7990, 0, 0xc),
     (PLAY_COLLISION_SOUND, 0, 0x24),
 ];

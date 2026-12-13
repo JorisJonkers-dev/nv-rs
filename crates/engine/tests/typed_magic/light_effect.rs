@@ -15,7 +15,7 @@ use engine_typed::magic::{self, light_effect as effect};
 /// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
 /// stacked here, and each types callees the others' cases double. The cases name their families
 /// without them, and the `typed_call!`s into them go by address.
-const FORK_STOOD_IN: &[u32] = &[0x0082_2b40];
+const FORK_STOOD_IN: &[u32] = &[0x0080_3d30, 0x0080_3ed0, 0x0082_2b40];
 
 /// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
 static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {

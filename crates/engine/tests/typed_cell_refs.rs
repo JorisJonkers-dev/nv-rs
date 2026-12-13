@@ -167,7 +167,7 @@ const ANSWER_3D: u32 = 0x108;
 const ANSWER_CAST: u32 = 0x10c;
 
 /// The callees that stand in.
-const DOUBLES: [u32; 18] = [
+const DOUBLES: [u32; 17] = [
     0x0054_5cf0, // TESObjectCELL::Load3D
     0x0054_c740, // the cell's scripts
     0x0086_7e30, // the game's time, which 00550c60 reads

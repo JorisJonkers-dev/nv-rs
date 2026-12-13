@@ -26,6 +26,131 @@ use engine_core::units::crt::set_x87_control_word;
 use engine_typed::cell_refs::{placeable_water, CELL_REFS};
 use engine_typed::{ai_queries, collision, dispatch, distant_terrain, facegen, havok};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0045_2440];
+
+/// Fork: [`CELL_REFS`] without [`FORK_STOOD_IN`].
+static FORK_CELL_REFS: engine_core::typed::Family = engine_core::typed::Family {
+    name: CELL_REFS.name,
+    id: CELL_REFS.id,
+    past_gate: CELL_REFS.past_gate,
+    threads: CELL_REFS.threads,
+    stage2: CELL_REFS.stage2,
+    funcs: || {
+        (CELL_REFS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`DISPATCH_STOOD_IN`] without [`FORK_STOOD_IN`].
+static FORK_DISPATCH_STOOD_IN: engine_core::typed::Family = engine_core::typed::Family {
+    name: DISPATCH_STOOD_IN.name,
+    id: DISPATCH_STOOD_IN.id,
+    past_gate: DISPATCH_STOOD_IN.past_gate,
+    threads: DISPATCH_STOOD_IN.threads,
+    stage2: DISPATCH_STOOD_IN.stage2,
+    funcs: || {
+        (DISPATCH_STOOD_IN.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`HAVOK_STOOD_IN`] without [`FORK_STOOD_IN`].
+static FORK_HAVOK_STOOD_IN: engine_core::typed::Family = engine_core::typed::Family {
+    name: HAVOK_STOOD_IN.name,
+    id: HAVOK_STOOD_IN.id,
+    past_gate: HAVOK_STOOD_IN.past_gate,
+    threads: HAVOK_STOOD_IN.threads,
+    stage2: HAVOK_STOOD_IN.stage2,
+    funcs: || {
+        (HAVOK_STOOD_IN.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`AI_QUERIES`] without [`FORK_STOOD_IN`].
+static FORK_AI_QUERIES: engine_core::typed::Family = engine_core::typed::Family {
+    name: ai_queries::AI_QUERIES.name,
+    id: ai_queries::AI_QUERIES.id,
+    past_gate: ai_queries::AI_QUERIES.past_gate,
+    threads: ai_queries::AI_QUERIES.threads,
+    stage2: ai_queries::AI_QUERIES.stage2,
+    funcs: || {
+        (ai_queries::AI_QUERIES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`COLLISION`] without [`FORK_STOOD_IN`].
+static FORK_COLLISION: engine_core::typed::Family = engine_core::typed::Family {
+    name: collision::COLLISION.name,
+    id: collision::COLLISION.id,
+    past_gate: collision::COLLISION.past_gate,
+    threads: collision::COLLISION.threads,
+    stage2: collision::COLLISION.stage2,
+    funcs: || {
+        (collision::COLLISION.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`DISTANT_TERRAIN`] without [`FORK_STOOD_IN`].
+static FORK_DISTANT_TERRAIN: engine_core::typed::Family = engine_core::typed::Family {
+    name: distant_terrain::DISTANT_TERRAIN.name,
+    id: distant_terrain::DISTANT_TERRAIN.id,
+    past_gate: distant_terrain::DISTANT_TERRAIN.past_gate,
+    threads: distant_terrain::DISTANT_TERRAIN.threads,
+    stage2: distant_terrain::DISTANT_TERRAIN.stage2,
+    funcs: || {
+        (distant_terrain::DISTANT_TERRAIN.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`FACEGEN`] without [`FORK_STOOD_IN`].
+static FORK_FACEGEN: engine_core::typed::Family = engine_core::typed::Family {
+    name: facegen::FACEGEN.name,
+    id: facegen::FACEGEN.id,
+    past_gate: facegen::FACEGEN.past_gate,
+    threads: facegen::FACEGEN.threads,
+    stage2: facegen::FACEGEN.stage2,
+    funcs: || {
+        (facegen::FACEGEN.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 /// The function under test.
 const INIT_HAVOK: u32 = 0x0056_c8f0;
 
@@ -573,15 +698,22 @@ trait InitHavokCase {
 
 impl InitHavokCase for Diff {
     fn init_havok_case(self) -> Diff {
-        self.family(&CELL_REFS)
-            .family(&leaf::LEAVES)
-            .family(&ai_queries::AI_QUERIES)
-            .family(&DISPATCH_STOOD_IN)
+        self.family(&FORK_CELL_REFS)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_LEAVES)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_AI_QUERIES)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_DISPATCH_STOOD_IN)
+            .goes_by_address(FORK_STOOD_IN)
             .goes_by_address(DISPATCH_STOOD_IN_ADDRS)
-            .family(&distant_terrain::DISTANT_TERRAIN)
-            .family(&HAVOK_STOOD_IN)
+            .family(&FORK_DISTANT_TERRAIN)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_HAVOK_STOOD_IN)
+            .goes_by_address(FORK_STOOD_IN)
             .goes_by_address(HAVOK_STOOD_IN_ADDRS)
-            .family(&facegen::FACEGEN)
+            .family(&FORK_FACEGEN)
+            .goes_by_address(FORK_STOOD_IN)
             // The extra data lookup (the scene family's) and the quaternion (the collision family's,
             // tested with its node below) stand in.
             .goes_by_address(&[NODE_GET_EXTRA_DATA, QUATERNION_FROM_ROTATION])
@@ -740,8 +872,10 @@ fn local_rotation_quaternion() {
         0x0056_d230,
         placeable_water::local_rotation_quaternion(u32, u32)
     ))
-    .family(&CELL_REFS)
-    .family(&collision::COLLISION)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_COLLISION)
+    .goes_by_address(FORK_STOOD_IN)
     // The native quaternion takes its square roots with `FSQRT`, not the CRT's `_CIsqrt`.
     .goes_by_address(&[0x00ec_6040])
     .ignore_calls(&[0x00ec_6040])

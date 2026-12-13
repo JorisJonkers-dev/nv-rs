@@ -44,6 +44,191 @@ use engine_typed::pathing::{
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0045_7070, 0x0045_8620, 0x0045_8b50, 0x0045_af00];
+
+/// Fork: [`CELL_REFS`] without [`FORK_STOOD_IN`].
+static FORK_CELL_REFS: engine_core::typed::Family = engine_core::typed::Family {
+    name: CELL_REFS.name,
+    id: CELL_REFS.id,
+    past_gate: CELL_REFS.past_gate,
+    threads: CELL_REFS.threads,
+    stage2: CELL_REFS.stage2,
+    funcs: || {
+        (CELL_REFS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`DISTANT_TERRAIN`] without [`FORK_STOOD_IN`].
+static FORK_DISTANT_TERRAIN: engine_core::typed::Family = engine_core::typed::Family {
+    name: DISTANT_TERRAIN.name,
+    id: DISTANT_TERRAIN.id,
+    past_gate: DISTANT_TERRAIN.past_gate,
+    threads: DISTANT_TERRAIN.threads,
+    stage2: DISTANT_TERRAIN.stage2,
+    funcs: || {
+        (DISTANT_TERRAIN.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`EXTRA_DATA`] without [`FORK_STOOD_IN`].
+static FORK_EXTRA_DATA: engine_core::typed::Family = engine_core::typed::Family {
+    name: EXTRA_DATA.name,
+    id: EXTRA_DATA.id,
+    past_gate: EXTRA_DATA.past_gate,
+    threads: EXTRA_DATA.threads,
+    stage2: EXTRA_DATA.stage2,
+    funcs: || {
+        (EXTRA_DATA.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`EXTRA_DATA_STOOD_IN`] without [`FORK_STOOD_IN`].
+static FORK_EXTRA_DATA_STOOD_IN: engine_core::typed::Family = engine_core::typed::Family {
+    name: EXTRA_DATA_STOOD_IN.name,
+    id: EXTRA_DATA_STOOD_IN.id,
+    past_gate: EXTRA_DATA_STOOD_IN.past_gate,
+    threads: EXTRA_DATA_STOOD_IN.threads,
+    stage2: EXTRA_DATA_STOOD_IN.stage2,
+    funcs: || {
+        (EXTRA_DATA_STOOD_IN.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`ANIMATION`] without [`FORK_STOOD_IN`].
+static FORK_ANIMATION: engine_core::typed::Family = engine_core::typed::Family {
+    name: engine_typed::animation::ANIMATION.name,
+    id: engine_typed::animation::ANIMATION.id,
+    past_gate: engine_typed::animation::ANIMATION.past_gate,
+    threads: engine_typed::animation::ANIMATION.threads,
+    stage2: engine_typed::animation::ANIMATION.stage2,
+    funcs: || {
+        (engine_typed::animation::ANIMATION.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`CRT`] without [`FORK_STOOD_IN`].
+static FORK_CRT: engine_core::typed::Family = engine_core::typed::Family {
+    name: engine_typed::crt::CRT.name,
+    id: engine_typed::crt::CRT.id,
+    past_gate: engine_typed::crt::CRT.past_gate,
+    threads: engine_typed::crt::CRT.threads,
+    stage2: engine_typed::crt::CRT.stage2,
+    funcs: || {
+        (engine_typed::crt::CRT.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`DISPATCH`] without [`FORK_STOOD_IN`].
+static FORK_DISPATCH: engine_core::typed::Family = engine_core::typed::Family {
+    name: engine_typed::dispatch::DISPATCH.name,
+    id: engine_typed::dispatch::DISPATCH.id,
+    past_gate: engine_typed::dispatch::DISPATCH.past_gate,
+    threads: engine_typed::dispatch::DISPATCH.threads,
+    stage2: engine_typed::dispatch::DISPATCH.stage2,
+    funcs: || {
+        (engine_typed::dispatch::DISPATCH.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`MULTIBOUND`] without [`FORK_STOOD_IN`].
+static FORK_MULTIBOUND: engine_core::typed::Family = engine_core::typed::Family {
+    name: engine_typed::multibound::MULTIBOUND.name,
+    id: engine_typed::multibound::MULTIBOUND.id,
+    past_gate: engine_typed::multibound::MULTIBOUND.past_gate,
+    threads: engine_typed::multibound::MULTIBOUND.threads,
+    stage2: engine_typed::multibound::MULTIBOUND.stage2,
+    funcs: || {
+        (engine_typed::multibound::MULTIBOUND.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`SCENE`] without [`FORK_STOOD_IN`].
+static FORK_SCENE: engine_core::typed::Family = engine_core::typed::Family {
+    name: engine_typed::scene::SCENE.name,
+    id: engine_typed::scene::SCENE.id,
+    past_gate: engine_typed::scene::SCENE.past_gate,
+    threads: engine_typed::scene::SCENE.threads,
+    stage2: engine_typed::scene::SCENE.stage2,
+    funcs: || {
+        (engine_typed::scene::SCENE.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LOCKFREE`] without [`FORK_STOOD_IN`].
+static FORK_LOCKFREE: engine_core::typed::Family = engine_core::typed::Family {
+    name: lockfree::LOCKFREE.name,
+    id: lockfree::LOCKFREE.id,
+    past_gate: lockfree::LOCKFREE.past_gate,
+    threads: lockfree::LOCKFREE.threads,
+    stage2: lockfree::LOCKFREE.stage2,
+    funcs: || {
+        (lockfree::LOCKFREE.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`PATHING`] without [`FORK_STOOD_IN`].
+static FORK_PATHING: engine_core::typed::Family = engine_core::typed::Family {
+    name: pathing::PATHING.name,
+    id: pathing::PATHING.id,
+    past_gate: pathing::PATHING.past_gate,
+    threads: pathing::PATHING.threads,
+    stage2: pathing::PATHING.stage2,
+    funcs: || {
+        (pathing::PATHING.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 /// Where the test's virtual functions are registered: past `.text`, one per vtable slot.
 const VT_FN: u32 = 0x00ff_2000;
 /// The log the stand-ins write (a count, then `(tag, word)` pairs).
@@ -95,7 +280,8 @@ fn task_data_delete_args(e: &mut Engine, case: &Case) -> Vec<u32> {
 #[test]
 fn task_data_request_delete() {
     Diff::new(entry!(0x006e_9f60, pathing::task_data::request_delete(Ptr, u32) -> Ptr))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3, u32::MAX])])
         .setup(task_data_delete_args)
         .run()
@@ -105,7 +291,8 @@ fn task_data_request_delete() {
 #[test]
 fn task_data_ray_cast_path_delete() {
     Diff::new(entry!(0x006e_9f90, pathing::task_data::ray_cast_path_delete(Ptr, u32) -> Ptr))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3, u32::MAX])])
         .setup(task_data_delete_args)
         .run()
@@ -1251,20 +1438,24 @@ impl Common for Diff {
 
     fn queues(self) -> Diff {
         REAL_QUEUES.with(|p| p.set(true));
-        self.family(&lockfree::LOCKFREE)
+        self.family(&FORK_LOCKFREE)
+            .goes_by_address(FORK_STOOD_IN)
             .goes_by_address(&[0x0043_b460])
     }
 
     fn cell_refs(self) -> Diff {
-        self.family(&CELL_REFS)
+        self.family(&FORK_CELL_REFS)
+            .goes_by_address(FORK_STOOD_IN)
             .goes_by_address(&[0x0042_5fd0, 0x0054_1ac0, 0x0054_1ae0])
     }
 
     fn common(self) -> Diff {
         AS_PLAY.with(|p| p.set(false));
         REAL_QUEUES.with(|p| p.set(false));
-        self.family(&pathing::PATHING)
-            .family(&leaf::LEAVES)
+        self.family(&FORK_PATHING)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_LEAVES)
+            .goes_by_address(FORK_STOOD_IN)
             // The native square root takes `FSQRT` where the translation calls the C runtime's `sqrt`.
             .ignore_calls(&[0x00ec_6054])
             // The array clear the pathing family's typed calls reach is in the dispatch family.
@@ -1674,8 +1865,10 @@ fn vertex() {
 #[test]
 fn edge_info_count() {
     Diff::new(entry!(0x0069_5370, navmesh::edge_info_count(Ptr<_>) -> u32))
-        .family(&pathing::PATHING)
-        .family(&leaf::LEAVES)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .setup(|e, case| {
             let mesh = e.mem.alloc(0x108);
@@ -1690,8 +1883,10 @@ fn edge_info_count() {
 #[test]
 fn fill_bytes() {
     Diff::new(entry!(0x0069_5390, navmesh::fill_bytes(Ptr, i32, u32) -> Ptr))
-        .family(&pathing::PATHING)
-        .family(&engine_typed::crt::CRT)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_CRT)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 7, 32]), Input::Of(&[0, 0x1234, u32::MAX])])
         .setup(|e, case| {
             let buffer = e.mem.alloc(40);
@@ -1831,7 +2026,8 @@ fn add_edge_triangle() {
         0x006b_cfe0,
         navmesh::add_edge_triangle(Ptr<_>, u16, u16)
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 0x8001, 0xffff])])
     .setup(|e, case| {
         let edge = e.mem.alloc(0x10);
@@ -2197,7 +2393,8 @@ fn triangle_for() {
         // by address (their own tests run them native), as in `obstacle_footprint_scan`: the
         // now-native `00697810` subtree's `typed_call!`s would otherwise have to be dropped from
         // the typed side's calls at one depth and kept at another, which no listing does.
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .ignore_calls(&[0x00ec_6054])
         .max_calls(MAX_CALLS)
         .by(base)
@@ -2247,7 +2444,8 @@ fn closest_triangle() {
         // the typed side's calls at one depth and kept at another, which no listing does. For the
         // same reason `.plain`'s `005582d0`/`005582f0` entries are left off: the `00697730`
         // translation reaches both by address, so they are logged on both sides now.
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .ignore_calls(&[0x00ec_6054])
         .max_calls(MAX_CALLS)
         .by(base)
@@ -2810,8 +3008,10 @@ fn interlocked_imports(e: &mut Engine) {
 #[test]
 fn assign_token() {
     Diff::new(entry!(0x006e_bfb0, search::assign_token(Ptr, Ptr) -> Ptr))
-        .family(&pathing::PATHING)
-        .family(&engine_typed::dispatch::DISPATCH)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_DISPATCH)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[
             Input::Of(&[0, 1, 2]),
             Input::Of(&[0, 1, 2]),
@@ -2915,7 +3115,8 @@ fn is_goal() {
     for base in BY_THREAD {
         Diff::new(entry!(0x006a_79c0, search::is_goal(Ptr<_>, Ptr) -> bool))
             .common()
-            .family(&engine_typed::extra_data::EXTRA_DATA)
+            .family(&FORK_EXTRA_DATA)
+            .goes_by_address(FORK_STOOD_IN)
             .by(base)
             .plain(0x006a_79c0)
             .inputs(&inputs(&[
@@ -2990,8 +3191,10 @@ fn location_center() {
 #[test]
 fn first_element() {
     Diff::new(entry!(0x006d_f160, search::first_element(Ptr<_>) -> u32))
-        .family(&pathing::PATHING)
-        .family(&leaf::LEAVES)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             let block = e.mem.alloc(8);
@@ -3070,9 +3273,12 @@ fn build_pending() {
     Diff::new(entry!(0x006e_a350, pathing::ray_build::build_pending(Ptr) -> i32))
         // PATHING is not named: the 006e61a0 / 006e6320 / 006e62b0 the loop drives are pathing
         // members now and run for real on both sides; they have their own Diffs.
-        .family(&leaf::LEAVES)
-        .family(&engine_typed::dispatch::DISPATCH)
-        .family(&engine_typed::multibound::MULTIBOUND)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_DISPATCH)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_MULTIBOUND)
+        .goes_by_address(FORK_STOOD_IN)
         .plain(0x006e_a350)
         // The three pathing members the loop drives: by address on every run.
         .goes_by_address(&[0x006e_61a0, 0x006e_6320, 0x006e_62b0])
@@ -3145,7 +3351,8 @@ fn smoother_path_edge_array() {
         0x006f_30e0,
         search::smoother_path_edge_array(Ptr<_>) -> Ptr<_>
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| vec![array(e, 0xfeed, 3, 7)])
     .run()
     .assert_same();
@@ -3157,7 +3364,8 @@ fn smoother_unique_vertex_array() {
         0x006f_3110,
         search::smoother_unique_vertex_array(Ptr<_>) -> Ptr<_>
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| vec![array(e, 0xfeed, 3, 7)])
     .run()
     .assert_same();
@@ -3169,7 +3377,8 @@ fn smoother_bounds_edge_array() {
         0x006f_3140,
         search::smoother_bounds_edge_array(Ptr<_>) -> Ptr<_>
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| vec![array(e, 0xfeed, 3, 7)])
     .run()
     .assert_same();
@@ -3181,7 +3390,8 @@ fn smoother_array_should_shrink() {
         0x006f_3170,
         search::smoother_array_should_shrink(Ptr<_>) -> bool
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 7, 0x400, 0x401, 0x7ff, 0x800, 0x801, u32::MAX]),
         Input::Of(&[0, 1, 2, 0x100, 0x101, 0xffff_fc01, 0xffff_fc02, u32::MAX]),
@@ -3260,7 +3470,8 @@ fn next_index() {
 fn next_slot() {
     Diff::new(entry!(0x006b_4060, search::next_slot(Ptr<_>) -> u32))
         .common()
-        .family(&DISTANT_TERRAIN)
+        .family(&FORK_DISTANT_TERRAIN)
+        .goes_by_address(FORK_STOOD_IN)
         .plain(0x006b_4060)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
@@ -3330,7 +3541,8 @@ fn allocate_indices() {
 #[test]
 fn copy_entry_12() {
     Diff::new(entry!(0x0069_1c60, search::copy_entry_12(Ptr, Ptr) -> Ptr))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
             let data = e.mem.alloc(32);
@@ -3350,8 +3562,10 @@ fn remove_entries_12() {
         0x0069_1c90,
         search::remove_entries_12(Ptr<_>, u32, u32)
     ))
-    .family(&pathing::PATHING)
-    .family(&engine_typed::crt::CRT)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_CRT)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5]), Input::Flag])
     .setup(|e, case| {
         let data = e.mem.alloc(8 * 12);
@@ -3389,7 +3603,8 @@ fn reallocate_entries_12() {
         0x0069_1d20,
         search::reallocate_entries_12(Ptr<_>, u32, u32) -> u32
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(&[0x0042_f5d0])
     .inputs(&[Input::Of(&[0, 1, 3, 0x1555_5556, u32::MAX])])
     .setup(|e, case| {
@@ -3451,7 +3666,8 @@ fn render_map(e: &mut Engine, shape: u32, vtable: u32) -> Vec<u32> {
 #[test]
 fn mesh_node_map_drop() {
     Diff::new(entry!(0x006a_64b0, search::mesh_node_map_drop(Ptr<_>)))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| render_map(e, case.word(0), 0x0106_b56c))
         .run()
@@ -3461,7 +3677,8 @@ fn mesh_node_map_drop() {
 #[test]
 fn cell_node_map_drop() {
     Diff::new(entry!(0x006a_65b0, search::cell_node_map_drop(Ptr<_>)))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| render_map(e, case.word(0), 0x0106_b58c))
         .run()
@@ -3489,7 +3706,8 @@ fn search_node_array_new() {
         0x006a_bf60,
         search::search_node_array_new(Ptr<_>) -> Ptr<_>
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     // The native constructor clears the three words itself (009a3d00 with no buffer and no size).
     .ignore_calls(&[0x009a_3d00])
     .setup(|e, _| vec![array(e, 0xfeed, 3, 7)])
@@ -3503,7 +3721,8 @@ fn search_link_array_new() {
         0x006a_bf90,
         search::search_link_array_new(Ptr<_>) -> Ptr<_>
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| vec![array(e, 0xfeed, 3, 7)])
     .run()
     .assert_same();
@@ -3512,7 +3731,8 @@ fn search_link_array_new() {
 #[test]
 fn location_array_drop() {
     Diff::new(entry!(0x006a_bfc0, search::location_array_drop(Ptr<_>)))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             stand_ins(e);
@@ -3707,7 +3927,8 @@ fn static_queue_push() {
         0x006e_c4b0,
         pathing::static_queue::try_push(Ptr<_>, u32) -> bool
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 255, 256, u32::MAX]),
         Input::Of(&[0, 255, 0x4000_0000]),
@@ -3736,7 +3957,8 @@ fn static_queue_pop() {
         0x006e_c5b0,
         pathing::static_queue::try_pop(Ptr<_>, Ptr) -> bool
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 1, 256]),
         Input::Of(&[0, 255, 0x4000_0000]),
@@ -3766,7 +3988,8 @@ fn static_queue_pop() {
 #[test]
 fn task_group_initialize() {
     Diff::new(entry!(0x006e_abe0, pathing::task_group::initialize(Ptr) -> bool))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0x100, 0xff]), Input::Of(&[0x100, 0xff])])
         .setup(|e, case| {
             let task = e.mem.alloc(0xc38);
@@ -3789,7 +4012,8 @@ fn task_group_initialize() {
 #[test]
 fn task_group_destroy() {
     Diff::new(entry!(0x006e_ac40, pathing::task_group::destroy(Ptr)))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             // The native `006c09d0` flush runs for real: it calls `00b00bc0` on the manager.
             e.register(0x00b0_0bc0, |_, _| ret(0));
@@ -3827,7 +4051,8 @@ fn linked_message_queue_push() {
         0x006e_c260,
         pathing::message_queue::try_push(Ptr<_>, u32) -> bool
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 1])])
     .setup(|e, case| {
         let queue = e.mem.alloc(0x14);
@@ -3858,8 +4083,10 @@ fn linked_message_queue_pop() {
         0x006e_c2e0,
         pathing::message_queue::try_pop(Ptr<_>, Ptr) -> bool
     ))
-    .family(&pathing::PATHING)
-    .family(&leaf::LEAVES)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         let queue = e.mem.alloc(0x14);
@@ -3936,9 +4163,12 @@ fn max_cost_search_new() {
 #[test]
 fn all_paths_ready() {
     Diff::new(entry!(0x006e_a490, search::all_paths_ready(Ptr) -> bool))
-        .family(&pathing::PATHING)
-        .family(&leaf::LEAVES)
-        .family(&engine_typed::dispatch::DISPATCH)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_DISPATCH)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 3]), Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
             let task = e.mem.alloc(0x60);
@@ -4896,8 +5126,10 @@ fn ray_request_array_new() {
         0x006e_be90,
         pathing::ray_arrays::ray_request_array_new(Ptr<_>) -> Ptr<_>
     ))
-    .family(&pathing::PATHING)
-    .family(&engine_typed::dispatch::DISPATCH)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_DISPATCH)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag])
     .setup(|e, case| vec![ray_array_storage(e, case)])
     .run()
@@ -4910,8 +5142,10 @@ fn ray_request_array_destruct() {
         0x006e_bec0,
         pathing::ray_arrays::ray_request_array_destruct(Ptr<_>)
     ))
-    .family(&pathing::PATHING)
-    .family(&engine_typed::dispatch::DISPATCH)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_DISPATCH)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag])
     .setup(|e, case| vec![ray_array_storage(e, case)])
     .run()
@@ -4924,8 +5158,10 @@ fn ray_request_array_delete() {
         0x006e_ca20,
         pathing::ray_arrays::ray_request_array_delete(Ptr<_>, u32) -> Ptr<_>
     ))
-    .family(&pathing::PATHING)
-    .family(&engine_typed::dispatch::DISPATCH)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_DISPATCH)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag, Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| vec![ray_array_storage(e, case), case.word(1)])
     .run()
@@ -4938,8 +5174,10 @@ fn ray_result_array_new() {
         0x006e_bee0,
         pathing::ray_arrays::ray_result_array_new(Ptr<_>) -> Ptr<_>
     ))
-    .family(&pathing::PATHING)
-    .family(&engine_typed::dispatch::DISPATCH)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_DISPATCH)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag])
     .setup(|e, case| vec![ray_array_storage(e, case)])
     .run()
@@ -4952,8 +5190,10 @@ fn ray_result_array_destruct() {
         0x006e_bf10,
         pathing::ray_arrays::ray_result_array_destruct(Ptr<_>)
     ))
-    .family(&pathing::PATHING)
-    .family(&engine_typed::dispatch::DISPATCH)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_DISPATCH)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag])
     .setup(|e, case| vec![ray_array_storage(e, case)])
     .run()
@@ -4966,8 +5206,10 @@ fn ray_result_array_delete() {
         0x006e_ca50,
         pathing::ray_arrays::ray_result_array_delete(Ptr<_>, u32) -> Ptr<_>
     ))
-    .family(&pathing::PATHING)
-    .family(&engine_typed::dispatch::DISPATCH)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_DISPATCH)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag, Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| vec![ray_array_storage(e, case), case.word(1)])
     .run()
@@ -5381,7 +5623,8 @@ fn rounding_is_goal() {
     for base in ROUNDING_BY_THREAD {
         Diff::new(entry!(0x006a_79c0, search::is_goal(Ptr<_>, Ptr) -> bool))
             .common()
-            .family(&engine_typed::extra_data::EXTRA_DATA)
+            .family(&FORK_EXTRA_DATA)
+            .goes_by_address(FORK_STOOD_IN)
             .by(base)
             .plain(0x006a_79c0)
             .inputs(&FIXED)
@@ -5517,7 +5760,8 @@ fn closest_triangle_by_centre() {
             navmesh::closest_triangle(Ptr<_>, Ptr<_>, Ptr, Ptr) -> bool
         ))
         // As `closest_triangle`: the leaves' family only, the pathing members by address.
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .ignore_calls(&[0x00ec_6054])
         .max_calls(MAX_CALLS)
         .by(base)
@@ -5561,7 +5805,8 @@ fn triangle_for_under_water() {
             navmesh::triangle_for(Ptr<_>, Ptr<_>, u32) -> u16
         ))
         // As `triangle_for`: the leaves' family only, the pathing members by address.
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .ignore_calls(&[0x00ec_6054])
         .max_calls(MAX_CALLS)
         .by(base)
@@ -6393,7 +6638,8 @@ fn closest_triangle_game_size() {
             navmesh::closest_triangle(Ptr<_>, Ptr<_>, Ptr, Ptr) -> bool
         ))
         // As `closest_triangle`: the leaves' family only, the pathing members by address.
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .ignore_calls(&[0x00ec_6054])
         .max_calls(MAX_CALLS)
         .by(base)
@@ -6493,7 +6739,8 @@ fn is_goal_game_size() {
         for base in ROUNDING_BY_THREAD {
             Diff::new(entry!(0x006a_79c0, search::is_goal(Ptr<_>, Ptr) -> bool))
                 .common()
-                .family(&engine_typed::extra_data::EXTRA_DATA)
+                .family(&FORK_EXTRA_DATA)
+                .goes_by_address(FORK_STOOD_IN)
                 .by(base)
                 .plain(0x006a_79c0)
                 .inputs(&FIXED)
@@ -6530,7 +6777,8 @@ fn crossed_edge_rounding_main_thread() {
 #[test]
 fn member_b4() {
     Diff::new(entry!(0x006a_b360, point::member_b4(Ptr) -> Ptr))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .run()
         .assert_same();
@@ -6542,7 +6790,8 @@ fn copy_member_point() {
         0x006a_b380,
         point::copy_member_point(Ptr, Ptr<_>) -> Ptr<_>
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     // Disjoint, self-copy, and partial overlaps in both directions.
     .inputs(&[Input::Of(&[0x10, 0x3c, 0x38, 0x40])])
     .setup(|e, case| {
@@ -6669,8 +6918,10 @@ fn avoid_node_boundary_cost() {
     ];
     for &(kind, end, x, y) in cases {
         Diff::new(entry!(0x006d_c780, avoid_node::cost_for_point(Ptr, Ptr) -> f32))
-            .family(&pathing::PATHING)
-            .family(&leaf::LEAVES)
+            .family(&FORK_PATHING)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_LEAVES)
+            .goes_by_address(FORK_STOOD_IN)
             .setup(move |e, _| {
                 stand_ins(e);
                 avoid_node_constants(e);
@@ -6698,8 +6949,10 @@ fn avoid_array_cost_rounding() {
         0x006d_c990,
         avoid_node::array_cost_for_point(Ptr, Ptr) -> f32
     ))
-    .family(&pathing::PATHING)
-    .family(&leaf::LEAVES)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
     .setup(|e, case| {
         stand_ins(e);
@@ -6720,7 +6973,8 @@ fn avoid_array_cost_rounding() {
 #[test]
 fn los_flag_byte() {
     Diff::new(entry!(0x006a_abf0, los::flag_byte(Ptr) -> u8))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .setup(|e, case| {
             let this = e.mem.alloc(0x40);
@@ -6734,7 +6988,8 @@ fn los_flag_byte() {
 #[test]
 fn los_location_position() {
     Diff::new(entry!(0x006a_abd0, los::location_position(Ptr, Ptr) -> Ptr))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word, Input::Word, Input::Word])
         .setup(|e, case| {
             // The location's position into `out`: three words copied.
@@ -6757,7 +7012,8 @@ fn los_location_position() {
 #[test]
 fn los_copy_member_c8() {
     Diff::new(entry!(0x006a_b150, los::copy_member_c8(Ptr, Ptr) -> Ptr))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         // Disjoint, self-copy, and partial overlaps in both directions.
         .inputs(&[Input::Of(&[0, 0xc4, 0xc8, 0xcc])])
         .setup(|e, case| {
@@ -6772,7 +7028,8 @@ fn los_copy_member_c8() {
 #[test]
 fn los_score() {
     Diff::new(entry!(0x006a_b3b0, los::los_score(Ptr, u32, u32) -> u8))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[
             Input::Of(&[7, 8, 0xdead]),
             Input::Of(&[0, 1, 5, 0x1_0003, 0xffff]),
@@ -6818,7 +7075,8 @@ fn ssl_scalar_deleting_destructor() {
         0x006e_5fd0,
         request::scalar_deleting_destructor(Ptr, u32) -> Ptr
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag])
     .setup(|e, case| {
         e.register(0x00aa_1460, |_, _| Ret::default());
@@ -6833,9 +7091,11 @@ fn ssl_scalar_deleting_destructor() {
 #[test]
 fn ssl_new() {
     Diff::new(entry!(0x006e_5fa0, request::new(Ptr<_>) -> Ptr<_>))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         // The base constructor's `typed_call!`s of the leaf family (the members' `same_word`).
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .setup(|e, case| {
             // `006e3f30` (`close_point_new`) is a pathing member now: it runs for real on the
@@ -6862,9 +7122,11 @@ fn ssl_copy_new() {
             0x006e_6010,
             request::copy_new(Ptr<_>, Ptr) -> Ptr<_>
         ))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         // The base copy constructor's `typed_call!`s of the leaf family.
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .setup(move |e, case| {
             // `006e3fb0` (`close_point_copy_new`) is a pathing member now: it runs for real; its
@@ -6894,8 +7156,10 @@ fn ssl_copy_new() {
 #[test]
 fn ssl_copy_to() {
     Diff::new(entry!(0x006e_6080, request::copy_to(Ptr<_>, Ptr)))
-        .family(&pathing::PATHING)
-        .family(&leaf::LEAVES)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .setup(|e, case| {
             vec![
@@ -6910,7 +7174,8 @@ fn ssl_copy_to() {
 #[test]
 fn ssl_set_target() {
     Diff::new(entry!(0x006e_60c0, request::set_target(Ptr<_>, u32)))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word, Input::Word])
         .setup(|e, case| vec![safe_straight_line(e, case.word(0)), case.word(1)])
         .run()
@@ -6920,9 +7185,11 @@ fn ssl_set_target() {
 #[test]
 fn ssl_save_game() {
     Diff::new(entry!(0x006e_60e0, request::save_game(Ptr<_>, u32)))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         // The request save's `typed_call!`s of the leaf family (`word_at_0`).
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .setup(|e, case| {
             // `006e5f00` (`opt_save`) is a pathing member now: it runs for real; the byte-save
@@ -6948,7 +7215,8 @@ fn ssl_save_game() {
 #[test]
 fn ssl_load_game() {
     Diff::new(entry!(0x006e_6110, request::load_game(Ptr<_>, u32)))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .setup(|e, case| {
             // `006e5f50` (`opt_load`) is a pathing member now: it runs for real; the byte-load
@@ -6982,7 +7250,8 @@ fn ssl_load_game() {
 #[test]
 fn ssl_init_load_game() {
     Diff::new(entry!(0x006e_6140, request::init_load_game(Ptr<_>, u32)))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 0x1234, 0xffff_ffff]), Input::Word])
         .setup(|e, case| {
             let form = e.mem.alloc(0x40);
@@ -7056,7 +7325,8 @@ fn los_request_external_stubs(e: &mut Engine) {
 }
 
 fn los_common(d: Diff) -> Diff {
-    d.family(&leaf::LEAVES)
+    d.family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(&[0x006e_58d0, 0x006a_b150, 0x006e_5a40, 0x006a_7af0])
 }
 
@@ -7083,8 +7353,10 @@ fn los_request_scalar_deleting_destructor() {
         0x006e_5890,
         los_request::scalar_deleting_destructor(Ptr<_>, u32) -> Ptr<_>
     ))
-    .family(&pathing::PATHING)
-    .family(&leaf::LEAVES)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag])
     .setup(|e, case| {
         req_stand_ins(e);
@@ -7118,8 +7390,10 @@ fn los_request_copy_new() {
         0x006e_5940,
         los_request::copy_new(Ptr<_>, Ptr<_>) -> Ptr<_>
     ))
-    .family(&pathing::PATHING)
-    .family(&leaf::LEAVES)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word, Input::Word, Input::Word, Input::Word])
     .setup(|e, case| {
         req_stand_ins(e);
@@ -7142,8 +7416,10 @@ fn los_request_set_search_center() {
         0x006e_5a40,
         los_request::set_search_center(Ptr<_>, u32, u32, u32, f32)
     ))
-    .family(&pathing::PATHING)
-    .family(&leaf::LEAVES)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Word,
         Input::Word,
@@ -7230,7 +7506,8 @@ fn cover_scalar_deleting_destructor() {
         0x006e_41e0,
         cover_request::scalar_deleting_destructor(Ptr, u32) -> Ptr
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag])
     .setup(|e, case| {
         e.register(0x00aa_1460, |_, _| Ret::default());
@@ -7251,7 +7528,8 @@ fn cover_set_max_cover_distance() {
         0x006e_4320,
         cover_request::set_max_cover_distance(Ptr<_>, f32)
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .allow_nan_payloads()
     .inputs(&[Input::F32])
     .setup(|e, case| {
@@ -7269,7 +7547,8 @@ fn cover_set_max_height_change() {
         0x006e_4340,
         cover_request::set_max_height_change(Ptr<_>, f32)
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .allow_nan_payloads()
     .inputs(&[Input::F32])
     .setup(|e, case| {
@@ -7287,7 +7566,8 @@ fn cover_set_find_both_sides() {
         0x006e_4360,
         cover_request::set_find_both_sides(Ptr<_>, u8)
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 0x80, 0xff])])
     .setup(|e, case| {
         let t = cover_request(e);
@@ -7304,7 +7584,8 @@ fn cover_set_find_behind_target() {
         0x006e_4380,
         cover_request::set_find_behind_target(Ptr<_>, u8)
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 0x80, 0xff])])
     .setup(|e, case| {
         let t = cover_request(e);
@@ -7321,7 +7602,8 @@ fn cover_set_sort_farthest_first() {
         0x006e_43a0,
         cover_request::set_sort_farthest_first(Ptr<_>, u8)
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 0x80, 0xff])])
     .setup(|e, case| {
         let t = cover_request(e);
@@ -7338,7 +7620,8 @@ fn cover_set_sort_distance_from_target() {
         0x006e_43c0,
         cover_request::set_sort_distance_from_target(Ptr<_>, u8)
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 0x80, 0xff])])
     .setup(|e, case| {
         let t = cover_request(e);
@@ -7355,7 +7638,8 @@ fn cover_set_hide_cover() {
         0x006e_43e0,
         cover_request::set_hide_cover(Ptr<_>, u8)
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 0x80, 0xff])])
     .setup(|e, case| {
         let t = cover_request(e);
@@ -7371,7 +7655,8 @@ fn cover_set_projection_vector() {
         0x006e_4400,
         cover_request::set_projection_vector(Ptr<_>, u32)
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word, Input::Word, Input::Word])
     .setup(|e, case| {
         let vector = e.mem.alloc(0xc);
@@ -7496,7 +7781,8 @@ fn max_cost_scalar_deleting_dtor() {
 fn max_cost_is_goal_node() {
     Diff::new(entry!(0x006a_bb60, max_cost::is_goal_node(Ptr, Ptr) -> bool))
         .common()
-        .family(&engine_typed::extra_data::EXTRA_DATA)
+        .family(&FORK_EXTRA_DATA)
+        .goes_by_address(FORK_STOOD_IN)
         .plain(0x006a_bb60)
         .inputs(&inputs(&[
             &[Input::Of(&[0, 1, 0xff])],
@@ -9165,7 +9451,8 @@ fn vert_array_append() {
         smoother_arrays::vert_array_append(Ptr<_>, Ptr) -> u32
     ))
     .common()
-    .family(&DISTANT_TERRAIN)
+    .family(&FORK_DISTANT_TERRAIN)
+    .goes_by_address(FORK_STOOD_IN)
     .plain(0x006b_3730)
     // The translation also reaches the array append `006aeb70` by address.
     .ignore_calls(&[0x006a_eb70])
@@ -9998,7 +10285,8 @@ fn pathfind_compute_path() {
         pathfind_request_fields::compute_path(Ptr, Ptr, Ptr) -> bool
     ))
     .common()
-    .family(&engine_typed::extra_data::EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         stand_ins(e);
@@ -13998,7 +14286,8 @@ fn collect_node_obstacles() {
     ))
     .common()
     .plain(0x006c_2210)
-    .family(&DISTANT_TERRAIN)
+    .family(&FORK_DISTANT_TERRAIN)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1]),
@@ -14045,7 +14334,8 @@ fn fill_obstacle_from_node() {
     ))
     .common()
     .plain(0x006c_2550)
-    .family(&DISTANT_TERRAIN)
+    .family(&FORK_DISTANT_TERRAIN)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1]),
@@ -14623,7 +14913,8 @@ fn float_scrap_array_scalar_deleting_dtor() {
     .common()
     // The destructor body `006db740` is a pathing member and runs for real: it ends with the
     // float array's destructor body `006db720`, a scene member.
-    .family(&engine_typed::scene::SCENE)
+    .family(&FORK_SCENE)
+    .goes_by_address(FORK_STOOD_IN)
     .plain(0x006d_bc30)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
@@ -14832,7 +15123,8 @@ fn linked_queue_new() {
         0x006e_cb40,
         pathing::queue::linked_queue_new(Ptr<_>) -> Ptr<_>
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&FIXED)
     .setup(queue_storage)
     .run()
@@ -14845,7 +15137,8 @@ fn static_queue_new() {
         0x006e_cb70,
         pathing::queue::static_queue_new(Ptr<_>) -> Ptr<_>
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&FIXED)
     .setup(queue_storage)
     .run()
@@ -14865,7 +15158,8 @@ fn free_list_base_destruct() {
         0x006e_bda0,
         pathing::storage::free_list_base_destruct(Ptr)
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&FIXED)
     .setup(|e, _| vec![storage_base(e)])
     .run()
@@ -14875,7 +15169,8 @@ fn free_list_base_destruct() {
 #[test]
 fn free_list_base_delete() {
     Diff::new(entry!(0x006e_be30, pathing::storage::free_list_base_delete(Ptr, u32) -> Ptr))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
             e.register(0x0040_1030, |e, a| {
@@ -14895,7 +15190,8 @@ fn task_stack_base_destruct() {
         0x006e_bdc0,
         pathing::storage::task_stack_base_destruct(Ptr)
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&FIXED)
     .setup(|e, _| vec![storage_base(e)])
     .run()
@@ -14905,7 +15201,8 @@ fn task_stack_base_destruct() {
 #[test]
 fn task_stack_base_delete() {
     Diff::new(entry!(0x006e_be60, pathing::storage::task_stack_base_delete(Ptr, u32) -> Ptr))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
             e.register(0x0040_1030, |e, a| {
@@ -14927,9 +15224,12 @@ fn request_scan_match_item() {
         0x006e_c900,
         pathing::request_scan::match_item(Ptr<_>, u32) -> u8
     ))
-    .family(&pathing::PATHING)
-    .family(&engine_typed::dispatch::DISPATCH)
-    .family(&leaf::LEAVES)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_DISPATCH)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 3]), Input::Of(&[0, 1, 2, 3, 4])])
     .setup(|e, case| {
         let scanner = e.mem.alloc(0x28);
@@ -14980,7 +15280,8 @@ fn message_routing_args(e: &mut Engine, case: &Case, through_owner: bool) -> Vec
 #[test]
 fn message_routing_enqueue() {
     Diff::new(entry!(0x006e_b200, pathing::routing::enqueue(Ptr, u32, u8) -> bool))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[
             Input::Of(&[0, 0x8123_4567]),
             Input::Of(&[0, 1, 2, 0xff, 0x100]),
@@ -14993,7 +15294,8 @@ fn message_routing_enqueue() {
 #[test]
 fn message_routing_enqueue_from_owner() {
     Diff::new(entry!(0x006e_bbd0, pathing::routing::enqueue_from_owner(Ptr, u32, u8) -> bool))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[
             Input::Of(&[0, 0x8123_4567]),
             Input::Of(&[0, 1, 2, 0xff, 0x100]),
@@ -15021,7 +15323,8 @@ fn ray_lookup_args(e: &mut Engine, case: &Case) -> Vec<u32> {
 #[test]
 fn ray_lookup_path() {
     Diff::new(entry!(0x006e_b2b0, pathing::ray_lookup::ray_path(Ptr, u32, Ptr, Ptr, u32) -> i32))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 0x80])])
         .setup(ray_lookup_args)
         .run()
@@ -15031,7 +15334,7 @@ fn ray_lookup_path() {
 #[test]
 fn ray_lookup_to_navmesh() {
     Diff::new(entry!(0x006e_b250, pathing::ray_lookup::ray_to_navmesh(Ptr, u32, Ptr, Ptr, u32, u8) -> i32))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING).goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 0x80]), Input::Of(&[0, 1, 0x1fe])])
         .setup(|e, case| {
             let mut args = ray_lookup_args(e, case);
@@ -15047,7 +15350,8 @@ fn get_ray_path() {
     Diff::new(
         entry!(0x006e_bc20, pathing::ray_query::get_ray_path(Ptr, u32, Ptr, Ptr, u32) -> i32),
     )
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 0x8123_4567])])
     .setup(|e, case| {
         // 006eb2b0 is the family's (#1241): it runs on the ray lookup's manager.
@@ -15064,7 +15368,7 @@ fn get_ray_path() {
 #[test]
 fn get_ray_path_to_navmesh() {
     Diff::new(entry!(0x006e_bbf0, pathing::ray_query::get_ray_path_to_navmesh(Ptr, u32, Ptr, Ptr, u32, u8) -> i32))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING).goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 0x8123_4567]), Input::Of(&[0, 1, 0x1fe])])
         .setup(|e, case| {
             // 006eb250 is the family's (#1241): it runs on the ray lookup's manager.
@@ -15093,7 +15397,8 @@ fn pause_control_args(e: &mut Engine, case: &Case) -> Vec<u32> {
 #[test]
 fn pause_control_pause() {
     Diff::new(entry!(0x006e_bc70, pathing::pause_control::pause(Ptr)))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3, u32::MAX])])
         .setup(pause_control_args)
         .goes_by_address(NATIVES_BY_ADDRESS)
@@ -15104,7 +15409,8 @@ fn pause_control_pause() {
 #[test]
 fn pause_control_is_paused() {
     Diff::new(entry!(0x006e_bc90, pathing::pause_control::is_paused(Ptr) -> bool))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3, u32::MAX])])
         .setup(pause_control_args)
         .run()
@@ -15114,7 +15420,8 @@ fn pause_control_is_paused() {
 #[test]
 fn pause_control_is_running() {
     Diff::new(entry!(0x006e_bcb0, pathing::pause_control::is_running(Ptr) -> bool))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3, u32::MAX])])
         .setup(pause_control_args)
         .run()
@@ -15124,7 +15431,8 @@ fn pause_control_is_running() {
 #[test]
 fn pause_control_resume() {
     Diff::new(entry!(0x006e_bcd0, pathing::pause_control::resume(Ptr)))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3, u32::MAX])])
         .setup(pause_control_args)
         .goes_by_address(NATIVES_BY_ADDRESS)
@@ -15135,7 +15443,8 @@ fn pause_control_resume() {
 #[test]
 fn navmesh_portal_constructor() {
     Diff::new(entry!(0x0069_2870, navmesh::portal_new(Ptr<_>) -> Ptr<_>))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             let portal = e.mem.alloc(8);
             e.mem.set_u32(portal, 0x1234_5678);
@@ -15149,7 +15458,8 @@ fn navmesh_portal_constructor() {
 #[test]
 fn delete_from_secondary_base() {
     Diff::new(entry!(0x0069_2940, navmesh::delete_from_secondary_base(Ptr, u32) -> Ptr))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(&[0x0084_54f0])
         .plain(0x0069_2940)
         .inputs(&[Input::Of(&[0, 1, 0xffff_fffe])])
@@ -15173,8 +15483,10 @@ fn move_elements_40() {
             0x0069_28a0,
             search::move_elements_40(Ptr<_>, u32, u32, u32)
         ))
-        .family(&pathing::PATHING)
-        .family(&engine_typed::crt::CRT)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_CRT)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(move |e, _| {
             let block = e.mem.alloc(128);
             for i in 0..128 {
@@ -15200,7 +15512,8 @@ fn record_member_setup(e: &mut Engine) -> u32 {
 #[test]
 fn allocate_record() {
     Diff::new(entry!(0x006c_72f0, search::allocate_record(Ptr) -> Ptr))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
             let record = record_member_setup(e);
@@ -15215,7 +15528,8 @@ fn allocate_record() {
 #[test]
 fn construct_record() {
     Diff::new(entry!(0x006c_7370, search::construct_record(Ptr) -> Ptr))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| vec![record_member_setup(e)])
         .run()
         .assert_same();
@@ -15224,7 +15538,8 @@ fn construct_record() {
 #[test]
 fn construct_record_member() {
     Diff::new(entry!(0x006c_7390, search::construct_record_member(Ptr) -> Ptr))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| vec![record_member_setup(e)])
         .run()
         .assert_same();
@@ -15762,7 +16077,8 @@ fn pointer_map_drop() {
 #[test]
 fn pointer_map_member_allocate_record() {
     Diff::new(entry!(0x006c_63e0, ni_pointer_map::member_allocate_record(Ptr) -> Ptr))
-        .family(&pathing::PATHING)
+        .family(&FORK_PATHING)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
             let record = record_member_setup(e);
@@ -15961,7 +16277,8 @@ fn scrap_float_array_drop() {
         path_arrays::scrap_float_array_drop(Ptr<_>)
     ))
     .common()
-    .family(&engine_typed::scene::SCENE)
+    .family(&FORK_SCENE)
+    .goes_by_address(FORK_STOOD_IN)
     .plain(0x006d_b740)
     .goes_by_address(&[0x0084_54f0])
     .inputs(&[Input::Word])
@@ -16190,7 +16507,8 @@ fn held_object(e: &mut Engine, count: u32) -> u32 {
 fn holder_new() {
     Diff::new(entry!(0x006e_bf60, path_holders::holder_new(Ptr, u32) -> Ptr))
         .common()
-        .family(&engine_typed::dispatch::DISPATCH)
+        .family(&FORK_DISPATCH)
+        .goes_by_address(FORK_STOOD_IN)
         .plain(0x006e_bf60)
         .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1, 5])])
         .setup(|e, case| {
@@ -16207,7 +16525,8 @@ fn holder_new() {
 fn holder_copy() {
     Diff::new(entry!(0x006e_bf30, path_holders::holder_copy(Ptr, Ptr) -> Ptr))
         .common()
-        .family(&engine_typed::dispatch::DISPATCH)
+        .family(&FORK_DISPATCH)
+        .goes_by_address(FORK_STOOD_IN)
         .plain(0x006e_bf30)
         .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1, 5])])
         .setup(|e, case| {
@@ -16226,7 +16545,8 @@ fn holder_copy() {
 fn holder_drop() {
     Diff::new(entry!(0x006e_bf90, path_holders::holder_drop(Ptr)))
         .common()
-        .family(&engine_typed::dispatch::DISPATCH)
+        .family(&FORK_DISPATCH)
+        .goes_by_address(FORK_STOOD_IN)
         .plain(0x006e_bf90)
         .inputs(&[Input::Of(&[0, 1]), Input::Of(&[1, 2, 5])])
         .setup(|e, case| {
@@ -16523,7 +16843,8 @@ impl Reached for Diff {
             0x0042_f8a0,
             0x0042_f9c0,
         ])
-        .family(&engine_typed::scene::SCENE)
+        .family(&FORK_SCENE)
+        .goes_by_address(FORK_STOOD_IN)
     }
 }
 
@@ -17119,7 +17440,8 @@ fn obstacle_hand_range() {
         // The range goes to the grid's removal `006967f0` (a pathing member), which shifts words
         // with `0042f5a0` (`min_word`), an extra-data member, and whose translation reaches the
         // cell address `006967c0` as a plain Rust call.
-        .family(&EXTRA_DATA)
+        .family(&FORK_EXTRA_DATA)
+        .goes_by_address(FORK_STOOD_IN)
         .translation_calls_plainly(&[0x0069_67c0])
         .inputs(&[Input::Of(&[0, 1, 3]), Input::Of(&[0, 0x0001_0005])])
         .setup(|e, case| {
@@ -17697,7 +18019,8 @@ fn thread_heap_alloc() {
 fn cache_new() {
     Diff::new(entry!(0x006e_7650, search::cache_new(Ptr) -> Ptr))
         .common()
-        .family(&engine_typed::dispatch::DISPATCH)
+        .family(&FORK_DISPATCH)
+        .goes_by_address(FORK_STOOD_IN)
         .plain(0x006e_7650)
         .translation_calls_plainly(&[0x006e_9670, 0x006e_97a0])
         .inputs(&[Input::Word])
@@ -18121,7 +18444,8 @@ fn array_clear_sized() {
 fn sl_point_search_new() {
     Diff::new(entry!(0x006a_c0e0, search::sl_point_search_new(Ptr) -> Ptr))
         .common()
-        .family(&engine_typed::crt::CRT)
+        .family(&FORK_CRT)
+        .goes_by_address(FORK_STOOD_IN)
         .plain(0x006a_c0e0)
         .inputs(&[Input::Word])
         .setup(|e, _| {
@@ -18181,7 +18505,8 @@ fn move_8bd0() {
 fn element_ctor_8b30() {
     Diff::new(entry!(0x006c_8b30, arrays::element_ctor_8b30(Ptr) -> Ptr))
         .common()
-        .family(&EXTRA_DATA)
+        .family(&FORK_EXTRA_DATA)
+        .goes_by_address(FORK_STOOD_IN)
         // The native `0042fb00` writes the null directly where its translation calls `0042fd70`.
         .ignore_calls(&[0x0042_fd70])
         .plain(0x006c_8b30)
@@ -18200,7 +18525,8 @@ fn element_ctor_8b30() {
 fn construct_8a90() {
     Diff::new(entry!(0x006c_8a90, arrays::construct_8a90(Ptr, u32, u32)))
         .common()
-        .family(&EXTRA_DATA)
+        .family(&FORK_EXTRA_DATA)
+        .goes_by_address(FORK_STOOD_IN)
         // The native `0042fb00` writes the null directly where its translation calls `0042fd70`.
         .ignore_calls(&[0x0042_fd70])
         .plain(0x006c_8a90)
@@ -18241,7 +18567,8 @@ fn destruct_8b90() {
             e.map(0x4000, 0x2000);
             vec![case.word(0), case.word(1), case.word(2)]
         })
-        .family(&EXTRA_DATA)
+        .family(&FORK_EXTRA_DATA)
+        .goes_by_address(FORK_STOOD_IN)
         .run()
         .assert_same();
 }
@@ -21766,7 +22093,8 @@ fn pb_delete() {
         e.register(0x0040_1030, |_, _| Ret::default());
         vec![e.mem.alloc(0x34), case.word(1)]
     })
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .run()
     .assert_same();
 }
@@ -23905,7 +24233,7 @@ fn slp_request_case(e: &mut Engine, case: &Case) -> (u32, u32) {
     e.mem.set_u32(0x0106_b8b4 + 8, VT_FN + 8);
     let _outer = f64::from(f32::from_bits(case.word(5)));
     let _inner = f64::from(f32::from_bits(case.word(6)));
-    let run = case.word(7);
+    let _run = case.word(7);
     let this = e.mem.alloc(0x2110);
     // The search's vtable: no connections, and every node a goal; the node map's bucket 0.
     let search_vt = vtable(e);
@@ -24797,12 +25125,12 @@ fn sol_cpts() -> (Vec<[u32; 3]>, Vec<[u32; 3]>) {
 
 /// The families a `solution` test reaches beyond `common`'s: the CRT's truncation.
 fn sol_crt(d: Diff) -> Diff {
-    d.family(&engine_typed::crt::CRT)
+    d.family(&FORK_CRT).goes_by_address(FORK_STOOD_IN)
 }
 
 /// The families for the destructor tests: the dispatch family's array clear and ref-object drop.
 fn sol_dispatch(d: Diff) -> Diff {
-    d.family(&engine_typed::dispatch::DISPATCH)
+    d.family(&FORK_DISPATCH).goes_by_address(FORK_STOOD_IN)
 }
 
 #[test]
@@ -25826,7 +26154,8 @@ fn sol_virtual_set_size() {
         solution::virtual_set_size(Ptr<_>, u32, bool)
     ))
     .common()
-    .family(&engine_typed::crt::CRT)
+    .family(&FORK_CRT)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 1, 2, 3, 5, 8]),
         Input::Flag,
@@ -27414,7 +27743,8 @@ fn r6f5_distant_block_new() {
         virtual_node::distant_block_new(Ptr, Ptr, u32, u32, u32, u8) -> Ptr
     ))
     .common()
-    .family(&DISTANT_TERRAIN)
+    .family(&FORK_DISTANT_TERRAIN)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(&[0x0063_3c90])
     .plain(0x006f_5160)
     .inputs(&[
@@ -27488,7 +27818,8 @@ fn r6f5_distant_block_new() {
 fn r6f5_distant_block_dtor() {
     Diff::new(entry!(0x006f_5370, virtual_node::distant_block_dtor(Ptr)))
         .common()
-        .family(&DISTANT_TERRAIN)
+        .family(&FORK_DISTANT_TERRAIN)
+        .goes_by_address(FORK_STOOD_IN)
         .plain(0x006f_5370)
         .goes_by_address(&[0x00a6_1cd0])
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7]), Input::Flag])
@@ -27545,7 +27876,8 @@ fn pnew_placement_new() {
         0x006e_6da0,
         pathing::placement_new::placement_new(u32, u32) -> u32
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word, Input::Word])
     .run()
     .assert_same();
@@ -27559,7 +27891,8 @@ fn mlist_item_base_new() {
         0x006e_cc00,
         pathing::manager_lists::item_base_new(Ptr<_>) -> Ptr<_>
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&FIXED)
     .setup(|e, _| {
         let this = e.mem.alloc(0xc);
@@ -27579,7 +27912,8 @@ fn mlist_node_base_new() {
         0x006e_cc20,
         pathing::manager_lists::node_base_new(Ptr<_>) -> Ptr<_>
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&FIXED)
     .setup(|e, _| {
         let this = e.mem.alloc(0xc);
@@ -27600,7 +27934,8 @@ fn mlist_free_list_new() {
         0x006e_cc40,
         pathing::manager_lists::free_list_new(Ptr<_>) -> Ptr<_>
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&FIXED)
     .setup(|e, _| {
         let this = e.mem.alloc(0xc);
@@ -27623,8 +27958,10 @@ fn mlist_free_list_prepend() {
         0x006e_cc70,
         pathing::manager_lists::free_list_prepend(Ptr<_>, Ptr)
     ))
-    .family(&pathing::PATHING)
-    .family(&leaf::LEAVES)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(&[0x0043_b460])
     .inputs(&[Input::Word, Input::Word, Input::Word])
     .setup(|e, case| {
@@ -27665,7 +28002,8 @@ fn mlist_tls_data_init() {
         0x006e_cce0,
         pathing::manager_lists::tls_data_init(Ptr)
     ))
-    .family(&pathing::PATHING)
+    .family(&FORK_PATHING)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&FIXED)
     .setup(|e, _| {
         let this = e.mem.alloc(0x10);
@@ -31378,7 +31716,8 @@ fn fn_006d0b10() {
 fn fn_006d0b80() {
     Diff::new(entry!(0x006d_0b80, pathfind_dispatch::fn_006d0b80(Ptr<_>)))
         .common()
-        .family(&EXTRA_DATA)
+        .family(&FORK_EXTRA_DATA)
+        .goes_by_address(FORK_STOOD_IN)
         .plain(0x006d_0b80)
         .inputs(&[Input::Word])
         .setup(|e, case| {
@@ -31629,7 +31968,8 @@ fn fn_006d0be0_flee() {
         pathfind_solvers::fn_006d0be0(Ptr<_>, Ptr<_>) -> bool
     ))
     .common()
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .plain(0x006d_0be0)
     .ignore_calls(&[0x0042_fd70])
     .inputs(&inputs(&[
@@ -31662,7 +32002,8 @@ fn fn_006d12a0_flee_fallback() {
         ))
         .common()
         .by(base)
-        .family(&EXTRA_DATA)
+        .family(&FORK_EXTRA_DATA)
+        .goes_by_address(FORK_STOOD_IN)
         .plain(0x006d_12a0)
         .ignore_calls(&[0x0042_fd70])
         .inputs(&inputs(&[
@@ -31717,7 +32058,8 @@ fn fn_006d1520_append_virtual_node() {
         pathfind_solvers_c::append_virtual_node(Ptr, Ptr, u32, u32) -> u32
     ))
     .common()
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .plain(0x006d_1520)
     .inputs(&inputs(&[&P3, &[Input::Word]]))
     .max_cases(64)
@@ -31775,7 +32117,8 @@ fn fn_006d1660_los() {
         pathfind_solvers::fn_006d1660(Ptr<_>, Ptr<_>) -> bool
     ))
     .common()
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .plain(0x006d_1660)
     .ignore_calls(&[0x0042_fd70])
     .inputs(&inputs(&[
@@ -31811,7 +32154,8 @@ fn fn_006d1c60_close_point() {
         pathfind_solvers::fn_006d1c60(Ptr<_>, Ptr<_>) -> bool
     ))
     .common()
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .plain(0x006d_1c60)
     .ignore_calls(&[0x0042_fd70])
     .inputs(&inputs(&[
@@ -31857,7 +32201,8 @@ fn fn_006d1f80_hide() {
         pathfind_solvers::fn_006d1f80(Ptr<_>, Ptr<_>) -> bool
     ))
     .common()
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .plain(0x006d_1f80)
     .ignore_calls(&[0x0042_fd70])
     .inputs(&inputs(&[
@@ -31905,7 +32250,8 @@ fn fn_006d23d0_optimal_location() {
         ))
         .common()
         .by(base)
-        .family(&EXTRA_DATA)
+        .family(&FORK_EXTRA_DATA)
+        .goes_by_address(FORK_STOOD_IN)
         .plain(0x006d_23d0)
         .ignore_calls(&[0x0042_fd70])
         .inputs(&inputs(&[
@@ -31979,7 +32325,8 @@ fn fn_006d2c80_covered_move() {
         pathfind_solvers::fn_006d2c80(Ptr<_>, Ptr<_>) -> bool
     ))
     .common()
-    .family(&EXTRA_DATA_STOOD_IN)
+    .family(&FORK_EXTRA_DATA_STOOD_IN)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(EXTRA_DATA_STOOD_IN_ADDRS)
     .plain(0x006d_2c80)
     // The node slots' and queue's `memset` (CRT) go by address: the CRT family is not named
@@ -32415,7 +32762,8 @@ fn cover_path_point_34d0() {
         0x006d_34d0,
         pathfind_cover::fn_006d34d0(Ptr<_>, Ptr<_>) -> bool
     ))
-    .family(&engine_typed::extra_data::EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .common()
     .plain(0x006d_34d0)
     .ignore_calls(&[0x0042_fd70])
@@ -32450,7 +32798,8 @@ fn cover_random_point_33c0() {
             0x006d_33c0,
             pathfind_cover::fn_006d33c0(Ptr<_>, Ptr<_>)
         ))
-        .family(&engine_typed::extra_data::EXTRA_DATA)
+        .family(&FORK_EXTRA_DATA)
+        .goes_by_address(FORK_STOOD_IN)
         .common()
         .by(base)
         .plain(0x006d_33c0)
@@ -32680,7 +33029,8 @@ fn nearby_points_of_location() {
         pathfind_points::fn_006d4120(Ptr<_>, u32, Ptr<_>) -> u32
     ))
     .common()
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .plain(0x006d_4120)
     .inputs(&inputs1(&[Input::Of(&[0, 1, 2, 3, u32::MAX])]))
     .setup(|e, case| {
@@ -32724,7 +33074,8 @@ fn find_point_for_location() {
         pathfind_points::fn_006d4570(Ptr<_>, f32, Ptr<_>) -> bool
     ))
     .common()
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .plain(0x006d_4570)
     .inputs(&inputs1(&[Input::F32, Input::Of(&[0, 1])]))
     .float_sweep(FLOAT_SWEEP)
@@ -32773,7 +33124,8 @@ fn safe_line_find_point() {
         pathfind_points::fn_006d3b40(Ptr<_>, Ptr<_>, u32) -> bool
     ))
     .common()
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .plain(0x006d_3b40)
     .ignore_calls(&[0x0042_fd70])
     .inputs(&inputs1(&[Input::Of(&[0, 1, 2])]))
@@ -32818,7 +33170,8 @@ fn safe_straight_line_path_point() {
         ) -> bool
     ))
     .common()
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .plain(0x006d_3780)
     .ignore_calls(&[0x0042_fd70])
     // `TESObjectREFR::GetScale`, the cell references' (their test runs it).
@@ -33304,7 +33657,8 @@ fn pathfind_paths_solver_method_5340() {
     ))
     .common()
     .plain(0x006d_5340)
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word; 8])
     .setup(|e, case| {
         paths_stand_ins(e);
@@ -33329,7 +33683,8 @@ fn pathfind_paths_solver_method_53b0() {
     ))
     .common()
     .plain(0x006d_53b0)
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word; 8])
     .setup(|e, case| {
         paths_stand_ins(e);
@@ -33349,7 +33704,8 @@ fn pathfind_paths_solver_method_5420() {
     ))
     .common()
     .plain(0x006d_5420)
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word; 8])
     .setup(|e, case| {
         paths_stand_ins(e);
@@ -33437,7 +33793,8 @@ fn pathfind_paths_navmesh_path_5490() {
         pathfind_paths::fn_006d5490(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
     ))
     .common()
-    .family(&engine_typed::extra_data::EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     // The navmesh holder's constructor: the translation calls the pointer set (`0042fd70`)
     // inside it, while the typed version does that work in its own body.
     .ignore_calls(&[0x0042_fd70])
@@ -33599,7 +33956,8 @@ fn pathfind_paths_cover_search_62e0() {
         pathfind_paths::fn_006d62e0(Ptr<_>, Ptr<_>) -> u32
     ))
     .common()
-    .family(&engine_typed::extra_data::EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     // The navmesh holder's constructor: the translation calls the pointer set (`0042fd70`)
     // inside it, while the typed version does that work in its own body.
     .ignore_calls(&[0x0042_fd70])
@@ -33922,7 +34280,8 @@ fn find_closest_point_on_navmesh() {
             pathfind_solvers_c::find_closest_point_on_navmesh(u32, u32, Ptr<_>, Ptr<_>) -> bool
         ))
         .common()
-        .family(&engine_typed::extra_data::EXTRA_DATA)
+        .family(&FORK_EXTRA_DATA)
+        .goes_by_address(FORK_STOOD_IN)
         .by(base)
         .plain(0x006d_6f80)
         .ignore_calls(&[0x0042_fd70])
@@ -33961,7 +34320,8 @@ fn find_point_on_nav_mesh() {
         ))
         // Run the query against the translated pathing callees, as in closest_triangle:
         // their nested helpers are reached both directly and by address.
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .ignore_calls(&[0x00ec_6054])
         .max_calls(MAX_CALLS)
         .goes_by_address(&[
@@ -33974,7 +34334,8 @@ fn find_point_on_nav_mesh() {
             0x0069_6cf0,
             0x0055_8220,
         ])
-        .family(&engine_typed::extra_data::EXTRA_DATA)
+        .family(&FORK_EXTRA_DATA)
+        .goes_by_address(FORK_STOOD_IN)
         .by(base)
         .plain(0x006d_7110)
         // navmesh_ptr_null initializes the holder in place.
@@ -34133,7 +34494,8 @@ fn check_line_of_sight_walk() {
     // The typed `navmesh_ptr_null` inlines `0042fd70`, and the typed triangle element
     // accessor inlines `00558dd0`: ignored as the harness's inlined-callee rule says.
     .ignore_calls(&[0x0042_fd70, 0x0055_8dd0])
-    .family(&engine_typed::extra_data::EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(&[0x0040_f6e0, 0x0040_1970])
     .by(other_threads)
     .plain(0x006d_74c0)
@@ -43464,7 +43826,8 @@ fn loc_new_from_reference() {
     .common()
     .translation_calls_plainly(&[0x006d_d280])
     .plain(0x006d_cd70)
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 3])])
     .setup(|e, case| {
         stand_ins(e);
@@ -43507,7 +43870,8 @@ fn loc_new_from_reference_cell() {
     .translation_calls_plainly(&[0x006d_d280])
     .plain(0x006d_cd70)
     .by(loc_cell_branch)
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[2])])
     .setup(|e, case| {
         stand_ins(e);
@@ -43535,7 +43899,8 @@ fn loc_new_at_reference() {
     .common()
     .translation_calls_plainly(&[0x006d_d280])
     .plain(0x006d_ce10)
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         stand_ins(e);
@@ -43567,7 +43932,8 @@ fn loc_new_at_cell() {
     .plain(0x006d_ce60)
     .translation_calls_plainly(&[0x006d_d280])
     .by(loc_cell_branch)
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         stand_ins(e);
@@ -43591,7 +43957,8 @@ fn loc_new_at_world_space() {
     .common()
     .translation_calls_plainly(&[0x006d_d280])
     .plain(0x006d_cea0)
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         stand_ins(e);
@@ -43638,7 +44005,8 @@ fn loc_new_in_triangle() {
     .common()
     .translation_calls_plainly(&[0x006d_cfe0])
     .plain(0x006d_d010)
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1, 0xffff])])
     .setup(|e, case| {
         let w = world(e);
@@ -43665,7 +44033,8 @@ fn loc_new_from_location() {
     .plain(0x006d_d0d0)
     .by(loc_cell_branch)
     .by(loc_mesh_branch)
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         stand_ins(e);
@@ -43709,7 +44078,8 @@ fn loc_new_from_world_location() {
     .common()
     .translation_calls_plainly(&[0x006d_d280])
     .plain(0x006d_d220)
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[1])])
     .setup(|e, case| {
         stand_ins(e);
@@ -43740,7 +44110,8 @@ fn loc_new_from_world_location_cell() {
     .translation_calls_plainly(&[0x006d_d280])
     .plain(0x006d_d220)
     .by(loc_cell_branch)
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0])])
     .setup(|e, _| {
         stand_ins(e);
@@ -43767,7 +44138,8 @@ fn loc_setup_data() {
     .common()
     .translation_calls_plainly(&[0x006d_cfe0])
     .plain(0x006d_d280)
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 3])])
     .setup(|e, case| {
         stand_ins(e);
@@ -43795,7 +44167,8 @@ fn loc_setup_data_cell() {
     .translation_calls_plainly(&[0x006d_cfe0])
     .plain(0x006d_d280)
     .by(loc_cell_branch)
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[1, 2])])
     .setup(|e, case| {
         stand_ins(e);
@@ -43816,7 +44189,8 @@ fn loc_set_info() {
         .common()
         .translation_calls_plainly(&[0x006d_cfe0])
         .plain(0x006d_d3e0)
-        .family(&EXTRA_DATA)
+        .family(&FORK_EXTRA_DATA)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
             let w = world(e);
@@ -43837,7 +44211,8 @@ fn loc_set_location() {
         .common()
         .translation_calls_plainly(&[0x006d_d280])
         .plain(0x006d_d460)
-        .family(&EXTRA_DATA)
+        .family(&FORK_EXTRA_DATA)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             stand_ins(e);
@@ -43984,7 +44359,8 @@ fn loc_resolve_info() {
     .translation_calls_plainly(&[0x006d_d4f0, 0x006d_cfe0])
     .plain(0x006d_d6f0)
     .by(loc_mesh_branch)
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7])])
     .setup(|e, case| {
         stand_ins(e);
@@ -44058,7 +44434,8 @@ fn loc_resolve_closest() {
     .goes_by_address(&[0x0045_cbc0])
     .by(loc_cell_branch)
     .by(loc_mesh_branch)
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         stand_ins(e);
@@ -44133,7 +44510,8 @@ fn loc_resolve_by_position() {
     .translation_calls_plainly(&[0x006d_cfe0])
     .plain(0x006d_e250)
     .by(loc_mesh_branch)
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
     .setup(|e, case| {
         stand_ins(e);
@@ -44186,7 +44564,8 @@ fn loc_neighbours_reach_all() {
     .common()
     .translation_calls_plainly(&[0x006d_f180])
     .plain(0x006d_e490)
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         stand_ins(e);
@@ -44400,7 +44779,8 @@ fn loc_load_game() {
     Diff::new(entry!(0x006d_f010, location::load_game(Ptr<_>, u32)))
         .common()
         .plain(0x006d_f010)
-        .family(&EXTRA_DATA)
+        .family(&FORK_EXTRA_DATA)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             stand_ins(e);
@@ -44654,7 +45034,8 @@ fn obt_add_operation() {
     .translation_calls_plainly(&[0x006c_8860, 0x006c_7d70, 0x006c_8810])
     .plain(0x006c_7a30)
     .by(loc_mesh_branch)
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0x10, 0x11, 0x20, 0x21, 0x30, 0x40, 0x50, 0])])
     .setup(|e, case| {
         stand_ins(e);
@@ -44687,7 +45068,8 @@ fn obt_operation_new() {
     .common()
     .plain(0x006c_7d70)
     .by(loc_mesh_branch)
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0x10, 0x21, 0x40])])
     .setup(|e, case| {
         stand_ins(e);
@@ -44710,7 +45092,8 @@ fn obt_operation_dtor() {
         .common()
         .plain(0x006c_7e00)
         .by(loc_mesh_branch)
-        .family(&EXTRA_DATA)
+        .family(&FORK_EXTRA_DATA)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag])
         .setup(|e, _| {
             stand_ins(e);
@@ -44734,7 +45117,8 @@ fn obt_compare_operations() {
     .common()
     .plain(0x006c_7e60)
     .by(loc_mesh_branch)
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7])])
     .setup(|e, case| {
         stand_ins(e);
@@ -44775,7 +45159,8 @@ fn obt_sort_operations() {
         .common()
         .translation_calls_plainly(&[0x006c_8980])
         .plain(0x006c_8150)
-        .family(&EXTRA_DATA)
+        .family(&FORK_EXTRA_DATA)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag])
         .setup(|e, _| {
             stand_ins(e);
@@ -44807,7 +45192,8 @@ fn obt_process() {
         .translation_calls_plainly(&[0x006c_8150, 0x0069_67c0])
         .plain(0x006c_8170)
         .by(loc_mesh_branch)
-        .family(&EXTRA_DATA)
+        .family(&FORK_EXTRA_DATA)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             stand_ins(e);
@@ -44878,7 +45264,8 @@ fn obt_finish() {
         .common()
         .goes_by_address(&[0x0048_5c10])
         .plain(0x006c_85e0)
-        .family(&EXTRA_DATA)
+        .family(&FORK_EXTRA_DATA)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
         .setup(|e, case| {
             stand_ins(e);
@@ -44926,7 +45313,8 @@ fn obt_array_push_operation() {
     .translation_calls_plainly(&[0x006c_89e0])
     .plain(0x006c_8810)
     .by(loc_mesh_branch)
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         stand_ins(e);
@@ -44954,7 +45342,8 @@ fn obt_array_remove() {
         .common()
         .goes_by_address(&[0x00ec_7230])
         .plain(0x006c_8860)
-        .family(&EXTRA_DATA)
+        .family(&FORK_EXTRA_DATA)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 1, 2]), Input::Flag])
         .setup(|e, case| {
             stand_ins(e);
@@ -45014,7 +45403,8 @@ fn obt_operation_assign() {
     .common()
     .plain(0x006c_89e0)
     .by(loc_mesh_branch)
-    .family(&EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag])
     .setup(|e, _| {
         stand_ins(e);
@@ -45034,7 +45424,8 @@ fn obt_array_clear() {
     Diff::new(entry!(0x006c_8a30, obstacle::array_clear(Ptr, bool)))
         .common()
         .plain(0x006c_8a30)
-        .family(&EXTRA_DATA)
+        .family(&FORK_EXTRA_DATA)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::Flag])
         .setup(|e, case| {
             stand_ins(e);
@@ -45060,7 +45451,8 @@ fn obt_array_init() {
         .common()
         .plain(0x006c_8c70)
         .by(loc_mesh_branch)
-        .family(&EXTRA_DATA)
+        .family(&FORK_EXTRA_DATA)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 4, 8]), Input::Of(&[0, 2])])
         .setup(|e, case| {
             stand_ins(e);
@@ -46110,7 +46502,8 @@ fn slos_build_node_path() {
         los::los_build_node_path(Ptr, u32, Ptr, u32, u32) -> bool
     ))
     .common()
-    .family(&engine_typed::extra_data::EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(&[0x0040_fc90, 0x0049_68b0])
     .plain(0x006a_a780)
     .translation_calls_plainly(&[
@@ -46234,7 +46627,8 @@ fn slos_get_node_connections() {
         los::los_get_node_connections(Ptr, Ptr, Ptr) -> bool
     ))
     .common()
-    .family(&engine_typed::extra_data::EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .plain(0x006a_acb0)
     .translation_calls_plainly(&[
         0x0068_f1d0,
@@ -46450,7 +46844,8 @@ fn sflee_build_node_path() {
     ))
     .common()
     .goes_by_address(&[0x0040_fc90])
-    .family(&engine_typed::extra_data::EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .plain(0x006a_92e0)
     .translation_calls_plainly(&[
         0x0068_f1d0,
@@ -46588,7 +46983,8 @@ fn sflee_get_node_connections() {
         ) -> bool
     ))
     .common()
-    .family(&engine_typed::extra_data::EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .plain(0x006a_9620)
     .translation_calls_plainly(&[
         0x0068_f1d0,
@@ -46641,7 +47037,7 @@ fn sflee_get_node_connections() {
         let node = sflee_node(e, case, &w);
         let list_data = e.mem.alloc(0x40);
         let list = array(e, list_data, 0, 4);
-        let request = e.mem.u32(this + 0x2058);
+        let _request = e.mem.u32(this + 0x2058);
         e.mem.set_u32(CASE0 + 88, cw(case, 5));
         e.mem.set_u32(CASE0 + 92, 0x8000);
         e.mem.set_u32(CASE0 + 96, cw(case, 6));
@@ -46665,7 +47061,8 @@ fn sflee_is_goal_node() {
         ) -> bool
     ))
     .common()
-    .family(&engine_typed::extra_data::EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .plain(0x006a_9a70)
     .translation_calls_plainly(&[
         0x0068_f1d0,
@@ -46999,7 +47396,8 @@ fn segments_intersect_2d() {
         .by(base)
         // The 2D point constructor `00452dc0` is the dispatch family's `point2_new`; no `stand_ins`
         // here, it registers a dispatch member (`00853130`).
-        .family(&engine_typed::dispatch::DISPATCH)
+        .family(&FORK_DISPATCH)
+        .goes_by_address(FORK_STOOD_IN)
         .plain(0x0069_6540)
         .inputs(&inputs(&[&P3, &P3, &P3, &P3]))
         .max_cases(256)
@@ -47059,7 +47457,8 @@ fn grid_range_remove() {
         ))
         .common()
         // The removal shifts words with `0042f5a0` (`min_word`), an extra-data family member.
-        .family(&engine_typed::extra_data::EXTRA_DATA)
+        .family(&FORK_EXTRA_DATA)
+        .goes_by_address(FORK_STOOD_IN)
         .by(base)
         .plain(0x0069_67f0)
         // The translation reaches the cell address `006967c0` as a plain Rust call.
@@ -47103,7 +47502,8 @@ fn copy_20() {
         .common()
         // The 16-byte copy `004a3c90` is the dispatch family's `copy_16`; no `stand_ins` here, it
         // registers a dispatch member (`00853130`).
-        .family(&engine_typed::dispatch::DISPATCH)
+        .family(&FORK_DISPATCH)
+        .goes_by_address(FORK_STOOD_IN)
         .plain(0x0069_6ca0)
         .inputs(&[Input::Word])
         .setup(|e, case| {
@@ -47943,7 +48343,8 @@ fn add_obstacle() {
         }
         vec![w.mesh, obstacle, data]
     })
-    .family(&engine_typed::animation::ANIMATION)
+    .family(&FORK_ANIMATION)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(&[0x00aa_13e0])
     .run()
     .assert_same();
@@ -47983,7 +48384,8 @@ fn obstacle_footprint_scan() {
         // `005582d0` with plain Rust calls: with the pathing family named, the same address would
         // have to be dropped from the typed side's calls at one depth and kept at another, which
         // no listing does, so the family is left off and the addresses are listed here.
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .ignore_calls(&[0x00ec_6054])
         .max_calls(MAX_CALLS)
         .by(base)
@@ -49980,7 +50382,8 @@ fn oc_cutter_add_obstacle() {
             ];
             vec![cutter_world(e, case, &points)]
         })
-        .family(&engine_typed::animation::ANIMATION)
+        .family(&FORK_ANIMATION)
+        .goes_by_address(FORK_STOOD_IN)
         .run()
         .assert_same();
     }
@@ -50800,7 +51203,8 @@ fn oc_join_flagged_vertices() {
         oc_set_words(e, this + 0x1c, &words);
         vec![this]
     })
-    .family(&engine_typed::animation::ANIMATION)
+    .family(&FORK_ANIMATION)
+    .goes_by_address(FORK_STOOD_IN)
     .run()
     .assert_same();
 }
@@ -50875,7 +51279,8 @@ fn oc_close_triangles() {
         oc_set_words(e, this + 0x30, &edges);
         vec![this]
     })
-    .family(&engine_typed::animation::ANIMATION)
+    .family(&FORK_ANIMATION)
+    .goes_by_address(FORK_STOOD_IN)
     .run()
     .assert_same();
 }
@@ -50969,7 +51374,8 @@ fn oc_build_border_edges() {
         let _ = case;
         vec![this]
     })
-    .family(&engine_typed::animation::ANIMATION)
+    .family(&FORK_ANIMATION)
+    .goes_by_address(FORK_STOOD_IN)
     .run()
     .assert_same();
 }
@@ -51265,7 +51671,8 @@ fn oc_split_edges() {
                 // run for real, from the cutter's scrap heap.
                 vec![this]
             })
-            .family(&engine_typed::animation::ANIMATION)
+            .family(&FORK_ANIMATION)
+            .goes_by_address(FORK_STOOD_IN)
             .run()
             .assert_same();
     }
@@ -53989,7 +54396,8 @@ fn pov29_avoid_node_povs() {
 fn pov29_build_povs() {
     Diff::new(entry!(0x006a_dcb0, smoother_pov::build_povs(Ptr)))
         .common()
-        .family(&DISTANT_TERRAIN)
+        .family(&FORK_DISTANT_TERRAIN)
+        .goes_by_address(FORK_STOOD_IN)
         .plain(0x006a_dcb0)
         .ignore_calls(&[
             0x0068_efb0,
@@ -54007,7 +54415,8 @@ fn pov29_build_povs() {
         .translation_calls_plainly(&[0x006b_3eb0])
         // `side_povs` reaches the navmesh arrays' constructor and destructor
         // (`0042f800`/`0042f830`) with `typed_call!`s.
-        .family(&engine_typed::extra_data::EXTRA_DATA)
+        .family(&FORK_EXTRA_DATA)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&inputs(&[
             &[Input::F32],
             &[Input::F32],
@@ -54599,7 +55008,8 @@ fn pov29_run() {
         smoother_pov::run(Ptr, Ptr, Ptr, Ptr, Ptr, Ptr, Ptr, Ptr, Ptr) -> bool
     ))
     .common()
-    .family(&DISTANT_TERRAIN)
+    .family(&FORK_DISTANT_TERRAIN)
+    .goes_by_address(FORK_STOOD_IN)
     .plain(0x006a_d770)
     // The translation reaches the array set-up `006b3eb0` by address.
     .ignore_calls(&[
@@ -54615,7 +55025,8 @@ fn pov29_run() {
     ])
     // `side_povs` reaches the navmesh arrays' constructor and destructor
     // (`0042f800`/`0042f830`) with `typed_call!`s.
-    .family(&engine_typed::extra_data::EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&inputs(&[
         &[Input::F32],
         &[Input::F32],
@@ -54884,7 +55295,8 @@ fn pov29_side_povs() {
         .common()
         // The navmesh arrays' constructor and destructor (`0042f800`/`0042f830`) are
         // `typed_call!`s in `side_povs`; their family is EXTRA_DATA.
-        .family(&engine_typed::extra_data::EXTRA_DATA)
+        .family(&FORK_EXTRA_DATA)
+        .goes_by_address(FORK_STOOD_IN)
         .plain(0x006a_f500)
         .inputs(&inputs(&[
             &[Input::F32],
@@ -60881,6 +61293,7 @@ fn navmeshrender_remove_draw_only_nav_meshes() {
             if case.word(0) == 0 { 0x1234 } else { 0x5678 },
         ]
     })
+    .goes_by_address(&[0x006e_5cc0])
     .run()
     .assert_same();
 }
@@ -61935,7 +62348,8 @@ fn navmesh_search_set_node_data_stores_the_triangle_and_the_scaled_distance() {
         navmesh_search::set_node_data(Ptr<_>, Ptr<_>, Ptr, u16)
     ))
     .common()
-    .family(&engine_typed::extra_data::EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x0040_19d0, 0x006a_6eb0])
     .inputs(&[
         Input::F32,
@@ -62132,7 +62546,8 @@ fn navmesh_search_get_node_connections_expands_edges() {
         navmesh_search::get_node_connections(Ptr<_>, Ptr<_>, Ptr<_>) -> bool
     ))
     .common()
-    .family(&engine_typed::extra_data::EXTRA_DATA)
+    .family(&FORK_EXTRA_DATA)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(&[0x0040_3e20, 0x0048_39c0, 0x0049_5460, 0x0071_9b20])
     .translation_calls_plainly(&[
         0x0040_19d0,
@@ -62248,7 +62663,7 @@ fn navmesh_search_get_node_connections_expands_edges() {
         );
         // The neighbour record: flags per variant.
         let neighbour_flags = match variant {
-            5 | 6 | 7 | 8 => 0x1000u32,
+            5..=8 => 0x1000u32,
             9 => 0x10,
             10 | 11 => 0x200,
             12 => 0x200,
@@ -62257,14 +62672,14 @@ fn navmesh_search_get_node_connections_expands_edges() {
         };
         e.mem.set_u32(triangles + 2 * 0x10 + 0xc, neighbour_flags);
         if variant == 12 {
-            e.mem.set_u32(triangles + 1 * 0x10 + 0xc, 0x200);
+            e.mem.set_u32(triangles + 0x10 + 0xc, 0x200);
         } else {
             let flagged = u32::from(matches!(variant, 1 | 2 | 16 | 17));
-            e.mem.set_u32(triangles + 1 * 0x10 + 0xc, 0x20 | flagged);
+            e.mem.set_u32(triangles + 0x10 + 0xc, 0x20 | flagged);
         }
         if variant == 20 {
             // Triangle 1's edge 2 links to itself.
-            e.mem.set_u16(triangles + 1 * 0x10 + 6 + 2 * 2, 1);
+            e.mem.set_u16(triangles + 0x10 + 6 + 2 * 2, 1);
         }
         // Water on the neighbour's mesh and on its own (triangle 1's record is the same mesh).
         e.mem.set_u32(

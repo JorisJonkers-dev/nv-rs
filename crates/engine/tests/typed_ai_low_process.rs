@@ -41,6 +41,86 @@ use engine_typed::crt::{rtti, CRT};
 mod rtti_records;
 use rtti_records::Rtti;
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0045_78c0, 0x0045_8400];
+
+/// Fork: [`AI`] without [`FORK_STOOD_IN`].
+static FORK_AI: engine_core::typed::Family = engine_core::typed::Family {
+    name: AI.name,
+    id: AI.id,
+    past_gate: AI.past_gate,
+    threads: AI.threads,
+    stage2: AI.stage2,
+    funcs: || {
+        (AI.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`AI_QUERIES`] without [`FORK_STOOD_IN`].
+static FORK_AI_QUERIES: engine_core::typed::Family = engine_core::typed::Family {
+    name: AI_QUERIES.name,
+    id: AI_QUERIES.id,
+    past_gate: AI_QUERIES.past_gate,
+    threads: AI_QUERIES.threads,
+    stage2: AI_QUERIES.stage2,
+    funcs: || {
+        (AI_QUERIES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`CELL_REFS`] without [`FORK_STOOD_IN`].
+static FORK_CELL_REFS: engine_core::typed::Family = engine_core::typed::Family {
+    name: CELL_REFS.name,
+    id: CELL_REFS.id,
+    past_gate: CELL_REFS.past_gate,
+    threads: CELL_REFS.threads,
+    stage2: CELL_REFS.stage2,
+    funcs: || {
+        (CELL_REFS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`CRT`] without [`FORK_STOOD_IN`].
+static FORK_CRT: engine_core::typed::Family = engine_core::typed::Family {
+    name: CRT.name,
+    id: CRT.id,
+    past_gate: CRT.past_gate,
+    threads: CRT.threads,
+    stage2: CRT.stage2,
+    funcs: || {
+        (CRT.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 /// The scene family's functions these tests reach through `typed_call!`: their own tests run them,
 /// so here they go by address.
 const NATIVES_BY_ADDRESS: &[u32] = &[0x0047_02f0, 0x0047_0470];
@@ -2670,11 +2750,16 @@ trait InWorld {
 
 impl InWorld for Diff {
     fn in_world(self, seeds: &'static [u32], words: fn(&mut World) -> Vec<u32>) -> Diff {
-        self.family(&AI)
-            .family(&CELL_REFS)
-            .family(&leaf::LEAVES)
-            .family(&AI_QUERIES)
-            .family(&CRT)
+        self.family(&FORK_AI)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_CELL_REFS)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_LEAVES)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_AI_QUERIES)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_CRT)
+            .goes_by_address(FORK_STOOD_IN)
             .ignore_calls(IN_PLACE)
             .goes_by_address(BY_ADDRESS)
             .inputs(&[Input::Of(seeds)])
@@ -3904,11 +3989,16 @@ trait InWorld5 {
 
 impl InWorld5 for Diff {
     fn in_world_5(self, seeds: &'static [u32], words: fn(&mut World) -> Vec<u32>) -> Diff {
-        self.family(&AI)
-            .family(&CELL_REFS)
-            .family(&leaf::LEAVES)
-            .family(&AI_QUERIES)
-            .family(&CRT)
+        self.family(&FORK_AI)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_CELL_REFS)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_LEAVES)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_AI_QUERIES)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_CRT)
+            .goes_by_address(FORK_STOOD_IN)
             .ignore_calls(IN_PLACE)
             .ignore_calls(IN_PLACE_5)
             .goes_by_address(BY_ADDRESS)
@@ -4546,11 +4636,16 @@ trait InWorld6 {
 
 impl InWorld6 for Diff {
     fn in_world_6(self, seeds: &'static [u32], words: fn(&mut World) -> Vec<u32>) -> Diff {
-        self.family(&AI)
-            .family(&CELL_REFS)
-            .family(&leaf::LEAVES)
-            .family(&AI_QUERIES)
-            .family(&CRT)
+        self.family(&FORK_AI)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_CELL_REFS)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_LEAVES)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_AI_QUERIES)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_CRT)
+            .goes_by_address(FORK_STOOD_IN)
             .ignore_calls(IN_PLACE)
             .ignore_calls(IN_PLACE_5)
             .ignore_calls(IN_PLACE_6)

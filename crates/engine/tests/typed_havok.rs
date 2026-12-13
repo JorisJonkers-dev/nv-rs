@@ -14,7 +14,6 @@
 use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input, MAIN_THREAD, OTHER_THREADS};
-use engine_core::typed::leaf;
 use engine_typed::dispatch;
 use engine_typed::havok::{
     self, acoustic_space, actions, agents, arrays, bodies, bounds, bv_shape, bv_tree_agent,
@@ -119,21 +118,6 @@ static FORK_HAVOK: engine_core::typed::Family = engine_core::typed::Family {
     stage2: havok::HAVOK.stage2,
     funcs: || {
         (havok::HAVOK.funcs)()
-            .into_iter()
-            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
-            .collect()
-    },
-};
-
-/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
-static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
-    name: leaf::LEAVES.name,
-    id: leaf::LEAVES.id,
-    past_gate: leaf::LEAVES.past_gate,
-    threads: leaf::LEAVES.threads,
-    stage2: leaf::LEAVES.stage2,
-    funcs: || {
-        (leaf::LEAVES.funcs)()
             .into_iter()
             .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
             .collect()
