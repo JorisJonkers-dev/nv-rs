@@ -408,10 +408,18 @@ fn wait(e: &mut Engine, handles: &[u32], objects: &[Arc<Object>], all: bool, tim
     // A wait inside a kernel-locked platform call (a window procedure the game runs from
     // `DispatchMessageA`, say) gives the kernel lock back while it waits, as the kernel lock's
     // path does, and takes it again after.
-    let held = w.kernel.release_all();
-    let was = w.leave_guest();
+    let mut held = w.kernel.release_all();
+    let mut was = w.leave_guest();
     let mut stop = None;
     let taken = loop {
+        // On the main thread: the calls game threads handed to it run in its wait (the thread it
+        // waits for may be the one that asks).
+        super::serve_parked(
+            e,
+            &mut was,
+            &mut held,
+            crate::main_calls::WaitSite::EventOrSemaphore,
+        );
         if ctx(e).suspend.load(Ordering::Relaxed) {
             park_here(e);
         }

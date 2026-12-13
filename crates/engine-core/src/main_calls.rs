@@ -18,10 +18,15 @@
 //!   with the call, main runs it right there, at the depth it switched from, and switches back
 //!   with the answer. Nothing can deadlock: whoever asks is the thread main is waiting on.
 //! - Real threads ([`crate::real_threads`], the default in play): the call goes into a queue
-//!   every thread's engine shares, and main is woken. Main serves the queue where it waits for
-//!   the game's objects (`WaitForSingleObject`, `WaitForMultipleObjects`: each pass of the wait),
-//!   where it sleeps, and once a frame at its safe point ([`serve`], the main loop's tick). A
-//!   call so waits at most until main's next wait, sleep or frame.
+//!   every thread's engine shares, and main is woken. Main serves the queue in every wait it can
+//!   be held in by a game thread ([`WaitSite`]: each pass of a wait for the game's objects, on
+//!   the kernel lock's path and on the events' and semaphores' own, each pass of a wait for a
+//!   critical section, and before a sleep), and once a frame at its safe point ([`serve`], the
+//!   main loop's tick). A call so waits at most until main's next wait, sleep or frame. All of
+//!   them go through [`serve_in_wait`]; `real_threads`' test `main_wait_sites` lists every place
+//!   a thread parks there and fails for one that neither serves nor says why it need not
+//!   (#1386: the events' and semaphores' own path did not, so an AI task thread's call waited
+//!   out its limit every frame while main waited for the AI threads on a counted semaphore).
 //!
 //! **Re-entrancy.** A call is served nested in whatever main was doing: in the middle of a wait
 //! the game made, which may itself be inside plugin code (a plugin function that called a game
@@ -81,6 +86,60 @@ impl std::fmt::Display for Refused {
     }
 }
 
+/// A place the main thread waits in with real threads, where it serves the calls handed to it
+/// ([`serve_in_wait`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WaitSite {
+    /// `WaitForSingleObject`, `WaitForMultipleObjects` on the kernel lock's path (`Real::block`).
+    Objects,
+    /// The same on events and semaphores, off the kernel lock (`real_sync`'s `wait`): the game's
+    /// counted semaphores (`004424e0`) come here.
+    EventOrSemaphore,
+    /// `EnterCriticalSection` on a section another thread holds.
+    Section,
+    /// `Sleep` (the import and the thread host's).
+    Sleep,
+    /// The main loop's tick ([`serve`]).
+    FrameTick,
+}
+
+impl WaitSite {
+    fn words(self) -> &'static str {
+        match self {
+            WaitSite::Objects => "a wait for objects (kernel lock's path)",
+            WaitSite::EventOrSemaphore => "a wait for an event or a semaphore",
+            WaitSite::Section => "a wait for a critical section",
+            WaitSite::Sleep => "a sleep",
+            WaitSite::FrameTick => "the frame's tick",
+        }
+    }
+}
+
+/// `NV_MAIN_CALLS_LOG` (a diagnostic, off unless set to anything but `0`): one line on the error
+/// stream for each call handed to main, when it is served (the asking game thread, the address
+/// called, where main served it and how long it waited) or withdrawn. Read once.
+fn log_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("NV_MAIN_CALLS_LOG").is_ok_and(|v| log_value(&v)))
+}
+
+/// [`log_on`]'s reading of the switch's value.
+fn log_value(v: &str) -> bool {
+    !matches!(v.trim(), "" | "0" | "off")
+}
+
+/// The line [`log_on`] writes for a call main served.
+fn served_line(call: &Call, site: WaitSite, eax: u32) -> String {
+    format!(
+        "main calls: game thread {} handed {:08x} to main; served in {} after {} ms; answered {:08x}",
+        call.thread,
+        call.addr,
+        site.words(),
+        call.posted.elapsed().as_millis(),
+        eax
+    )
+}
+
 /// Where a posted call is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Phase {
@@ -98,6 +157,9 @@ pub(crate) struct Call {
     body: Body,
     addr: u32,
     args: Vec<u32>,
+    /// The asking game thread's id and when it asked (for [`log_on`]'s lines).
+    thread: u32,
+    posted: Instant,
     phase: Mutex<Phase>,
     moved: Condvar,
 }
@@ -113,11 +175,13 @@ fn guard<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Call {
-    fn new(body: Body, addr: u32, args: &[u32]) -> Arc<Call> {
+    fn new(body: Body, addr: u32, args: &[u32], thread: u32) -> Arc<Call> {
         Arc::new(Call {
             body,
             addr,
             args: args.to_vec(),
+            thread,
+            posted: Instant::now(),
             phase: Mutex::new(Phase::Posted),
             moved: Condvar::new(),
         })
@@ -146,6 +210,14 @@ impl Call {
         true
     }
 
+    /// What the call answered, once it was run.
+    fn eax(&self) -> Option<u32> {
+        match *guard(&self.phase) {
+            Phase::Done(r) => Some(r.eax),
+            _ => None,
+        }
+    }
+
     /// The answer of a call that was run.
     fn answer(&self) -> Result<Ret, Refused> {
         match *guard(&self.phase) {
@@ -162,6 +234,8 @@ pub struct MainCalls {
     /// The main thread's OS thread, once it has served at its safe point: unparked when a call
     /// is posted, so a wait it is parked in makes another pass.
     main: Mutex<Option<std::thread::Thread>>,
+    /// [`MainCalls::main`] is set.
+    main_known: AtomicBool,
     /// A call ran into the limit and main has not served since.
     deaf: AtomicBool,
     limit_ms: AtomicU64,
@@ -175,6 +249,7 @@ impl Default for MainCalls {
             queue: Mutex::default(),
             waiting: AtomicUsize::new(0),
             main: Mutex::default(),
+            main_known: AtomicBool::new(false),
             deaf: AtomicBool::new(false),
             limit_ms: AtomicU64::new(WAIT_LIMIT.as_millis() as u64),
             served: AtomicU64::new(0),
@@ -187,6 +262,16 @@ impl MainCalls {
     /// How long a call waits for main to take it up.
     pub fn limit(&self) -> Duration {
         Duration::from_millis(self.limit_ms.load(Ordering::Relaxed))
+    }
+
+    /// On the main thread's own OS thread: a posted call unparks it from now on. Set before the
+    /// queue is looked at, so a call posted before this is seen by that look, and one posted
+    /// after it unparks.
+    fn know_main(&self) {
+        if !self.main_known.load(Ordering::Acquire) {
+            *guard(&self.main) = Some(std::thread::current());
+            self.main_known.store(true, Ordering::SeqCst);
+        }
     }
 
     fn post(&self, call: &Arc<Call>) {
@@ -279,7 +364,7 @@ pub fn run_on_main(e: &mut Engine, body: Body, addr: u32, args: &[u32]) -> Resul
     if crate::thread_host::on_main(e) {
         return Ok(body(e, addr, args));
     }
-    let call = Call::new(body, addr, args);
+    let call = Call::new(body, addr, args, crate::thread_host::current_id(e));
     if e.real.is_none() {
         // Stepped: this thread runs because main switched to it; main takes the call with the
         // turn and switches back when it is done.
@@ -295,22 +380,35 @@ pub fn run_on_main(e: &mut Engine, body: Body, addr: u32, args: &[u32]) -> Resul
     }
     store.post(&call);
     // Not running game code while it waits: a barrier does not wait for it, and the shared
-    // extension slots it holds go back (main may need them for the call).
-    let answer = crate::real_threads::blocking(e.real.as_deref(), || store.wait(&call));
-    if answer.is_err() {
+    // extension slots it holds go back (main may need them for the call). The kernel lock goes
+    // back too (a call made from under a platform function): main takes it for its own platform
+    // calls, in the call and on its way to the wait that serves.
+    let answer = crate::real_threads::without_kernel_lock(e, || {
+        crate::real_threads::blocking(e.real.as_deref(), || store.wait(&call))
+    });
+    if let Err(why) = &answer {
         store.refused.fetch_add(1, Ordering::Relaxed);
+        if log_on() {
+            eprintln!(
+                "main calls: game thread {} handed {:08x} to main; not served: {why}",
+                call.thread, call.addr
+            );
+        }
     }
     answer
 }
 
 /// Runs every call that waits (real threads; on the main thread's engine). Answers how many.
-fn serve_waiting(e: &mut Engine, store: &MainCalls) -> usize {
+fn serve_waiting(e: &mut Engine, store: &MainCalls, site: WaitSite) -> usize {
     store.deaf.store(false, Ordering::Release);
     let mut n = 0;
     while let Some(call) = store.take() {
         if call.run(e) {
             store.served.fetch_add(1, Ordering::Relaxed);
             n += 1;
+            if log_on() {
+                eprintln!("{}", served_line(&call, site, call.eax().unwrap_or(0)));
+            }
         }
     }
     n
@@ -324,28 +422,40 @@ pub fn serve(e: &mut Engine) -> usize {
         return 0;
     }
     let Some(store) = store(e) else { return 0 };
-    {
-        let mut main = guard(&store.main);
-        if main.is_none() {
-            *main = Some(std::thread::current());
-        }
-    }
-    serve_waiting(e, &store)
+    store.know_main();
+    serve_waiting(e, &store, WaitSite::FrameTick)
 }
 
-/// A wait or a sleep of the main thread with real threads (`Real::block`'s passes,
-/// `Real::sleep`): runs the calls that wait, with the kernel lock given back as for game code a
-/// platform function calls back. One load when none waits.
-pub(crate) fn serve_in_wait(e: &mut Engine) {
+/// Whether calls wait for the main thread, asked on the thread that is about to wait or sleep
+/// (real threads): `false` on any thread but main's own. Names main's OS thread as the one a
+/// posted call unparks, so a wait it parks in makes another pass. Two loads when none waits.
+pub(crate) fn calls_wait(e: &Engine) -> bool {
     if !on_main_os_thread(e) {
+        return false;
+    }
+    let Some(store) = e.ext_get::<Slot>().map(|s| &s.0) else {
+        return false;
+    };
+    store.know_main();
+    if store.waiting.load(Ordering::SeqCst) == 0 {
+        // Main is at a place that serves: calls are taken again.
+        store.deaf.store(false, Ordering::Release);
+        return false;
+    }
+    true
+}
+
+/// A wait or a sleep of the main thread with real threads, the one way every such place serves
+/// ([`WaitSite`]): runs the calls that wait, as game code (this thread runs game code here; a
+/// wait that parked gives that up and takes it again around this, `real_threads`'
+/// `serve_parked`), with the kernel lock given back as for game code a platform function calls
+/// back.
+pub(crate) fn serve_in_wait(e: &mut Engine, site: WaitSite) {
+    if !calls_wait(e) {
         return;
     }
     let Some(store) = store(e) else { return };
-    if store.waiting.load(Ordering::Acquire) == 0 {
-        store.deaf.store(false, Ordering::Release);
-        return;
-    }
-    crate::real_threads::without_kernel_lock_mut(e, |e| serve_waiting(e, &store));
+    crate::real_threads::without_kernel_lock_mut(e, |e| serve_waiting(e, &store, site));
 }
 
 /// Whether this is the main game thread itself: its engine, and not a helper that runs a job

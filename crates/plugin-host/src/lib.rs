@@ -606,8 +606,9 @@ fn mapped_at(e: &Engine, addr: u32) -> Option<String> {
 /// Plugin code runs on the game's main thread only (one interpreter state, the main thread's
 /// engine's). A call from another game thread (#1376: a function a plugin wrote into a game
 /// vtable is called by whichever thread makes the virtual call) is handed to the main thread
-/// ([`engine_core::main_calls`]): this thread waits, main runs the call as its own while it waits
-/// for a thread, sleeps or reaches its safe point, and the answer comes back here. A call main
+/// ([`engine_core::main_calls`]): this thread waits, main runs the call as its own in whichever
+/// wait it is in (for an object, a semaphore, a critical section), before it sleeps or at its
+/// safe point, and the answer comes back here. A call main
 /// does not take up (no frame is running) is refused: one report line, and the game's call
 /// answers 0; the plugin is not marked failed.
 fn enter_from_game(e: &mut Engine, addr: u32, args: &[u32]) -> Option<Ret> {
@@ -620,7 +621,8 @@ fn enter_from_game(e: &mut Engine, addr: u32, args: &[u32]) -> Option<Ret> {
         Err(why) => {
             let thread = engine_core::thread_host::current_id(e);
             let line = format!(
-                "{file}: the game's call into {addr:#010x} from game thread {thread} is refused                  (it answers 0): {why}"
+                "{file}: the game's call into {addr:#010x} from game thread {thread} is refused \
+                 (it answers 0): {why}"
             );
             eprintln!("plugin-host: {line}");
             if let Some(m) = e.ext_get::<Mapped>() {

@@ -1966,6 +1966,29 @@ fn park_here_keeping(e: &mut Engine) {
     }
 }
 
+/// In a wait that parked the main thread (it left the guest, `was`, and gave the kernel lock back, `held`): runs the
+/// calls game threads handed to main ([`crate::main_calls`]) as game code, and is back in the parked state after. Every
+/// wait that parks outside `Real::block` serves through here on each pass (#1386); the thread main waits for may be the
+/// one that asks, and a posted call unparks main. Two loads when no call waits; nothing on another thread.
+pub(crate) fn serve_parked(
+    e: &mut Engine,
+    was: &mut bool,
+    held: &mut Holds,
+    site: crate::main_calls::WaitSite,
+) {
+    if !crate::main_calls::calls_wait(e) {
+        return;
+    }
+    let w = ctx(e).world;
+    if *was {
+        w.enter_guest();
+    }
+    w.kernel.take_again(w, *held);
+    crate::main_calls::serve_in_wait(e, site);
+    *held = w.kernel.release_all();
+    *was = w.leave_guest();
+}
+
 /// [`without_kernel_lock`]'s work on the run's lock world (`None`: stepped threads).
 fn released_kernel<R>(world: Option<&'static World>, f: impl FnOnce() -> R) -> R {
     let Some(world) = world else {
@@ -2398,7 +2421,7 @@ fn enter_critical_section(e: &mut Engine, section: Ptr) {
     w.safe_point();
     park_here_keeping(e);
     let a = section.addr();
-    let Some((owner, waiting)) = section_words(e, a) else {
+    let Some((mut owner, mut waiting)) = section_words(e, a) else {
         return enter_section_in_table(e, section);
     };
     let count_at = a.wrapping_add(8);
@@ -2437,8 +2460,8 @@ fn enter_critical_section(e: &mut Engine, section: Ptr) {
     // The kernel table's last-error code as this thread has it while it holds the lock, written back once the lock is
     // taken again, as [`keeping_table_last_error`] does (the wait and a park meanwhile run no game code of its own).
     let own_error = w.kernel.held_here().then(|| e.kernel.last_error);
-    let held = w.kernel.release_all();
-    let was = w.leave_guest();
+    let mut held = w.kernel.release_all();
+    let mut was = w.leave_guest();
     let started = timed_wait().then(std::time::Instant::now);
     let site = if started.is_some() { wait_site(e) } else { 0 };
     // Main's wait: the owner then, the platform function it is in and its processor time, for the hitch log.
@@ -2466,6 +2489,12 @@ fn enter_critical_section(e: &mut Engine, section: Ptr) {
     let mut stop = None;
     let mut woken = false;
     loop {
+        // The section's holder may be a thread that handed main a call and waits for it.
+        if crate::main_calls::calls_wait(e) {
+            serve_parked(e, &mut was, &mut held, crate::main_calls::WaitSite::Section);
+            // The section's words again: the engine was lent to the call.
+            (owner, waiting) = section_words(e, a).expect("the section's words stay mapped");
+        }
         if ctx(e).suspend.load(Ordering::Relaxed) {
             // Suspended meanwhile: it parks without taking the section.
             park_here(e);
@@ -2689,6 +2718,8 @@ fn try_enter_section_in_table(e: &mut Engine, section: Ptr) -> i32 {
 /// Sleeps for real (`Sleep(0)` gives the rest of the time slice up); a safe point.
 fn sleep(e: &mut Engine, ms: u32) {
     let started = timed_wait().then(std::time::Instant::now);
+    // Main's polling waits (a loop around `Sleep` until a game thread is done): the calls handed to main run first.
+    crate::main_calls::serve_in_wait(e, crate::main_calls::WaitSite::Sleep);
     keeping_table_last_error(e, |e| real_sleep(ctx(e).world, ms));
     if let Some(t) = started {
         let d = t.elapsed();
@@ -2861,7 +2892,7 @@ impl ThreadHost for Real {
             if i == 0 {
                 // Calls other game threads handed to main (plugin code, `crate::main_calls`) run
                 // in main's wait: the thread main waits for may be the one that asks.
-                crate::main_calls::serve_in_wait(e);
+                crate::main_calls::serve_in_wait(e, crate::main_calls::WaitSite::Objects);
             }
             if ready(e) {
                 break true;
@@ -2945,7 +2976,7 @@ impl ThreadHost for Real {
         // Under a platform function's hold (`ov_read`'s game thread waiting for its decoder) the sleep gives the lock
         // back: the thread's last-error code is kept across it.
         if e.thread_index() == 0 {
-            crate::main_calls::serve_in_wait(e);
+            crate::main_calls::serve_in_wait(e, crate::main_calls::WaitSite::Sleep);
         }
         keeping_table_last_error(e, |e| real_sleep(ctx(e).world, ms));
         park_here_keeping(e);
@@ -8434,6 +8465,10 @@ pub fn device_deferred_make(e: &mut Engine) {
 /// waiting thread, the half's end, a panic and a nested call do to it. Each device call here is
 /// [`device_call_lock`], the locking every direct device call goes through. Every wait is bounded:
 /// a thread that does not get the lock in time fails the test, never hangs it.
+#[cfg(test)]
+#[path = "real_threads/handed_tests.rs"]
+mod handed_tests;
+
 #[cfg(test)]
 mod direct_tests {
     use super::tests::engine_with_imports;

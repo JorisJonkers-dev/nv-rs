@@ -200,6 +200,11 @@ fn with_no_frame_running_a_game_threads_call_is_refused_with_a_line() {
             && lines[0].contains("no frame is running"),
         "{lines:?}"
     );
+    // The line as a reader greps it (#1386: a run of blanks sat in the middle of it).
+    assert!(
+        lines[0].contains("from game thread 2 is refused (it answers 0): the main thread did not"),
+        "{lines:?}"
+    );
     assert!(
         plugins_loaded(&mut e)[0].failed.is_none(),
         "the plugin is not marked failed: it did nothing wrong"
