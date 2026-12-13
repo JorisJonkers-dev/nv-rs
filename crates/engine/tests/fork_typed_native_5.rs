@@ -5,3 +5,5 @@
 #![allow(clippy::duplicate_mod)]
 #[path = "typed_ai_combat_threat_map.rs"]
 mod typed_ai_combat_threat_map;
+#[path = "typed_ai_combat_utilities.rs"]
+mod typed_ai_combat_utilities;

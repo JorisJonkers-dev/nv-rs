@@ -1,0 +1,12 @@
+# slaterain/nv-rs#1509 (Simon Gies): ai-032, the combat utilities native; open upstream. Drop this block
+# when upstream merges it (the replay then stops on them as conflicts otherwise).
+crates/engine-typed/src/ai/combat_utilities/facing.rs
+crates/engine-typed/src/ai/combat_utilities/los.rs
+crates/engine-typed/src/ai/combat_utilities/mod.rs
+crates/engine-typed/src/ai/combat_utilities/projection.rs
+crates/engine-typed/src/ai/combat_utilities/sectors.rs
+crates/engine/tests/typed_ai_combat_utilities.rs
+crates/engine/tests/typed_ai_combat_utilities/facing.rs
+crates/engine/tests/typed_ai_combat_utilities/los.rs
+crates/engine/tests/typed_ai_combat_utilities/projection.rs
+crates/engine/tests/typed_ai_combat_utilities/sectors.rs
