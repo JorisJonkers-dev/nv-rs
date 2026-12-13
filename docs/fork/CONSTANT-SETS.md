@@ -28,17 +28,17 @@ NV_PRESET=vanilla NV_D3D9_RECORD=/tmp/constants-before.stream nv-rs-dev run
 NV_PRESET=vanilla NV_D3D9_RECORD=/tmp/constants-after.stream nv-rs-dev run
 cmp /tmp/constants-before.stream /tmp/constants-after.stream
 
-nv-rs-scene run --viewer BIN --game INSTALL --places docs/fork/scenes/bench-quick.toml --out /tmp/constant-pics-before
-nv-rs-scene run --viewer BIN --game INSTALL --places docs/fork/scenes/bench-quick.toml --out /tmp/constant-pics-before2
-nv-rs-scene run --viewer BIN --game INSTALL --places docs/fork/scenes/bench-quick.toml --out /tmp/constant-pics-after
-nv-rs-scene compare --noise /tmp/constant-pics-before2 /tmp/constant-pics-before /tmp/constant-pics-after
+nv-scene run --viewer BIN --game INSTALL --places docs/fork/scenes/bench-quick.toml --out /tmp/constant-pics-before
+nv-scene run --viewer BIN --game INSTALL --places docs/fork/scenes/bench-quick.toml --out /tmp/constant-pics-before2
+nv-scene run --viewer BIN --game INSTALL --places docs/fork/scenes/bench-quick.toml --out /tmp/constant-pics-after
+nv-scene compare --noise /tmp/constant-pics-before2 /tmp/constant-pics-before /tmp/constant-pics-after
 
-NV_PERF=1 nv-rs-scene bench --lock GAME.LOCK --viewer BIN --game DIR --places docs/fork/scenes/bench-quick.toml --out /tmp/constants-a1
-NV_PERF=1 nv-rs-scene bench --lock GAME.LOCK --viewer BIN --game DIR --places docs/fork/scenes/bench-quick.toml --out /tmp/constants-b1
-NV_PERF=1 nv-rs-scene bench --lock GAME.LOCK --viewer BIN --game DIR --places docs/fork/scenes/bench-quick.toml --out /tmp/constants-b2
-NV_PERF=1 nv-rs-scene bench --lock GAME.LOCK --viewer BIN --game DIR --places docs/fork/scenes/bench-quick.toml --out /tmp/constants-a2
-nv-rs-scene bench-compare /tmp/constants-a1/soak/bench.json /tmp/constants-b1/soak/bench.json
-nv-rs-scene bench-compare /tmp/constants-a2/soak/bench.json /tmp/constants-b2/soak/bench.json
+NV_PERF=1 nv-scene bench --lock GAME.LOCK --viewer BIN --game DIR --places docs/fork/scenes/bench-quick.toml --out /tmp/constants-a1
+NV_PERF=1 nv-scene bench --lock GAME.LOCK --viewer BIN --game DIR --places docs/fork/scenes/bench-quick.toml --out /tmp/constants-b1
+NV_PERF=1 nv-scene bench --lock GAME.LOCK --viewer BIN --game DIR --places docs/fork/scenes/bench-quick.toml --out /tmp/constants-b2
+NV_PERF=1 nv-scene bench --lock GAME.LOCK --viewer BIN --game DIR --places docs/fork/scenes/bench-quick.toml --out /tmp/constants-a2
+nv-scene bench-compare /tmp/constants-a1/soak/bench.json /tmp/constants-b1/soak/bench.json
+nv-scene bench-compare /tmp/constants-a2/soak/bench.json /tmp/constants-b2/soak/bench.json
 ```
 
 `NV_PERF_FILE=path` writes one line per frame for the main-thread timeline; the bench's `viewer.log`

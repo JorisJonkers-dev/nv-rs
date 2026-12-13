@@ -7,11 +7,11 @@ name: Release
 on:
   push:
     branches: [fork]
-  # Publishes fork-scene to crates.io for an existing tag (the `crates-io` job only); the other jobs need a push.
+  # Publishes nv-scene to crates.io for an existing tag (the `crates-io` job only); the other jobs need a push.
   workflow_dispatch:
     inputs:
       tag:
-        description: 'The tag whose fork-scene to publish to crates.io (for example v0.31.0)'
+        description: 'The tag whose nv-scene to publish to crates.io (for example v0.31.0)'
         required: true
         type: string
 
@@ -123,21 +123,21 @@ jobs:
           gh api repos/JorisJonkers-dev/rauls-trusty-toolbox/dispatches \
             -f event_type=component-release -f 'client_payload[component]=nv-rs' -f "client_payload[tag]=$TAG"
 
-  # fork-scene on crates.io, after the tag. Independent of the platform builds and the ghcr.io packages (fork-release-build.yml,
+  # nv-scene on crates.io, after the tag. Independent of the platform builds and the ghcr.io packages (fork-release-build.yml,
   # dispatched by `publish` above): it needs only `release-please`, so none of them can hold up or break the other; a
   # failure here turns this job red and nothing else. Runs when a release is created, and on a dispatch with `tag` (which
   # is also how the first publish is done once the token below is set, without a new release). Safe to run again: a
-  # version that is already on crates.io is skipped. fork-scene has its own version (crates/fork-scene/Cargo.toml,
+  # version that is already on crates.io is skipped. nv-scene has its own version (crates/nv-scene/Cargo.toml,
   # raised by hand in the pull request that changes the crate; release-please never touches Cargo.toml), so most
   # releases publish nothing here.
   #
-  # Only fork-scene is published: the Toolbox consumes it by version; the engine's other crates stay `publish = false`
-  # (docs/adr/0017-publish-fork-scene-on-crates-io.md). `task publish:dry-run` in the pipeline fails if PACKAGES and the
+  # Only nv-scene is published: the Toolbox consumes it by version; the engine's other crates stay `publish = false`
+  # (docs/adr/0017-publish-nv-scene-on-crates-io.md). `task publish:dry-run` in the pipeline fails if PACKAGES and the
   # packages that are not `publish = false` ever differ.
   #
   # What the owner sets up once:
   #  1. A crates.io account that will own the crate, and an API token for it (crates.io > Account Settings > API Tokens)
-  #     with the scopes `publish-new` (the first version) and `publish-update`, limited to the crate name `fork-scene`.
+  #     with the scopes `publish-new` (the first version) and `publish-update`, limited to the crate name `nv-scene`.
   #     Store it as the repository (or organisation) secret CARGO_REGISTRY_TOKEN.
   #  2. After the first version is on crates.io: its Settings > Trusted Publishing > Add > GitHub, with repository owner
   #     JorisJonkers-dev, repository name nv-rs, workflow filename release.yml, and no environment (this job uses none).
@@ -155,7 +155,7 @@ jobs:
       contents: read
       id-token: write # the OIDC token for Trusted Publishing
     env:
-      PACKAGES: fork-scene
+      PACKAGES: nv-scene
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

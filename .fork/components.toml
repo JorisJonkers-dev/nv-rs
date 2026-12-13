@@ -105,7 +105,7 @@ runs_on = "both"
 [[component]]
 name = "scene"
 purpose = "Scene capture (nv-rs#479): the place file and the request the engine reads at start (NV_SCENE), pure (docs/fork/SCENE.md); the engine side, fork-scene-run, is in integration with the host. Fork-owned"
-crates = ["fork-scene"]
+crates = ["nv-scene"]
 requires = []
 runs_on = "both"
 

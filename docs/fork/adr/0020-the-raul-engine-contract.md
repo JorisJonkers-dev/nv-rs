@@ -7,7 +7,7 @@
 
 ## Context
 
-ADR-0017 links the engine into the launcher (`fork-api`, `fork-play`, `fork-scene`) and starts the game as a child of
+ADR-0017 links the engine into the launcher (`fork-api`, `fork-play`, `nv-scene`) and starts the game as a child of
 the launcher's own binary. That ties an engine release to a launcher release. The engine releases several times a day;
 the launcher does not. The Toolbox's ADR-0026 decides that the engine is updated on its own, side by side, and that it
 works with any launcher.

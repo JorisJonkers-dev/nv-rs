@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! `nv-rs-scene replay` (docs/fork/REPLAY.md): the replay bench of a recorded Direct3D 9 stream. The measurement runs the
+//! `nv-scene replay` (docs/fork/REPLAY.md): the replay bench of a recorded Direct3D 9 stream. The measurement runs the
 //! `d3d9-replay-bench` binary under the exclusive game lock (the one `bench` takes), in a memory-capped scope, with the same
 //! guard as every engine start (refused while runs are halted or the card has no room, the card read every 100 ms). The
 //! streams are recordings of the game: private, they stay on this machine and never go into a repository.
@@ -147,7 +147,7 @@ pub fn run(req: &ReplayRun, say: Say) -> Result<i32, String> {
                 let _ = child.kill();
                 let _ = child.wait();
                 let _ = crate::guard::halt(&halt_file, &why);
-                say(&format!("memory guard: {why}: stopped; later runs are halted (`nv-rs-scene guard clear-halt`)"));
+                say(&format!("memory guard: {why}: stopped; later runs are halted (`nv-scene guard clear-halt`)"));
                 break 5;
             }
         }
@@ -176,7 +176,7 @@ mod tests {
     use super::*;
 
     fn tmp(n: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("fork-scene-replay-{n}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("nv-scene-replay-{n}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d

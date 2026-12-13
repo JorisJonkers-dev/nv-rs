@@ -1,6 +1,6 @@
 # A stability case on a Tale of Two Wastelands load order (world "Wasteland"): the second place, 12000 units
 # north-east of the Rivet City map marker, was not reached in 150 s (the engine sat on a loading screen with no player
-# cell). The first place is the river bank view that loads; `nv-rs-scene soak` with the TTW arguments ends at the
+# cell). The first place is the river bank view that loads; `nv-scene soak` with the TTW arguments ends at the
 # second while the defect is there.
 version = 1
 [[place]]

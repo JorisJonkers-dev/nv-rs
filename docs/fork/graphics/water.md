@@ -24,6 +24,6 @@ holds only the sky and the far land. With `high` such groups take their own refl
 them. A water type that is nearly opaque (a short fog distance) shows little of any reflection: that is the data.
 
 Cost: one more scene pass into a reflection target while placed water is in range (the pass the game draws indoors). At
-Lake Mead on the plain game (`nv-rs-scene bench`, 1280x720 offscreen, five passes of 400 frames) two runs each of `game`
+Lake Mead on the plain game (`nv-scene bench`, 1280x720 offscreen, five passes of 400 frames) two runs each of `game`
 and `high` gave 203 and 139 against 230 and 191 average fps: the spread between runs of one setting is larger than any
 difference, so the cost is not resolved by that bench.

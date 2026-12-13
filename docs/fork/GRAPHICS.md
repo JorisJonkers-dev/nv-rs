@@ -240,13 +240,13 @@ same places with several settings: `--variant NAME` with `--variant-env NAME:NV_
 environment, over `--env`):
 
 ```
-nv-rs-scene run --places docs/fork/scenes/mojave-far.toml --out OUT --variant original \
+nv-scene run --places docs/fork/scenes/mojave-far.toml --out OUT --variant original \
   --variant modern --variant-env modern:NV_GFX_PRESET=modern --game-lock "$GAME" --label gfx --who gfx ...
 ```
 
 ## Cost
 
-Measured 2026-11-23 with `nv-rs-scene bench --suite quick` (exclusive game lock, 120 warm-up frames, three passes of 600
+Measured 2026-11-23 with `nv-scene bench --suite quick` (exclusive game lock, 120 warm-up frames, three passes of 600
 frames, the median), `play-opt` build, 2560x1440, offscreen, one machine (an 8-core desktop processor and a high-end desktop
 graphics card, CPU governor `powersave`, the card's clocks on automatic). Two measures:
 

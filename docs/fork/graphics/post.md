@@ -66,7 +66,7 @@ textures in the tests. Like every step here it runs before the interface where t
 Tests: the lookup textures against iryoku's, the area of a split pixel, the edge rule in Rust; on the GPU, the edges pass
 against that rule texel for texel at `low` and `ultra`, a shallow staircase blended only along its edge and within its two
 sides at every level, and a picture without edges left byte for byte. Cost: three full-screen passes (edges, weights with up
-to 2 x 32 search reads where edges are, blend) while on; not measured with `nv-rs-scene bench` (the pull request says why).
+to 2 x 32 search reads where edges are, blend) while on; not measured with `nv-scene bench` (the pull request says why).
 
 `tonemap` (nv-rs#715, nv-rs#610, atlas `hdr-tonemap`; `crates/d3d9-wgpu/src/hdr_combine.rs`) is no step on the finished
 frame: it goes into the game's HDR step, at the HDR seam (see "Pass slots" in [GRAPHICS.md](../GRAPHICS.md)), on the colour the step works out
@@ -84,7 +84,7 @@ curve, and back. They still change the whole picture, not the highlights only: `
 toward white, PBR Neutral keeps the darks and compresses peaks under 1), the conversion to linear light and back
 (`a_curve_works_on_linear_light_and_gives_display_values`), the pass with each curve on the GPU against the Rust maths
 within 1.5 8-bit steps, the presets (`game` in every one) and the host's reading. Owed: the picture in the game; cost: one
-full-screen pass in place of the game's while a curve is chosen, not measured with `nv-rs-scene bench` (the pull request
+full-screen pass in place of the game's while a curve is chosen, not measured with `nv-scene bench` (the pull request
 says why).
 
 No preset chooses a curve, `modern` neither (decided 2026-12-12; measured again with the curves on linear light the same
@@ -123,7 +123,7 @@ Tests (`present_fx.rs`): the maths in Rust (a flat patch stays flat, a soft step
 neighbourhood spanning black to white is unchanged, 0 is the game's pixel), and the shader on the machine's GPU against
 that maths on a synthetic picture (within one 8-bit step at 0.3 and 1, byte-identical at 0, alpha untouched).
 Cost: one full-screen pass of nine texel reads per pixel while `sharpen` is above 0; not yet measured with
-`nv-rs-scene bench` (the pull request says why).
+`nv-scene bench` (the pull request says why).
 
 **The time word eye adaptation reads (`011f9410`, settled; no behaviour change).** The word is the second of four
 `float`s at `011f940c` that the timer update fills each frame: `0086f260` calls `0086f330`, which stores
