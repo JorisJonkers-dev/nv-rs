@@ -27,31 +27,22 @@ use engine_core::{entry, AbiFn};
 
 use global_data::print_entry;
 
-pub mod calendar;
 pub mod change_flags;
 pub mod changes_map;
 pub mod defines;
 pub mod game;
 pub mod global_data;
-pub mod header;
-pub mod history;
-pub mod initial_data;
 pub mod load_form_buffer;
 pub mod load_game_buffer;
 pub mod load_game_sub_buffer;
 pub mod manager;
 pub mod manager_ops;
-pub mod memory;
-pub mod misc_small;
 pub mod references_map;
 pub mod refs;
-pub mod run_00845230;
-pub mod run_00867510;
 pub mod save_file;
 pub mod save_form_buffer;
 pub mod savegame_buffer;
 pub mod structs;
-pub mod unloaded_form_buffer;
 
 /// This family's bit: what each `typed_call!` of it names (assigned by the lead, 2026-11-21).
 pub const FAMILY: FamilyId = FamilyId::new(16);
@@ -64,7 +55,18 @@ pub static SAVE: Family = Family {
     past_gate: true,
     threads: Threads::Both,
     stage2: false,
-    funcs,
+    // Fork: without the functions kept on the fork's translations, and without the ones
+    // slaterain/nv-rs#1517's `misc` family already holds (misc-015, which slaterain/nv-rs#1501
+    // converted again): an address has one implementation.
+    funcs: || {
+        let misc: Vec<u32> = (crate::misc::MISC.funcs)()
+            .iter()
+            .map(|(addr, _)| *addr)
+            .collect();
+        let mut all = crate::kept::registered(funcs());
+        all.retain(|(addr, _)| !misc.contains(addr));
+        all
+    },
 };
 
 /// The family's functions, by exe address.
@@ -298,16 +300,8 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x0084_d3f0, global_data::fn_0084d3f0(Ptr)),
         entry!(0x0084_d450, global_data::fn_0084d450(Ptr)),
     ];
-    all.extend(header::funcs());
-    all.extend(history::funcs());
-    all.extend(initial_data::funcs());
     all.extend(manager::funcs());
     all.extend(manager_ops::funcs());
-    all.extend(memory::funcs());
-    all.extend(misc_small::funcs());
-    all.extend(run_00845230::funcs());
-    all.extend(run_00867510::funcs());
-    all.extend(unloaded_form_buffer::funcs());
     all.extend(structs::funcs());
     all.extend(change_flags::funcs());
     all.extend(load_form_buffer::funcs());
