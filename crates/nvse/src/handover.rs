@@ -106,7 +106,8 @@ pub fn send(e: &mut Engine, kind: u32, payload: Payload) {
 }
 
 /// The safe point: every handed-over message goes out, oldest first, then the removals of form
-/// extra data handed over ([`crate::form_extra_data::deliver`]) (main thread only).
+/// extra data handed over ([`crate::form_extra_data::deliver`]), then the calls other game
+/// threads handed to main ([`engine_core::main_calls::serve`]) (main thread only).
 pub fn deliver(e: &mut Engine) {
     if !on_main_thread(e) {
         return;
@@ -116,6 +117,10 @@ pub fn deliver(e: &mut Engine) {
     }
     // Then the form extra data of forms gone on other threads (their unload messages first).
     crate::form_extra_data::deliver(e);
+    // Then the calls other game threads handed to main (plugin code the game called from a
+    // thread of its own, nv-rs#1376): with real threads they are served here once a frame, and in
+    // main's waits and sleeps between.
+    engine_core::main_calls::serve(e);
 }
 
 fn dispatch_now(e: &mut Engine, q: &Queued) {

@@ -1,0 +1,3 @@
+# Calls a game thread hands to the main thread (plugin code the game calls off the main thread, nv-rs#1376).
+crates/engine-core/src/main_calls.rs
+crates/engine-core/src/main_calls_tests.rs

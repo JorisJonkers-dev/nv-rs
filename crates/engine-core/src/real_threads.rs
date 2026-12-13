@@ -2858,6 +2858,11 @@ impl ThreadHost for Real {
         let mut waiter: Option<std::sync::Arc<Waiter>> = None;
         let ready = loop {
             park_if_suspended(e);
+            if i == 0 {
+                // Calls other game threads handed to main (plugin code, `crate::main_calls`) run
+                // in main's wait: the thread main waits for may be the one that asks.
+                crate::main_calls::serve_in_wait(e);
+            }
             if ready(e) {
                 break true;
             }
@@ -2939,6 +2944,9 @@ impl ThreadHost for Real {
     fn sleep(&self, e: &mut Engine, ms: u32, _signalled: Signalled) {
         // Under a platform function's hold (`ov_read`'s game thread waiting for its decoder) the sleep gives the lock
         // back: the thread's last-error code is kept across it.
+        if e.thread_index() == 0 {
+            crate::main_calls::serve_in_wait(e);
+        }
         keeping_table_last_error(e, |e| real_sleep(ctx(e).world, ms));
         park_here_keeping(e);
         main_stop_check(e);

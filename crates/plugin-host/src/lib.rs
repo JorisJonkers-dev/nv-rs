@@ -211,6 +211,16 @@ pub fn enabled(e: &mut Engine) -> bool {
 
 /// The report lines so far: one for each plugin that failed or wanted something missing.
 pub fn reports(e: &mut Engine) -> Vec<String> {
+    // The lines written on other game threads ([`enter_from_game`]) join the list here.
+    let late = e.ext_get::<Mapped>().map(|m| {
+        std::mem::take(
+            &mut *m
+                .lines
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
+    });
+    state(e).reports.extend(late.unwrap_or_default());
     state(e).reports.clone()
 }
 
@@ -555,29 +565,92 @@ fn fail(e: &mut Engine, plugin: usize, doing: &str, stop: &Stop) {
     report(e, format!("{name}: {doing}: {stop}"));
 }
 
+/// The mapped images, for every thread's engine: with real threads a game thread's engine holds
+/// none of the host's state ([`State`] is the main thread's), yet it must tell a call into a
+/// plugin's code from any other untranslated address. Also the lines written on such a thread,
+/// kept for the main thread's report list.
+#[derive(Default)]
+struct Mapped {
+    /// (base, size, file name) of each image.
+    images: std::sync::Mutex<Vec<(u32, u32, String)>>,
+    lines: std::sync::Mutex<Vec<String>>,
+}
+
+/// Lists a mapped image for every thread's engine, and makes the stores a game thread's call
+/// into plugin code needs (before the game's threads start: a plugin is mapped at the host's
+/// start).
+fn note_mapped(e: &mut Engine, base: u32, size: u32, file: &str) {
+    engine_core::main_calls::install(e);
+    e.ext_free::<Mapped>()
+        .images
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push((base, size, file.to_string()));
+}
+
+/// The file name of the mapped image `addr` lies in.
+fn mapped_at(e: &Engine, addr: u32) -> Option<String> {
+    let images = e.ext_get::<Mapped>()?.images.lock();
+    let images = images.unwrap_or_else(std::sync::PoisonError::into_inner);
+    images
+        .iter()
+        .find(|(base, size, _)| addr >= *base && addr - *base < *size)
+        .map(|(_, _, file)| file.clone())
+}
+
 /// The engine's entry for a call from translated game code to an address with no translation
 /// ([`engine_core::foreign_code`], #1361): an address inside a mapped plugin image runs as that
 /// plugin's code; any other address is declined (the engine's stop stays as it was).
+///
+/// Plugin code runs on the game's main thread only (one interpreter state, the main thread's
+/// engine's). A call from another game thread (#1376: a function a plugin wrote into a game
+/// vtable is called by whichever thread makes the virtual call) is handed to the main thread
+/// ([`engine_core::main_calls`]): this thread waits, main runs the call as its own while it waits
+/// for a thread, sleeps or reaches its safe point, and the answer comes back here. A call main
+/// does not take up (no frame is running) is refused: one report line, and the game's call
+/// answers 0; the plugin is not marked failed.
+fn enter_from_game(e: &mut Engine, addr: u32, args: &[u32]) -> Option<Ret> {
+    if engine_core::thread_host::on_main(e) {
+        return enter_on_main(e, addr, args);
+    }
+    let file = mapped_at(e, addr)?;
+    match engine_core::main_calls::run_on_main(e, handed_over, addr, args) {
+        Ok(ret) => Some(ret),
+        Err(why) => {
+            let thread = engine_core::thread_host::current_id(e);
+            let line = format!(
+                "{file}: the game's call into {addr:#010x} from game thread {thread} is refused                  (it answers 0): {why}"
+            );
+            eprintln!("plugin-host: {line}");
+            if let Some(m) = e.ext_get::<Mapped>() {
+                m.lines
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push(line);
+            }
+            Some(Ret::default())
+        }
+    }
+}
+
+/// A call another game thread handed over, on the main thread ([`enter_from_game`]).
+fn handed_over(e: &mut Engine, addr: u32, args: &[u32]) -> Ret {
+    enter_on_main(e, addr, args).unwrap_or_default()
+}
+
+/// [`enter_from_game`] on the main thread.
 ///
 /// The call comes in the engine's uniform form, `this` first. A plugin's function reaches the
 /// game through a vtable slot it wrote (or an object's vtable pointer to a table of its own):
 /// a virtual call, which MSVC makes `thiscall` for every non-variadic method, so `this` goes in
 /// `ecx` and the other words on the stack; the callee's `ret N` is absorbed (the stack is the
-/// host's). The answer is `eax`. Plugin code runs on the game's main thread only: a call from
-/// any other thread stops, naming the plugin. A plugin that fails in the call is reported and
-/// marked failed as for any other call into it, and the game's call answers 0.
-fn enter_from_game(e: &mut Engine, addr: u32, args: &[u32]) -> Option<Ret> {
+/// host's). The answer is `eax`. A plugin that fails in the call is reported and marked failed
+/// as for any other call into it, and the game's call answers 0.
+fn enter_on_main(e: &mut Engine, addr: u32, args: &[u32]) -> Option<Ret> {
     let plugin = state(e)
         .plugins
         .iter()
         .position(|p| p.base != 0 && addr >= p.base && addr - p.base < p.size)?;
-    let file = state(e).plugins[plugin].file.clone();
-    if !engine_core::thread_host::on_main(e) {
-        panic!(
-            "open function {addr:08x}: code of the plugin {file}, called from the game off the main \
-             thread (plugin code runs on the main thread only)"
-        );
-    }
     if state(e).plugins[plugin].failed.is_some() {
         return Some(Ret::default());
     }
@@ -1101,6 +1174,7 @@ pub fn supply_runtime(e: &mut Engine, file: &str, bytes: &[u8]) -> Result<(), Lo
         .map_err(|x| LoadError::Pe(x.to_string()))?;
     attach_tls(e, &image, base)?;
     engine_core::foreign_code::install(enter_from_game);
+    note_mapped(e, base, image.size_of_image, file);
     let idx = state(e).plugins.len();
     state(e).plugins.push(Plugin {
         file: file.to_string(),
@@ -1253,6 +1327,7 @@ fn map_one(e: &mut Engine, file: &str, bytes: &[u8]) -> Result<usize, LoadError>
         .map_err(|x| LoadError::Pe(x.to_string()))?;
     attach_tls(e, &image, base)?;
     engine_core::foreign_code::install(enter_from_game);
+    note_mapped(e, base, image.size_of_image, file);
     let idx = state(e).plugins.len();
     let query = image.export("NVSEPlugin_Query").map(|r| base + r);
     let load_fn = image.export("NVSEPlugin_Load").map(|r| base + r);
@@ -1408,6 +1483,8 @@ fn load_one(e: &mut Engine, idx: usize) -> Result<(), LoadError> {
 #[cfg(test)]
 engine_core::assemble!();
 
+#[cfg(test)]
+mod off_main_tests;
 #[cfg(test)]
 mod testdll;
 #[cfg(test)]

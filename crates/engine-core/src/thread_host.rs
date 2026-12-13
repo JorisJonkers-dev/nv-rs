@@ -216,6 +216,9 @@ enum Yield {
     Paused,
     Finished(u32),
     Stopped(String),
+    /// A call the thread hands to the main thread ([`crate::main_calls`]): main runs it and
+    /// resumes the thread.
+    Call(std::sync::Arc<crate::main_calls::Call>),
 }
 
 /// The main thread's end of a coroutine.
@@ -948,10 +951,19 @@ fn switch_to(e: &mut Engine, i: usize) {
     e.sync_check_frame();
     crate::profile::resync(&e.call_stack);
     crate::profile::set_phase(crate::profile::Phase::Switch);
-    let reply = match link.resume.send(baton) {
+    let mut reply = match link.resume.send(baton) {
         Ok(()) => link.yielded.recv().ok(),
         Err(_) => None,
     };
+    // A call the thread hands to main ([`crate::main_calls`]): main runs it here as its own, at
+    // the depth it switched from, then the thread goes on with the answer.
+    while let Some(Yield::Call(call)) = reply {
+        serve_call(e, i, id, &call);
+        reply = match link.resume.send(Baton(e as *mut Engine)) {
+            Ok(()) => link.yielded.recv().ok(),
+            Err(_) => None,
+        };
+    }
     // Back on the main thread.
     e.kernel.threads.current = 0;
     if let Some(r) = e.mem.race_census() {
@@ -970,6 +982,7 @@ fn switch_to(e: &mut Engine, i: usize) {
     e.kernel.threads.list[i].link = Some(link);
     match reply {
         Some(Yield::Paused) => {}
+        Some(Yield::Call(_)) => unreachable!("served in the loop above"),
         Some(Yield::Finished(code)) => {
             e.kernel.threads.list[i].state = RunState::Finished { code };
             signal(e);
@@ -987,6 +1000,45 @@ fn switch_to(e: &mut Engine, i: usize) {
             signal(e);
         }
     }
+}
+
+/// Thread `i` (id `id`), which main switched to, handed `call` to main ([`crate::main_calls`]):
+/// main's context comes back as at the end of a switch, the call runs on the main thread, and the
+/// thread's context goes in again for its resume. While the call runs the thread waits on nothing
+/// (no pass of a wait inside the call resumes it; its coroutine is parked in the hand-over).
+fn serve_call(e: &mut Engine, i: usize, id: u32, call: &crate::main_calls::Call) {
+    e.kernel.threads.current = 0;
+    if let Some(r) = e.mem.race_census() {
+        r.set_thread(MAIN_THREAD_ID);
+    }
+    trace_switch(e, id, MAIN_THREAD_ID);
+    swap_context_back(e, i);
+    e.sync_check_frame();
+    crate::profile::resync(&e.call_stack);
+    crate::profile::holding(MAIN_THREAD_ID);
+    load_fpu(e);
+    e.kernel.threads.list[i].state = RunState::Waiting {
+        handles: Vec::new(),
+        all: false,
+        deadline: None,
+    };
+    let _ = call.run(e);
+    e.kernel.threads.list[i].state = RunState::Running;
+    swap_context(e, 0, i);
+    trace_switch(e, MAIN_THREAD_ID, id);
+    e.kernel.threads.current = i;
+    if let Some(r) = e.mem.race_census() {
+        r.set_thread(id);
+    }
+    e.sync_check_frame();
+    crate::profile::resync(&e.call_stack);
+    crate::profile::set_phase(crate::profile::Phase::Switch);
+}
+
+/// On a game thread's coroutine: gives the turn back to main with `call` for main to run, and
+/// goes on when main resumes it (the call is done then, or main stopped in it).
+pub(crate) fn hand_to_main(call: std::sync::Arc<crate::main_calls::Call>) {
+    yield_to_main(Yield::Call(call));
 }
 
 /// Loads the FPU control register the x87 helpers round with (`crate::x87::set_control_word`,
@@ -1427,6 +1479,8 @@ pub fn finish_main_frame(e: &mut Engine, main: &mut MainThread) -> MainTurn {
         Some(Yield::Paused) => MainTurn::Frame,
         Some(Yield::Finished(code)) => MainTurn::Finished(code),
         Some(Yield::Stopped(why)) => MainTurn::Stopped(why),
+        // Main hands nothing to itself ([`crate::main_calls::run_on_main`] runs it in place).
+        Some(Yield::Call(_)) => MainTurn::Stopped("the main thread handed a call to main".into()),
         None => MainTurn::Stopped("the main thread's coroutine ended".into()),
     };
     main.last = Some(turn.clone());
