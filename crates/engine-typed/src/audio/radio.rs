@@ -591,10 +591,11 @@ pub fn fallout_radio_pipboy_radio_enable(e: &mut Engine, on: u32) -> u8 {
                 super::media::fallout_audio_media_media_close(e)
             );
             typed_call!(FAMILY, 0x0083_25a0, fn_008325a0(e, 1));
-            typed_call!(
-                FAMILY,
+            // Fork: the play request is overridable (overridable.tsv) and stays on the fork's
+            // translation, so it goes by address.
+            e.call(
                 0x0083_00c0,
-                super::media::fn_008300c0(e, 7, Ptr::new(0), 0x3e8, 0, 0, 0.0f32, 0)
+                &args![7u32, 0u32, 0x3e8u32, 0u32, 0u32, 0.0f32, 0u32],
             );
             typed_call!(FAMILY, 0x0083_04c0, super::media::fn_008304c0(e));
         }
@@ -1178,10 +1179,11 @@ fn restart_media(e: &mut Engine) {
         super::media::fallout_audio_media_media_close(e)
     );
     typed_call!(FAMILY, 0x0083_25a0, fn_008325a0(e, 1));
-    typed_call!(
-        FAMILY,
+    // Fork: the play request is overridable (overridable.tsv) and stays on the fork's
+    // translation, so it goes by address.
+    e.call(
         0x0083_00c0,
-        super::media::fn_008300c0(e, 7, Ptr::new(0), 0x3e8, 0, 0, 0.0f32, 0)
+        &args![7u32, 0u32, 0x3e8u32, 0u32, 0u32, 0.0f32, 0u32],
     );
     typed_call!(FAMILY, 0x0083_04c0, super::media::fn_008304c0(e));
 }
@@ -1446,10 +1448,11 @@ pub fn fallout_radio_pipboy_update(e: &mut Engine, force: u32) {
                 );
                 e.call(STRING_FROM_TEXT, &args![path, buffer]);
                 let start = e.mem.u32(pipboy_station(e) + 0xc);
-                typed_call!(
-                    FAMILY,
+                // Fork: the play request is overridable (overridable.tsv) and stays on the fork's
+                // translation, so it goes by address.
+                e.call(
                     0x0083_00c0,
-                    super::media::fn_008300c0(e, 7, Ptr::new(buffer), 0x1f4, 0, 1, 0.0f32, start)
+                    &args![7u32, buffer, 0x1f4u32, 0u32, 1u32, 0.0f32, start],
                 );
                 e.call(COPY_BOUNDED, &args![SAVED_STRING, 0x104u32, buffer]);
                 typed_call!(FAMILY, 0x0083_3c40, fn_00833c40(e, pipboy_state(e), 1));
@@ -1905,10 +1908,11 @@ fn update_station_in<R: Real>(e: &mut Engine, station: u32, ebp: u32) {
                         super::media::fallout_audio_media_media_close(e)
                     );
                     typed_call!(FAMILY, 0x0083_25a0, fn_008325a0(e, 1));
-                    typed_call!(
-                        FAMILY,
+                    // Fork: the play request is overridable (overridable.tsv) and stays on the fork's
+                    // translation, so it goes by address.
+                    e.call(
                         0x0083_00c0,
-                        super::media::fn_008300c0(e, 7, Ptr::new(0), 0x3e8, 0, 0, 0.0f32, 0)
+                        &args![7u32, 0u32, 0x3e8u32, 0u32, 0u32, 0.0f32, 0u32],
                     );
                     typed_call!(FAMILY, 0x0083_04c0, super::media::fn_008304c0(e));
                 }

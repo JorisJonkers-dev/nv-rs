@@ -197,7 +197,7 @@ fn garbage_simple_helpers() {
 #[test]
 fn garbage_guard() {
     // 008681c0: a guard set for a kind, already set or not.
-    fn diff_011d_e804() {
+    {
         Diff::new(entry!(
             0x008681c0,
             garbage::collector::fn_008681c0(
@@ -233,7 +233,7 @@ fn garbage_guard() {
     .run()
     .assert_same();
     // 00868250: whether the object may be destroyed in place.
-    fn diff_011d_df38() {
+    {
         Diff::new(entry!(0x00868250, garbage::collector::fn_00868250(Ptr) -> bool))
             .family(&garbage::GARBAGE)
             .family(&leaf::LEAVES)
@@ -247,8 +247,6 @@ fn garbage_guard() {
             .run()
             .assert_same();
     }
-    diff_011d_e804();
-    diff_011d_df38();
 }
 
 #[test]

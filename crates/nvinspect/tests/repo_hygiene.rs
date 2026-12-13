@@ -1977,7 +1977,13 @@ fn module_of_file(rel: &str) -> &str {
     let mut parts = rel.rsplit('/');
     let file = parts.next().unwrap_or(rel);
     let stem = file.strip_suffix(".rs").unwrap_or(file);
-    if matches!(stem, "mod" | "lib" | "main") {
+    // Fork: `<unit>/from_<n>.rs` holds the members an earlier import (slaterain/nv-rs#<n>) typed in
+    // a unit a later one added a file for; `<unit>.rs` re-exports it, so its functions are the
+    // unit's by name.
+    let part_of_its_folder = stem
+        .strip_prefix("from_")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    if matches!(stem, "mod" | "lib" | "main") || part_of_its_folder {
         parts.next().unwrap_or(stem)
     } else {
         stem
