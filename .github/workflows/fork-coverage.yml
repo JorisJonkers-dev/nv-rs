@@ -130,14 +130,17 @@ jobs:
           cargo llvm-cov report --summary-only --ignore-filename-regex "$IGNORE" | tail -n 3 | tee -a "$GITHUB_STEP_SUMMARY"
 
       # The baseline is the merge base of the pull request (docs/fork/COVERAGE.md): the lcov of the nightly (or manual)
-      # run that measured exactly that commit; with none on it, the merge base measured here, so the delta is always
-      # the pull request's own against the commit it started from. With no nightly run at all it is informational.
+      # run that measured exactly that commit; else the lcov of the newest nightly on an ancestor when no commit between
+      # it and the merge base reaches the component (components.py's selection, as the build skips such a component);
+      # else nothing: the component's delta is left out. The label ci:coverage-base measures the merge base in that case,
+      # and with no nightly run at all the merge base is measured too (the gate then only informs).
       - name: Baseline
         if: ${{ github.event_name == 'pull_request' }}
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           REPO: ${{ github.repository }}
+          MEASURE_BASE: ${{ contains(github.event.pull_request.labels.*.name, 'ci:coverage-base') && '1' || '' }}
         run: |
           set -euo pipefail
           mb="$(git merge-base "$BASE" "$PR_HEAD" || echo "$BASE")"
@@ -148,9 +151,23 @@ jobs:
           if [ -n "$exact" ] && gh run download "$exact" -R "$REPO" -n "cov-$COMPONENT" -D baseline 2>/dev/null && [ -f baseline/lcov.info ]; then
             cp baseline/lcov.info out/base.info
             echo "the last nightly run, run $exact, on the merge base ${mb:0:10}" >out/baseline.txt
+            exit 0
+          fi
+          git worktree add --detach ../base "$mb"
+          # This commit's script, run in the merge base's checkout so the selection is the merge base's own (its
+          # components.py, component map and crate graph). A failed selection carries nothing.
+          carried="$(cd ../base && python3 -I "$GITHUB_WORKSPACE/scripts/fork/coverage_report.py" carry --runs "$GITHUB_WORKSPACE/runs.json" \
+            --merge-base "$mb" --component "$COMPONENT")" || carried=""
+          if [ -n "$carried" ] && gh run download "${carried%% *}" -R "$REPO" -n "cov-$COMPONENT" -D baseline 2>/dev/null && [ -f baseline/lcov.info ]; then
+            cp baseline/lcov.info out/base.info
+            sha="${carried##* }"
+            echo "the nightly run ${carried%% *} on ${sha:0:10}, $COMPONENT unchanged up to the merge base ${mb:0:10}" >out/baseline.txt
+          elif [ -n "${last%% *}" ] && [ -z "$MEASURE_BASE" ]; then
+            sha="${last##* }"
+            echo "not measured: $COMPONENT changed between the last nightly (run ${last%% *} on ${sha:0:10}) and the merge base ${mb:0:10}; the label ci:coverage-base measures it" >out/baseline.txt
+            cat out/baseline.txt
           else
-            echo "no nightly run on the merge base ${mb:0:10}: measuring it"
-            git worktree add --detach ../base "$mb"
+            echo "measuring the merge base ${mb:0:10}"
             # shellcheck disable=SC2086
             (cd ../base && cargo llvm-cov --locked --no-fail-fast --lcov --output-path "$GITHUB_WORKSPACE/out/base.info" --ignore-filename-regex "$IGNORE" $ARGS 2>&1 | tail -n 5) || true
             if [ "${last%% *}" = "" ]; then
