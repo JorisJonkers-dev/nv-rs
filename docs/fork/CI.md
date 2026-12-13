@@ -24,7 +24,7 @@ end of its output. It exits 1 when one fails. A failure here is a failure in CI,
 | `attribution` | Hygiene: Agent Attribution Guard; PR text's title check (the shared workflows' scripts at the pinned commit) | always (needs the network once) |
 | `verify-sync` | Verify sync (`scripts/fork/verify-sync.sh`; fetches `origin/main` when missing) | always |
 | `components` | Build / Plan components (`components.py check`) | always |
-| `fmt` | Build / Format (`rustfmt --check` on the changed files of the workspace's members; `cargo fmt --all -- --check` with `--all` or a formatter setting change) | a Rust file changed |
+| `fmt` | Build / Format and Clippy, step Format (`rustfmt --check` on the changed files of the workspace's members; `cargo fmt --all -- --check` with `--all` or a formatter setting change) | a Rust file changed |
 | `data-gates`, `integrity`, `public-text`, `inventory` | Repository checks: `check_data_gates.py`, `private_integrity.py --check`, `public_text.py`, `extender_move_inventory.py --check` | always (kept when their inputs passed) |
 | `self-tests` | Repository checks: Script self-tests (the scripts' own self-tests, then the test files the change reaches: a changed test, the test of a changed script, a test naming a changed file; one process each, in parallel) | a change under `scripts/`, `.fork/`, `.github/` or a Cargo file |
 | `agents-md` | Hygiene: AGENTS.md Lint (report mode in CI, so a dead path is found only here) | always |
@@ -231,7 +231,7 @@ The jobs of a component with `archive = true` that run `-p <one crate> --test ..
 - The archive job's rust-cache key is `engine-closure-<os>`, not the component's, so every group of the engine closure
   restores the same crates.io dependencies.
 
-`Clippy (whole workspace)` runs on Linux (docs/fork/LINUX.md: green). `Clippy (Windows crates)` lints only the crates of the
+`Format and Clippy (whole workspace)` runs on Linux (docs/fork/LINUX.md: green): its first step is `cargo fmt --all -- --check`, which was a job of its own until 13 Dec 2026 (a 72 s job for a 47 s check, run 49025370845; nv-rs#1065); it fails the job with its own error annotation, and the clippy step still runs after it. `Clippy (Windows crates)` lints only the crates of the
 components that stay `windows = "required"` (`components.py windows-crates`), and runs when the run has Windows jobs.
 
 ## Test impact
@@ -326,7 +326,7 @@ part of the pipeline.
 - **Each component job's summary:** test binaries, passed, failed, ignored, measured compile minutes, measured test
   minutes and the sum of libtest's own times, the failed tests and the slowest binaries. Failed tests are also annotations.
   A failing binary's group is closed at its `failures:` section, so the panic message is visible.
-- **`Clippy (whole workspace)`:** one line per diagnostic in a group, the first ten as annotations, a count per lint
+- **`Format and Clippy (whole workspace)`, step Clippy:** one line per diagnostic in a group, the first ten as annotations, a count per lint
   in the summary.
 - **`Pipeline Complete`:** the only required check. It passes when every needed job passed (a skipped job fails, except
   the two pull-request-only jobs and the build when only documentation changed). Its summary lists each component's

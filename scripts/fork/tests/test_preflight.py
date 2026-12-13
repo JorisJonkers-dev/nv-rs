@@ -200,6 +200,10 @@ class PullRequest(unittest.TestCase):
     def test_ci_checks_map_to_the_preflight_checks_that_run_them(self):
         self.assertEqual(pf.preflight_for("Verify sync")[0], ["verify-sync"])
         self.assertEqual(pf.preflight_for("Build / Plan components")[0], ["components"])
+        checks, other = pf.preflight_for("Build / Format and Clippy (whole workspace)")
+        self.assertEqual(checks, ["fmt"])
+        self.assertIn("cargo clippy", other)
+        self.assertIn("cargo clippy", pf.preflight_for("Build / Clippy (Windows crates)")[1])
         self.assertEqual(pf.preflight_for("Build / Component: repo-checks (Linux)")[0], ["hygiene-test"])
         self.assertIn("data-gates", pf.preflight_for("Repository checks")[0])
         self.assertEqual(pf.preflight_for("Build / Component: play (Linux)")[0], [])

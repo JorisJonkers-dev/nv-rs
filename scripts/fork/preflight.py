@@ -493,7 +493,7 @@ CHECKS = [
           "(docs/fork/DIVERGENCE.md)"),
     Check("components", "Build / Plan components", check_components,
           "name the new crate in a component of .fork/components.toml (the error says which); a new test file needs no line"),
-    Check("fmt", "Build / Format", check_fmt, "cargo fmt --all"),
+    Check("fmt", "Build / Format and Clippy: step Format", check_fmt, "cargo fmt --all"),
     Check("agents-md", "Hygiene: AGENTS.md Lint (report mode in CI)", check_agents_md,
           "fix the dead path or symbol it names in AGENTS.md", inputs=["AGENTS.md"]),
     Check("data-gates", "Repository checks: Script self-tests (check_data_gates.py)",
@@ -636,7 +636,8 @@ def run_checks(checks: list[Check], ctx: Context, jobs: int, say: Callable[[str]
 CI_TO_PREFLIGHT = [
     (r"^Verify sync$", ["verify-sync"], ""),
     (r"Plan components", ["components"], ""),
-    (r"^Build / Format$", ["fmt"], ""),
+    (r"^Build / Format and Clippy", ["fmt"], "and when its step Clippy failed: cargo clippy -p <the touched crates> "
+                                             "--all-targets --locked -- -D warnings"),
     (r"^Repository checks$", ["data-gates", "integrity", "public-text", "inventory", "self-tests", "fixes-index",
                               "workflows", "secrets", "deny", "census", "coverage-reports"], ""),
     (r"^Progress counts$", ["progress", "coverage-reports"], ""),
