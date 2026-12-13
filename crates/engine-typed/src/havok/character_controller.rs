@@ -2996,7 +2996,12 @@ fn ray_against_body(
         }
         key = candidate;
     }
-    fn_00c6d7e0(e, shape, 1, u8::from(stepped), key as i32) == 0
+    // Fork: by address, `00c6d7e0` stays on the fork's translation (`kept.rs`).
+    typed_call!(
+        FAMILY,
+        0x00c6_d7e0,
+        fn_00c6d7e0(e, shape, 1, u8::from(stepped), key as i32)
+    ) == 0
 }
 
 /// `hkpCharacterProxy::getLinearVelocity` (`00cac950`),

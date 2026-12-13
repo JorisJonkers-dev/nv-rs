@@ -1105,7 +1105,8 @@ pub fn fn_00706e90(e: &mut Engine) -> f32 {
     let dividend = f64::from(e.vcall(first, 0x90, &args![0u32]).u32());
     // The exe's two 24-bit steps: the `FDIV` rounded to a float, then the `FMUL` by the float
     // (exact in an `f64`) rounded once.
-    let ratio = super::narrow(dividend / divisor);
+    // Fork: the x87's quotient, so 0 / 0 is its NaN on every processor (arm64's has the other sign).
+    let ratio = super::narrow(engine_core::x87::x87_div(dividend, divisor));
     let base = typed_call!(super::FAMILY, 0x0070_6e80, fn_00706e80(e));
     super::narrow(f64::from(base) * f64::from(ratio))
 }

@@ -87,6 +87,51 @@ pub const KEPT_ON_TRANSLATIONS: &[u32] = &[
     0x009b_ab20, // the same
     0x009b_abe0, // the same
     0x009b_af50, // the muzzle flash's model refresh asks JohnnyGuitar's DisabledMuzzleFlashLights seam (0x9BAFED)
+    // slaterain/nv-rs#1501's members whose translations hold the fork's extender seams (the typed
+    // bodies have no `e.site` there) or that overridable.tsv lists:
+    0x0048_fb50, // ~Animation: kNVSE forgets its sequences (extend.rs, K-2)
+    0x0048_ffd0, // the animation's set-up: the same
+    0x0049_48c0, // Animation::StartGroup: kNVSE's animation-path overrides (K-1)
+    0x0084_95d0, // BGSSaveLoadGame::LoadForm: xNVSE's OnNonPersistentFormLoad (I-8)
+    0x0084_9730, // BGSSaveLoadGame::UnloadForm: its ...Unload message (I-8)
+    0x0060_c9c0, // the quest's enabled bit: JohnnyGuitar's quest start and stop event (0x60CA24)
+    0x0060_ca30, // the quest completed: JohnnyGuitar's HandleQuestComplete (0x60CA78)
+    0x0072_d770, // BarterMenu::DoClick: JohnnyGuitar's barter filter (0x72DA1C, 0x72DACA)
+    0x0072_dc30, // the barter lists' refill: the same (0x72E1BE, 0x72E207)
+    0x0087_5110, // the frame's second draw: JohnnyGuitar's viewmodel frustum (0x8752F2)
+    0x0082_fb70, // the music's frame decision: JohnnyGuitar's combat music and media location (0x82FC0B, 0x82FC95)
+    0x0053_4ad0, // TESObjectLAND::Load: JohnnyGuitar's land remap (0x534BA8)
+    0x0053_5b90, // TESObjectLAND::LoadVertices: the same (0x535C2D)
+    0x0053_5d00, // TESObjectLAND::LoadVerticesIntoArrays: the same (0x535D75 to 0x535FD6)
+    0x0083_00c0, // overridable: nv-rs radio song lengths
+    0x0083_0b30, // the same
+    0x0087_05d0, // overridable: nv-rs scripts after the AI tasks
+    // slaterain/nv-rs#1501's members whose translations carry lStewieAl's Tweaks rows or the fork's
+    // own changes:
+    0x0045_95e0, // TES::LoadGame: a grid slot past the game's grids read as no cell (UGRIDS_LOAD_NULL_CELL)
+    0x0073_06d0, // BarterMenu::DoIdle: the DR tile without a DT (INVENTORY_STAT_ALPHAS)
+    0x0073_0950, // the barter list emptied: the repair menu's target kept (REPAIR_TARGET_KEPT)
+    0x0073_1d70, // BlackJackMenu::InitCasinoData: the shoe one card short (BLACKJACK_SHOE_COUNT)
+    0x0073_3630, // BlackJackMenu::Create: invalid casino records removed (CASINO_INVALID_CHIPS)
+    0x0073_9090, // blackjack deals one card a deal (BLACKJACK_ONE_CARD_A_DEAL)
+    0x0073_99d0, // the same after a shuffle
+    0x0074_cc70, // the caravan winnings paid once (CARAVAN_SINGLE_PAYOUT)
+    0x0084_6820, // the save's screenshot: a custom save name shown as the location (CUSTOM_SAVE_NAME_SHOWN)
+    0x0086_e650, // the frame's update: the loader's queue and the scene's step on the real threads (nv-rs#950)
+    0x0086_f6a0, // Main::UpdateNonRenderSafeAITasks: the frame tail's order and the hitch log's marks
+    0x0086_ff70, // the frame's draw: the interface's start (nv-rs#609) and xNVSE's present seam (0x87055E)
+    0x0087_0610, // Tweaks' queued console lines printed
+    0x0087_2430, // the plugin list's unreadable file and unmatched lines named (nv-rs#1318)
+    0x0096_7b70, // the implant GRX and books on hotkeys (HOTKEY_GRX_AND_BOOKS)
+    0x009b_bef0, // the weapon's mod flags kept on the projectile (PROJECTILE_WEAPON_MOD_FLAGS)
+    0x009b_ca60, // a throw's strength clamped (THROW_STRENGTH_CLAMPED)
+    0x009b_f370, // a non-hitscan projectile's splash (NON_HITSCAN_PROJECTILE_SPLASH)
+    0x009b_f5a0, // Projectile::AddImpact: the beam's hits counted with the ammunition row
+    0x009c_39e0, // mines asleep with detection off (ToggleDetectCommandAffectsMines)
+    0x009c_52f0, // a disarmed mine's light after a load (MINE_DISARMED_LIGHT_LOADING)
+    0x00c6_d7e0, // the stair bit of the touched part (STAIR_MATERIAL)
+    0x00c6_e980, // the same
+    0x00c6_eb00, // the same
 ];
 
 /// A family's entries without [`KEPT_ON_TRANSLATIONS`].
