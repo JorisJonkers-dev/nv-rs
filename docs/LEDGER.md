@@ -39,7 +39,7 @@ Map provenance:
 | open | 0 | 0.0% |
 | **all** | **69488** | |
 
-**18599** functions have a typed version in an engine crate (`// Typed from <addr>`, docs/ENGINE_CRATE.md "Typed code"); they count among the translated.
+**18696** functions have a typed version in an engine crate (`// Typed from <addr>`, docs/ENGINE_CRATE.md "Typed code"); they count among the translated.
 
 Translation totals count engine-crate markers, not complete behavior; a marker outside the engine crates counts as `traced`. **5944** engine functions
 have explicit incomplete markers and remain `partial` in the task queue.
@@ -164,7 +164,7 @@ have explicit incomplete markers and remain `partial` in the task queue.
 | `0045d190` | `crates/engine-fallout-unplaced-a/src/units/unplaced/run_0045cb90.rs:416` |
 | `00471400` | `crates/engine-fallout-forms/src/units/unplaced/run_00471400.rs:87` |
 | `00472890` | `crates/engine-fallout-forms/src/units/fallout_shared/tesfile.rs:1626` |
-| `00475220` | `crates/engine-fallout-forms/src/units/fallout_shared/run_00475220.rs:50` |
+| `00475220` | `crates/engine-fallout-forms/src/units/fallout_shared/run_00475220.rs:51` |
 | `00479570` | `crates/engine-fallout-forms/src/units/fallout_shared/bgsequiptype.rs:78` |
 | `004799f0` | `crates/engine-fallout-forms/src/units/fallout_shared/bgsidlecollection.rs:447` |
 | `0047a130` | `crates/engine-fallout-forms/src/units/fallout_shared/run_0047a110.rs:8` |
@@ -201,8 +201,8 @@ have explicit incomplete markers and remain `partial` in the task queue.
 | `00487650` | `crates/engine-fallout-forms/src/units/fallout_shared/run_00487620.rs:164` |
 | `004876d0` | `crates/engine-fallout-forms/src/units/fallout_shared/run_00487620.rs:211` |
 | `00487a60` | `crates/engine-fallout-forms/src/units/fallout_shared/run_00487620.rs:272` |
-| `00487f70` | `crates/engine-fallout-forms/src/units/fallout_shared/run_00487620.rs:539` |
-| `00488400` | `crates/engine-fallout-forms/src/units/fallout_shared/run_00487620.rs:725` |
+| `00487f70` | `crates/engine-fallout-forms/src/units/fallout_shared/run_00487620.rs:545` |
+| `00488400` | `crates/engine-fallout-forms/src/units/fallout_shared/run_00487620.rs:734` |
 | `004887a0` | `crates/engine-fallout-unplaced-a/src/units/unplaced/run_004887a0.rs:152` |
 | `00488d70` | `crates/engine-fallout-forms/src/units/fallout_shared/tesleveledlist.rs:204` |
 | `00488f50` | `crates/engine-fallout-forms/src/units/fallout_shared/run_00488f10.rs:20` |
@@ -5993,7 +5993,7 @@ have explicit incomplete markers and remain `partial` in the task queue.
 
 Game code (functions whose subsystem or unit is neither platform nor library): **45663** functions, of which 45659 (100.0%) are translated, run from the static-initializer table, or traced.
 
-Rust cites 102503 distinct `.text` addresses; 1047 of them lie outside every function in the map (mid-instruction data, or code no function covers).
+Rust cites 102517 distinct `.text` addresses; 1047 of them lie outside every function in the map (mid-instruction data, or code no function covers).
 
 Names by tier (see the engine-map README for each tier's evidence):
 
@@ -6026,16 +6026,16 @@ One state per function (the `state` column of `--tsv`). A typed marker makes `ty
 | State | Functions |
 | --- | ---: |
 | open | 21755 |
-| translated | 29134 |
-| typed | 18599 |
+| translated | 29037 |
+| typed | 18696 |
 | reference-verified | 0 |
 | moved | 0 |
 | retired | 0 |
 
 | Reference level | Functions |
 | --- | ---: |
-| none | 50889 |
-| translation | 18599 |
+| none | 50792 |
+| translation | 18696 |
 | translation and backend | 0 |
 
 No rejected function has a failure class recorded.
@@ -6047,7 +6047,7 @@ Largest first. `Named` counts functions with an Xbox PDB (or, in the runtime lib
 | Subsystem | Functions | KB | Named | translated | typed | static init (table) | traced | platform | library | open | done |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | compiler: static init/exit | 22767 | 578 | 102 | 1041 | 0 | 21726 | 0 | 0 | 0 | 0 | - |
-| fallout shared | 10479 | 2069 | 3149 | 10479 | 3880 | 0 | 0 | 0 | 0 | 0 | 100.0% |
+| fallout shared | 10479 | 2069 | 3149 | 10479 | 3977 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | Havok SDK | 7381 | 1574 | 3499 | 7381 | 576 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | fallout/ai | 4849 | 1475 | 1888 | 4849 | 2200 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | fallout/interface | 2645 | 991 | 1247 | 2645 | 1117 | 0 | 0 | 0 | 0 | 0 | 100.0% |
