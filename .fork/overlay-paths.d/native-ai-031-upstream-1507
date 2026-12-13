@@ -2,3 +2,5 @@
 # when upstream merges it (the replay then stops on them as conflicts otherwise).
 crates/engine-typed/src/ai/combat_threat_map.rs
 crates/engine/tests/typed_ai_combat_threat_map.rs
+# Fork-only: the aggregate that runs the test files of the imports from slaterain/nv-rs#1507 on.
+crates/engine/tests/fork_typed_native_5.rs
