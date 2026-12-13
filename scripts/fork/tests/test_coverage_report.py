@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -375,6 +376,74 @@ class BaseLineTests(unittest.TestCase):
 
     def test_a_failed_base_still_counts_as_a_nightly_baseline_so_the_gate_enforces(self):
         self.assertTrue(cr.has_nightly_baseline({"base failed: the list of the nightly runs could not be read"}))
+
+
+
+class JobsTests(unittest.TestCase):
+    """How the plan puts components into measure jobs (.fork/coverage-jobs.toml)."""
+    CFG = {"small_seconds": 60, "alone": ["window-layer"],
+           "measure_seconds": {"formats": 1100, "core": 110, "window-layer": 45, "gfx": 33, "log": 2, "assets": 1}}
+
+    @staticmethod
+    def entries(*names):
+        return [{"component": n, "name": f"Coverage: {n}", "args": f"-p {n}", "cache": f"c-{n}"} for n in names]
+
+    def jobs(self, *names, slots=4):
+        return cr.coverage_jobs(self.entries(*names), self.CFG, slots)
+
+    def test_the_small_components_share_one_job_that_measures_them_in_plan_order(self):
+        jobs = self.jobs("log", "formats", "gfx", "assets")
+        small = [j for j in jobs if j["component"] == "small components"]
+        self.assertEqual(len(small), 1)
+        self.assertEqual(small[0]["name"], "Coverage: small components")
+        self.assertEqual(small[0]["cache"], "small")
+        self.assertEqual(small[0]["parts"], [{"component": n, "args": f"-p {n}"} for n in ("log", "gfx", "assets")])
+        self.assertEqual(small[0]["slots"], ["log", "gfx", "assets", ""])
+
+    def test_a_slow_an_untimed_and_an_alone_component_keep_their_own_job_name_and_cache(self):
+        jobs = {j["component"]: j for j in self.jobs("core", "new-crate", "window-layer")}
+        self.assertEqual(sorted(jobs), ["core", "new-crate", "window-layer"])
+        for name, job in jobs.items():
+            self.assertEqual((job["name"], job["cache"]), (f"Coverage: {name}", f"c-{name}"))
+            self.assertEqual(job["parts"], [{"component": name, "args": f"-p {name}"}])
+            self.assertEqual(job["slots"], [name, "", "", ""])
+
+    def test_one_small_component_alone_still_uses_the_shared_job_and_its_cache(self):
+        (job,) = self.jobs("log")
+        self.assertEqual((job["name"], job["cache"], job["slots"]), ("Coverage: small components", "small", ["log", "", "", ""]))
+
+    def test_every_component_is_in_exactly_one_job_and_no_job_has_more_parts_than_slots(self):
+        names = ["formats", "core", "window-layer", "gfx", "log", "assets", "new-crate"]
+        jobs = self.jobs(*names, slots=2)
+        self.assertEqual(sorted(p["component"] for j in jobs for p in j["parts"]), sorted(names))
+        self.assertTrue(all(len(j["parts"]) <= 2 and len(j["slots"]) == 2 for j in jobs))
+        self.assertEqual(sorted(j["name"] for j in jobs if j["component"] == "small components"),
+                         ["Coverage: small components", "Coverage: small components 2"])
+        self.assertEqual(len({j["cache"] for j in jobs}), len(jobs))
+
+    def test_the_longest_job_starts_first_and_an_untimed_one_before_all(self):
+        order = [j["component"] for j in self.jobs("log", "gfx", "core", "window-layer", "new-crate", "formats")]
+        self.assertEqual(order, ["new-crate", "formats", "core", "window-layer", "small components"])
+
+    def test_no_configuration_is_one_job_per_component(self):
+        cfg = {"small_seconds": 0, "alone": [], "measure_seconds": {}}
+        jobs = cr.coverage_jobs(self.entries("log", "gfx"), cfg, 3)
+        self.assertEqual([j["name"] for j in jobs], ["Coverage: log", "Coverage: gfx"])
+
+    def test_the_repository_configuration_names_only_real_components_and_groups_some(self):
+        root = HERE.parents[2]
+        cfg = cr.load_jobs_config(str(root))
+        with open(root / ".fork/components.toml", "rb") as fh:
+            components = tomllib.load(fh)["component"]
+        # A component is measured under its own name or under the name of its Linux group.
+        known = {c["name"] for c in components} | {c["linux_group"] for c in components if "linux_group" in c}
+        stale = set(cfg["measure_seconds"]) - known
+        self.assertFalse(stale, f"{stale} in .fork/coverage-jobs.toml name no component")
+        self.assertGreater(cfg["small_seconds"], 0)
+        self.assertTrue(set(cfg["alone"]) <= known, set(cfg["alone"]) - known)
+        small = [c for c, s in cfg["measure_seconds"].items() if s <= cfg["small_seconds"] and c not in cfg["alone"]]
+        self.assertGreater(len(small), 1)
+        self.assertIn("window-layer", cfg["alone"])
 
 
 if __name__ == "__main__":

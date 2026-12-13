@@ -2,8 +2,9 @@
 """Coverage of a pull request, per engine component, as one sticky comment (fork-coverage.yml, docs/fork/COVERAGE.md).
 
   coverage_report.py plan --event EVENT [--base SHA --head SHA]
-      JSON for the workflow matrix: the Linux components to measure. Uses scripts/fork/components.py (the same
-      affected selection as the build), keeps the ones cargo-llvm-cov can measure on a plain runner.
+      JSON for the workflow: `include`, the Linux components to measure, and `jobs`, the matrix that measures them.
+      Uses scripts/fork/components.py (the same affected selection as the build), keeps the ones cargo-llvm-cov can
+      measure on a plain runner. The components .fork/coverage-jobs.toml calls small share one job.
   coverage_report.py gate --dir DIR --plan plan.json --base SHA --head SHA [--out gate.md]
       Changed-line coverage of the fork-owned crates against the minimum of .fork/coverage-gate.toml. Exit 1 only
       when `enforce = true`, a nightly baseline exists and the coverage is below the minimum; otherwise it informs.
@@ -37,9 +38,14 @@ MARKER = "<!-- fork-coverage -->"
 SKIP = {"rendering", "platform", "integration", "launcher-and-ledger", "release-files", "repo-checks"}
 # A change to one of these runs the cheapest component, so a pull request that only changes the coverage tooling
 # still shows a comment with numbers.
-SMOKE_FILES = (".github/workflows/fork-coverage.yml", "scripts/fork/coverage_report.py")
+SMOKE_FILES = (".github/workflows/fork-coverage.yml", "scripts/fork/coverage_report.py",
+               "scripts/fork/coverage-measure.sh", ".fork/coverage-jobs.toml")
 SMOKE_COMPONENT = "formats"
 MAX_FILES = 30
+# The job of the small components uploads one artifact per member: one upload step per slot in fork-coverage.yml
+# (an upload step cannot loop). More small components than slots go into a second such job.
+SLOTS = 20
+SMALL_NAME = "small components"
 
 
 def sh(*cmd):
@@ -95,7 +101,44 @@ def plan(args):
             if entry["component"] == SMOKE_COMPONENT and entry["os"] == "ubuntu-latest":
                 add(entry)
         reason = f"the coverage tooling changed: {SMOKE_COMPONENT} as a smoke run"
-    print(json.dumps({"include": include, "reason": reason}))
+    print(json.dumps({"include": include, "jobs": coverage_jobs(include, load_jobs_config()), "reason": reason}))
+
+
+def load_jobs_config(root="."):
+    cfg = {"small_seconds": 0, "alone": [], "measure_seconds": {}}
+    try:
+        with open(os.path.join(root, ".fork/coverage-jobs.toml"), "rb") as fh:
+            cfg.update(tomllib.load(fh))
+    except (OSError, tomllib.TOMLDecodeError):
+        pass
+    return cfg
+
+
+def coverage_jobs(include, cfg, slots=SLOTS):
+    """The matrix of measure jobs for the components of `include`: a component measured in at most `small_seconds`
+    (cfg["measure_seconds"], from a nightly run) shares a job with the other such components, at most `slots` a job;
+    every other one (slower, not timed yet, or in cfg["alone"]) has its own. Longest job first, an untimed one before
+    all: the jobs run three at a time, so the long ones must not start last. `parts` is what a job measures in turn,
+    `slots` the artifact names of its upload steps, padded with "" to their fixed number."""
+    seconds, limit, alone = cfg["measure_seconds"], cfg["small_seconds"], set(cfg["alone"])
+
+    def part(entry):
+        return {"component": entry["component"], "args": entry["args"]}
+
+    def job(name, component, cache, entries):
+        names = [e["component"] for e in entries]
+        cost = sum(seconds.get(n, float("inf")) for n in names)
+        return cost, {"name": name, "component": component, "cache": cache, "parts": [part(e) for e in entries],
+                      "slots": names + [""] * (slots - len(names))}
+
+    small = [e for e in include if e["component"] not in alone and seconds.get(e["component"], limit + 1) <= limit]
+    small_names = {e["component"] for e in small}
+    jobs = [job(e["name"], e["component"], e["cache"], [e]) for e in include if e["component"] not in small_names]
+    for n, at in enumerate(range(0, len(small), slots)):
+        suffix = f" {n + 1}" if n else ""
+        jobs.append(job(f"Coverage: {SMALL_NAME}{suffix}", SMALL_NAME, f"small{suffix.strip()}", small[at:at + slots]))
+    # sorted() is stable: equal costs keep the order of the plan.
+    return [j for _, j in sorted(jobs, key=lambda cj: -cj[0])]
 
 
 def parse_lcov(path):
