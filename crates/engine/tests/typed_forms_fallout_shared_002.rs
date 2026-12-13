@@ -19,7 +19,7 @@ use engine_typed::forms::{
 /// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
 /// stacked here, and each types callees the others' cases double. The cases name their families
 /// without them, and the `typed_call!`s into them go by address.
-const FORK_STOOD_IN: &[u32] = &[0x005e_58f0];
+const FORK_STOOD_IN: &[u32] = &[0x005e_58f0, 0x0048_cee0];
 
 /// Fork: [`FORMS`] without [`FORK_STOOD_IN`].
 static FORK_FORMS: engine_core::typed::Family = engine_core::typed::Family {

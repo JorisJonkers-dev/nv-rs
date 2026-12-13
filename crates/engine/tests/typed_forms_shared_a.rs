@@ -377,7 +377,8 @@ const SCENARIOS: &[u32] = &[0, 1, 2, 3, 4, 5];
 const WITH_EMPTY_NODES: &[u32] = &[0, 1, 2, 3, 4, 5, 6];
 
 fn forms_cases(d: Diff) -> Diff {
-    d.family(&FORMS)
+    d.family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .family(&leaf::LEAVES)
         .goes_by_address(BY_ADDRESS)
         .ignore_calls(IN_PLACE)
@@ -1065,3 +1066,22 @@ fn swap_record() {
         .run()
         .assert_same();
 }
+
+/// Fork: functions the cases of this file stand in that are members of a family on the fork. The
+/// cases name the family without them and reach them by address, as the translation does.
+const FORK_STOOD_IN: &[u32] = &[0x0040_e6c0];
+
+/// Fork: [`FORMS`] without [`FORK_STOOD_IN`].
+static FORK_FORMS: engine_core::typed::Family = engine_core::typed::Family {
+    name: "forms",
+    id: engine_typed::forms::FAMILY,
+    past_gate: FORMS.past_gate,
+    threads: FORMS.threads,
+    stage2: FORMS.stage2,
+    funcs: || {
+        (FORMS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};

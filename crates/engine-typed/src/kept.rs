@@ -15,6 +15,7 @@ use engine_core::AbiFn;
 pub const KEPT_ON_TRANSLATIONS: &[u32] = &[
     0x0041_6be0, // a map marker's reputation from its index (MAP_MARKER_REPUTATION_INDEX)
     0x0047_0200, // a string map's insert through the moved form map's table and count
+    0x0048_6a60, // a map base's table freed through form_map::release_table
     0x0048_6dc0, // a string map's table freed through form_map::release_table
     0x004b_9ba0, // NiTMap bucket heads through form_map::bucket
     0x004e_ef00, // a footstep sound once per key (DOUBLE_SOUND)

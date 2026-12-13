@@ -3456,7 +3456,14 @@ fn region_sound_construction_and_string_size_keep_member_offsets_and_overflow() 
 /// them, taken here before this suite's pull request). A stand-in over a member would run on one
 /// side only, so the cases name those families without them and reach them by address, as the
 /// translation does.
-const FORK_STOOD_IN: &[u32] = &[0x0096_a2d0, 0x0045_7910, 0x0074_0940];
+const FORK_STOOD_IN: &[u32] = &[
+    0x0096_a2d0,
+    0x0045_7910,
+    0x0074_0940,
+    0x0048_e270,
+    0x0048_cee0,
+    0x0048_e2e0,
+];
 
 /// Fork: [`engine_typed::ai::AI`] without [`FORK_STOOD_IN`].
 static FORK_AI: engine_core::typed::Family = engine_core::typed::Family {
@@ -3510,7 +3517,8 @@ trait RegionDiff {
 
 impl RegionDiff for Diff {
     fn record(self) -> Diff {
-        self.family(&FORMS)
+        self.family(&FORK_FORMS)
+            .goes_by_address(FORK_STOOD_IN)
             .family(&engine_typed::facegen::FACEGEN)
             .family(&dispatch::DISPATCH)
             .family(&pathing::PATHING)
@@ -3915,10 +3923,12 @@ fn install_lists(e: &mut Engine) {
 #[test]
 fn data_constructors_and_destructor_preserve_padding() {
     let check = |diff: Diff| {
-        diff.family(&FORMS).setup(|e, _| {
-            install_lists(e);
-            vec![dirty_region(e, 0x20)]
-        })
+        diff.family(&FORK_FORMS)
+            .goes_by_address(FORK_STOOD_IN)
+            .setup(|e, _| {
+                install_lists(e);
+                vec![dirty_region(e, 0x20)]
+            })
     };
     Diff::new(entry!(0x004f_1400, region::construct_data(Ptr) -> Ptr))
         .with(check)
@@ -3945,7 +3955,8 @@ fn data_constructors_and_destructor_preserve_padding() {
 #[test]
 fn copy_construct_data_copies_independent_bytes_and_allows_aliasing() {
     Diff::new(entry!(0x004f_1460, region::copy_construct_data(Ptr, Ptr) -> Ptr))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
             let this = dirty_region(e, DATA_SIZE);
@@ -3964,7 +3975,8 @@ fn copy_construct_data_copies_independent_bytes_and_allows_aliasing() {
 #[test]
 fn delete_data_frees_only_when_low_flag_is_set() {
     Diff::new(entry!(0x004f_1430, region::delete_data(Ptr, u32) -> Ptr))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .family(&draw_f::DRAW_F)
         .inputs(&[Input::Of(&[0, 1, 2, u32::MAX])])
         .setup(|e, case| {
@@ -3978,7 +3990,8 @@ fn delete_data_frees_only_when_low_flag_is_set() {
 #[test]
 fn set_priority_includes_100_but_rejects_101_and_truncates_argument() {
     Diff::new(entry!(0x004f_15c0, region::set_priority(Ptr, u8) -> bool))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 99, 100, 101, 255, 0x100, 0xffff_ff64])])
         .setup(|e, case| vec![dirty_region(e, DATA_SIZE), case.word(0)])
         .run()
@@ -3988,7 +4001,8 @@ fn set_priority_includes_100_but_rejects_101_and_truncates_argument() {
 #[test]
 fn load_data_handles_null_header_and_override_side_effects() {
     Diff::new(entry!(0x004f_1560, region::load_data(Ptr, Ptr) -> bool))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
             e.register(SET_OVERRIDE, |e, a| {
@@ -4026,7 +4040,8 @@ fn load_data_handles_null_header_and_override_side_effects() {
 #[test]
 fn construct_grass_list_stores_only_the_ownership_byte() {
     Diff::new(entry!(0x004f_5db0, region::construct_grass_list(Ptr, u8) -> Ptr))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 0x1ff])])
         .setup(|e, case| {
             install_lists(e);
@@ -4039,7 +4054,8 @@ fn construct_grass_list_stores_only_the_ownership_byte() {
 #[test]
 fn construct_grass_data_handles_allocation_failure_and_dirty_list() {
     Diff::new(entry!(0x004f_15f0, region::construct_grass_data(Ptr) -> Ptr))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .family(&crt::CRT)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
@@ -4061,7 +4077,8 @@ fn construct_grass_data_handles_allocation_failure_and_dirty_list() {
 #[test]
 fn manager_casts_test_the_virtual_type_and_null_data() {
     let check = |diff: Diff| {
-        diff.family(&FORMS)
+        diff.family(&FORK_FORMS)
+            .goes_by_address(FORK_STOOD_IN)
             .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, u32::MAX])])
             .setup(|e, case| {
                 e.put_vtable(TEST_VTABLE, &[0, 0, 0, 0, TYPE_FN]);
@@ -4135,7 +4152,8 @@ fn node_fixture(e: &mut Engine, mode: u32) -> Vec<u32> {
 #[test]
 fn test_node_rechecks_item_until_it_disappears_or_refuses() {
     Diff::new(entry!(0x004f_3610, region::test_node(u32) -> bool))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .family(&leaf::LEAVES)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
         .max_calls(24)
@@ -4182,7 +4200,8 @@ fn install_x_setter(e: &mut Engine) {
 #[test]
 fn set_second_float_preserves_first_word_and_quiets_nan() {
     Diff::new(entry!(0x004f_5d90, region::set_second_float(Ptr, f32)))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .control_words(&ROUNDING_BY_THREAD)
         .inputs(&[Input::Of(&[0x4020_0000, 0x8000_0000, 1, 0xff80_0001])])
         .setup(|e, case| vec![dirty_point(e), case.word(0)])
@@ -4193,7 +4212,8 @@ fn set_second_float_preserves_first_word_and_quiets_nan() {
 #[test]
 fn construct_point_initializes_both_coordinates() {
     Diff::new(entry!(0x004f_6fc0, region::construct_point(Ptr) -> Ptr))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .family(&leaf::LEAVES)
         .control_words(&ROUNDING_BY_THREAD)
         .setup(|e, _| {
@@ -4207,7 +4227,8 @@ fn construct_point_initializes_both_coordinates() {
 #[test]
 fn construct_point_from_floats_quiets_both_coordinates() {
     Diff::new(entry!(0x004f_7030, region::construct_point_from_floats(Ptr, Ptr) -> Ptr))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .family(&leaf::LEAVES)
         .control_words(&ROUNDING_BY_THREAD)
         .setup(|e, _| {
@@ -4224,7 +4245,8 @@ fn construct_point_from_floats_quiets_both_coordinates() {
 #[test]
 fn construct_point_at_preserves_coordinate_order() {
     Diff::new(entry!(0x004f_7070, region::construct_point_at(Ptr, f32, f32) -> Ptr))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .family(&leaf::LEAVES)
         .control_words(&ROUNDING_BY_THREAD)
         .inputs(&[Input::Of(&[0x4020_0000, 0xff80_0001])])
@@ -4239,7 +4261,8 @@ fn construct_point_at_preserves_coordinate_order() {
 #[test]
 fn copy_construct_point_copies_words_without_float_conversion() {
     Diff::new(entry!(0x004f_7000, region::copy_construct_point(Ptr, Ptr) -> Ptr))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .family(&leaf::LEAVES)
         .setup(|e, _| {
             let source = dirty_point(e);
@@ -4274,7 +4297,8 @@ fn comparison_points(e: &mut Engine, case: u32) -> (u32, u32) {
 #[test]
 fn points_match_checks_x_before_y() {
     Diff::new(entry!(0x004f_70b0, region::points_match(Ptr, Ptr) -> bool))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .family(&pathing::PATHING)
         .control_words(&ROUNDING_BY_THREAD)
         .inputs(&[Input::Of(&[0, 1, 2])])
@@ -4289,7 +4313,8 @@ fn points_match_checks_x_before_y() {
 #[test]
 fn point_and_value_match_rejects_null_or_mismatched_inputs() {
     Diff::new(entry!(0x004f_7620, region::point_and_value_match(Ptr, Ptr, f32) -> bool))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .family(&pathing::PATHING)
         .control_words(&ROUNDING_BY_THREAD)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
@@ -4303,3 +4328,18 @@ fn point_and_value_match_rejects_null_or_mismatched_inputs() {
         .run()
         .assert_same();
 }
+
+/// Fork: [`FORMS`] without [`FORK_STOOD_IN`].
+static FORK_FORMS: engine_core::typed::Family = engine_core::typed::Family {
+    name: "forms",
+    id: engine_typed::forms::FAMILY,
+    past_gate: FORMS.past_gate,
+    threads: FORMS.threads,
+    stage2: FORMS.stage2,
+    funcs: || {
+        (FORMS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
