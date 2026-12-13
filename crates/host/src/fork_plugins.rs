@@ -264,6 +264,26 @@ pub fn plan(
     (load, lines)
 }
 
+/// The DLLs of `files` the loader leaves out, each with why in a few words: what a plugin that
+/// looks for one of them is told about (Depth Resolve, Vanilla Plus AO and Vanilla Plus Terrain
+/// look for `Fallout Shader Loader.dll` and give up without it).
+pub fn left_out(files: &[String], choice: &plugin_host::verdicts::Choice) -> Vec<(String, String)> {
+    use plugin_host::verdicts::{decide, Class, Decision};
+    files
+        .iter()
+        .filter_map(|file| {
+            let why = match decide(file, choice) {
+                Decision::Load | Decision::Picked(_) => return None,
+                Decision::Carried(Class::BuiltIn) => "the engine has it built in",
+                Decision::Carried(Class::EngineHasFix) => "the engine already has the fix",
+                Decision::Carried(_) => "the engine does not need it",
+                Decision::Skipped => "the player turned it off",
+            };
+            Some((file.clone(), why.to_string()))
+        })
+        .collect()
+}
+
 /// The folder's DLL names, by file name without case.
 fn dll_names(e: &Engine) -> Vec<String> {
     let mut files: Vec<String> = engine_core::mod_files::list(e, FOLDER)
@@ -374,6 +394,7 @@ pub fn load_files(
 ) -> Vec<String> {
     let choice = choice_for(e);
     let (wanted, mut lines) = plan(files, &choice);
+    plugin_host::set_left_out(e, &left_out(files, &choice));
     let mut todo: Vec<(String, Vec<u8>)> = Vec::new();
     for file in wanted {
         match read(e, &file) {
@@ -741,6 +762,31 @@ mod tests {
         assert_eq!(
             lines,
             vec!["plugin DLLs: AnhNVSE.dll: not loaded, the engine has it built in: AnhNVSE is on (installed in every run); with the built-in off the DLL loads as any other plugin".to_string()]
+        );
+    }
+
+    /// What the loader tells the plugin host it left out, for the line a dependant gets.
+    #[test]
+    fn the_left_out_dlls_carry_their_reason() {
+        let all = files(&[
+            "DepthResolve.dll",
+            "Fallout Shader Loader.dll",
+            "jip_nvse.dll",
+            "CrashLogger.dll",
+            "yUI.dll",
+        ]);
+        let choice = Choice::parse(None, Some("yui.dll"));
+        let pairs = |v: Vec<(String, String)>| -> Vec<String> {
+            v.into_iter().map(|(f, w)| format!("{f}: {w}")).collect()
+        };
+        assert_eq!(
+            pairs(left_out(&all, &choice)),
+            vec![
+                "Fallout Shader Loader.dll: the engine already has the fix",
+                "jip_nvse.dll: the engine has it built in",
+                "CrashLogger.dll: the engine does not need it",
+                "yUI.dll: the player turned it off",
+            ]
         );
     }
 

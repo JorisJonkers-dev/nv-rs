@@ -131,6 +131,8 @@ pub struct State {
     nvse: u32,
     msg: u32,
     pub plugins: Vec<Plugin>,
+    /// The folder's DLLs the loader left out, each with why ([`set_left_out`]).
+    left_out: Vec<(String, String)>,
     /// The plugin whose code runs (the innermost).
     running: Vec<usize>,
     /// Host-side counters the tests read.
@@ -171,6 +173,36 @@ pub fn set_budget(e: &mut Engine, n: u64) {
 /// detach is not either (the plugins stay until the process ends).
 pub fn set_entry_points(e: &mut Engine, on: bool) {
     state(e).no_entry_points = !on;
+}
+
+/// Tells the host which DLLs of the plugin folder the loader left out and why (built in, the
+/// engine has the fix, not needed, turned off): a plugin that asks for the module of one is
+/// told there is none, and one report line names the DLL it missed and the reason.
+pub fn set_left_out(e: &mut Engine, files: &[(String, String)]) {
+    state(e).left_out = files.to_vec();
+}
+
+/// The report line for a plugin's question about the module `leaf` (a file name), when the
+/// loader left that DLL out: once for each plugin and DLL.
+pub(crate) fn note_left_out(e: &mut Engine, leaf: &str) {
+    let st = state(e);
+    let Some((file, why)) = st
+        .left_out
+        .iter()
+        .find(|(f, _)| f.eq_ignore_ascii_case(leaf))
+        .cloned()
+    else {
+        return;
+    };
+    let Some(who) = st.running.last().map(|&i| st.plugins[i].file.clone()) else {
+        return;
+    };
+    let line = format!(
+        "{who}: asked for the module of {file}, which is not loaded ({why}); the engine does not stand in for that module"
+    );
+    if !st.reports.contains(&line) {
+        report(e, line);
+    }
 }
 
 pub fn enabled(e: &mut Engine) -> bool {

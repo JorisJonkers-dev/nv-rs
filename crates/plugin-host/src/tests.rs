@@ -346,6 +346,74 @@ fn a_failing_entry_point_stops_only_its_plugin() {
     assert_eq!(run_command(&mut e, dll::OPCODE_BASE), (1, 42.0));
 }
 
+/// A plugin cannot end the process: one whose `NVSEPlugin_Load` calls `ExitProcess` (as Depth
+/// Resolve, Vanilla Plus AO and Vanilla Plus Terrain do when they miss Fallout Shader Loader)
+/// is a logged skip, and the plugins after it load.
+#[test]
+fn a_plugin_that_asks_the_process_to_end_in_its_load_is_a_logged_skip() {
+    let mut e = engine();
+    set_enabled(&mut e, true);
+    let files = vec![
+        ("ends.dll".to_string(), build(Some("ExitProcess"), false)),
+        ("good.dll".to_string(), build(None, false)),
+    ];
+    let r = load_many(&mut e, &files);
+    assert_eq!(
+        r[0],
+        Err(LoadError::Refused(
+            "NVSEPlugin_Load: asked the process to end".into()
+        ))
+    );
+    let good = *r[1].as_ref().expect("the next plugin loads");
+    assert!(plugins_loaded(&mut e)[good].loaded);
+    assert!(
+        reports(&mut e)
+            .iter()
+            .any(|l| l == "ends.dll: NVSEPlugin_Load: asked the process to end"),
+        "{:?}",
+        reports(&mut e)
+    );
+    assert_eq!(run_command(&mut e, dll::OPCODE_BASE), (1, 42.0));
+}
+
+/// A plugin that asks for the module of a DLL the loader left out (Depth Resolve asks for
+/// `Fallout Shader Loader.dll`, which the engine has the fix for) gets no module, as before, and
+/// one line says which DLL it missed and why that one is not loaded.
+#[test]
+fn asking_for_the_module_of_a_dll_the_loader_left_out_says_why_it_is_not_there() {
+    let mut e = engine();
+    set_enabled(&mut e, true);
+    set_left_out(
+        &mut e,
+        &[(
+            "Fallout Shader Loader.dll".to_string(),
+            "the engine already has the fix".to_string(),
+        )],
+    );
+    let i = load(&mut e, "test.dll", &build(None, false)).expect("loads");
+    let ask = |e: &mut Engine| {
+        state(e).running.push(i);
+        let r = winapi::module_by_name(e, b"fallout shader loader.DLL");
+        state(e).running.pop();
+        r
+    };
+    assert_eq!(ask(&mut e), 0);
+    assert_eq!(ask(&mut e), 0);
+    let line = "test.dll: asked for the module of Fallout Shader Loader.dll, which is not loaded (the engine already has the fix); the engine does not stand in for that module";
+    assert_eq!(
+        reports(&mut e).iter().filter(|l| *l == line).count(),
+        1,
+        "{:?}",
+        reports(&mut e)
+    );
+    // A DLL nobody left out is only absent.
+    let before = reports(&mut e).len();
+    state(&mut e).running.push(i);
+    assert_eq!(winapi::module_by_name(&mut e, b"other.dll"), 0);
+    state(&mut e).running.pop();
+    assert_eq!(reports(&mut e).len(), before);
+}
+
 fn build_from_test(extra: (&str, &str)) -> Vec<u8> {
     dll::build_from(Some(extra), false)
 }
