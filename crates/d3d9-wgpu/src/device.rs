@@ -163,6 +163,20 @@ pub(crate) struct Decl {
     id: u64,
 }
 
+/// Whether a declaration's stream-0 elements reach past a vertex of `stride` bytes (an element's
+/// offset plus its type's size above the stride): the vertices of a `DrawPrimitiveUP` with that
+/// stride do not hold what the declaration reads, and wgpu refuses the pipeline for it
+/// ("Vertex attribute ... stride ... exceeds the limit"). Depth Resolve's one-point draw before
+/// its RESZ request (stride 12) is drawn with whatever declaration the game left bound (#1364);
+/// on Direct3D 9 it is only the driver's trigger and draws nothing visible.
+fn reaches_past(elements: &[Element], stride: u32) -> bool {
+    elements.iter().any(|e| {
+        e.stream == 0
+            && Device::input_of(e.ty)
+                .is_some_and(|(f, _)| u64::from(e.offset) + f.size() > u64::from(stride))
+    })
+}
+
 enum Obj {
     Texture(Arc<Tex>, Vec<Handle>),
     Surface(Arc<Surf>),
@@ -6407,6 +6421,20 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         up: Option<(&[u8], u32)>,
     ) {
         debug_assert!(!self.on_native);
+        if let Some((_, stride)) = up {
+            if self
+                .b()
+                .decl
+                .as_ref()
+                .is_some_and(|d| reaches_past(&d.elements, stride))
+            {
+                self.warn(format!(
+                    "a DrawPrimitiveUP whose vertices ({stride} bytes) are shorter than the bound \
+                     declaration reads is not drawn (Depth Resolve's RESZ point, #1364)"
+                ));
+                return;
+            }
+        }
         if let Some(masked) = self.hdr_armed.take() {
             if self.hdr_combine(masked) {
                 return;
@@ -15796,6 +15824,31 @@ fn blocks_line(
 
 #[cfg(test)]
 mod tests {
+    /// Depth Resolve's RESZ point (#1364): one zero vertex of 12 bytes drawn with a declaration
+    /// that reads at offset 16, 28 or 40 is not sent to wgpu; a declaration the vertex holds is.
+    #[test]
+    fn an_up_draw_shorter_than_its_declaration_is_not_drawn() {
+        let el = |stream, offset, ty| super::Element {
+            stream,
+            offset,
+            ty,
+            usage: 0,
+            index: 0,
+        };
+        // FLOAT3 position at 0 and a FLOAT4 at 16, 28 or 40: the game's declarations.
+        for at in [16, 28, 40] {
+            assert!(
+                super::reaches_past(&[el(0, 0, 2), el(0, at, 3)], 12),
+                "{at}"
+            );
+        }
+        // A position-only declaration fits 12 bytes; a FLOAT3 at 0 in a 12-byte vertex fits exactly.
+        assert!(!super::reaches_past(&[el(0, 0, 2)], 12));
+        // D3DCOLOR at 12 needs 16 bytes; another stream's elements are not this vertex's.
+        assert!(super::reaches_past(&[el(0, 0, 2), el(0, 12, 4)], 12));
+        assert!(!super::reaches_past(&[el(0, 0, 2), el(1, 12, 4)], 12));
+    }
+
     #[test]
     fn uploads_are_submitted_every_64_mb_unless_set() {
         assert_eq!(super::upload_submit_limit(None), 64 << 20);
