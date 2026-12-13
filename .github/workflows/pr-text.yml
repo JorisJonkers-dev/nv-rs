@@ -1,16 +1,20 @@
 # Fork-only (JorisJonkers-dev/nv-rs). The checks that read a pull request's TITLE or DESCRIPTION, in their own small
 # workflow so that editing either needs no run of the pipeline (fork-ci.yml, which runs for code changes only).
-# Three jobs, each a required check of the ruleset on `fork` under its own name, each failing only on its own rule.
 # Pull requests are squash merged, so the title becomes the commit on fork; the individual commit messages of the
 # branch are not checked.
+#
+# One job, `PR text`, makes the three checks, each a step that runs whatever the others found:
 #
 #   PR title is a Conventional Commit   the title (and the description) are conventional and credit no coding agent
 #   Upstream trailer in description     a replay pull request ends its description with the newest Upstream-Commit
 #   Progress-Drop in description        a count that goes down needs a `Progress-Drop: <reason>` line
 #
-# In a merge queue (merge_group) each job reports success at once: a merge group has no title or description, and the
-# queue only takes a pull request whose own runs of these checks passed for its current text. One job with one name
-# would save two runner starts per event, but needs the ruleset's required checks changed with it (docs/fork/CI.md).
+# `PR text` is the check the ruleset on `fork` is to require (with `Pipeline Complete`). Until the owner has changed
+# the ruleset it still requires the three names above, so three thin jobs report them: each only repeats the outcome
+# of its step of `PR text` and checks nothing itself. Remove them once the ruleset requires `PR text` (docs/fork/CI.md).
+#
+# In a merge queue (merge_group) every job reports success at once: a merge group has no title or description, and the
+# queue only takes a pull request whose own runs of these checks passed for its current text.
 name: PR text
 
 on:
@@ -29,14 +33,23 @@ permissions:
   contents: read
 
 jobs:
-  title:
-    name: PR title is a Conventional Commit
+  text:
+    name: PR text
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 30
+    outputs:
+      title: ${{ steps.title.outcome }}
+      trailer: ${{ steps.trailer.outcome }}
+      progress: ${{ steps.progress.outcome }}
     steps:
       - name: Merge group
         if: ${{ github.event_name == 'merge_group' }}
-        run: echo "A merge group has no title; each pull request's own run of this check passed before it was queued."
+        run: echo "A merge group has no title or description; each pull request's own run of this check passed before it was queued."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ github.event_name == 'pull_request' }}
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ github.event_name == 'pull_request' }}
         with:
@@ -44,30 +57,22 @@ jobs:
           ref: v0.50.3
           path: .github-workflows
           persist-credentials: false
-      - name: Check the title and the description
-        if: ${{ github.event_name == 'pull_request' }}
+      - name: PR title is a Conventional Commit
+        id: title
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
-        run: python3 .github-workflows/scripts/pr_title_check.py
-
-  upstream-trailer:
-    name: Upstream trailer in description
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Merge group
-        if: ${{ github.event_name == 'merge_group' }}
-        run: echo "A merge group has no description; each pull request's own run of this check passed before it was queued."
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: ${{ github.event_name == 'pull_request' }}
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+        # The shared script leaves the checkout first, so the count check below reads the repository's files only.
+        run: |
+          set -euo pipefail
+          mv .github-workflows "$RUNNER_TEMP/github-workflows"
+          python3 "$RUNNER_TEMP/github-workflows/scripts/pr_title_check.py"
       # A pull request that replays upstream commits ends its description with the newest Upstream-Commit trailer, so a
       # squash merge (its message is the description) keeps the replay point (scripts/fork/sync_trailer.py).
-      - name: The replay point survives the merge
-        if: ${{ github.event_name == 'pull_request' }}
+      - name: Upstream trailer in description
+        id: trailer
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
@@ -76,23 +81,10 @@ jobs:
           set -euo pipefail
           printf '%s\n' "$BODY" >"$RUNNER_TEMP/pr-body.md"
           python3 -I scripts/fork/sync_trailer.py "$BASE" "$HEAD" "$RUNNER_TEMP/pr-body.md"
-
-  progress:
-    name: Progress-Drop in description
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Merge group
-        if: ${{ github.event_name == 'merge_group' }}
-        run: echo "A merge group has no description; each pull request's own run of this check passed before it was queued."
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: ${{ github.event_name == 'pull_request' }}
-        with:
-          fetch-depth: 0
-          persist-credentials: false
       # The same count check as "Progress counts" in fork-ci.yml, with the description's Progress-Drop line applied.
-      - name: Check the counts
-        if: ${{ github.event_name == 'pull_request' }}
+      - name: Progress-Drop in description
+        id: progress
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           BODY: ${{ github.event.pull_request.body }}
@@ -118,3 +110,47 @@ jobs:
           if [ "$HEAD_REF" = sync/upstream ] && [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ]; then allow=(--allow-drop); fi
           "${tool[@]}" check --sources "$RUNNER_TEMP/pins" --ledger "$RUNNER_TEMP/ledger.tsv" "${baseline[@]}" "${allow[@]}" \
             | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The three names the ruleset on `fork` still requires. Each repeats the outcome of its step of `PR text`; in a merge
+  # group that job made no check and these pass with it. `!cancelled()`: they report also when `PR text` failed.
+  title:
+    name: PR title is a Conventional Commit
+    needs: text
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: The outcome of this check in the job PR text
+        env:
+          OUTCOME: ${{ github.event_name == 'merge_group' && needs.text.result || needs.text.outputs.title }}
+        run: |
+          echo "PR text, step 'PR title is a Conventional Commit': ${OUTCOME:-not run}"
+          [ "$OUTCOME" = success ]
+
+  upstream-trailer:
+    name: Upstream trailer in description
+    needs: text
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: The outcome of this check in the job PR text
+        env:
+          OUTCOME: ${{ github.event_name == 'merge_group' && needs.text.result || needs.text.outputs.trailer }}
+        run: |
+          echo "PR text, step 'Upstream trailer in description': ${OUTCOME:-not run}"
+          [ "$OUTCOME" = success ]
+
+  progress:
+    name: Progress-Drop in description
+    needs: text
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: The outcome of this check in the job PR text
+        env:
+          OUTCOME: ${{ github.event_name == 'merge_group' && needs.text.result || needs.text.outputs.progress }}
+        run: |
+          echo "PR text, step 'Progress-Drop in description': ${OUTCOME:-not run}"
+          [ "$OUTCOME" = success ]

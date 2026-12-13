@@ -4,7 +4,7 @@
 # `coverage-gate` job is part of Pipeline Complete: changed lines of the fork-owned crates below the minimum of
 # .fork/coverage-gate.toml fail the pipeline once a nightly baseline exists. Everything else reports and never blocks.
 # The same affected selection as the build (scripts/fork/components.py), Linux only, cargo-llvm-cov, one job per
-# component. The nightly run (and a manual run) of this workflow on its own measures every Linux component and stores
+# component and one job for all the small ones together (.fork/coverage-jobs.toml). The nightly run (and a manual run) of this workflow on its own measures every Linux component and stores
 # the result as the baseline the pull requests compare with; with no baseline yet a job measures the base commit itself.
 # The comment job is the only one with a write permission; it runs no repository code (it posts a file the report job
 # rendered), and a pull request from a fork gets no comment (its token cannot write); its report is in the run summary.
@@ -50,9 +50,9 @@ jobs:
         run: |
           set -euo pipefail
           python3 -I scripts/fork/coverage_report.py plan --event "$EVENT" --base "$BASE" --head "$HEAD" >plan.json
-          echo "matrix=$(jq -c '{include: .include}' plan.json)" >>"$GITHUB_OUTPUT"
-          echo "has_jobs=$(jq '.include | length > 0' plan.json)" >>"$GITHUB_OUTPUT"
-          { echo "### Components to measure"; echo; echo "Reason: $(jq -r .reason plan.json)"; echo; jq -r '.include[] | "- \(.component): `\(.args)`"' plan.json; } >>"$GITHUB_STEP_SUMMARY"
+          echo "matrix=$(jq -c '{include: .jobs}' plan.json)" >>"$GITHUB_OUTPUT"
+          echo "has_jobs=$(jq '.jobs | length > 0' plan.json)" >>"$GITHUB_OUTPUT"
+          { echo "### Components to measure"; echo; echo "Reason: $(jq -r .reason plan.json)"; echo; jq -r '.jobs[] | "- \(.name)", (.parts[] | "  - \(.component): `\(.args)`")' plan.json; } >>"$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: cov-plan
@@ -72,12 +72,11 @@ jobs:
       actions: read
     strategy:
       fail-fast: false
-      # Coverage is not on the critical path (the longest job is about 12 minutes, the typed jobs about 18): three at a time.
+      # Coverage is not on the critical path (the longest job is about 12 minutes, the typed jobs about 18): three at a
+      # time, longest first (the order of the plan).
       max-parallel: 3
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
-      COMPONENT: ${{ matrix.component }}
-      ARGS: ${{ matrix.args }}
       GH_TOKEN: ${{ github.token }}
       IGNORE: '(^|/)tests/|_tests?\.rs$'
     steps:
@@ -111,76 +110,159 @@ jobs:
           test -e /tmp/.X11-unix/X99
           { echo "DISPLAY=:99"; echo "NV_WINDOW_SMOKE=1"; echo "WINIT_UNIX_BACKEND=x11"; } >>"$GITHUB_ENV"
 
-      - name: Measure this commit
-        run: |
-          set -euo pipefail
-          mkdir -p out
-          # The whole output goes to a file: the tail alone left a crashed test binary unnamed (nv-rs#1030). When the
-          # run fails, the lines that name the failing tests, panics and signals are printed from the file.
-          status=0
-          # shellcheck disable=SC2086
-          cargo llvm-cov --locked --no-fail-fast --lcov --output-path out/lcov.info --ignore-filename-regex "$IGNORE" $ARGS >cov-test.log 2>&1 || status=$?
-          tail -n 40 cov-test.log
-          if [ "$status" -ne 0 ]; then
-            echo "::group::failing tests (cargo llvm-cov exit $status)"
-            grep -nE '^failures:|^---- |FAILED|panicked at|SIG[A-Z]+|signal:|error: test failed|Running ' cov-test.log | tail -n 200 || true
-            echo "::endgroup::"
-            exit "$status"
-          fi
-          cargo llvm-cov report --summary-only --ignore-filename-regex "$IGNORE" | tail -n 3 | tee -a "$GITHUB_STEP_SUMMARY"
-
-      # The baseline is the merge base of the pull request (docs/fork/COVERAGE.md): the lcov of the nightly (or manual)
-      # run that measured exactly that commit; else the lcov of the newest nightly on an ancestor when no commit between
-      # it and the merge base reaches the component (components.py's selection, as the build skips such a component);
-      # else nothing: the component's delta is left out. The label ci:coverage-base measures the merge base in that case,
-      # and with no nightly run at all the merge base is measured too (the gate then only informs).
-      - name: Baseline
-        if: ${{ github.event_name == 'pull_request' }}
+      # Every component of the job in turn, each into out/<component>/ with its base (scripts/fork/coverage-measure.sh
+      # says how the base is found). One failing component does not stop the others.
+      - name: Measure
         env:
+          PARTS: ${{ toJSON(matrix.parts) }}
+          EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           REPO: ${{ github.repository }}
           MEASURE_BASE: ${{ contains(github.event.pull_request.labels.*.name, 'ci:coverage-base') && '1' || '' }}
-        run: |
-          set -euo pipefail
-          mb="$(git merge-base "$BASE" "$PR_HEAD" || echo "$BASE")"
-          gh run list -R "$REPO" --workflow fork-coverage.yml --branch fork --status success --limit 100 \
-            --json databaseId,headSha,event,conclusion >runs.json || echo '[]' >runs.json
-          exact="$(python3 -I scripts/fork/coverage_report.py pick-run --runs runs.json --merge-base "$mb")"
-          last="$(jq -r '[.[] | select(.event != "pull_request")][0] | "\(.databaseId // "") \(.headSha // "")"' runs.json)"
-          if [ -n "$exact" ] && gh run download "$exact" -R "$REPO" -n "cov-$COMPONENT" -D baseline 2>/dev/null && [ -f baseline/lcov.info ]; then
-            cp baseline/lcov.info out/base.info
-            echo "the last nightly run, run $exact, on the merge base ${mb:0:10}" >out/baseline.txt
-            exit 0
-          fi
-          git worktree add --detach ../base "$mb"
-          # This commit's script, run in the merge base's checkout so the selection is the merge base's own (its
-          # components.py, component map and crate graph). A failed selection carries nothing.
-          carried="$(cd ../base && python3 -I "$GITHUB_WORKSPACE/scripts/fork/coverage_report.py" carry --runs "$GITHUB_WORKSPACE/runs.json" \
-            --merge-base "$mb" --component "$COMPONENT")" || carried=""
-          if [ -n "$carried" ] && gh run download "${carried%% *}" -R "$REPO" -n "cov-$COMPONENT" -D baseline 2>/dev/null && [ -f baseline/lcov.info ]; then
-            cp baseline/lcov.info out/base.info
-            sha="${carried##* }"
-            echo "the nightly run ${carried%% *} on ${sha:0:10}, $COMPONENT unchanged up to the merge base ${mb:0:10}" >out/baseline.txt
-          elif [ -n "${last%% *}" ] && [ -z "$MEASURE_BASE" ]; then
-            sha="${last##* }"
-            echo "not measured: $COMPONENT changed between the last nightly (run ${last%% *} on ${sha:0:10}) and the merge base ${mb:0:10}; the label ci:coverage-base measures it" >out/baseline.txt
-            cat out/baseline.txt
-          else
-            echo "measuring the merge base ${mb:0:10}"
-            # shellcheck disable=SC2086
-            (cd ../base && cargo llvm-cov --locked --no-fail-fast --lcov --output-path "$GITHUB_WORKSPACE/out/base.info" --ignore-filename-regex "$IGNORE" $ARGS 2>&1 | tail -n 5) || true
-            if [ "${last%% *}" = "" ]; then
-              echo "the base commit ${mb:0:10}, measured in this run" >out/baseline.txt
-            else
-              echo "the merge base ${mb:0:10}, measured in this run (the last nightly, run ${last%% *}, was on ${last##* })" >out/baseline.txt
-            fi
-          fi
+        run: scripts/fork/coverage-measure.sh
+
+      # One artifact cov-<component> per component, as the base lookup, the report and the gate read them. An upload
+      # step cannot loop, so there is one per slot of the plan (coverage_report.py SLOTS; a job of one component uses
+      # the first).
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.slots[0] != '' }}
         with:
-          name: cov-${{ matrix.component }}
-          path: out
+          name: cov-${{ matrix.slots[0] }}
+          path: out/${{ matrix.slots[0] }}
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() && matrix.slots[1] != '' }}
+        with:
+          name: cov-${{ matrix.slots[1] }}
+          path: out/${{ matrix.slots[1] }}
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() && matrix.slots[2] != '' }}
+        with:
+          name: cov-${{ matrix.slots[2] }}
+          path: out/${{ matrix.slots[2] }}
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() && matrix.slots[3] != '' }}
+        with:
+          name: cov-${{ matrix.slots[3] }}
+          path: out/${{ matrix.slots[3] }}
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() && matrix.slots[4] != '' }}
+        with:
+          name: cov-${{ matrix.slots[4] }}
+          path: out/${{ matrix.slots[4] }}
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() && matrix.slots[5] != '' }}
+        with:
+          name: cov-${{ matrix.slots[5] }}
+          path: out/${{ matrix.slots[5] }}
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() && matrix.slots[6] != '' }}
+        with:
+          name: cov-${{ matrix.slots[6] }}
+          path: out/${{ matrix.slots[6] }}
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() && matrix.slots[7] != '' }}
+        with:
+          name: cov-${{ matrix.slots[7] }}
+          path: out/${{ matrix.slots[7] }}
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() && matrix.slots[8] != '' }}
+        with:
+          name: cov-${{ matrix.slots[8] }}
+          path: out/${{ matrix.slots[8] }}
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() && matrix.slots[9] != '' }}
+        with:
+          name: cov-${{ matrix.slots[9] }}
+          path: out/${{ matrix.slots[9] }}
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() && matrix.slots[10] != '' }}
+        with:
+          name: cov-${{ matrix.slots[10] }}
+          path: out/${{ matrix.slots[10] }}
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() && matrix.slots[11] != '' }}
+        with:
+          name: cov-${{ matrix.slots[11] }}
+          path: out/${{ matrix.slots[11] }}
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() && matrix.slots[12] != '' }}
+        with:
+          name: cov-${{ matrix.slots[12] }}
+          path: out/${{ matrix.slots[12] }}
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() && matrix.slots[13] != '' }}
+        with:
+          name: cov-${{ matrix.slots[13] }}
+          path: out/${{ matrix.slots[13] }}
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() && matrix.slots[14] != '' }}
+        with:
+          name: cov-${{ matrix.slots[14] }}
+          path: out/${{ matrix.slots[14] }}
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() && matrix.slots[15] != '' }}
+        with:
+          name: cov-${{ matrix.slots[15] }}
+          path: out/${{ matrix.slots[15] }}
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() && matrix.slots[16] != '' }}
+        with:
+          name: cov-${{ matrix.slots[16] }}
+          path: out/${{ matrix.slots[16] }}
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() && matrix.slots[17] != '' }}
+        with:
+          name: cov-${{ matrix.slots[17] }}
+          path: out/${{ matrix.slots[17] }}
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() && matrix.slots[18] != '' }}
+        with:
+          name: cov-${{ matrix.slots[18] }}
+          path: out/${{ matrix.slots[18] }}
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() && matrix.slots[19] != '' }}
+        with:
+          name: cov-${{ matrix.slots[19] }}
+          path: out/${{ matrix.slots[19] }}
           if-no-files-found: ignore
           retention-days: 30
 

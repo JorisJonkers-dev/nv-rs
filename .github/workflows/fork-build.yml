@@ -8,9 +8,9 @@
 # component `integration`). Linux jobs marked informational do not fail the run: they find out which components
 # also pass on Linux (promote them with .fork/linux-ok.txt).
 #
-# Parity: every command of upstream's ci.yml is in this file: `cargo fmt --all -- --check` (Format),
-# `cargo test --locked --workspace` (every workspace crate is in exactly one component), `cargo clippy --locked
-# --workspace --all-targets -- -D warnings` (Clippy), the d3dx-tex software-truncation test and clippy
+# Parity: every command of upstream's ci.yml is in this file: `cargo fmt --all -- --check` and `cargo clippy --locked
+# --workspace --all-targets -- -D warnings` (the two steps of Format and Clippy),
+# `cargo test --locked --workspace` (every workspace crate is in exactly one component), the d3dx-tex software-truncation test and clippy
 # (component formats), the ledger and the launcher (component launcher-and-ledger). When a sync changes ci.yml, the
 # sync pull request gets the label ci-parity-review: compare it with this file.
 # Actions minutes are free on a public repository, so more jobs cost nothing; they would not on a private one.
@@ -122,17 +122,6 @@ jobs:
             echo
             echo "</details>"
           } >>"$GITHUB_STEP_SUMMARY"
-
-  fmt:
-    name: Format
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install
-      - run: cargo fmt --all -- --check
 
   component:
     name: ${{ matrix.name }}
@@ -352,9 +341,11 @@ jobs:
           retention-days: 7
 
   # The whole workspace is linted on Linux (docs/fork/LINUX.md: green). The `cfg(windows)` code only the Windows build sees
-  # is linted by the narrow Windows job below.
+  # is linted by the narrow Windows job below. The format check is the first step of this job and not a job of its own
+  # (nv-rs#1065: the check took 47 s of its 72 s job, run 49025370845): it needs the same checkout and toolchain, fails in the first minute, and
+  # clippy still runs after it, so one round reports both.
   clippy:
-    name: Clippy (whole workspace)
+    name: Format and Clippy (whole workspace)
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -364,12 +355,20 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
+      - name: Format (cargo fmt --all -- --check)
+        run: |
+          cargo fmt --all -- --check || { echo "::error title=Format::cargo fmt --all -- --check found unformatted files (listed above): run cargo fmt --all"; exit 1; }
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        # Also after a failed format check: clippy needs its cache.
+        if: ${{ !cancelled() }}
         with:
           workspaces: '. -> target'
           shared-key: clippy-linux
           save-if: ${{ github.ref == 'refs/heads/fork' }}
-      - run: |
+      - name: Clippy (cargo clippy --locked --workspace --all-targets -- -D warnings)
+        # Also after a failed format check.
+        if: ${{ !cancelled() }}
+        run: |
           rc=0
           # Outside the checkout (nvinspect's hygiene test reads every file git does not ignore).
           cargo clippy --locked --workspace --all-targets --message-format json -- -D warnings >"$RUNNER_TEMP/clippy.json" || rc=$?
@@ -431,7 +430,7 @@ jobs:
   # One result for fork-ci.yml: failed when any required job failed (informational Linux jobs cannot fail it).
   done:
     name: Build result
-    needs: [plan, fmt, archive, component, partition, clippy, clippy-windows]
+    needs: [plan, archive, component, partition, clippy, clippy-windows]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

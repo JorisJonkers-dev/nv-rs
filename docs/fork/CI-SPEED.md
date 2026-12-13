@@ -242,3 +242,56 @@ unchanged: it reads only the pull request's coverage of its changed lines, and i
 
 So an engine pull request run uses about 1000 to 1150 runner seconds less (10 to 12 %) and ends 4 to 5 minutes earlier
 (about 19.5 to about 14.5 min); the slowest build job (`engine parts`, about 830 s) is the end of the run again.
+
+## Coverage: the small components in one job (2026-12-13)
+
+Source: the jobs of the nightly coverage run 49013181819 (12 Dec, 24 measure jobs, 3720 runner s) and of the engine
+pull-request run 49025370845 (25 measure jobs), read with `gh api .../runs/<id>/jobs`; per job the step that measures
+(`Measure this commit`), the step `Baseline`, and the rest (checkout, toolchain, cache, `cargo-llvm-cov`, upload).
+
+| Run | Components measured in at most 60 s | Their jobs (runner s) | Measuring | Baseline | Everything else |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 49013181819 (nightly) | 18 | 1602 | 189 | 0 | 1413 (30 to 91 s a job) |
+| 49025370845 (pull request, before #1368) | 19 | 906 | 111 | 222 | 573 (23 to 65 s a job) |
+
+So these components measured for 1 to 48 s each and paid 5 to 8 times that to start a job; behind `max-parallel: 3`
+the last of them started up to 1003 s after the run. In the nightly most of the start was `cargo install
+cargo-llvm-cov` (33 to 55 s in 21 of the 24 jobs: the restored caches did not hold the binary).
+
+**Change.** The components whose measuring took at most 60 s in the nightly (`.fork/coverage-jobs.toml`: 19 today,
+`window-layer` excepted because of its display) share the job `Coverage: small components`, which measures them one
+after the other and uploads one `cov-<component>` artifact each (docs/fork/COVERAGE.md, "Jobs"). The jobs start
+longest first.
+
+**Expected, from the same jobs** (one start instead of 18 or 19, the measuring unchanged):
+
+| Run | Before (runner s) | After, expected | Saved |
+| --- | ---: | ---: | ---: |
+| nightly (18 jobs, 1602 s) | 1602 | about 190 + 90 = 280 | about 1300 |
+| engine pull request (19 jobs, 906 s; 684 s without the old Baseline step) | 684 | about 110 + 60 = 170 | about 500 |
+
+The shared job has a new cache (`cov-small-Linux`), which only a run on `fork` saves: until the first nightly after
+the merge it starts cold (it installs `cargo-llvm-cov` and builds every dependency).
+
+## Debug information of local builds is set in the repository (2026-12-13)
+
+`mbx explain` showed that builds of this repository on one machine did not share cache entries: sessions that
+exported `CARGO_PROFILE_DEV_DEBUG=line-tables-only` and `CARGO_PROFILE_TEST_DEBUG=line-tables-only` passed rustc
+`-C debuginfo=line-tables-only`, every other build of the same sources the dev profile's full `-C debuginfo=2`, so
+each compiled everything for itself. `.cargo/config.toml` (fork-owned) now has `[profile.dev] debug =
+"line-tables-only"`: every build gets the same flag without an environment variable. Upstream's `Cargo.toml` sets no
+debug level for dev or test.
+
+Checked with Cargo 1.100.1 on a one-crate workspace (`cargo test --no-run -v`, the `-C debuginfo` of the rustc lines):
+
+| `.cargo/config.toml` | Environment | Test build |
+| --- | --- | --- |
+| `[profile.dev]` only | none | `line-tables-only` (the test profile inherits dev) |
+| `[profile.dev]` only | `CARGO_PROFILE_DEV_DEBUG=0` (every CI workflow) | none, as before |
+| `[profile.dev]` and `[profile.test]` | `CARGO_PROFILE_DEV_DEBUG=0` | `line-tables-only`: CI would build with debug information again |
+
+So only `[profile.dev]` is set: CI is unchanged (seven workflow files, upstream's `ci.yml` among them, set only the
+dev variable) and local test builds get the same flag the two variables gave. Nothing reads the full information:
+CI builds and tests with none, `cargo llvm-cov` adds its own instrumentation flags and needs no debug information,
+and a panic message's file and line come from the compiled-in location, not from debug information. A backtrace
+keeps file and line. What is lost locally is variables in a debugger: `CARGO_PROFILE_DEV_DEBUG=full` for that session.

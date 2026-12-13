@@ -24,7 +24,7 @@ end of its output. It exits 1 when one fails. A failure here is a failure in CI,
 | `attribution` | Hygiene: Agent Attribution Guard; PR text's title check (the shared workflows' scripts at the pinned commit) | always (needs the network once) |
 | `verify-sync` | Verify sync (`scripts/fork/verify-sync.sh`; fetches `origin/main` when missing) | always |
 | `components` | Build / Plan components (`components.py check`) | always |
-| `fmt` | Build / Format (`rustfmt --check` on the changed files of the workspace's members; `cargo fmt --all -- --check` with `--all` or a formatter setting change) | a Rust file changed |
+| `fmt` | Build / Format and Clippy, step Format (`rustfmt --check` on the changed files of the workspace's members; `cargo fmt --all -- --check` with `--all` or a formatter setting change) | a Rust file changed |
 | `data-gates`, `integrity`, `public-text`, `inventory` | Repository checks: `check_data_gates.py`, `private_integrity.py --check`, `public_text.py`, `extender_move_inventory.py --check` | always (kept when their inputs passed) |
 | `self-tests` | Repository checks: Script self-tests (the scripts' own self-tests, then the test files the change reaches: a changed test, the test of a changed script, a test naming a changed file; one process each, in parallel) | a change under `scripts/`, `.fork/`, `.github/` or a Cargo file |
 | `agents-md` | Hygiene: AGENTS.md Lint (report mode in CI, so a dead path is found only here) | always |
@@ -86,7 +86,7 @@ dispatch, collision); geometry, pathing and animation; runtime (crt, process, lo
 FaceGen, saves); the AI processes and the forms; the interface binary in two shards; typed Havok with the engine
 crate's own tests (its lib tests and `par_render` and the rest); and one Windows aggregator (`host`, `play-patch`,
 `nv-viewer`, the doctests, and the engine tests that stay on Windows). `components.py check` fails when a file
-in `crates/engine/tests` is in no job, so a new upstream test file cannot be lost; one job per crate may say `unlisted_tests = ["engine"]` (the Havok job does), and then every file no job names runs there, so a pull request that adds a test file adds no line to the map (`check` lists them as a warning; name a file in another job to move it). A file that upstream is about to add can be listed first under the job's `optional_tests` (`"engine/name"`): it is run once the file exists and ignored until then, which lets the map be fixed on `fork` before the replay that brings the file.
+in `crates/engine/tests` is in no job, so a new upstream test file cannot be lost; one job per crate may say `unlisted_tests = ["engine"]` (the Havok job does), and then every file no job names runs there, so a pull request that adds a test file adds no line to the map (`check` lists them as a warning; name a file in another job to move it). A file that upstream is about to add can be listed first under the job's `optional_tests` (`"engine/name"`): it is run once the file exists and ignored until then, which lets the map be fixed on `fork` before the replay that brings the file. `check` fails on an entry that could never run: one that is not `"crate/test"`, names a crate the workspace does not have, or names a crate no command of the job runs with a `--test` list. It also fails on a name in `.fork/linux-skip.txt` that matches no test (read from the sources: a function, a module or a file of a workspace crate for each `::` part of the name), so a renamed test does not leave a line that skips nothing.
 
 The three `fallout-*` components have the same large test closure (18 crates) because every fallout crate
 dev-depends on every other (upstream's "Phase A"). That is a property of upstream's crates, not of the map; when upstream
@@ -231,7 +231,7 @@ The jobs of a component with `archive = true` that run `-p <one crate> --test ..
 - The archive job's rust-cache key is `engine-closure-<os>`, not the component's, so every group of the engine closure
   restores the same crates.io dependencies.
 
-`Clippy (whole workspace)` runs on Linux (docs/fork/LINUX.md: green). `Clippy (Windows crates)` lints only the crates of the
+`Format and Clippy (whole workspace)` runs on Linux (docs/fork/LINUX.md: green): its first step is `cargo fmt --all -- --check`, which was a job of its own until 13 Dec 2026 (a 72 s job for a 47 s check, run 49025370845; nv-rs#1065); it fails the job with its own error annotation, and the clippy step still runs after it. `Clippy (Windows crates)` lints only the crates of the
 components that stay `windows = "required"` (`components.py windows-crates`), and runs when the run has Windows jobs.
 
 ## Test impact
@@ -326,7 +326,7 @@ part of the pipeline.
 - **Each component job's summary:** test binaries, passed, failed, ignored, measured compile minutes, measured test
   minutes and the sum of libtest's own times, the failed tests and the slowest binaries. Failed tests are also annotations.
   A failing binary's group is closed at its `failures:` section, so the panic message is visible.
-- **`Clippy (whole workspace)`:** one line per diagnostic in a group, the first ten as annotations, a count per lint
+- **`Format and Clippy (whole workspace)`, step Clippy:** one line per diagnostic in a group, the first ten as annotations, a count per lint
   in the summary.
 - **`Pipeline Complete`:** the only required check. It passes when every needed job passed (a skipped job fails, except
   the two pull-request-only jobs and the build when only documentation changed). Its summary lists each component's
@@ -335,21 +335,31 @@ part of the pipeline.
   A title or description edit does not start this workflow at all (see below), so only the run of the commits ever
   creates a `Pipeline Complete` check run.
 - **Title and description checks (`pr-text.yml`, workflow "PR text"):** run on opened, edited, synchronize and
-  reopened, in about a minute (the progress check builds a small tool), and wait for nothing. Three jobs, each a
-  required check of the ruleset under its own name and each failing only on its own rule: `PR title is a Conventional
-  Commit` (the title and the description are conventional and credit no coding agent), `Upstream trailer in
-  description` (a replay pull request ends its description with the newest `Upstream-Commit:` or `Upstream-Late-Commit:`
-  line, `scripts/fork/sync_trailer.py`) and `Progress-Drop in description` (a count that goes down needs a
-  `Progress-Drop: <reason>` line). One job with one name (`PR text`) would save two runner starts per event; it waits
-  for the owner to change the ruleset's required checks with it. The pipeline's own `Progress counts` job only
-  reports a drop.
+  reopened, in about a minute (the progress check builds a small tool), and wait for nothing. One job, `PR text`,
+  makes the three checks, each a step under its own name that runs whatever the others found and fails only on its
+  own rule: `PR title is a Conventional Commit` (the title and the description are conventional and credit no coding
+  agent), `Upstream trailer in description` (a replay pull request ends its description with the newest
+  `Upstream-Commit:` or `Upstream-Late-Commit:` line, `scripts/fork/sync_trailer.py`) and `Progress-Drop in
+  description` (a count that goes down needs a `Progress-Drop: <reason>` line). `PR text` is the check the ruleset is
+  to require beside `Pipeline Complete`. Until the owner has changed the ruleset it still requires the three old
+  names, so three thin jobs with those names repeat the outcome of their step (they check nothing themselves and
+  start after `PR text`); they are removed in a follow-up once the ruleset requires `PR text`, never before, or every
+  pull request would wait for a check nobody reports. The pipeline's own `Progress counts` job only reports a drop.
   Individual commit messages are not checked: pull requests are squash merged, so the title is the commit on fork.
   The exception is an upstream sync pull request (branch `sync/*`), which is merged by rebase so every replayed commit
   lands as it is: the pipeline's `Commit messages (sync branches)` job checks them, and is skipped for every other branch.
-- **Merge queue:** both workflows that give a required check run on `merge_group` too. The pipeline runs its builds
-  for the merge group's commits (BASE is the queue's base); each "PR text" job reports success at once in a merge
-  group (it has no title or description; the pull request's own run passed before it was queued). The required checks for a
-  queue are `Pipeline Complete` and the three text checks.
+- **Merge queue:** both workflows that give a required check run on `merge_group` too (`test_merge_group_trigger.py`
+  holds that). The pipeline runs its builds for the merge group's commits (BASE is the queue's base; the jobs that
+  read the pull request itself, hygiene, coverage and the progress counts, are skipped and `Pipeline Complete` accepts
+  that); `PR text` and the three old names report success at once in a merge group (it has no title or description;
+  the pull request's own run passed before it was queued). The required checks for a queue are `Pipeline Complete`
+  and `PR text` (the three old names until the ruleset is changed: they report in a merge group as well, so either
+  set works). The queue is a rule of the ruleset "Fork line" and is the owner's to turn on. The bots that write
+  generated files to `fork` after a merge (fork-progress.yml, the `reports` job of fork-ci.yml) push with the progress
+  App's token, and that App is a bypass actor of the ruleset, so a queue rule does not stop their push; the ruleset
+  must keep that bypass actor. Their commit moves `fork` while later groups are in the queue, and GitHub then builds
+  those groups again on the new head: expect one rebuild of the waiting groups after each merge that changes a
+  generated file.
 - **Changing the base branch** neither starts the pipeline nor the text checks' rebuild. The ruleset does not turn on
   "require branches to be up to date before merging", so a retarget can keep a green `Pipeline Complete` from the old
   base. Turning that setting on makes GitHub ask for a fresh run after the base moves.

@@ -1,0 +1,43 @@
+# Fork-only. How fork-coverage.yml puts the components into jobs (docs/fork/COVERAGE.md, "Jobs";
+# scripts/fork/coverage_report.py plan).
+#
+# A component whose own measuring takes at most `small_seconds` shares the job "Coverage: small components", which
+# measures its members one after the other (scripts/fork/coverage-measure.sh) and still uploads one artifact
+# `cov-<component>` each. A job of its own costs 30 to 90 s of setup (checkout, toolchain, cache, cargo-llvm-cov) and
+# waits behind `max-parallel: 3`; for these components that was 8 times their measuring (docs/fork/CI-SPEED.md).
+# A component that is not in `measure_seconds`, or is named in `alone`, keeps its own job.
+small_seconds = 60
+
+# Never in the shared job: `window-layer` runs under Xvfb with NV_WINDOW_SMOKE=1, which the others must not see.
+alone = ["window-layer"]
+
+# Seconds of the step "Measure this commit" in the nightly run 49013181819 (12 Dec 2026, fork at 90044ae82b), read
+# with `gh api repos/JorisJonkers-dev/nv-rs/actions/runs/49013181819/jobs`. Refresh from a nightly run when a
+# component grows: the step summary of every measure job has the seconds per component. The jobs start longest first.
+# `tables` is newer than that run: its second is from the pull request run 49025370845.
+[measure_seconds]
+"formats" = 1106
+"engine parts" = 273
+"core" = 112
+"scripting" = 107
+"mod-archive" = 77
+"nv-launcher" = 48
+"window-layer" = 45
+"overlay" = 39
+"gfx" = 33
+"catalogue" = 23
+"mod-chooser" = 9
+"presence" = 6
+"scene" = 6
+"ds-mix" = 4
+"fomod" = 3
+"hitch" = 3
+"mod-install" = 3
+"engine programs" = 2
+"game-folders" = 2
+"game-profile" = 2
+"log" = 2
+"qos" = 2
+"assets" = 1
+"memlog" = 1
+"tables" = 1

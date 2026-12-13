@@ -4,10 +4,15 @@ Run: python3 -I -m unittest discover -s scripts/fork/tests -v
 """
 import fnmatch
 import re
+import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "scripts/fork"))
+
+import coverage_report as cr  # noqa: E402
+
 WORKFLOW = (ROOT / ".github/workflows/fork-coverage.yml").read_text(encoding="utf-8")
 
 
@@ -46,7 +51,19 @@ class ArtifactTests(unittest.TestCase):
         for pattern in self.patterns:
             self.assertEqual(pattern, "cov-*")
             self.assertTrue(fnmatch.fnmatchcase("cov-plan", pattern))
-            self.assertTrue(fnmatch.fnmatchcase("cov-${{ matrix.component }}", pattern))
+            self.assertTrue(fnmatch.fnmatchcase("cov-${{ matrix.slots[0] }}", pattern))
+
+    def test_there_is_one_upload_step_per_slot_of_the_plan_each_guarded_by_its_own_slot(self):
+        slots = [step for step in self.uploads if step.get("name", "").startswith("cov-${{ matrix.slots[")]
+        self.assertEqual([step["name"] for step in slots], [f"cov-${{{{ matrix.slots[{i}] }}}}" for i in range(cr.SLOTS)])
+        self.assertEqual([step["path"] for step in slots], [f"out/${{{{ matrix.slots[{i}] }}}}" for i in range(cr.SLOTS)])
+        guards = re.findall(r"if: \$\{\{ !cancelled\(\) && matrix\.slots\[(\d+)\] != '' \}\}", WORKFLOW)
+        self.assertEqual(guards, [str(i) for i in range(cr.SLOTS)])
+
+    def test_the_matrix_is_the_jobs_of_the_plan_and_the_step_gets_their_parts(self):
+        self.assertIn("jq -c '{include: .jobs}' plan.json", WORKFLOW)
+        self.assertIn("PARTS: ${{ toJSON(matrix.parts) }}", WORKFLOW)
+        self.assertIn("run: scripts/fork/coverage-measure.sh", WORKFLOW)
 
     def test_the_comment_artifact_stays_outside_the_downloaded_prefix(self):
         comments = [name for name in self.names if name and "comment" in name]

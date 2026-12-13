@@ -2,8 +2,9 @@
 """Coverage of a pull request, per engine component, as one sticky comment (fork-coverage.yml, docs/fork/COVERAGE.md).
 
   coverage_report.py plan --event EVENT [--base SHA --head SHA]
-      JSON for the workflow matrix: the Linux components to measure. Uses scripts/fork/components.py (the same
-      affected selection as the build), keeps the ones cargo-llvm-cov can measure on a plain runner.
+      JSON for the workflow: `include`, the Linux components to measure, and `jobs`, the matrix that measures them.
+      Uses scripts/fork/components.py (the same affected selection as the build), keeps the ones cargo-llvm-cov can
+      measure on a plain runner. The components .fork/coverage-jobs.toml calls small share one job.
   coverage_report.py gate --dir DIR --plan plan.json --base SHA --head SHA [--out gate.md]
       Changed-line coverage of the fork-owned crates against the minimum of .fork/coverage-gate.toml. Exit 1 only
       when `enforce = true`, a nightly baseline exists and the coverage is below the minimum; otherwise it informs.
@@ -15,9 +16,11 @@
       The id of the nightly (or manual) run that measured exactly the commit SHA, from the JSON of
       `gh run list --json databaseId,headSha,event,conclusion` (newest first); nothing when there is none.
   coverage_report.py carry --runs runs.json --merge-base SHA --component NAME
-      Run from a checkout of the merge base. "<run id> <sha>" of the newest nightly (or manual) run on an ancestor of
-      SHA when the component is not affected between that run's commit and SHA (components.py, the build's own
-      selection without the test-impact map): that run's lcov of the component is the merge base's. Nothing otherwise.
+      Run from a checkout of the merge base. One line about the newest nightly (or manual) run on an ancestor of SHA:
+      "carried <run id> <sha>" when the component is not affected between that run's commit and SHA (components.py,
+      the build's own selection without the test-impact map): that run's lcov of the component is the merge base's;
+      "changed <run id> <sha>" when it is affected; "none" when no such run exists. A selection that cannot be made
+      is an error (exit 1), never "changed".
 
 Stdlib only; Python 3.11 or newer.
 """
@@ -35,9 +38,14 @@ MARKER = "<!-- fork-coverage -->"
 SKIP = {"rendering", "platform", "integration", "launcher-and-ledger", "release-files", "repo-checks"}
 # A change to one of these runs the cheapest component, so a pull request that only changes the coverage tooling
 # still shows a comment with numbers.
-SMOKE_FILES = (".github/workflows/fork-coverage.yml", "scripts/fork/coverage_report.py")
+SMOKE_FILES = (".github/workflows/fork-coverage.yml", "scripts/fork/coverage_report.py",
+               "scripts/fork/coverage-measure.sh", ".fork/coverage-jobs.toml")
 SMOKE_COMPONENT = "formats"
 MAX_FILES = 30
+# The job of the small components uploads one artifact per member: one upload step per slot in fork-coverage.yml
+# (an upload step cannot loop). More small components than slots go into a second such job.
+SLOTS = 20
+SMALL_NAME = "small components"
 
 
 def sh(*cmd):
@@ -93,7 +101,44 @@ def plan(args):
             if entry["component"] == SMOKE_COMPONENT and entry["os"] == "ubuntu-latest":
                 add(entry)
         reason = f"the coverage tooling changed: {SMOKE_COMPONENT} as a smoke run"
-    print(json.dumps({"include": include, "reason": reason}))
+    print(json.dumps({"include": include, "jobs": coverage_jobs(include, load_jobs_config()), "reason": reason}))
+
+
+def load_jobs_config(root="."):
+    cfg = {"small_seconds": 0, "alone": [], "measure_seconds": {}}
+    try:
+        with open(os.path.join(root, ".fork/coverage-jobs.toml"), "rb") as fh:
+            cfg.update(tomllib.load(fh))
+    except (OSError, tomllib.TOMLDecodeError):
+        pass
+    return cfg
+
+
+def coverage_jobs(include, cfg, slots=SLOTS):
+    """The matrix of measure jobs for the components of `include`: a component measured in at most `small_seconds`
+    (cfg["measure_seconds"], from a nightly run) shares a job with the other such components, at most `slots` a job;
+    every other one (slower, not timed yet, or in cfg["alone"]) has its own. Longest job first, an untimed one before
+    all: the jobs run three at a time, so the long ones must not start last. `parts` is what a job measures in turn,
+    `slots` the artifact names of its upload steps, padded with "" to their fixed number."""
+    seconds, limit, alone = cfg["measure_seconds"], cfg["small_seconds"], set(cfg["alone"])
+
+    def part(entry):
+        return {"component": entry["component"], "args": entry["args"]}
+
+    def job(name, component, cache, entries):
+        names = [e["component"] for e in entries]
+        cost = sum(seconds.get(n, float("inf")) for n in names)
+        return cost, {"name": name, "component": component, "cache": cache, "parts": [part(e) for e in entries],
+                      "slots": names + [""] * (slots - len(names))}
+
+    small = [e for e in include if e["component"] not in alone and seconds.get(e["component"], limit + 1) <= limit]
+    small_names = {e["component"] for e in small}
+    jobs = [job(e["name"], e["component"], e["cache"], [e]) for e in include if e["component"] not in small_names]
+    for n, at in enumerate(range(0, len(small), slots)):
+        suffix = f" {n + 1}" if n else ""
+        jobs.append(job(f"Coverage: {SMALL_NAME}{suffix}", SMALL_NAME, f"small{suffix.strip()}", small[at:at + slots]))
+    # sorted() is stable: equal costs keep the order of the plan.
+    return [j for _, j in sorted(jobs, key=lambda cj: -cj[0])]
 
 
 def parse_lcov(path):
@@ -228,8 +273,12 @@ def gate_eval(measured, ranges, crates, minimum):
 
 # baseline.txt of a component whose base is known while a nightly run exists: the nightly on the merge base itself, a
 # nightly on an ancestor whose commits up to the merge base do not reach the component (carried), the merge base
-# measured in the run, or not measured because the component changed since the nightly (the delta is then left out).
-NIGHTLY_BASELINES = ("the last nightly", "the nightly run", "the merge base", "not measured:")
+# measured in the run, not measured because the component changed since the nightly (the delta is then left out), or
+# a base that exists and could not be fetched (BASE_FAILED: a failure of the run, never reported as a change).
+NOT_MEASURED = "not measured:"
+BASE_FAILED = "base failed:"
+BASE_LABEL = "ci:coverage-base"
+NIGHTLY_BASELINES = ("the last nightly", "the nightly run", "the merge base", NOT_MEASURED, BASE_FAILED)
 
 
 def has_nightly_baseline(baselines):
@@ -251,16 +300,23 @@ def nightly_runs(runs):
     return [r for r in runs if r.get("event") != "pull_request" and r.get("conclusion", "success") == "success"]
 
 
-def carry_run(runs, merge_base, component, is_ancestor, affected):
-    """(run id, sha) of the newest nightly run on a proper ancestor of `merge_base` whose commit differs from the merge
-    base in nothing that reaches `component` (affected(sha): the components the change sha..merge_base reaches), else
-    None. Only the newest ancestor is tried: an older run cannot be unchanged where the newer one is not."""
+def carry_verdict(runs, merge_base, component, is_ancestor, affected):
+    """("carried" | "changed", run id, sha) for the newest nightly run on a proper ancestor of `merge_base`: carried
+    when its commit differs from the merge base in nothing that reaches `component` (affected(sha): the components the
+    change sha..merge_base reaches). ("none", None, None) when there is no such run. Only the newest ancestor is
+    tried: an older run cannot be unchanged where the newer one is not."""
     for run in nightly_runs(runs):
         sha = run.get("headSha")
         if not sha or sha == merge_base or not is_ancestor(sha):
             continue
-        return None if component in affected(sha) else (run.get("databaseId"), sha)
-    return None
+        return ("changed" if component in affected(sha) else "carried"), run.get("databaseId"), sha
+    return "none", None, None
+
+
+def carry_run(runs, merge_base, component, is_ancestor, affected):
+    """(run id, sha) of the run `carry_verdict` carries, else None."""
+    verdict, run, sha = carry_verdict(runs, merge_base, component, is_ancestor, affected)
+    return (run, sha) if verdict == "carried" else None
 
 
 def affected_components(base, head, root="."):
@@ -278,10 +334,9 @@ def carry_cmd(args):
         return subprocess.run(["git", "merge-base", "--is-ancestor", sha, args.merge_base],
                               capture_output=True, check=False).returncode == 0
 
-    found = carry_run(runs, args.merge_base, args.component, is_ancestor,
-                      lambda sha: affected_components(sha, args.merge_base))
-    if found is not None:
-        print(f"{found[0]} {found[1]}")
+    verdict, run, sha = carry_verdict(runs, args.merge_base, args.component, is_ancestor,
+                                      lambda sha: affected_components(sha, args.merge_base))
+    print(verdict if run is None else f"{verdict} {run} {sha}")
 
 
 def pick_run_cmd(args):
@@ -314,9 +369,10 @@ def render_gate(cfg, crates, baselines, result):
     return "\n".join(out) + "\n", status, enforcing
 
 
-def merge_dir(directory, plan_doc, ranges, compared=None):
+def merge_dir(directory, plan_doc, ranges, compared=None, notes=None):
     """Rows per component and the merged lcov of the pull request and of the base. `compared`, when a dict, receives the
-    pull request's lcov of the components that have a base, so the headline delta compares the same components."""
+    pull request's lcov of the components that have a base, so the headline delta compares the same components.
+    `notes`, when a dict, receives each component's baseline.txt."""
     rows, merged_pr, merged_base, missing = [], {}, {}, []
     baselines = set()
     for item in plan_doc["include"]:
@@ -325,7 +381,11 @@ def merge_dir(directory, plan_doc, ranges, compared=None):
         pr = parse_lcov(os.path.join(base_dir, "lcov.info"))
         base = parse_lcov(os.path.join(base_dir, "base.info"))
         try:
-            baselines.add(open(os.path.join(base_dir, "baseline.txt"), encoding="utf-8").read().strip())
+            with open(os.path.join(base_dir, "baseline.txt"), encoding="utf-8") as fh:
+                note = fh.read().strip()
+            baselines.add(note)
+            if notes is not None:
+                notes[comp] = note
         except OSError:
             pass
         if pr is None:
@@ -342,6 +402,22 @@ def merge_dir(directory, plan_doc, ranges, compared=None):
         unc = sum(1 for f, lines in pr.items() for n in ranges.get(f, ()) if n in lines and lines[n] == 0)
         rows.append((comp, totals(pr), totals(base) if base is not None else None, unc))
     return rows, merged_pr, merged_base, missing, baselines
+
+
+def base_lines(without_base, notes, have_base):
+    """The lines of the comment about the measured components that have no base: one for a base that exists and could
+    not be fetched (a failure, with its reason), one plain line for the rest that names the label which measures it."""
+    failed = [c for c in without_base if notes.get(c, "").startswith(BASE_FAILED)]
+    plain = [c for c in without_base if c not in failed]
+    out = []
+    if failed:
+        reasons = "; ".join(f"{c} ({notes[c][len(BASE_FAILED):].strip()})" for c in failed)
+        out += ["", f"**Base failed** (a failure of this run, not a change of the component) for: {reasons}."]
+    if plain:
+        scope = "Base and delta are over the other components. " if have_base else ""
+        out += ["", f"No base for: {', '.join(plain)}. {scope}For these a drop on lines this pull request does not "
+                    f"change is not shown here; the label `{BASE_LABEL}` measures their base."]
+    return out
 
 
 def gate(args):
@@ -365,8 +441,8 @@ def report(args):
     plan_doc = load_plan(args.plan, args.dir)
     ranges = changed_ranges(args.base, args.head)
     all_changed = changed_files(args.base, args.head)
-    compared = {}
-    rows, merged_pr, merged_base, missing, baselines = merge_dir(args.dir, plan_doc, ranges, compared)
+    compared, notes = {}, {}
+    rows, merged_pr, merged_base, missing, baselines = merge_dir(args.dir, plan_doc, ranges, compared, notes)
 
     p_hit, p_found = totals(merged_pr)
     b_hit, b_found = totals(merged_base)
@@ -410,8 +486,7 @@ def report(args):
         for comp, (h, fnd), base, unc in rows:
             bp = pct(*base) if base else None
             out.append(f"| {comp} | {fnd} | {fmt_pct(pct(h, fnd))} | {fmt_pct(bp)} | {fmt_delta(pct(h, fnd), bp)} | {unc} |")
-        if without_base and have_base:
-            out += ["", f"Base and delta over the components with a base; none for: {', '.join(without_base)}."]
+        out += base_lines(without_base, notes, have_base)
         if changed_rows:
             out += ["", f"<details><summary>Changed files ({len(changed_rows)} with executable changed lines)</summary>", "",
                     "| File | Changed lines | Uncovered | Uncovered lines |", "| --- | ---: | ---: | --- |"]
