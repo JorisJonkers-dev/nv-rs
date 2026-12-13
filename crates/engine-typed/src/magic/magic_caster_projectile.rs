@@ -261,6 +261,7 @@ pub fn fn_00818ba0(e: &mut Engine, this: Ptr) -> bool {
 }
 
 /// This unit's native functions, by exe address.
+#[allow(dead_code)]
 pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
         entry!(0x0081_8610, magic_caster_fire_projectile(Ptr)),

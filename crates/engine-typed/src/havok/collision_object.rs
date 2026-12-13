@@ -22,6 +22,7 @@ use super::FAMILY;
 const BASE_CONSTRUCT: u32 = 0x00c6_b910;
 const COPY_MEMBERS: u32 = 0x00c6_ba30;
 /// The base `UpdateWorldData` (`00c6b670`) and the base `AddViewerStrings` (`00c6c430`).
+#[allow(dead_code)]
 const BASE_UPDATE_WORLD_DATA: u32 = 0x00c6_b670;
 const BASE_ADD_VIEWER_STRINGS: u32 = 0x00c6_c430;
 /// `operator new` (`00aa13e0`, cdecl size).
@@ -33,30 +34,41 @@ const NODE_UPDATE: u32 = 0x00a6_8bf0;
 /// Velocity setters/getters of the Havok object and of the body wrapper.
 const SET_LINEAR_VELOCITY_OBJECT: u32 = 0x0056_16d0;
 const SET_ANGULAR_VELOCITY_OBJECT: u32 = 0x0056_1800;
+#[allow(dead_code)]
 const SET_LINEAR_VELOCITY: u32 = 0x0056_1690;
+#[allow(dead_code)]
 const SET_ANGULAR_VELOCITY: u32 = 0x0056_17c0;
+#[allow(dead_code)]
 const GET_LINEAR_VELOCITY: u32 = 0x0056_0d80;
+#[allow(dead_code)]
 const GET_ANGULAR_VELOCITY: u32 = 0x0056_0e10;
 /// The body's rotation as a quaternion (`00560c20`), translation (`00560bc0`), the quaternion
 /// to matrix conversion (`004f0180`) and `NiQuaternion::FromRotation` (`00a6df40`).
 const BODY_GET_ROTATION: u32 = 0x0056_0c20;
 const BODY_GET_TRANSLATION: u32 = 0x0056_0bc0;
 const QUATERNION_TO_MATRIX: u32 = 0x004f_0180;
+#[allow(dead_code)]
 const QUATERNION_FROM_ROTATION: u32 = 0x00a6_df40;
 /// A position to a Havok vector (`004a3e00`) and a Havok vector to a point (`00458620`).
+#[allow(dead_code)]
 const POSITION_TO_VECTOR: u32 = 0x004a_3e00;
 const VECTOR_TO_POINT: u32 = 0x0045_8620;
 /// `bhkRigidBody::ApplyHardKeyframe` (`00c8e160`), the quaternion normalisation (`005611c0`)
 /// and `bhkWorldObject::GethkWorld` (`00c87a40`), family members.
+#[allow(dead_code)]
 const APPLY_HARD_KEYFRAME: u32 = 0x00c8_e160;
+#[allow(dead_code)]
 const NORMALIZE_QUATERNION: u32 = 0x0056_11c0;
+#[allow(dead_code)]
 const GET_HK_WORLD: u32 = 0x00c8_7a40;
 /// Tests on a body or on the object (`0047b470`) and on a motion type word (`00c8cce0`);
 /// `00517630` answers a word for the body.
+#[allow(dead_code)]
 const OBJECT_TEST: u32 = 0x0047_b470;
 const MOTION_TYPE_TEST: u32 = 0x00c8_cce0;
 const BODY_WORD: u32 = 0x0051_7630;
 /// `hkpEntity::activate` (`00c9c1d0`, a family member).
+#[allow(dead_code)]
 const ACTIVATE: u32 = 0x00c9_c1d0;
 /// A dynamic cast (`00653290`) and the RTTI of the target class (`012681c0`).
 const DYNAMIC_CAST: u32 = 0x0065_3290;
@@ -156,6 +168,7 @@ fn release_lock(e: &mut Engine) {
 /// `(w, x, y, z)` at `quaternion` (each word copied through `FLD`/`FSTP`) normalised
 /// (`005611c0`), then, under the lock (`0040fbf0`, released in line), the body's virtual
 /// `+0xe8` with both.
+#[allow(dead_code)]
 fn move_body(e: &mut Engine, body: u32, translation: u32, quaternion: u32) {
     e.with_stack(0x20, |e, vectors| {
         let position = vectors.addr();

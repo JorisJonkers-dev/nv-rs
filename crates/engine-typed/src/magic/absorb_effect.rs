@@ -600,6 +600,7 @@ pub fn fn_00803a90(e: &mut Engine, this: Ptr, value: f32) {
 
 // Typed from 00803ab0
 /// Unnamed in the map (`RET 0x10`: four words, a colour by value): stores them at +0x154.
+#[allow(clippy::cast_possible_truncation)]
 pub fn fn_00803ab0(e: &mut Engine, this: Ptr, a: u32, b: u32, c: u32, d: u32) {
     let at = this.addr().wrapping_add(0x154);
     for (i, word) in [a, b, c, d].iter().enumerate() {
@@ -609,6 +610,7 @@ pub fn fn_00803ab0(e: &mut Engine, this: Ptr, a: u32, b: u32, c: u32, d: u32) {
 
 // Typed from 00803ae0
 /// Unnamed in the map (`RET 0x10`: four words, a colour by value): stores them at +0x164.
+#[allow(clippy::cast_possible_truncation)]
 pub fn fn_00803ae0(e: &mut Engine, this: Ptr, a: u32, b: u32, c: u32, d: u32) {
     let at = this.addr().wrapping_add(0x164);
     for (i, word) in [a, b, c, d].iter().enumerate() {
@@ -708,6 +710,7 @@ pub fn absorb_effect_finish_init_load_game(e: &mut Engine, this: Ptr, argument: 
 }
 
 /// This unit's native functions, by exe address.
+#[allow(dead_code)]
 pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
         entry!(0x0080_2cb0, fn_00802cb0(Ptr, u32, u32, u32) -> Ptr),

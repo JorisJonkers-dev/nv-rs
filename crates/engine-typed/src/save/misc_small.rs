@@ -11,7 +11,7 @@
 //! pointer work only: every function is exact.
 
 use super::FAMILY;
-use super::{global_data, refs, savegame_buffer};
+use super::{refs, savegame_buffer};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::{args, typed_call, Engine};

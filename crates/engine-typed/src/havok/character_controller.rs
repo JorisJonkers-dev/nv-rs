@@ -83,6 +83,7 @@ fn load4(e: &Engine, a: u32) -> [f32; 4] {
     [0, 4, 8, 12].map(|o| e.mem.f32(a.wrapping_add(o)))
 }
 
+#[allow(clippy::cast_possible_truncation)]
 fn store4(e: &mut Engine, a: u32, v: [f32; 4]) {
     for (lane, value) in v.into_iter().enumerate() {
         e.mem.set_f32(a.wrapping_add(4 * lane as u32), value);
@@ -270,6 +271,7 @@ const COLLECTOR_FAR: u32 = 0x0104_da48;
 /// 10, 4 user planes, solver speed 10, strength the collector's far value, mass 0, max
 /// slope pi/2, recovery speed 1, 10 cast iterations, no manifold refresh. `+0x2C` is not
 /// written.
+#[allow(clippy::cast_possible_truncation)]
 pub fn fn_00c6cde0(e: &mut Engine, this: Ptr) {
     let me = this.addr();
     let zero = e.global::<u32>(FLOAT_ZERO);
@@ -731,6 +733,7 @@ const INVERSE_SCALE: u32 = 0x0126_7bcc;
 
 // Typed from 00c6d4b0
 /// Sets `eWantState` to 1 and `fJumpHeight` to `height` times the inverse scale.
+#[allow(clippy::cast_possible_truncation)]
 pub fn fn_00c6d4b0(e: &mut Engine, this: Ptr<Ctl>, height: f32) {
     let scale = e.global::<f32>(INVERSE_SCALE);
     e.set(this, Ctl::eWantState, 1);
@@ -782,6 +785,7 @@ pub fn bhk_character_controller_apply_velocity_mod(e: &mut Engine, this: Ptr<Ctl
 // Typed from 00c6d620
 /// cdecl `(source, transform, out)`: `out = transform * (source[+0x20], source[+0x24],
 /// source[+0x10] + source[+0x28], source[+0x2C])` through `hkVector4::setTransformedPos`.
+#[allow(clippy::cast_possible_truncation)]
 pub fn fn_00c6d620(e: &mut Engine, source: Ptr, transform: u32, out: u32) {
     let s = source.addr();
     e.with_stack(0x10, |e, point| {
@@ -1044,6 +1048,7 @@ pub fn fn_00c6e050(e: &mut Engine, this: Ptr<Ctl>, key: u32, value: i32) {
 
 // Typed from 00c6e2e0
 /// Adds the step's delta time (`+0x4E8`) to `fFallTime`.
+#[allow(clippy::cast_possible_truncation)]
 pub fn fn_00c6e2e0(e: &mut Engine, this: Ptr<Ctl>) {
     let sum = (e.get(this, Ctl::StepDeltaTime) as f64 + e.get(this, Ctl::fFallTime) as f64) as f32;
     e.set(this, Ctl::fFallTime, sum);
@@ -1248,6 +1253,7 @@ fn havok_new(e: &mut Engine, bytes: u16) -> u32 {
 /// slots 0 (`00cd47e0`), 5 (`00cd44c0`), 1 (`00cd4260`), 2 (`00cd3f90`), 3 (a
 /// `bhkCharacterStateClimbing`), 4 (a `bhkCharacterStateFlying`) and 6 (`00cd3c90`). The
 /// allocation-scope word is 0x10 from the counter update on. Returns `this`.
+#[allow(clippy::cast_possible_truncation)]
 pub fn fn_00c6da50(e: &mut Engine, this: Ptr, with_states: u8) -> Ptr {
     let me = this.addr();
     fn_00c6cde0(e, this);
@@ -1400,6 +1406,7 @@ pub fn bhk_character_controller_set_shape_type(e: &mut Engine, this: Ptr<Ctl>, s
 /// (NaN stays); when it differs from `fDestRadius` (NaN counts) it becomes `fDestRadius`
 /// with `eSize` 2, and a pending `eSizedShapeType` of 2 first takes `eShapeType` and the
 /// shape type goes to 0.
+#[allow(clippy::cast_possible_truncation)]
 pub fn bhk_character_controller_set_size(e: &mut Engine, this: Ptr<Ctl>, size: f32) {
     if e.get(this, Ctl::iFlags) & 1 != 0 {
         return;
@@ -1476,6 +1483,7 @@ fn set_phantom_debug_color(e: &mut Engine, world: u32, phantom: u32) {
 /// sizes the phantom (unless flag bit 0 or 20: `SetSize`, `SetRadius` with 0.01 times the
 /// inverse scale, `SetSize(0)`), adds it (slot 0x9C), gives it its debug colour, and adds
 /// the collision box.
+#[allow(clippy::cast_possible_truncation)]
 pub fn bhk_character_controller_set_world(e: &mut Engine, this: Ptr<Ctl>, world: u32) {
     let current = proxy_world(e, this);
     if current == world {
@@ -1560,6 +1568,7 @@ pub fn bhk_character_controller_change_size(e: &mut Engine, this: Ptr<Ctl>, rate
     e.set(this, Ctl::eSize, 0);
 }
 
+#[allow(clippy::cast_possible_truncation)]
 fn step_capsule_radius(e: &mut Engine, this: Ptr<Ctl>, capsule: u32, rate: f32) -> f32 {
     let rate = if (e.get(this, Ctl::iFlags) >> 0x14) & 1 != 0 {
         x87_quiet(e.global::<f32>(FLOAT_HUNDRED))
@@ -1684,6 +1693,7 @@ fn controller_of(listener: Ptr) -> Ptr<Ctl> {
 /// `L * normalize(OutVelocity)`; the impulse is then scaled by the factor and the
 /// reported force is `L * factor`. Otherwise the impulse is zeroed and the force is `L`.
 /// A force above `fBumpedForce` replaces it and makes the body the bumped body.
+#[allow(clippy::cast_possible_truncation)]
 pub fn bhk_character_controller_object_interaction_callback(
     e: &mut Engine,
     this: Ptr,
@@ -1767,6 +1777,7 @@ const TENTH: u32 = 0x0101_ffa0;
 const SHAPE_FROM_VERTICES: u32 = 0x00cd_7f50;
 
 /// `point` times the inverse scale (the x87 order: `x*k`, `y*k`, `k*z`), `w` 0.
+#[allow(clippy::cast_possible_truncation)]
 fn scaled_point(e: &Engine, point: u32) -> [f32; 4] {
     let k = e.global::<f32>(INVERSE_SCALE) as f64;
     let p = load4(e, point);
@@ -1803,6 +1814,7 @@ fn push_vector(e: &mut Engine, array: u32, v: [f32; 4]) {
 /// RING_Y[i] * r)` at that height plus `height + 0.1`; a ring of eight at `(RING_X[i] *
 /// r, RING_Y[i] * r)` (not offset by `upper`'s x and y) at `upper`'s height plus `r / 2`;
 /// and `upper` raised by `r`. Frees the array; the allocation-scope word is 0x10 meanwhile.
+#[allow(clippy::cast_possible_truncation)]
 pub fn fn_00c70de0(e: &mut Engine, upper: Ptr, lower: Ptr, radius: f32, height: f32) -> u32 {
     let (word, saved) = enter_scope(e);
     let r = (e.global::<f32>(INVERSE_SCALE) as f64 * radius as f64) as f32;
@@ -2051,6 +2063,7 @@ const PROBE_DEPTH: u32 = 0x0104_f2f0;
 /// of the object at `+0x350` of the phantom's world, with an `hkpClosestRayHitCollector`
 /// on the stack; on a hit `out.z += (1 - hitFraction) * 25`. The stack block keeps the
 /// exe's layout (input at `+0x14`, collector at `+0xC4`).
+#[allow(clippy::cast_possible_truncation)]
 pub fn fn_00c6e680(e: &mut Engine, this: Ptr<Ctl>, index: u32, out: Ptr) {
     let me = this.addr();
     let out = out.addr();
@@ -2240,6 +2253,7 @@ fn find_display_child(e: &mut Engine, this: Ptr<Ctl>) -> u32 {
 /// from the second's), copies the old radius into both `w` lanes and stores `radius`
 /// (`+0x10`). The old radius is 0.1 (`010c72bc`) and the vertices the zero vector when the
 /// capsule has no Havok shape.
+#[allow(clippy::cast_possible_truncation)]
 pub fn bhk_character_controller_set_radius(e: &mut Engine, this: Ptr<Ctl>, radius: f32) {
     let shape = e.get(this, Ctl::spShapes);
     if shape == 0 {
@@ -2351,6 +2365,7 @@ pub fn bhk_character_controller_set_position_ov2(e: &mut Engine, this: Ptr<Ctl>,
 /// `bhkCharacterController::GetFallDistance` (Xbox PDB): `fFallStartHeight` minus the z of
 /// the current position (`GetPosition_ov2`, copied by `00458620`), or 0 when
 /// `fFallStartHeight` is 0.
+#[allow(clippy::cast_possible_truncation)]
 pub fn bhk_character_controller_get_fall_distance(e: &mut Engine, this: Ptr<Ctl>) -> f32 {
     if e.get(this, Ctl::fFallStartHeight) == 0.0 {
         return 0.0;
@@ -2489,6 +2504,7 @@ pub fn bhk_character_controller_apply_pitch_and_roll(
 /// raises each z by `fStepHeight`. With `d = fHeight * 0.5 - fRadius`, `m = d * -1` and
 /// `h = fRadius` for a shape of type 9, else `-fRadius * 0.5`, the points are `(0,d,h)`,
 /// `(0,m,h)`, `(m,0,h)` and `(d,0,h)` (the zero lanes are the exe's `0.0`).
+#[allow(clippy::cast_possible_truncation)]
 pub fn bhk_character_controller_init_front_back(e: &mut Engine, this: Ptr<Ctl>) {
     if e.get(this, Ctl::iFlags) & 1 == 0 {
         return;
@@ -2582,6 +2598,7 @@ pub fn bhk_character_controller_build_display_geometry(e: &mut Engine, this: Ptr
     e.mem.set_u32(word, saved);
 }
 
+#[allow(clippy::cast_possible_truncation)]
 fn build_display_node(e: &mut Engine, this: Ptr<Ctl>, node: u32) {
     let mut node = node;
     if node == 0 {
@@ -2766,6 +2783,7 @@ fn is_step(e: &mut Engine, this: Ptr<Ctl>, point: u32, f: u32) -> bool {
     result
 }
 
+#[allow(clippy::cast_possible_truncation)]
 fn step_test(
     e: &mut Engine,
     this: Ptr<Ctl>,
@@ -2875,6 +2893,7 @@ fn step_test(
 /// against the capsule from the contact (raised) to it minus `fCastDepth` along the
 /// direction, radius 0.05; true when both distances of the result (`+0x1C`, `+0x3C`) are
 /// at least 0.
+#[allow(clippy::cast_possible_truncation)]
 fn capsule_against_triangle(
     e: &mut Engine,
     this: Ptr<Ctl>,
@@ -2931,6 +2950,7 @@ fn capsule_against_triangle(
 /// body's shape (slot 0x20, the `hkBool` result into the frame's `+0x1B`, output at
 /// `+0x100`: fraction 1, keys -1). No hit is a step; a hit is one when `00c6d7e0` (with
 /// the last valid shape key) refuses its layer.
+#[allow(clippy::cast_possible_truncation)]
 fn ray_against_body(
     e: &mut Engine,
     this: Ptr<Ctl>,
@@ -3011,6 +3031,7 @@ const SET_VELOCITY_MODIFIER: u32 = 0x00c6_d4d0;
 /// horizontal velocity with the event's normalized horizontal normal (0 when that
 /// velocity is zero).
 #[allow(clippy::neg_cmp_op_on_partial_ord)] // the x87 compare treats NaN as "not above 0"
+#[allow(clippy::cast_possible_truncation)]
 pub fn bhk_character_controller_character_interaction_callback(
     e: &mut Engine,
     this: Ptr,
@@ -3155,6 +3176,7 @@ fn inside_layer_tested(layer: u32) -> bool {
 /// Three ray casts of `shape` (slot 0x20) from the input at `frame + 0x20`, each first
 /// lifting both ends (z at `+0x28` and `+0x38`) by `step`; true at the first hit (hit
 /// fraction below 1).
+#[allow(clippy::cast_possible_truncation)]
 fn cast_three_rays(e: &mut Engine, frame: u32, shape: u32, step: f32, result: u32) -> bool {
     for _ in 0..3 {
         e.mem.set_u32(frame + 0x80, 0x3f80_0000);
@@ -3180,6 +3202,7 @@ fn cast_three_rays(e: &mut Engine, frame: u32, shape: u32, step: f32, result: u3
 /// count `+0x164`) whose layer is tested and whose shape type is 6, 8 or 10: in the
 /// collidable's local space, three casts outward and, without a hit, three inward, each
 /// lifted by a quarter of `fActorHeight` more. True when an inward cast hits.
+#[allow(clippy::cast_possible_truncation)]
 pub fn bhk_character_controller_check_inside_of_object(e: &mut Engine, this: Ptr<Ctl>) -> bool {
     let phantom = e.get(this, Ctl::spShapePhantom);
     let hk = if phantom != 0 {
@@ -3287,6 +3310,7 @@ const X87_SLOPE_HELPER: u32 = 0x00ec_9050;
 /// Moves `field` (pitch or roll) towards `target`: when the difference is not 0 (NaN
 /// counts), `fPitchMult` is first capped at 1.0 and the angle becomes
 /// `difference * fPitchMult + angle`.
+#[allow(clippy::cast_possible_truncation)]
 fn approach_angle(e: &mut Engine, this: Ptr<Ctl>, field: u32, target: f32) {
     let current = e.mem.f32(this.addr() + field);
     let difference = (target as f64 - current as f64) as f32;
@@ -3326,6 +3350,7 @@ fn probe_height(e: &mut Engine, this: Ptr<Ctl>, index: u32) -> f32 {
 /// float at `0102efc4` is probed again with `00c6e680`): 0 when they are equal, else the
 /// helper `00ec9050` of `rise / fHeight`, limited to `MAX_TILT_DEGREES` (radians) on its
 /// side of 0.
+#[allow(clippy::cast_possible_truncation)]
 fn support_tilt(e: &mut Engine, this: Ptr<Ctl>, first: u32) -> f32 {
     let lanes = this.addr() + Ctl::SupportHeight.off + 4 * first;
     let mut low = x87_quiet(e.mem.f32(lanes));
@@ -3361,6 +3386,7 @@ fn support_tilt(e: &mut Engine, this: Ptr<Ctl>, first: u32) -> f32 {
 /// From `hkSupportNorm` brought into the phantom's frame (`004b4ab0` with its transform
 /// `+0xB0`): roll (bit 26) from `-x`, pitch (bit 25) from `y`, each within
 /// `±MAX_TILT_DEGREES` in radians.
+#[allow(clippy::cast_possible_truncation)]
 fn tilt_from_support_normal(e: &mut Engine, this: Ptr<Ctl>) {
     let hk = phantom_object(e, this);
     let normal = e.with_stack(0x10, |e, out| {
@@ -3398,6 +3424,7 @@ fn tilt_from_support_normal(e: &mut Engine, this: Ptr<Ctl>) {
 /// transform `+0xB0`): roll (bit 26) from `-x`, pitch (bit 25) from `y`, each within
 /// `±MAX_TILT_DEGREES` in radians. Each angle then moves towards its target by
 /// `fPitchMult` (capped at 1).
+#[allow(clippy::neg_cmp_op_on_partial_ord)]
 pub fn fn_00c70060(e: &mut Engine, this: Ptr<Ctl>) {
     let flags = e.get(this, Ctl::iFlags);
     if (flags >> 0x12) & 1 != 0 {

@@ -151,6 +151,7 @@ pub fn file_write(e: &mut Engine, this: Ptr, buffer: u32, size: u32) -> u32 {
 
 // Typed from 008463c0
 /// Simulated files succeed; real files invoke slot +0x20 with two zero words.
+#[allow(clippy::cast_possible_truncation)]
 pub fn fn_008463c0(e: &mut Engine, this: Ptr) -> u8 {
     if simulated(e) {
         1
@@ -401,6 +402,7 @@ pub fn fn_00846a20(e: &mut Engine, this: Ptr) {
 
 // Typed from 00846ad0
 /// Forward this entry's filename to the manager's 00851A60 predicate.
+#[allow(clippy::cast_possible_truncation)]
 pub fn fn_00846ad0(e: &mut Engine, this: Ptr) -> u8 {
     let name = e.mem.u32(this.addr().wrapping_add(ENTRY_P_FILE_NAME));
     let manager = e.mem.u32(MANAGER);
@@ -409,6 +411,7 @@ pub fn fn_00846ad0(e: &mut Engine, this: Ptr) -> u8 {
 
 // Typed from 00846af0
 /// `BGSSaveLoadFileEntry::IsAutosave` (Xbox PDB).
+#[allow(clippy::cast_possible_truncation)]
 pub fn is_autosave(e: &mut Engine, this: Ptr) -> u8 {
     let name = e.mem.u32(this.addr().wrapping_add(ENTRY_P_FILE_NAME));
     let manager = e.mem.u32(MANAGER);
@@ -417,6 +420,7 @@ pub fn is_autosave(e: &mut Engine, this: Ptr) -> u8 {
 
 // Typed from 00846b10
 /// Forward this entry's filename to the manager's 00851B00 predicate.
+#[allow(clippy::cast_possible_truncation)]
 pub fn fn_00846b10(e: &mut Engine, this: Ptr) -> u8 {
     let name = e.mem.u32(this.addr().wrapping_add(ENTRY_P_FILE_NAME));
     let manager = e.mem.u32(MANAGER);

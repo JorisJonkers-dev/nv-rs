@@ -366,6 +366,7 @@ pub fn bhk_character_point_collector_dtor(e: &mut Engine, this: Ptr<BhkCharacter
 /// normal above `00ec9f70(010cb310)`; then the hits are filtered (`00cd3080`). The exe's /GS
 /// cookie check is not modeled, and the 16 uninitialized stack words it copies into a new root
 /// point's `m_shapeKeysA/B` (+0x28, +0x50) are zeros here.
+#[allow(clippy::cast_possible_truncation)]
 pub fn bhk_character_point_collector_add_cd_point(
     e: &mut Engine,
     this: Ptr<BhkCharacterPointCollector>,

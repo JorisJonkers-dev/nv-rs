@@ -161,6 +161,7 @@ pub fn limb_condition_effect_modify_actor_value(
 }
 
 /// This unit's native functions, by exe address.
+#[allow(dead_code)]
 pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
         entry!(0x0080_f060, fn_0080f060(Ptr, u32, u32, u32) -> Ptr),

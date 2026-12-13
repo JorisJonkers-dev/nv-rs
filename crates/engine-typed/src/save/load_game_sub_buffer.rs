@@ -189,6 +189,7 @@ pub fn fn_00865870(e: &mut Engine, this: Ptr) -> Ptr {
 /// loader loads the sub-buffer; otherwise kind 0 frees it when the reference's vtable +0x100
 /// says so or else hands it to the reference's extra data as its saved animation, kind 1 frees
 /// it, and kind 2 hands it over as saved Havok data. Ends with the map's teardown.
+#[allow(clippy::collapsible_match)]
 pub fn load_queued_sub_buffers(e: &mut Engine, this: Ptr, kind: i32) {
     let map = this.addr().wrapping_add((kind as u32) << 4);
     // Locals: position at +0, form at +4, the sub-buffer at +8.

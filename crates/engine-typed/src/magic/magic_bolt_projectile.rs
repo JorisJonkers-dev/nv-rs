@@ -309,6 +309,7 @@ fn read_point(e: &mut Engine, point: u32) -> [u32; 3] {
     ]
 }
 
+#[allow(clippy::cast_possible_truncation)]
 fn write_point(e: &mut Engine, point: u32, words: [u32; 3]) {
     for (i, word) in words.iter().enumerate() {
         e.mem.set_u32(point.wrapping_add(4 * i as u32), *word);
@@ -1633,8 +1634,8 @@ pub fn fn_008133f0(
 /// Unnamed in the engine map (`thiscall`, `RET 8`: a magic target, an effect item): chains
 /// the bolt to the target. Nothing when the item is given and either is not this
 /// projectile's effect item (by id) or the target's reference (its slot +4) is already the
-/// target (+0xC4). A new node is attached under the cell's root node (its slot +0xDC with
-/// 1) with a bolt shader (`BoltShader::Start(node, 0)`, configured from the segment
+/// target (+0xC4). A new node is attached under the cell's root node (its slot +0xDC
+/// with 1) with a bolt shader (`BoltShader::Start(node, 0)`, configured from the segment
 /// settings when there is one); the segment (0x20 bytes, [`fn_00813ea0`]) holds the shader,
 /// the node, the controller's position, the current target's `"Bip01 Spine2"` node and the
 /// new target's (or its node), is linked in front of +0xB0 after [`fn_00812700`] with `0.0`.
@@ -1998,6 +1999,7 @@ pub fn fn_00814670(e: &mut Engine, this: Ptr, buffer: u32) {
 /// (2 bytes) and, when not zero, an array (`count + 1` words, the count first) of the
 /// segments' ids at the record's +0x20; the record goes to +0xB0; +0xD4 for a version of
 /// 0x71 or more.
+#[allow(clippy::manual_saturating_arithmetic)]
 pub fn fn_00814870(e: &mut Engine, this: Ptr, buffer: u32, version: u32) {
     let base = this.addr();
     e.vcall(base, 0x1c4, &[]);
@@ -2171,6 +2173,7 @@ pub fn magic_bolt_projectile_collide(
 }
 
 /// This unit's native functions, by exe address.
+#[allow(dead_code)]
 pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
         entry!(0x0081_1980, magic_bolt_projectile_constructor(

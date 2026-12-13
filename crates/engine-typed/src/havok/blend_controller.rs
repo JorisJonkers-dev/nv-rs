@@ -155,6 +155,7 @@ fn empty_key_bits(e: &mut Engine) -> [u32; 3] {
     [marker, zero, zero]
 }
 
+#[allow(clippy::cast_possible_truncation)]
 fn write_key(e: &mut Engine, slot: u32, key: [u32; 3]) {
     for (lane, word) in key.into_iter().enumerate() {
         e.mem.set_u32(slot + 4 * lane as u32, word);
@@ -776,6 +777,7 @@ fn collision_class_flags(e: &mut Engine, blend_object: u32) -> u32 {
 /// 0), each capped at the object's current gain, and, when the object has a blend controller
 /// of at most priority 1, replaces its keys by three (times 0, `01030ff4`, `01016248`) and
 /// starts it. Then recurses on the children (`IsNode`) with the other two arguments.
+#[allow(clippy::cast_possible_truncation)]
 pub fn bhk_blend_controller_do_hit(e: &mut Engine, object: Ptr, pass_through: f32, quad: u32) {
     if object.addr() == 0 {
         return;
@@ -992,6 +994,8 @@ pub fn fn_00c9b470(e: &mut Engine, object: Ptr, key_time: f32) {
 /// `position * 011b0f88` (up component `011b0f8c`, `00cb94a0`). Without a blend collision
 /// object, a physics object's virtual `+0xe4` is called with 1 and, unless `apply_only`,
 /// `hkpRigidBody::applyForce` with the same force. Recurses on the children.
+#[allow(clippy::cast_possible_truncation)]
+#[allow(clippy::only_used_in_recursion)]
 pub fn bhk_blend_controller_do_knock_down(
     e: &mut Engine,
     object: Ptr,
@@ -1244,6 +1248,7 @@ pub fn bhk_blend_controller_load_binary(
 /// array's size (growing by the grow-by, `0096ad30`, when the size has reached the capacity)
 /// and keeps the used count. Field offsets: base `+4`, capacity `+8`, size `+0xa`, used
 /// `+0xc`, grow-by `+0xe` (16-bit counts).
+#[allow(clippy::cast_possible_truncation)]
 fn append_text(e: &mut Engine, array: u32, text: u32) {
     let size = u32::from(e.mem.u16(array + 0xa));
     if size >= u32::from(e.mem.u16(array + 8)) {

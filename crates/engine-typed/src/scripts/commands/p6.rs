@@ -14,7 +14,6 @@ use super::super::run::{list_is_empty, list_item, list_next};
 use super::super::FAMILY;
 pub use super::ScriptArgs;
 use crate::crt;
-use engine_core::abi::Arg;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::{args, typed_call, Engine};

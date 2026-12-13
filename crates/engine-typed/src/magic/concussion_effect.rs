@@ -176,6 +176,7 @@ pub fn concussion_effect_update(e: &mut Engine, this: Ptr<ConcussionEffect>, sec
 /// actor's slot +0x360 answers true and the player is not sleeping or resting, and the
 /// `008d8520` object's slot +0x44 gets the actor, 0, 2, 1, 0, 1. The exception frame is
 /// not translated.
+#[allow(clippy::neg_cmp_op_on_partial_ord)]
 pub fn concussion_effect_check_apply_concussion(
     e: &mut Engine,
     this: Ptr<ConcussionEffect>,
@@ -253,6 +254,7 @@ pub fn tes_image_space_modifier_get_concussion(e: &mut Engine) -> u32 {
 }
 
 /// This unit's native functions, by exe address.
+#[allow(dead_code)]
 pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
         entry!(0x0080_bfa0, tes_image_space_modifier_get_concussion() -> u32),

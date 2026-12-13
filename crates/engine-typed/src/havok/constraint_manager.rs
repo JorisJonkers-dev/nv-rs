@@ -18,6 +18,7 @@ use super::FAMILY;
 const MEMORY_MANAGER: u32 = 0x011f_6238;
 const MEMORY_ALLOCATE: u32 = 0x00aa_3e40;
 /// `hkConstraintCinfo::SetData` (`00c89ac0`, thiscall, one argument: the data).
+#[allow(dead_code)]
 const CINFO_SET_DATA: u32 = 0x00c8_9ac0;
 /// Reference count increment of a Havok object (`00c90510`, thiscall).
 const ADD_REFERENCE: u32 = 0x00c9_0510;

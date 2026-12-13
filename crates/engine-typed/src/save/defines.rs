@@ -74,6 +74,7 @@ pub fn get_size_type_size(e: &mut Engine, size_type: u32) -> u32 {
 // Typed from 00845d80
 /// `SaveGameSizeToFile` (engine map), `cdecl`: writes `value` to `file` as one, two or four
 /// bytes for size type 0, 1 or 2 (nothing for others).
+#[allow(clippy::cast_possible_truncation)]
 pub fn save_game_size_to_file(e: &mut Engine, file: u32, value: u32, size_type: u32) {
     e.with_stack(4, |e, local| {
         let local = local.addr();
@@ -99,6 +100,7 @@ pub fn save_game_size_to_file(e: &mut Engine, file: u32, value: u32, size_type: 
 // Typed from 00845de0
 /// `SaveGameSizeToBuffer` (engine map), `cdecl`: copies `value` into `buffer` as one, two or four
 /// bytes for size type 0, 1 or 2 (nothing for others).
+#[allow(clippy::cast_possible_truncation)]
 pub fn save_game_size_to_buffer(e: &mut Engine, buffer: u32, value: u32, size_type: u32) {
     e.with_stack(4, |e, local| {
         let local = local.addr();
@@ -205,6 +207,7 @@ pub fn fn_00845f70(_e: &mut Engine, value: u32) -> u32 {
 /// with its size type in the low bits (one byte below `0x40`, two below `0x4000`, four below
 /// `0x40000000`), then the `|` separator; a larger value is reported (`00845cc0`) and only the
 /// separator is written, at `buffer`.
+#[allow(clippy::cast_possible_truncation)]
 pub fn save_variable_sized_value_to_buffer(e: &mut Engine, buffer: u32, value: u32) {
     let size = e.with_stack(4, |e, local| {
         let local = local.addr();
@@ -294,6 +297,7 @@ pub fn get_location_cell_or_world(
 /// `SaveGameWarning` (engine map; cdecl with variable arguments): with a save/load game
 /// (`011ddf38`), hands it `format` and the address of the argument words after it
 /// (`BGSSaveLoadGame::SaveGameWarningFunction`).
+#[allow(clippy::cast_possible_truncation)]
 pub fn save_game_warning(e: &mut Engine, words: &[u32]) -> Ret {
     assert!(
         !words.is_empty(),

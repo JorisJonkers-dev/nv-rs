@@ -123,6 +123,7 @@ pub fn fn_008456e0(e: &mut Engine, this: Ptr, result: Ptr, key: u32) -> Ptr {
 
 // Typed from 00845720
 /// Test the supplied flags against a found change record; returns AL.
+#[allow(clippy::cast_possible_truncation)]
 pub fn fn_00845720(e: &mut Engine, this: Ptr, key: u32, flags: u32) -> u8 {
     let record = e.call(MAP_VALUE, &args![this, key]).u32();
     if record == 0 {

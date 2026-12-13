@@ -24,17 +24,26 @@ const READ_MULTIPLE_LINK_IDS: u32 = 0x00a6_4670;
 const GET_NUMBER_OF_LINK_IDS: u32 = 0x00a6_3460;
 const GET_OBJECT_FROM_LINK_ID: u32 = 0x00a6_3430;
 /// `hkConstraintCinfo::LoadBinary` (`00c8a230`) and `SaveBinary` (`00c8a280`), family members.
+#[allow(dead_code)]
 const CINFO_LOAD_BINARY: u32 = 0x00c8_a230;
+#[allow(dead_code)]
 const CINFO_SAVE_BINARY: u32 = 0x00c8_a280;
 /// `bhkConstraint` (engine map names): `SaveBinary` (`00c89920`), `RegisterStreamables`
 /// (`00c898e0`), `IsEqual` (`00c896c0`), `~bhkConstraint` (`00c89640`), `CopyCinfo`
 /// (`00c89c80`), `CopyMembers` (`00c89730`) and `LinkObject` (`00c89860`), family members.
+#[allow(dead_code)]
 const CONSTRAINT_SAVE_BINARY: u32 = 0x00c8_9920;
+#[allow(dead_code)]
 const CONSTRAINT_REGISTER_STREAMABLES: u32 = 0x00c8_98e0;
+#[allow(dead_code)]
 const CONSTRAINT_IS_EQUAL: u32 = 0x00c8_96c0;
+#[allow(dead_code)]
 const CONSTRAINT_DESTRUCT: u32 = 0x00c8_9640;
+#[allow(dead_code)]
 const CONSTRAINT_COPY_CINFO: u32 = 0x00c8_9c80;
+#[allow(dead_code)]
 const CONSTRAINT_COPY_MEMBERS: u32 = 0x00c8_9730;
+#[allow(dead_code)]
 const CONSTRAINT_LINK_OBJECT: u32 = 0x00c8_9860;
 /// `bhkSerializable::Kill` (`00c876a0`).
 const SERIALIZABLE_KILL: u32 = 0x00c8_76a0;
@@ -45,8 +54,10 @@ const INSTANCE_ADD_ENTITY: u32 = 0x00dd_04d0;
 /// Reference count decrement of a Havok object (`00c905b0`) and `hkArrayUtil::_reserve`
 /// (`00c908c0`, a family member).
 const REMOVE_REFERENCE: u32 = 0x00c9_05b0;
+#[allow(dead_code)]
 const ARRAY_RESERVE: u32 = 0x00c9_08c0;
 /// The memory router (`00c85750`, a family member).
+#[allow(dead_code)]
 const MEMORY_ROUTER: u32 = 0x00c8_5750;
 /// `bhkWorld::Add_ov2` (`00c6b320`) and `Remove_ov3` (`00c68d50`).
 const WORLD_ADD: u32 = 0x00c6_b320;
@@ -166,6 +177,7 @@ pub fn bhk_constraint_chain_save_binary(e: &mut Engine, this: Ptr, stream: Ptr) 
 /// Havok constraint (`+8`) the wrapper object at the entity's `+0xc` is asked to register
 /// (its virtual `+0x54` with the stream); then the base registration (`00c898e0`), whose
 /// result is the answer.
+#[allow(clippy::cast_possible_truncation)]
 pub fn bhk_constraint_chain_register_streamables(e: &mut Engine, this: Ptr, stream: Ptr) -> u8 {
     let object = if this.addr() != 0 {
         e.mem.u32(this.addr() + 8)
@@ -279,6 +291,7 @@ pub fn hk_constraint_chain_cinfo_save_binary(e: &mut Engine, this: Ptr, stream: 
 /// Cinfo's `pData` (`+4`), adds each entity of the Cinfo's array (`+0x14`, count `+0x18`),
 /// sets it as the Havok constraint (virtual `+0x8c`), releases the reference the construction
 /// gave (`00c905b0`) and calls the virtual `+0xbc` with the argument.
+#[allow(clippy::cast_possible_truncation)]
 pub fn bhk_constraint_chain_init(e: &mut Engine, this: Ptr, cinfo_base: Ptr) {
     let scope = enter_scope(e);
     let cinfo = if cinfo_base.addr() != 0 {

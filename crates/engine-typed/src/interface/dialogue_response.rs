@@ -218,6 +218,7 @@ pub fn fn_0083d490(e: &mut Engine, this: Ptr<DialogueResponse>) {
 /// length sets the empty string (`01011584`). Then `eEmotion` and `uiEmotion` (4 bytes each).
 ///
 /// The /GS cookie check is not translated.
+#[allow(clippy::cast_possible_truncation)]
 pub fn fn_0083d550(e: &mut Engine, this: Ptr<DialogueResponse>) {
     let cookie = e.global::<u32>(SECURITY_COOKIE);
     e.with_stack(0x210, |e, frame| {

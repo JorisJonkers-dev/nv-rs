@@ -138,6 +138,7 @@ fn leave_scope(e: &mut Engine, scope: (u32, u32)) {
 
 /// Low word of the time-stamp counter (`RDTSC`); the engine has no model of it and the host
 /// clock stands in (only the profiling records take it).
+#[allow(clippy::cast_possible_truncation)]
 fn time_stamp_low() -> u32 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -183,6 +184,7 @@ fn load_f32(e: &Engine, address: u32) -> f32 {
 /// then per lane `(vy * column1 + vx * column0) + vz * column2` where the columns are read
 /// from the three rows of the transform (`a`, `b`, `c` at `+0`, `+0x10`, `+0x20`) as
 /// `(a1, b1, c1, c3)`, `(a0, b0, c0, c1)` and `(a2, b2, c2, c3)`.
+#[allow(clippy::cast_possible_truncation)]
 fn into_local_space(e: &Engine, point: u32, transform: u32) -> [f32; 4] {
     let vx = load_f32(e, point) - load_f32(e, transform + 0x30);
     let vy = load_f32(e, point + 4) - load_f32(e, transform + 0x34);
@@ -196,6 +198,7 @@ fn into_local_space(e: &Engine, point: u32, transform: u32) -> [f32; 4] {
     std::array::from_fn(|lane| (vy * y_columns[lane] + vx * x_columns[lane]) + vz * z_columns[lane])
 }
 
+#[allow(clippy::cast_possible_truncation)]
 fn store_vector(e: &mut Engine, address: u32, lanes: [f32; 4]) {
     for (lane, value) in lanes.into_iter().enumerate() {
         e.mem.set_f32(address + 4 * lane as u32, value);
@@ -330,6 +333,7 @@ pub fn bhk_caching_shape_phantom_init(
 /// collidable when it is the first hit or its fraction is below the output's (the exe's
 /// `FCOMP` skips ties and NaN). The root collidable's transform finally rotates the output
 /// normal (`00c7f700`), and a second profiling record is written.
+#[allow(clippy::cast_possible_truncation)]
 pub fn hkp_caching_shape_phantom_ray_cast_ray(
     e: &mut Engine,
     this: Ptr<HkpCachingShapePhantom>,
