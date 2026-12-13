@@ -8,7 +8,7 @@
 
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
-use engine_typed::magic::{self, magic_caster};
+use engine_typed::magic::magic_caster;
 
 fn ret(eax: u32) -> Ret {
     Ret {

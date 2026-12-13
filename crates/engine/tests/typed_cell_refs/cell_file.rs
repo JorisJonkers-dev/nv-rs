@@ -36,6 +36,41 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_typed::cell_refs::{cell_file, CELL_REFS};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0045_2440, 0x0045_8b50];
+
+/// Fork: [`CELL_REFS`] without [`FORK_STOOD_IN`].
+static FORK_CELL_REFS: engine_core::typed::Family = engine_core::typed::Family {
+    name: CELL_REFS.name,
+    id: CELL_REFS.id,
+    past_gate: CELL_REFS.past_gate,
+    threads: CELL_REFS.threads,
+    stage2: CELL_REFS.stage2,
+    funcs: || {
+        (CELL_REFS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 /// The stand-ins' counts and records (`F_CONTROL + 4 * K` counts, `+ 0x80 + 4 * K` the last word),
 /// the forms the loader unloaded in order, and the game's time now.
 const F_CONTROL: u32 = 0x0380_0000;
@@ -681,8 +716,10 @@ trait FileCase {
 
 impl FileCase for Diff {
     fn file_case(self) -> Diff {
-        self.family(&CELL_REFS)
-            .family(&leaf::LEAVES)
+        self.family(&FORK_CELL_REFS)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_LEAVES)
+            .goes_by_address(FORK_STOOD_IN)
             .goes_by_address(BY_ADDRESS)
             .ignore_calls(IN_PLACE)
     }

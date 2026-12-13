@@ -8,7 +8,7 @@
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::leaf;
-use engine_typed::magic::{self, magic_fog_projectile as fog};
+use engine_typed::magic::magic_fog_projectile as fog;
 
 fn ret(eax: u32) -> Ret {
     Ret {

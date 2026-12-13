@@ -4,7 +4,7 @@ use super::*;
 use engine_core::typed::diff::{cases, Case, MAIN_THREAD, OTHER_THREADS};
 use engine_core::x87;
 use engine_typed::scene::tree_node;
-use engine_typed::{ai, ai_queries, cell_refs, pathing, setup};
+use engine_typed::{ai_queries, pathing, setup};
 
 pub(super) const NODE_VTABLE: u32 = 0x0106_68e4;
 pub(super) const NODE_SIZE: u32 = 0xf8;
@@ -54,9 +54,11 @@ impl Nodes for Diff {
     fn nodes(self) -> Diff {
         self.trees()
             .family(&pathing::PATHING)
-            .family(&ai::AI)
+            .family(&crate::FORK_AI)
+            .goes_by_address(crate::STOOD_IN_ADDRS)
             .family(&ai_queries::AI_QUERIES)
-            .family(&cell_refs::CELL_REFS)
+            .family(&crate::FORK_CELL_REFS)
+            .goes_by_address(crate::STOOD_IN_ADDRS)
             .family(&setup::SETUP)
     }
 

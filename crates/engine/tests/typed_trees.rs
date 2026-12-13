@@ -19,7 +19,20 @@ use engine_typed::{
 /// (its CI has not run upstream). A stand-in over a member would run on one side only and stops
 /// the test, so the cases name [`STOOD_IN_FAMILY`] and reach the stand-ins by address as the
 /// translation does; the members are compared in their own tests.
-const STOOD_IN_ADDRS: &[u32] = &[0x0062_2290, 0x0062_3150, 0x00c8_bed0, 0x00c8_c5b0];
+const STOOD_IN_ADDRS: &[u32] = &[
+    0x0062_2290,
+    0x0062_3150,
+    0x00c8_bed0,
+    0x00c8_c5b0,
+    // Fork: the callees slaterain/nv-rs#1501 types in the havok, animation, cell references and ai
+    // families, stood in here the same way.
+    0x00c6_dec0,
+    0x00ca_acf0,
+    0x00ca_b820,
+    0x0049_02f0,
+    0x0053_7b30,
+    0x0096_a610,
+];
 
 /// Fork: `havok` without [`STOOD_IN_ADDRS`].
 static STOOD_IN_FAMILY: engine_core::typed::Family = engine_core::typed::Family {
@@ -30,6 +43,51 @@ static STOOD_IN_FAMILY: engine_core::typed::Family = engine_core::typed::Family 
     stage2: false,
     funcs: || {
         (havok::HAVOK.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !STOOD_IN_ADDRS.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`animation::ANIMATION`] without [`STOOD_IN_ADDRS`].
+static FORK_ANIMATION: engine_core::typed::Family = engine_core::typed::Family {
+    name: animation::ANIMATION.name,
+    id: animation::ANIMATION.id,
+    past_gate: animation::ANIMATION.past_gate,
+    threads: animation::ANIMATION.threads,
+    stage2: animation::ANIMATION.stage2,
+    funcs: || {
+        (animation::ANIMATION.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !STOOD_IN_ADDRS.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`engine_typed::cell_refs::CELL_REFS`] without [`STOOD_IN_ADDRS`].
+static FORK_CELL_REFS: engine_core::typed::Family = engine_core::typed::Family {
+    name: engine_typed::cell_refs::CELL_REFS.name,
+    id: engine_typed::cell_refs::CELL_REFS.id,
+    past_gate: engine_typed::cell_refs::CELL_REFS.past_gate,
+    threads: engine_typed::cell_refs::CELL_REFS.threads,
+    stage2: engine_typed::cell_refs::CELL_REFS.stage2,
+    funcs: || {
+        (engine_typed::cell_refs::CELL_REFS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !STOOD_IN_ADDRS.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`ai::AI`] without [`STOOD_IN_ADDRS`].
+static FORK_AI: engine_core::typed::Family = engine_core::typed::Family {
+    name: ai::AI.name,
+    id: ai::AI.id,
+    past_gate: ai::AI.past_gate,
+    threads: ai::AI.threads,
+    stage2: ai::AI.stage2,
+    funcs: || {
+        (ai::AI.funcs)()
             .into_iter()
             .filter(|(addr, _)| !STOOD_IN_ADDRS.contains(addr))
             .collect()
@@ -233,7 +291,7 @@ fn tree_families(d: Diff) -> Diff {
         .family(&STOOD_IN_FAMILY)
         .goes_by_address(STOOD_IN_ADDRS)
         .family(&dispatch::DISPATCH)
-        .family(&animation::ANIMATION)
+        .family(&FORK_ANIMATION)
         .family(&game_update::GAME_UPDATE)
         .family(&collision::COLLISION)
         .family(&multibound::MULTIBOUND)

@@ -28,6 +28,41 @@ use engine_core::typed::diff::{Diff, Input, MAIN_THREAD, OTHER_THREADS};
 use engine_core::typed::leaf;
 use engine_typed::cell_refs::{cell_walks, CELL_REFS};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0045_8400];
+
+/// Fork: [`CELL_REFS`] without [`FORK_STOOD_IN`].
+static FORK_CELL_REFS: engine_core::typed::Family = engine_core::typed::Family {
+    name: CELL_REFS.name,
+    id: CELL_REFS.id,
+    past_gate: CELL_REFS.past_gate,
+    threads: CELL_REFS.threads,
+    stage2: CELL_REFS.stage2,
+    funcs: || {
+        (CELL_REFS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 /// The control page: the counts of the stand-ins (`COUNTS + 4 * K`), the last word each was
 /// handed past `this` (`LAST + 4 * K`), and the answers the world keeps outside its objects.
 const W: u32 = 0x0340_0000;
@@ -845,8 +880,10 @@ trait WalksCase {
 
 impl WalksCase for Diff {
     fn walks_case(self) -> Diff {
-        self.family(&CELL_REFS)
-            .family(&leaf::LEAVES)
+        self.family(&FORK_CELL_REFS)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_LEAVES)
+            .goes_by_address(FORK_STOOD_IN)
             // The other families' functions run as their translations or stand in.
             .goes_by_address(&[
                 0x0054_1ac0,

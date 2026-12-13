@@ -31,6 +31,26 @@ use engine_typed::distant_terrain::calls::{
     TASK_POINTER_CONSTRUCT, TASK_PRIORITY, TEXTURE_PALETTE_PURGE_UNUSED, WORLD_SPACE_WATER_HEIGHT,
 };
 
+/// Fork: the cell buffer's member (`004536e0`) slaterain/nv-rs#1501 types, which this file's cases
+/// stand in. The cases name the cell references family without it, and the `typed_call!`s into it
+/// go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0045_36e0];
+
+/// Fork: the cell references family without [`FORK_STOOD_IN`].
+static FORK_CELL_REFS: engine_core::typed::Family = engine_core::typed::Family {
+    name: cell_refs::CELL_REFS.name,
+    id: cell_refs::CELL_REFS.id,
+    past_gate: cell_refs::CELL_REFS.past_gate,
+    threads: cell_refs::CELL_REFS.threads,
+    stage2: cell_refs::CELL_REFS.stage2,
+    funcs: || {
+        (cell_refs::CELL_REFS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 /// Fork: the multibound node's constructor, which these cases stand in, became `multibound` members with slaterain/nv-rs#1517
 /// (its CI has not run upstream). A stand-in over a member would run on one side only and stops
 /// the test, so the cases name [`STOOD_IN_FAMILY`] and reach the stand-ins by address as the
@@ -127,7 +147,8 @@ fn loaded_results_replace_all_four_pointers_and_notify_the_manager() {
     .family(&DISTANT_TERRAIN)
     .family(&leaf::LEAVES)
     .family(&ai::AI)
-    .family(&cell_refs::CELL_REFS)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
     .family(&dispatch::DISPATCH)
     .family(&game_update::GAME_UPDATE)
     .inputs(&[Input::Of(&[0, 1, 2, 4, 8, 15, 16])])
@@ -177,7 +198,8 @@ fn load_finish_names_present_parts_or_clears_canceled_results() {
     .family(&DISTANT_TERRAIN)
     .family(&leaf::LEAVES)
     .family(&ai::AI)
-    .family(&cell_refs::CELL_REFS)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
     .family(&dispatch::DISPATCH)
     .family(&game_update::GAME_UPDATE)
     .family(&scene::SCENE)
@@ -369,7 +391,8 @@ fn texture_lookup_checks_lighting_class_at_both_boundaries() {
     ))
     .family(&DISTANT_TERRAIN)
     .family(&leaf::LEAVES)
-    .family(&cell_refs::CELL_REFS)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
     .family(&pathing::PATHING)
     .family(&forms::FORMS)
     .inputs(&[
@@ -464,7 +487,8 @@ fn prepares_a_mesh_once_with_its_lighting_property() {
     .family(&DISTANT_TERRAIN)
     .family(&magic::MAGIC)
     .family(&leaf::LEAVES)
-    .family(&cell_refs::CELL_REFS)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
     .family(&scene::SCENE)
     .family(&dispatch::DISPATCH)
     .inputs(&[Input::Of(&[0, 1, 2])])
@@ -702,7 +726,8 @@ fn chunk_constructor_queues_a_load_with_sign_extended_cell_coordinates() {
     .family(&leaf::LEAVES)
     .family(&ai::AI)
     .family(&animation::ANIMATION)
-    .family(&cell_refs::CELL_REFS)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
     .family(&crt::CRT)
     .family(&dispatch::DISPATCH)
     .family(&scene::SCENE)
@@ -766,7 +791,8 @@ fn drops_loaded_and_loading_chunks_including_the_texture_purge() {
     .family(&leaf::LEAVES)
     .family(&scene::SCENE)
     .family(&dispatch::DISPATCH)
-    .family(&cell_refs::CELL_REFS)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, case| {
         let w = World::new(e);
@@ -906,7 +932,8 @@ fn attaches_the_loaded_chunk_and_builds_two_distinct_water_bounds() {
     .family(&magic::MAGIC)
     .family(&leaf::LEAVES)
     .family(&animation::ANIMATION)
-    .family(&cell_refs::CELL_REFS)
+    .family(&FORK_CELL_REFS)
+    .goes_by_address(FORK_STOOD_IN)
     .family(&scene::SCENE)
     .family(&dispatch::DISPATCH)
     .family(&game_update::GAME_UPDATE)

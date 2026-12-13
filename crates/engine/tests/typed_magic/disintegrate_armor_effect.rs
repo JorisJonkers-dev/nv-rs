@@ -9,9 +9,41 @@
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::leaf;
-use engine_typed::magic::{
-    self,
-    disintegrate_armor_effect::{self as effect, DisintegrateArmorEffect},
+use engine_typed::magic::disintegrate_armor_effect::{self as effect, DisintegrateArmorEffect};
+
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0080_3ed0];
+
+/// Fork: [`FORK_MAGIC_ALL`] without [`FORK_STOOD_IN`].
+static FORK_FORK_MAGIC_ALL: engine_core::typed::Family = engine_core::typed::Family {
+    name: crate::FORK_MAGIC_ALL.name,
+    id: crate::FORK_MAGIC_ALL.id,
+    past_gate: crate::FORK_MAGIC_ALL.past_gate,
+    threads: crate::FORK_MAGIC_ALL.threads,
+    stage2: crate::FORK_MAGIC_ALL.stage2,
+    funcs: || {
+        (crate::FORK_MAGIC_ALL.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
 };
 
 fn ret(eax: u32) -> Ret {
@@ -35,7 +67,8 @@ fn deleting_destructor_deletes_and_frees() {
         ) -> u32
     ))
     .inputs(&[Input::Of(&[0, 1]), Input::Flag])
-    .family(&crate::FORK_MAGIC_ALL)
+    .family(&FORK_FORK_MAGIC_ALL)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, case| {
         let this = e.mem.alloc(0x4c);
         e.mem
@@ -159,7 +192,8 @@ fn save_game_writes_the_first_filled_slot() {
         0x0080_d540,
         effect::disintegrate_armor_effect_save_game(Ptr<DisintegrateArmorEffect>, u32)
     ))
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(&[0x0080_50d0])
     .inputs(&[Input::Flag, Input::Flag])
     .setup(|e, case| {

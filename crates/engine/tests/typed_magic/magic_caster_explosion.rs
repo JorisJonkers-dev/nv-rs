@@ -9,7 +9,7 @@
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::leaf;
-use engine_typed::magic::{self, magic_caster_explosion as explosion};
+use engine_typed::magic::magic_caster_explosion as explosion;
 
 fn ret(eax: u32) -> Ret {
     Ret {

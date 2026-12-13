@@ -882,6 +882,37 @@ fn cleanup_expired_data_diff() {
     use engine_core::typed::diff::{Diff, Input};
     use engine_core::typed::leaf;
     use engine_typed::{dispatch, lockfree};
+
+    /// Fork: the callees this case stands in that slaterain/nv-rs#1501 types in the save and
+    /// dispatch families. The case names the two families without them, and the `typed_call!`s
+    /// into them go by address.
+    const FORK_STOOD_IN: &[u32] = &[0x0084_5a20, 0x0084_6080, 0x0085_3640, 0x0086_7e30];
+    static FORK_SAVE: engine_core::typed::Family = engine_core::typed::Family {
+        name: engine_typed::save::SAVE.name,
+        id: engine_typed::save::SAVE.id,
+        past_gate: engine_typed::save::SAVE.past_gate,
+        threads: engine_typed::save::SAVE.threads,
+        stage2: engine_typed::save::SAVE.stage2,
+        funcs: || {
+            (engine_typed::save::SAVE.funcs)()
+                .into_iter()
+                .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+                .collect()
+        },
+    };
+    static FORK_DISPATCH: engine_core::typed::Family = engine_core::typed::Family {
+        name: dispatch::DISPATCH.name,
+        id: dispatch::DISPATCH.id,
+        past_gate: dispatch::DISPATCH.past_gate,
+        threads: dispatch::DISPATCH.threads,
+        stage2: dispatch::DISPATCH.stage2,
+        funcs: || {
+            (dispatch::DISPATCH.funcs)()
+                .into_iter()
+                .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+                .collect()
+        },
+    };
     let small = World {
         worlds: 2,
         cells: 16,
@@ -910,10 +941,11 @@ fn cleanup_expired_data_diff() {
         0x0084_ab20,
         dispatch::saveload::cleanup_expired_data(Ptr<_>)
     ))
-    .family(&dispatch::DISPATCH)
+    .family(&FORK_DISPATCH)
+    .goes_by_address(FORK_STOOD_IN)
     .family(&lockfree::LOCKFREE)
     .family(&engine_typed::pathing::PATHING)
-    .family(&engine_typed::save::SAVE)
+    .family(&FORK_SAVE)
     .family(&leaf::LEAVES)
     .family(&engine_typed::cell_refs::CELL_REFS)
     // The flag compare (`00822510`) is the scene family's, and the interior test (`00425fd0`) the

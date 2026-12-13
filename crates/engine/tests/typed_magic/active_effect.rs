@@ -16,6 +16,8 @@ use engine_typed::magic::{self, active_effect as effect};
 /// stacked here, and each types callees the others' cases double. The cases name their families
 /// without them, and the `typed_call!`s into them go by address.
 const FORK_STOOD_IN: &[u32] = &[
+    0x0080_3d30,
+    0x0080_3e80,
     0x0081_c530,
     0x0081_f220,
     0x0082_2b40,

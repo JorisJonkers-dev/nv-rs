@@ -2,7 +2,6 @@
 
 use super::*;
 use engine_core::typed::diff::{cases, Case, MAIN_THREAD, OTHER_THREADS};
-use engine_typed::cell_refs::CELL_REFS;
 use engine_typed::havok::area_bound::{self, LoadedAreaBound};
 use engine_typed::multibound::GridCellArray;
 
@@ -469,7 +468,8 @@ fn area_bound_build_walls() {
     ))
     .with(wall_locals)
     .trees()
-    .family(&CELL_REFS)
+    .family(&crate::FORK_CELL_REFS)
+    .goes_by_address(crate::STOOD_IN_ADDRS)
     .inputs(WALL_INPUTS)
     .float_sweep(2 * FLOAT_SWEEP)
     .ignore_calls(IN_PLACE)
@@ -1099,7 +1099,8 @@ fn area_bound_update() {
     .with(wall_locals)
     .with(update_locals)
     .trees()
-    .family(&CELL_REFS)
+    .family(&crate::FORK_CELL_REFS)
+    .goes_by_address(crate::STOOD_IN_ADDRS)
     .inputs(UPDATE_INPUTS)
     .float_sweep(FLOAT_SWEEP)
     .ignore_calls(IN_PLACE)

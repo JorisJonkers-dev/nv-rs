@@ -94,7 +94,8 @@ impl Managers for Diff {
 
 fn manager_families(d: Diff) -> Diff {
     d.family(&pathing::PATHING)
-        .family(&ai::AI)
+        .family(&crate::FORK_AI)
+        .goes_by_address(crate::STOOD_IN_ADDRS)
         .family(&ai_queries::AI_QUERIES)
         .family(&save::SAVE)
         .family(&scripts::SCRIPTS)
