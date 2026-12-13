@@ -1,0 +1,2 @@
+crates/engine-core/src/engine.rs  # Engine::call_full asks foreign_code's entry before it stops at an untranslated address, so a game call into a plugin DLL's function runs in the plugin host (nv-rs#1361); drop when upstream loads plugin DLLs
+crates/engine-core/src/lib.rs  # `pub mod foreign_code;`, the entry for calls into plugin code (nv-rs#1361); drop with the line in engine.rs

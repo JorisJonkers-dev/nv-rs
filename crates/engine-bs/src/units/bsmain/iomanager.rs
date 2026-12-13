@@ -834,8 +834,6 @@ pub fn fn_00c3fb50(e: &mut Engine, this: Ptr, task: Ptr) -> bool {
         result
     });
     if retained {
-        // Fork: the read-ahead's queue consumer sees the task (nv-rs#1351); nothing of the game's.
-        engine_core::loader_jobs::task_queued(e, task.addr());
         let counts = word(e, this, 0x54);
         e.call(
             INTERLOCKED_INCREMENT,
@@ -2300,48 +2298,6 @@ mod tests {
         assert!(fn_00c3fb50(&mut e, manager, task));
         assert_eq!(word(&e, counts, 0), 1);
         assert_eq!(word(&e, manager, 0x58), 1);
-    }
-
-    /// A task the insert took reaches the queue consumer (the archive read-ahead, nv-rs#1351),
-    /// before the loading thread is signalled; one the insert refused does not.
-    #[test]
-    fn a_queued_task_reaches_the_queue_consumer_before_the_signal() {
-        use std::sync::Mutex;
-        static SEEN: Mutex<Vec<u32>> = Mutex::new(Vec::new());
-        fn consumer(e: &mut Engine, task: u32) {
-            // Not signalled yet: the thread's count is still 0.
-            assert_eq!(e.mem.u32(task + 0x0c), 1, "queued state");
-            SEEN.lock().unwrap().push(task);
-        }
-        engine_core::loader_jobs::set_on_queued(consumer);
-        let mut e = Engine::new();
-        setup_atomics(&mut e);
-        e.register(0x0044_dd60, no_op);
-        e.register(0x0044_2600, |_, _| {
-            assert!(!SEEN.lock().unwrap().is_empty(), "seen before the signal");
-            Ret::default()
-        });
-        let manager = block(&mut e, 0x5c);
-        let task = block(&mut e, 0x18);
-        let counts = block(&mut e, 4);
-        let threads = block(&mut e, 4);
-        set_word(&mut e, manager, 0x54, counts.addr());
-        set_word(&mut e, manager, 0x50, threads.addr());
-        let mut slots = vec![0; 0x5c / 4];
-        slots[0x10 / 4] = 0x7000_0010;
-        slots[0x24 / 4] = 0x7000_0024;
-        slots[0x58 / 4] = 0x7000_0058;
-        e.put_vtable(0x7100_0000, &slots);
-        set_word(&mut e, manager, 0, 0x7100_0000);
-        e.register(0x7000_0010, one);
-        e.register(0x7000_0024, no_op);
-        e.register(0x7000_0058, no_op);
-        assert!(fn_00c3fb50(&mut e, manager, task));
-        assert!(SEEN.lock().unwrap().contains(&task.addr()));
-        let refused = block(&mut e, 0x18);
-        e.register(0x7000_0010, no_op);
-        assert!(!fn_00c3fb50(&mut e, manager, refused));
-        assert!(!SEEN.lock().unwrap().contains(&refused.addr()));
     }
 
     #[test]

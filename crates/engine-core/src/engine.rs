@@ -1396,6 +1396,10 @@ impl Engine {
             return self.call_full(addr, args);
         }
         let Some(f) = self.funcs.get(&addr).copied() else {
+            // Fork: code that is not the game's (a plugin's function in a game vtable, #1361).
+            if let Some(ret) = crate::foreign_code::enter(self, addr, args) {
+                return ret;
+            }
             if let Some(row) = crate::static_exit::row(addr) {
                 self.call_stack.push(addr);
                 let ret = crate::static_exit::run_row(self, row);

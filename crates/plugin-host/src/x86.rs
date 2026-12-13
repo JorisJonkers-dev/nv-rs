@@ -47,6 +47,11 @@ pub enum Stop {
     Missing(String),
     /// The plugin asked for the process to end.
     Exit,
+    /// The plugin's runtime gave up: an `int 0x29` (`__fastfail`, `code` from `ecx`), or an
+    /// `int3` reached right after a call that does not return (the runtime's
+    /// `__scrt_fastfail(code)` came back because the fast-fail instruction is not offered;
+    /// `code` its first stack argument, `None` when that word cannot be read).
+    FastFail { code: Option<u32>, eip: u32 },
     /// A divide by zero or an overflowing divide.
     Divide { eip: u32 },
     /// A 16-byte SSE memory operand that must be aligned and is not (the processor faults).
@@ -113,6 +118,13 @@ impl std::fmt::Display for Stop {
             Stop::Budget => write!(f, "instruction budget used up"),
             Stop::Missing(what) => write!(f, "wanted {what}, which the host does not provide"),
             Stop::Exit => write!(f, "asked the process to end"),
+            Stop::FastFail { code, eip } => match code {
+                Some(c) => write!(
+                    f,
+                    "the plugin's runtime gave up at {eip:#010x} (fast fail code {c})"
+                ),
+                None => write!(f, "the plugin's runtime gave up at {eip:#010x}"),
+            },
             Stop::Divide { eip } => write!(f, "divide error at {eip:#010x}"),
             Stop::Thrown { name, .. } => write!(f, "C++ exception {name} not caught"),
             Stop::Raised { code, eip } => {
@@ -527,6 +539,33 @@ impl Cpu {
         Ok(r)
     }
 
+    fn peek8(&self, e: &Engine, at: u32) -> Option<u8> {
+        let mut b = [0u8; 1];
+        e.mem.try_read(at, &mut b).ok().map(|()| b[0])
+    }
+
+    /// An `int3` at `start`. The compiler places one after a call that does not return
+    /// (`__scrt_fastfail`, `abort`): reached right after such a call (`call rel32`, `call
+    /// [abs]` or `call reg` just before it) it means the callee came back from giving up, so the
+    /// stop says so with the call's first stack argument, the fast-fail code. Any other `int3`
+    /// stays an instruction not built.
+    fn breakpoint(&self, e: &Engine, start: u32) -> Stop {
+        let at = |back: u32| self.peek8(e, start.wrapping_sub(back));
+        let after_call = at(5) == Some(0xe8)
+            || (at(6) == Some(0xff) && at(5) == Some(0x15))
+            || (at(2) == Some(0xff) && at(1).is_some_and(|m| m & 0xf8 == 0xd0));
+        if !after_call {
+            return self.bad(e, start);
+        }
+        let mut w = [0u8; 4];
+        let code = e
+            .mem
+            .try_read(self.r[ESP], &mut w)
+            .ok()
+            .map(|()| u32::from_le_bytes(w));
+        Stop::FastFail { code, eip: start }
+    }
+
     fn bad(&self, e: &Engine, start: u32) -> Stop {
         let mut b = [0u8; 4];
         let _ = e.mem.try_read(start, &mut b);
@@ -932,7 +971,14 @@ impl Cpu {
                 self.r[ESP] = self.r[EBP];
                 self.r[EBP] = self.pop(e)?;
             }
-            0xcc => return Err(self.bad(e, start)),
+            0xcc => return Err(self.breakpoint(e, start)),
+            // int 0x29: `__fastfail(ecx)`. Any other `int n` is not built.
+            0xcd if self.peek8(e, start.wrapping_add(1)) == Some(0x29) => {
+                return Err(Stop::FastFail {
+                    code: Some(self.r[ECX]),
+                    eip: start,
+                })
+            }
             0xd8..=0xdf => self.step_fpu(e, op, start)?,
             // fwait: no exception is ever pending (they are masked).
             0x9b => {}

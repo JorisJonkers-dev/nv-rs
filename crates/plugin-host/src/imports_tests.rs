@@ -656,3 +656,117 @@ fn the_c_runtime_answers_cloud_upgrade_asked_for() {
         Err(Stop::Exit)
     );
 }
+
+/// A stand-in for the platform layer's mod-files seam with one folder of the game's,
+/// `Data\NVSE\Plugins\supNVSE` (names compared without case); files are never found, and no
+/// file is written (the other tests of this binary see no change: nothing they ask exists).
+mod seam {
+    use engine_core::mod_files::{Listed, ModFileCalls};
+    use engine_core::prelude::*;
+
+    const FOLDERS: &[&[u8]] = &[
+        b"data",
+        b"data\\nvse",
+        b"data\\nvse\\plugins",
+        b"data\\nvse\\plugins\\supnvse",
+    ];
+    fn key(name: &[u8]) -> Vec<u8> {
+        let mut k: Vec<u8> = name
+            .iter()
+            .map(|&c| {
+                if c == b'/' {
+                    b'\\'
+                } else {
+                    c.to_ascii_lowercase()
+                }
+            })
+            .collect();
+        if k.ends_with(b"\\") {
+            k.pop();
+        }
+        k
+    }
+    fn read(_: &Engine, _: &[u8]) -> Result<Vec<u8>, u32> {
+        Err(2)
+    }
+    fn exists(_: &Engine, _: &[u8]) -> bool {
+        false
+    }
+    fn directory_exists(_: &Engine, name: &[u8]) -> bool {
+        FOLDERS.contains(&key(name).as_slice())
+    }
+    fn create_directory(e: &mut Engine, name: &[u8]) -> Result<(), u32> {
+        let k = key(name);
+        if directory_exists(e, &k) {
+            return Err(183); // ERROR_ALREADY_EXISTS
+        }
+        let parent = &k[..k.iter().rposition(|&c| c == b'\\').unwrap_or(0)];
+        if FOLDERS.contains(&parent) {
+            Ok(())
+        } else {
+            Err(3) // ERROR_PATH_NOT_FOUND
+        }
+    }
+    fn write(_: &mut Engine, _: &[u8], _: &[u8]) -> Result<(), u32> {
+        Err(5)
+    }
+    fn read_head(_: &Engine, _: &[u8], _: usize) -> Result<Vec<u8>, u32> {
+        Err(2)
+    }
+    fn list(_: &Engine, _: &[u8]) -> Vec<Listed> {
+        Vec::new()
+    }
+    fn name_key(name: &[u8]) -> Vec<u16> {
+        name.iter()
+            .map(|b| u16::from(b.to_ascii_uppercase()))
+            .collect()
+    }
+    pub(super) static CALLS: ModFileCalls = ModFileCalls {
+        read,
+        exists,
+        directory_exists,
+        create_directory,
+        write,
+        append: write,
+        read_head,
+        list,
+        name_key,
+    };
+}
+
+/// supNVSE's `std::filesystem` calls (#1363): `status` asks `GetFileAttributesExW` first, so an
+/// existing folder answers a folder, a missing name `ERROR_FILE_NOT_FOUND` (which the library
+/// takes as "not found"), never a failure with no error; `create_directories` reads
+/// `CreateDirectoryW`'s error.
+#[test]
+fn wide_file_attributes_and_folders_come_from_the_seam() {
+    engine_core::mod_files::install(&seam::CALLS);
+    let mut e = Engine::new();
+    let folder = put_w(&mut e, "Data\\NVSE\\Plugins\\supNVSE");
+    let missing = put_w(&mut e, "Data\\NVSE\\Plugins\\supNVSE\\nothing.json");
+    let data = buf(&mut e, 64);
+    assert_eq!(
+        call(&mut e, k32("GetFileAttributesExW"), &[folder, 0, data]),
+        1
+    );
+    assert_eq!(e.mem.u32(data), 0x10);
+    assert_eq!(call(&mut e, k32("GetFileAttributesW"), &[folder]), 0x10);
+    assert_eq!(
+        call(&mut e, k32("GetFileAttributesExW"), &[missing, 0, data]),
+        0
+    );
+    assert_eq!(last_error(&mut e), 2);
+    assert_eq!(
+        call(&mut e, k32("GetFileAttributesW"), &[missing]),
+        u32::MAX
+    );
+    assert_eq!(last_error(&mut e), 2);
+    // create_directories: an existing folder, a new one under it, one under a missing parent.
+    assert_eq!(call(&mut e, k32("CreateDirectoryW"), &[folder, 0]), 0);
+    assert_eq!(last_error(&mut e), 183);
+    let new = put_w(&mut e, "Data\\NVSE\\Plugins\\supNVSE\\cache");
+    assert_eq!(call(&mut e, k32("CreateDirectoryW"), &[new, 0]), 1);
+    let orphan = put_w(&mut e, "Data\\none\\cache");
+    assert_eq!(call(&mut e, k32("CreateDirectoryW"), &[orphan, 0]), 0);
+    assert_eq!(last_error(&mut e), 3);
+}

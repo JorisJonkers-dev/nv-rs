@@ -31,6 +31,9 @@ const SCRIPT_DATA_SIZE: u32 = 0x20;
 /// The verdicts of a line in the log.
 const RAN: &str = "ran";
 const NOT_COMPILED: &str = "did not run: it did not compile (the console lines below say why)";
+/// [`NOT_COMPILED`] when the compiler printed nothing: no console line follows to say why (nv-rs#1365).
+const NOT_COMPILED_SILENT: &str =
+    "did not run: it did not compile (the compiler printed no reason)";
 const NO_CONSOLE: &str = "did not run: there is no console yet";
 const NOT_KNOWN: &str =
     "handed to the game (whether it compiled is not logged: the compile is wrapped here)";
@@ -139,9 +142,19 @@ pub fn run_lines(e: &mut Engine, lines: &[String], object: u32) -> Vec<String> {
         } else {
             NOT_KNOWN
         };
+        let printed = if tapped {
+            std::mem::take(&mut tap_state().printed)
+        } else {
+            Vec::new()
+        };
+        // Only a verdict that console lines follow says that they do.
+        let verdict = if verdict == NOT_COMPILED && printed.is_empty() {
+            NOT_COMPILED_SILENT
+        } else {
+            verdict
+        };
         out.push(format!("script `{line}`: {verdict}"));
         if tapped {
-            let printed = std::mem::take(&mut tap_state().printed);
             out.extend(
                 printed
                     .into_iter()
@@ -302,8 +315,8 @@ mod tests {
                 "script `kNVSEReset`: ran",
                 "script `PrintC \"weight %g\" 7`: ran",
                 "console: weight 7",
-                &format!("script `Bad line`: {NOT_COMPILED}"),
-                &format!("script `Empty line`: {NOT_COMPILED}"),
+                &format!("script `Bad line`: {NOT_COMPILED_SILENT}"),
+                &format!("script `Empty line`: {NOT_COMPILED_SILENT}"),
             ]
         );
         assert_eq!(

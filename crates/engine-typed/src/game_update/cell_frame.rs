@@ -922,13 +922,16 @@ pub fn reference_end_sequence(e: &mut Engine, reference: u32, sequence: u32) {
 
 // Typed from 0047b220
 /// The manager finishes a sequence (`thiscall(manager, sequence, value)`, the manager unread): the
-/// sequence's slot 0x8c with the value (copied through the x87) and 0.
-pub fn manager_finish_sequence(e: &mut Engine, _manager: u32, sequence: u32, value: f32) {
+/// sequence's slot 0x8c with the value (copied through the x87) and 0. Nothing is done after the
+/// call, so `eax` is still the slot's answer when it returns: it is answered (kNVSE's
+/// `NiControllerManager::DeactivateSequence` reads it as its `bool`, nv-rs#1365).
+pub fn manager_finish_sequence(e: &mut Engine, _manager: u32, sequence: u32, value: f32) -> u32 {
     e.vcall(
         sequence,
         SLOT_SEQUENCE_FINISH,
         &args![x87_quiet_bits(value.to_bits()), 0u32],
-    );
+    )
+    .u32()
 }
 
 // Typed from 0047aa40
@@ -990,4 +993,33 @@ pub fn reference_set_last_finished_sequence(e: &mut Engine, reference: u32, name
         0x0042_2850,
         extra_data::followers::set_last_finished_sequence(e, list, name)
     );
+}
+
+#[cfg(test)]
+mod fork_tests {
+    use super::*;
+    use engine_core::abi::{AbiFn, RetVal};
+
+    /// `0047b220` leaves the slot's answer in `eax`: the typed function answers it, as the
+    /// translation does (kNVSE's `DeactivateAnim` answered 0 on a sequence it had just stopped,
+    /// nv-rs#1365).
+    #[test]
+    fn manager_finish_sequence_answers_what_the_slot_answers() {
+        let mut e = Engine::new();
+        let mut slots = [0u32; 0x30];
+        slots[SLOT_SEQUENCE_FINISH as usize / 4] = 0x0f00_2000;
+        e.put_vtable(0x0f00_2100, &slots);
+        let sequence = e.mem.alloc(0x10);
+        e.mem.set_u32(sequence, 0x0f00_2100);
+        let answers: [(AbiFn, u32); 2] = [(|_, _| 0u32.into_ret(), 0), (|_, _| 1u32.into_ret(), 1)];
+        for (slot, answer) in answers {
+            e.register(0x0f00_2000, slot);
+            assert_eq!(manager_finish_sequence(&mut e, 0, sequence, 0.0), answer);
+            let (_, entry) = engine_core::entry!(
+                0x0047_b220,
+                manager_finish_sequence(u32, u32, f32) -> u32
+            );
+            assert_eq!(entry(&mut e, &args![0u32, sequence, 0.0f32]).eax, answer);
+        }
+    }
 }

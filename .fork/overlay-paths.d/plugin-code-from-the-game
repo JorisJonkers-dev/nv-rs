@@ -1,0 +1,2 @@
+# The engine's entry for a call into code that is not the game's (a plugin DLL's function in a game vtable, nv-rs#1361).
+crates/engine-core/src/foreign_code.rs

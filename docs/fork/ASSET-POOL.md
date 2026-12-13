@@ -1,7 +1,7 @@
 # The asset services pool (`fork-assets`, nv-rs#254)
 
 Fork-only, std only. A few persistent host threads that the platform layer hands pure work to and joins: a texture
-level's bands, a sound decoded ahead, an archive's bytes read ahead. The game's own threads (main, the loading threads
+level's bands, a sound decoded ahead. The game's own threads (main, the loading threads
 `BSTaskThread`, the audio thread) keep every call they make; only the host work inside a call moves.
 
 ## What it may change and what it may not
@@ -21,7 +21,7 @@ answer back on the game thread after the join.
 | `Pool::spawn(priority, f)` -> `Job` | One job. `Job::join` runs it on the joining thread when no worker started it, else waits; `try_take` answers a finished one; dropping an unstarted `Job` drops its work unrun |
 | `Pool::spawn_detached(priority, f)` | One job nobody joins (a sound decoded ahead, each batch queueing the next); it tells its readers itself how it ended |
 
-`Priority::Now` jobs (somebody waits soon: bands) go before `Priority::Ahead` jobs (read-ahead, decode-ahead). The caller
+`Priority::Now` jobs (somebody waits soon: bands) go before `Priority::Ahead` jobs (decode-ahead). The caller
 of `bands` takes bands itself, and a join steals an unstarted job, so a busy pool slows a call down to the inline speed
 at worst and never deadlocks it, also for bands started from a band. A panic in a job or band comes out at the join or
 at the end of `bands`; the worker goes on.
@@ -42,7 +42,7 @@ One pull request each, each with a byte-comparison test in the crate that owns t
 | --- | --- | --- | --- |
 | Texture levels (`d3dx-tex`, the mip filter's and the resampler's bands) | a `std::thread::scope` per level, a thread started per band | `Pool::bands`, at most as many helpers as the pool has workers (`d3dx-tex` `fork_bands.rs`) | done |
 | Sound decode ahead (`engine-platform` `vorbisfile.rs`, `fork_vorbis_pool.rs`) | a host thread started per opened sound (`nv-vorbis-ahead`) | pool jobs of 256 KB of samples, one per sound at a time; parked (no job, no worker) 16 MB ahead, as the thread waited | done |
-| Archive reads (`engine-platform` `files.rs`) | the game's `ReadFile` on the archive, on the calling game thread, with the kernel lock given back | the queued tasks' reads made ahead on the pool (`fork_read_ahead.rs`), off unless `NV_ARCHIVE_READ_AHEAD`; the game's own read unchanged | built, not measured |
+| Archive reads (`engine-platform` `files.rs`) | the game's `ReadFile` on the archive, on the calling game thread, with the kernel lock given back | none: the queued tasks' reads made ahead on the pool were built and removed (below) | removed |
 
 ## Measured
 
@@ -91,29 +91,9 @@ on the pool, the default. Not measured here: the game's own `.ogg` files are in 
 them ahead against the decoder (`the_games_files_decode_ahead_to_the_same_bytes`) needs a folder of them
 (`NV_VORBIS_TEST_DIR`); the gain in play needs the game running on the Linux bench.
 
-### Archive reads made ahead
+### Archive reads made ahead: removed
 
-The game reads an archive one asset at a time (a seek to the file's record, one read of its whole stored size), in the
-order its loading threads take queued tasks (`IOManager`), and `files.rs` already reads with the kernel lock given back.
-What the next read will be is known only in the game's own queue. The loader's queue seam (LOADER-JOBS.md,
-`loader_jobs::task_queued`, `task_read`, `archive_path`, `set_on_queued`) gives it: each file task's archive record,
-with offset and size, as `00c3fb50` puts the task in the loader's map, before the loading thread is signalled. A
-snapshot of the map at each `UpdateQueue` (`queued_reads`) found none in the game (nv-rs#1351): the one loading thread
-takes a task as soon as it is signalled and main drains the rest itself (`LoadQueuedPriority`) before its next
-`UpdateQueue`.
-
-`engine-platform` `fork_read_ahead.rs` is the consumer, off unless `NV_ARCHIVE_READ_AHEAD` is `on` (or `1`, `auto`,
-`true`, `yes`); it also needs the pool (`NV_ASSET_POOL` not off). As each task is queued, the queuing thread finds the
-archive's file on this system once (the path `files.rs` opens) and hands every read not handed on before to the pool as an `Ahead` job. The job reads the bytes through its own handle
-and drops them, so the loading thread's own read, unchanged, finds them in the operating system's file cache. Bounds:
-a read over 32 MB is left to the game, at most 128 MB are in flight, the last 8,192 reads are remembered so a record
-queued again is not read twice. A read gains only when several tasks are queued before the loading thread reaches
-them (a cell's load); whether it does is measured in game (#1329). Nothing waits for a job; a job that runs late costs one more read from the cache.
-
-The log gets one line at start ("archive read-ahead: on, ...") and a counters line every 4,096 reads and at the end of
-the run: snapshots and main's time in them, reads seen, handed on, read (MB and the workers' time), failed, and those
-left out (handed on before, too big, over the bytes in flight, without a file). To measure: one load (a new game, a
-save's load, a fast travel) with the setting unset and with it `on`, each from a cold file cache (Linux:
-`echo 3 > /proc/sys/vm/drop_caches`; macOS: `purge`), the hitch log's load lines against each other and the counters
-line for the read-ahead's share. On a warm cache a read is a copy of microseconds and no gain is expected. Not measured
-yet: the check is owed in game (issue #1329).
+The queued tasks' archive reads were once made ahead on the pool (`fork_read_ahead.rs`, `NV_ARCHIVE_READ_AHEAD`, fed by
+the loader's queue seam `loader_jobs::task_queued`). The in-game pass measured no gain over three starts each way
+(nv-rs#1351), so the read-ahead, its queue seam and the snapshot of the loader's map were removed. The game reads each
+archive file itself, as the original does.
