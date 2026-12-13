@@ -4419,6 +4419,16 @@ fn locomotion_lists(
     }
 }
 
+/// One of `008b78c0`'s four searches of a sequence's name (`strstr`, `00ec7750`). The seam at
+/// them (`0x8B79EC`, ADR-0016; nv-rs#1365): kNVSE, which names the sequences in lower case,
+/// searches without case. With no handler, the exe's call.
+fn name_contains(e: &mut Engine, text: u32, piece: u32) -> bool {
+    match e.site(0x008b_79ec, &[text, piece]) {
+        Some(found) => found != 0,
+        None => e.call(0x00ec_7750, &args![text, piece]).u32() != 0,
+    }
+}
+
 // Translated from 008b78c0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Reloads the locomotion animations ([`fn_008b7360`] with no replacement)
 /// when the kinds of animation now wanted differ from the loaded ones. It
@@ -4470,16 +4480,16 @@ pub fn fn_008b78c0(e: &mut Engine, this: Ptr<Actor>, force: u8) {
         }
         let name_holder = e.call(0x0041_3f40, &args![sequence]).u32();
         let text = e.call(0x0043_b1b0, &args![name_holder]).u32();
-        if e.call(0x00ec_7750, &args![text, 0x0101_70f8u32]).u32() != 0 {
+        if name_contains(e, text, 0x0101_70f8) {
             has_hurt = 1;
         }
-        if e.call(0x00ec_7750, &args![text, 0x0108_4f20u32]).u32() != 0 {
+        if name_contains(e, text, 0x0108_4f20) {
             has_toddler = 1;
         }
-        if e.call(0x00ec_7750, &args![text, 0x0108_4f34u32]).u32() != 0 {
+        if name_contains(e, text, 0x0108_4f34) {
             has_child = 1;
         }
-        if e.call(0x00ec_7750, &args![text, 0x0108_4f2cu32]).u32() != 0 {
+        if name_contains(e, text, 0x0108_4f2c) {
             has_female = 1;
         }
     }
@@ -11197,6 +11207,32 @@ mod tests {
         w.s.answer(actor.addr(), 0x1a0, 0);
         w.s.e.call(0x008b_78c0, &args![actor, 0u32]);
         assert_eq!(w.paths.borrow().len(), 1);
+    }
+
+    /// The seam at the four searches (`0x8B79EC`, nv-rs#1365): a handler answers each search of
+    /// the name (the text, the piece); with none the exe's `strstr` does.
+    #[test]
+    fn the_locomotion_check_asks_the_seam_for_each_search_of_the_name() {
+        use engine_core::extend::{Owner, SiteSlot};
+        // The set is named in lower case and the actor is hurt: the exe's search finds no
+        // "Hurt\" and reloads.
+        let mut w = reload_scene("meshes\\locomotion\\hurt\\idleanims", &[]);
+        let actor = w.actor;
+        w.s.e.call(0x008b_78c0, &args![actor, 0u32]);
+        assert_eq!(w.paths.borrow().len(), 1);
+        // A handler that finds the piece whatever its case: the set matches, left alone.
+        let mut w = reload_scene("meshes\\locomotion\\hurt\\idleanims", &[]);
+        let actor = w.actor;
+        w.s.e
+            .on_site(SiteSlot::new(Owner::Knvse, 0x008b_79ec), |e, a| {
+                let hay = e.mem.cstr(a[0]).to_ascii_lowercase();
+                let needle = e.mem.cstr(a[1]).to_ascii_lowercase();
+                Some(u32::from(
+                    hay.windows(needle.len()).any(|w| w == &needle[..]),
+                ))
+            });
+        w.s.e.call(0x008b_78c0, &args![actor, 0u32]);
+        assert!(w.paths.borrow().is_empty());
     }
 
     #[test]

@@ -36,6 +36,7 @@ pub mod priorities;
 pub mod queue;
 pub mod registry;
 pub mod seam;
+pub mod sequence_names;
 pub mod sequences;
 pub mod settings;
 pub mod switch;
@@ -213,6 +214,16 @@ pub fn install_as(e: &mut Engine, answers_installed: bool) {
         e.on_site(seam::START_GROUP, seam::start_group);
         e.on_site(seam::MANAGER_MADE, seam::forget_animation);
         e.on_site(seam::TORN_DOWN, seam::forget_animation);
+        // Animation paths in one case (nv-rs#1365).
+        e.on_site(
+            sequence_names::SEQUENCE_NAMED,
+            sequence_names::sequence_named,
+        );
+        e.on_site(
+            sequence_names::SEQUENCE_BY_NAME,
+            sequence_names::sequence_by_name,
+        );
+        e.on_site(sequence_names::NAME_SEARCHED, sequence_names::name_searched);
         commands::install(e);
         // `kNVSE.ini` as kNVSE reads it at its load.
         settings::load_at_install(e);

@@ -1260,7 +1260,14 @@ pub fn fn_0043b7e0(e: &mut Engine, this: Ptr<KFModel>, name: u32) {
             .call(FIXED_STRING_CONSTRUCT, &args![temporary, name])
             .ptr();
         let sequence = ni_pointer_get(e, sequence_slot);
-        fn_0043b9f0(e, sequence, full_name);
+        // The seam at this call (`0x43B99A`, ADR-0016; nv-rs#1365): kNVSE names a sequence
+        // whose name ends ".kf" in lower case. With no handler, or one that does not take
+        // it, the exe's call.
+        if e.site(0x0043_b99a, &[sequence.addr(), full_name.addr()])
+            .is_none()
+        {
+            fn_0043b9f0(e, sequence, full_name);
+        }
         e.call(FIXED_STRING_DESTRUCT, &args![temporary]);
     });
 }
@@ -6638,6 +6645,31 @@ mod tests {
             vec![vec![sequence.addr(), name]]
         );
         assert_eq!(e.get(this, KFModel::spAnimGroup), Ptr::new(0x5555));
+    }
+
+    /// The seam at the last call (`0x43B99A`, nv-rs#1365): a handler that takes it names the
+    /// sequence itself (the sequence and the name's fixed string are its words) and the exe's
+    /// call is not made; one that does not take it leaves the exe's naming.
+    #[test]
+    fn finishing_a_kf_model_asks_the_seam_before_it_names_the_sequence() {
+        use engine_core::extend::{Owner, SiteSlot};
+        let (mut e, sequence) = kf_engine();
+        let this = kf_model_with(&mut e, sequence, "Walk");
+        let name = text(&mut e, "Walk.KF");
+        e.on_site(SiteSlot::new(Owner::Knvse, 0x0043_b99a), |e, w| {
+            let handle = e.mem.u32(w[1]);
+            e.mem.set_u32(w[0] + 8, handle + 1);
+            Some(0)
+        });
+        e.call(0x0043_b7e0, &args![this, name]);
+        assert_eq!(e.mem.u32(sequence.addr() + 8), name + 1);
+
+        let (mut e, sequence) = kf_engine();
+        let this = kf_model_with(&mut e, sequence, "Walk");
+        let name = text(&mut e, "Walk.KF");
+        e.on_site(SiteSlot::new(Owner::Knvse, 0x0043_b99a), |_, _| None);
+        e.call(0x0043_b7e0, &args![this, name]);
+        assert_eq!(e.mem.u32(sequence.addr() + 8), name);
     }
 
     #[test]

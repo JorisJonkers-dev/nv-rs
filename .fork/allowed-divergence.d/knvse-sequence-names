@@ -1,0 +1,4 @@
+crates/engine-core/src/extend.rs  # the kNVSE seam rows 0x43B99A, 0x47A53C and 0x8B79EC (nv-rs#1365)
+crates/engine-fallout-cell/src/units/fallout_shared/modelloader.rs  # the KF model's finish (0x43B7E0) asks kNVSE's seam before it names the sequence after the file; its test (nv-rs#1365)
+crates/engine-fallout-forms/src/units/fallout_shared/bgsopencloseform.rs  # the manager's sequence by name (0x47A520) asks kNVSE's seam before its map lookup; its test (nv-rs#1365)
+crates/engine-fallout-ai/src/units/fallout_ai/actor_p5.rs  # the locomotion check (0x8B78C0) asks kNVSE's seam at its four searches of the sequence's name; its test (nv-rs#1365)
