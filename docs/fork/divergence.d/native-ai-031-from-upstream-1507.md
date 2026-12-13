@@ -1,0 +1,8 @@
+### The combat threat map taken from slaterain/nv-rs#1507 before upstream merges it
+
+- Files: the files of `.fork/allowed-divergence.d/native-ai-031-upstream-1507` and of `.fork/allowed-divergence.d/native-more-upstream-1501` that #1507 changes too (upstream files), and `.fork/overlay-paths.d/native-ai-031-upstream-1507` (the two files it adds)
+- Upstream approach: slaterain/nv-rs#1507 (Simon Gies), open upstream, types `CombatThreat` and `CombatThreatMap` in the `ai` family (ai-031, 36 functions) with their differential cases, and with them `NiTMapBase::RemoveAt` (`00405430`), which its callers in other families then call directly
+- Fork approach: taken on top of slaterain/nv-rs#1498, #1517 and #1501 (author and dates kept). `00405430` is the fork's `formmap` family's (`forms::map`, nv-rs#951, which reads a moved form map), so #1507's version of it is not registered and the 21 callers #1507 points at it reach the address, as they did; 35 functions join `ai`. The map's first item (`004b9ba0`) is kept on the fork's translation (`crates/engine-typed/src/kept.rs`), so the seven typed callers reach it by address. The suite's cases that stand in two `ai` members the stacked pull requests type (`008a7f80`, `00975300`) name the family without them
+- Decision: drop the entry and the overlay block when upstream merges slaterain/nv-rs#1507
+- Reason: the threat map native on the fork without a second registration of the form map's `RemoveAt` and without bypassing a kept translation
+- Evidence: the fork's CI runs the suite and every touched one; the registered members of every family were compared before and after (none lost, 35 gained)

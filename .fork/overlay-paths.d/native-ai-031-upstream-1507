@@ -1,0 +1,4 @@
+# slaterain/nv-rs#1507 (Simon Gies): ai-031, the combat threat map and its threats native; open upstream. Drop this block
+# when upstream merges it (the replay then stops on them as conflicts otherwise).
+crates/engine-typed/src/ai/combat_threat_map.rs
+crates/engine/tests/typed_ai_combat_threat_map.rs

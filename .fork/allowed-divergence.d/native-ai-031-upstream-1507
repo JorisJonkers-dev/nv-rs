@@ -1,0 +1,6 @@
+# slaterain/nv-rs#1507 (Simon Gies): ai-031, the combat threat map and its threats native; open upstream. Drop this entry when upstream merges it.
+crates/engine-fallout-ai/src/units/fallout_ai/combatthreatmap.rs  # slaterain/nv-rs#1507, ai-031
+crates/engine-typed/src/cell_refs/refr_animation.rs  # slaterain/nv-rs#1507, ai-031
+crates/engine-typed/src/pathing/obstacle_manager.rs  # slaterain/nv-rs#1507, ai-031
+crates/engine-typed/src/pathing/obstacle_ops.rs  # slaterain/nv-rs#1507, ai-031
+crates/engine/tests/typed_cell_refs/refr_animation.rs  # slaterain/nv-rs#1507, ai-031
