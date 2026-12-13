@@ -13,7 +13,6 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::leaf;
 use engine_core::AbiFn;
-use engine_typed::crt;
 use engine_typed::scripts::{self, commands, water};
 
 /// Where a case's answers live: the doubles read them, so they need no state of their own.
@@ -361,7 +360,8 @@ fn scripts_modify_water_shader() {
     Diff::new(entry!(0x005d_2a80, water::script_modify_water_shader(commands::ScriptArgs) -> bool))
         .family(&scripts::SCRIPTS)
         .family(&leaf::LEAVES)
-        .family(&crt::CRT)
+        .family(&FORK_CRT)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(cases), Input::Flag, Input::Flag])
         .setup(|e, case| {
             water_world(e);
@@ -412,3 +412,22 @@ fn scripts_modify_water_shader() {
         .run()
         .assert_same();
 }
+
+/// Fork: functions the cases of this file stand in that are members of a family on the fork. The
+/// cases name the family without them and reach them by address, as the translation does.
+const FORK_STOOD_IN: &[u32] = &[0x0040_6d00];
+
+/// Fork: [`engine_typed::crt::CRT`] without [`FORK_STOOD_IN`].
+static FORK_CRT: engine_core::typed::Family = engine_core::typed::Family {
+    name: "crt",
+    id: engine_typed::crt::FAMILY,
+    past_gate: engine_typed::crt::CRT.past_gate,
+    threads: engine_typed::crt::CRT.threads,
+    stage2: engine_typed::crt::CRT.stage2,
+    funcs: || {
+        (engine_typed::crt::CRT.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};

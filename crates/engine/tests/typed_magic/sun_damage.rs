@@ -12,7 +12,7 @@ use engine_typed::magic::{self, sun_damage_effect as sun};
 /// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
 /// stacked here, and each types callees the others' cases double. The cases name their families
 /// without them, and the `typed_call!`s into them go by address.
-const FORK_STOOD_IN: &[u32] = &[0x0080_4f80, 0x0080_50d0, 0x0080_5330];
+const FORK_STOOD_IN: &[u32] = &[0x0080_4f80, 0x0080_50d0, 0x0080_5330, 0x0040_7820];
 
 /// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
 static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {

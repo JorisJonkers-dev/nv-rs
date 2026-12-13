@@ -2799,7 +2799,8 @@ fn multibound_make_room() {
     let rows = |c: u32| cases[c as usize % cases.len()];
     Diff::new(entry!(0x0043_96e0, getters::make_room(u32) -> u32))
         .goes_by_address(BATCH_NATIVES)
-        .family(&multibound::MULTIBOUND)
+        .family(&FORK_MULTIBOUND)
+        .goes_by_address(FORK_STOOD_IN)
         // The reference's angles (`extra_data`) and the absolute value (`pathing`), stood in for.
         .goes_by_address(&[0x0043_0830, 0x0040_8840])
         .max_cases(3 * cases.len())
@@ -2846,3 +2847,22 @@ impl ShapeSetter for Diff {
         })
     }
 }
+
+/// Fork: the box constructors (`00c36310`, `00c39640`), which `multibound_make_room`'s world stands in and the
+/// fork types in `multibound`. The case names the family without it and reaches it by address.
+const FORK_STOOD_IN: &[u32] = &[0x00c3_6310, 0x00c3_9640];
+
+/// Fork: [`multibound::MULTIBOUND`] without [`FORK_STOOD_IN`].
+static FORK_MULTIBOUND: engine_core::typed::Family = engine_core::typed::Family {
+    name: "multibound",
+    id: multibound::FAMILY,
+    past_gate: multibound::MULTIBOUND.past_gate,
+    threads: multibound::MULTIBOUND.threads,
+    stage2: multibound::MULTIBOUND.stage2,
+    funcs: || {
+        (multibound::MULTIBOUND.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};

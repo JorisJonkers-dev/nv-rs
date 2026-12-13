@@ -106,7 +106,10 @@ fn append(e: &mut Engine, list: u32, item: u32) {
 /// The crt family's addresses: the tests that stand in its game wrappers (`00406cc0` to
 /// `00406d50`) send the family by address, its members running translated on both sides.
 fn crt_members() -> Vec<u32> {
-    (crt::CRT.funcs)().iter().map(|f| f.0).collect()
+    (engine_typed::crt::CRT.funcs)()
+        .iter()
+        .map(|f| f.0)
+        .collect()
 }
 
 /// The actor value infos' table and how many of its entries the tests fill.

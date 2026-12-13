@@ -208,6 +208,9 @@ const HOLDER_SET: u32 = 0x006f_74f0;
 const RELEASE: u32 = 0x0044_dd60;
 const ADD_REF: u32 = 0x0092_c870;
 const HOLDER_RELEASE: u32 = 0x0044_cbf0;
+/// Fork: a counted pointer local made from a holder (`thiscall(local, holder)`), charged when the
+/// moved word is read in place.
+const POINTER_FROM_HOLDER: u32 = 0x0044_e370;
 
 /// Whether `holder` is a moved word, done in place rather than by address.
 #[inline(always)]

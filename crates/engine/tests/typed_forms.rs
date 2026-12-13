@@ -28,7 +28,6 @@ use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_typed::cell_refs::CELL_REFS;
-use engine_typed::crt::CRT;
 use engine_typed::forms::{
     actor_base, actor_base_data, actorvalue, ai_form, animation, attributes, caravan, conditions,
     container_item_extra, debug_string, decal_data, globals, load_screen, media, object, package,
@@ -896,6 +895,10 @@ const FORK_STOOD_IN: &[u32] = &[
     0x0048_e2e0,
     0x0048_e7a0,
     0x0048_e7d0,
+    0x0040_1080,
+    0x0040_6cc0,
+    0x0040_6ce0,
+    0x0040_6d00,
 ];
 
 /// Fork: [`FORMS`] without [`FORK_STOOD_IN`].
@@ -917,7 +920,8 @@ fn forms_cases(d: Diff) -> Diff {
     d.family(&FORK_FORMS)
         .goes_by_address(FORK_STOOD_IN)
         .family(&leaf::LEAVES)
-        .family(&CRT)
+        .family(&FORK_CRT)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(&[0x0085_3130, 0x0084_4700, 0x0040_5430])
         .ignore_calls(IN_PLACE)
 }
@@ -18782,3 +18786,18 @@ fn av_info_save() {
         .run()
         .assert_same();
 }
+
+/// Fork: [`engine_typed::crt::CRT`] without [`FORK_STOOD_IN`].
+static FORK_CRT: engine_core::typed::Family = engine_core::typed::Family {
+    name: "crt",
+    id: engine_typed::crt::FAMILY,
+    past_gate: engine_typed::crt::CRT.past_gate,
+    threads: engine_typed::crt::CRT.threads,
+    stage2: engine_typed::crt::CRT.stage2,
+    funcs: || {
+        (engine_typed::crt::CRT.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};

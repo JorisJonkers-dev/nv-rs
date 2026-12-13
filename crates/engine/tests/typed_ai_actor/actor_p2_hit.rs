@@ -16,7 +16,7 @@ use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::leaf::LEAVES;
 use engine_typed::ai::{actor_p2_hit, AI};
 use engine_typed::{
-    ai_queries::AI_QUERIES, crt::CRT, dispatch::DISPATCH, draw::DRAW, game_update::GAME_UPDATE,
+    ai_queries::AI_QUERIES, dispatch::DISPATCH, draw::DRAW, game_update::GAME_UPDATE,
     multibound::MULTIBOUND, pathing::PATHING,
 };
 
@@ -581,7 +581,8 @@ fn actor_p2_hit_hit_effects_and_the_g120_seam_match_the_translation() {
     .family(&LEAVES)
     .family(&MULTIBOUND)
     .family(&AI_QUERIES)
-    .family(&CRT)
+    .family(&FORK_CRT)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(EXTRA_DATA_BY_ADDRESS)
     .translation_calls_plainly(&[ROOT])
     .ignore_calls(&[SQRT, EXTERIOR_WORLD_READ])
@@ -604,3 +605,22 @@ fn actor_p2_hit_hit_effects_and_the_g120_seam_match_the_translation() {
     .run()
     .assert_same();
 }
+
+/// Fork: functions the cases of this file stand in that are members of a family on the fork. The
+/// cases name the family without them and reach them by address, as the translation does.
+const FORK_STOOD_IN: &[u32] = &[0x0040_6cc0];
+
+/// Fork: [`engine_typed::crt::CRT`] without [`FORK_STOOD_IN`].
+static FORK_CRT: engine_core::typed::Family = engine_core::typed::Family {
+    name: "crt",
+    id: engine_typed::crt::FAMILY,
+    past_gate: engine_typed::crt::CRT.past_gate,
+    threads: engine_typed::crt::CRT.threads,
+    stage2: engine_typed::crt::CRT.stage2,
+    funcs: || {
+        (engine_typed::crt::CRT.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};

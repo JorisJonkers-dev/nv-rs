@@ -719,7 +719,8 @@ fn structs_008549b0() {
         structs::fn_008549b0(Ptr, u32, u32, u32, u32, u32, u32, u32, u8)
     ))
     .family(&save::SAVE)
-    .family(&engine_typed::dispatch::DISPATCH)
+    .family(&FORK_DISPATCH)
+    .goes_by_address(FORK_STOOD_IN)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Of(&[0, 1]), Input::Flag])
     .setup(|e, c| {
@@ -844,7 +845,8 @@ fn map_vtable(e: &mut Engine) -> u32 {
 #[test]
 fn structs_00853b90() {
     Diff::new(entry!(0x00853b90, structs::fn_00853b90(Ptr)))
-        .family(&engine_typed::dispatch::DISPATCH)
+        .family(&FORK_DISPATCH)
+        .goes_by_address(FORK_STOOD_IN)
         .family(&leaf::LEAVES)
         .goes_by_address(&[
             0x0085_49b0,
@@ -958,3 +960,22 @@ fn structs_00853e10() {
     .run()
     .assert_same();
 }
+
+/// Fork: functions the cases of this file stand in that are members of a family on the fork. The
+/// cases name the family without them and reach them by address, as the translation does.
+const FORK_STOOD_IN: &[u32] = &[0x0040_1170];
+
+/// Fork: [`engine_typed::dispatch::DISPATCH`] without [`FORK_STOOD_IN`].
+static FORK_DISPATCH: engine_core::typed::Family = engine_core::typed::Family {
+    name: "dispatch",
+    id: engine_typed::dispatch::FAMILY,
+    past_gate: engine_typed::dispatch::DISPATCH.past_gate,
+    threads: engine_typed::dispatch::DISPATCH.threads,
+    stage2: engine_typed::dispatch::DISPATCH.stage2,
+    funcs: || {
+        (engine_typed::dispatch::DISPATCH.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
