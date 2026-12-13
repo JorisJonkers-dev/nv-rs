@@ -791,4 +791,4 @@ pub fn lookup(dll: &str, name: &str) -> Option<(HostFn, u32)> {
 
 #[cfg(test)]
 #[path = "imports_tests.rs"]
-mod tests;
+pub(crate) mod tests;

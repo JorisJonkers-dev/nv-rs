@@ -271,3 +271,41 @@ fn a_late_ai_jobs_message_is_delivered_in_the_same_frame_right_after_the_join() 
     );
     assert!(next_frame.is_empty(), "{next_frame:?}");
 }
+
+/// The safe point also runs the calls other game threads handed to main (nv-rs#1376: plugin code
+/// the game calls from a thread of its own). With real threads and main in no wait, a thread's
+/// call is answered by main's next safe point, on main.
+#[test]
+fn the_safe_point_serves_a_call_a_game_thread_handed_to_main() {
+    use engine_core::{main_calls, real_threads, thread_host};
+    const THREAD: u32 = 0x0040_9000;
+    const BLOCK: u32 = 0x0300_0000;
+    fn on_main(e: &mut Engine, _: u32, args: &[u32]) -> Ret {
+        assert!(on_main_thread(e), "served on the main thread");
+        Ret {
+            eax: args[0] + 1,
+            ..Ret::default()
+        }
+    }
+    fn asks(e: &mut Engine, _: &[u32]) -> Ret {
+        let answer = main_calls::run_on_main(e, on_main, 0x2000_0000, &[41]);
+        e.mem.set_u32(BLOCK, answer.map_or(u32::MAX, |r| r.eax));
+        Ret::default()
+    }
+    let mut e = Engine::new();
+    e.mem.map(BLOCK, 0x1000);
+    install(&mut e);
+    crate::form_extra_data::install(&mut e);
+    main_calls::install(&mut e);
+    main_calls::set_wait_limit(&mut e, std::time::Duration::from_secs(5));
+    e.register(THREAD, asks);
+    real_threads::start(&mut e).expect("real threads on");
+    thread_host::create(&mut e, 0xa10, THREAD, 0, false);
+    let started = std::time::Instant::now();
+    while e.mem.u32(BLOCK) == 0 {
+        assert!(started.elapsed().as_secs() < 30, "a hang");
+        deliver(&mut e);
+        std::thread::yield_now();
+    }
+    assert_eq!(e.mem.u32(BLOCK), 42, "answered, not refused");
+}

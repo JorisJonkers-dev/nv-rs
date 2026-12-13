@@ -11,7 +11,8 @@
 //! `ret N` ([`check`]).
 //!
 //! A call to an address in the table runs the registered function through [`Engine::call`] on
-//! the calling thread (plugin code runs on the game's main thread), puts `eax`/`edx` or `ST(0)`
+//! the calling thread (plugin code runs on the game's main thread; a call another game thread
+//! makes into it is handed to main first, `engine_core::main_calls`), puts `eax`/`edx` or `ST(0)`
 //! where the caller expects them and returns past the callee's words as its `ret N` would. An
 //! address in the game's image that is not in the table (or not translated) is refused as before,
 //! with one report line naming it, so the next missing function is visible in the play log.

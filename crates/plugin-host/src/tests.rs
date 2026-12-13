@@ -2065,7 +2065,8 @@ fn the_c_runtimes_console_fibre_and_locale_imports() {
 /// A game virtual call whose slot a plugin filled with its own function (#1361) runs that
 /// function in the interpreter as a `thiscall` (`this` in `ecx`, the rest on the stack), instead
 /// of stopping as an untranslated game function; a plugin that fails there is reported and the
-/// call answers 0; an address in no plugin image still stops as before.
+/// call answers 0; an address in no plugin image still stops as before. (A call from another game
+/// thread: `off_main_tests`.)
 #[test]
 fn a_game_virtual_call_into_a_plugin_function_runs_it() {
     let mut e = engine();
@@ -2087,20 +2088,6 @@ fn a_game_virtual_call_into_a_plugin_function_runs_it() {
     let object = e.mem.alloc(0x20);
     e.mem.set_u32(object, vtable);
     assert_eq!(e.vcall(object, 0xa4, &[5]).eax, object + 5);
-    // Off the main thread the call still stops (plugin code runs on the main thread only).
-    e.kernel.threads.current = 1;
-    let stop = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        e.vcall(object, 0xa4, &[5]);
-    }));
-    e.kernel.threads.current = 0;
-    let why = stop.expect_err("stops off the main thread");
-    let text = why.downcast_ref::<String>().cloned().unwrap_or_default();
-    assert!(
-        text.contains("open function")
-            && text.contains("knvse.dll")
-            && text.contains("main thread"),
-        "{text}"
-    );
     assert_eq!(e.vcall(object, 0xa8, &[5]).eax, 0);
     assert!(plugins_loaded(&mut e)[i].failed.is_some());
     assert!(
