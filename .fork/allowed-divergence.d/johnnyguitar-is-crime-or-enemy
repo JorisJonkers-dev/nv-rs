@@ -1,0 +1,3 @@
+crates/johnnyguitar/src/commands/fn_gameplay.rs  # `pub mod crime;` declares the fork's IsCrimeOrEnemy; drop when upstream builds the command
+crates/johnnyguitar/src/commands/fn_gameplay/compass.rs  # one row of its table lists the fork's IsCrimeOrEnemy handler; drop when upstream builds the command
+crates/johnnyguitar/src/table_tests.rs  # the records test expects every slot built, not one unbuilt; drop when upstream builds the command

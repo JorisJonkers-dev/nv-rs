@@ -117,17 +117,18 @@ fn installed_the_records_are_written() {
         b"GetEdID"
     );
     assert_eq!(nvse::table::return_type(&e, 0x3114), STR);
-    // An unbuilt one: named, no handler (a line calling it fails, as without the DLL).
-    let unbuilt = SLOTS
-        .iter()
-        .find(|s| !crate::commands::all().any(|&(op, _, _)| op == s.opcode))
-        .expect("an unbuilt slot");
-    let record = nvse::table::record_of(&e, unbuilt.opcode);
-    assert_eq!(
-        nvse::table::guest_text(&e, e.mem.u32(record)),
-        unbuilt.name.as_bytes()
-    );
-    assert_eq!(e.mem.u32(record + 0x18), 0);
+    // An unbuilt one would be named with no handler (a line calling it fails, as without the
+    // DLL); with `IsCrimeOrEnemy` built by the fork, every slot of 5.28's table has one.
+    for slot in SLOTS.iter() {
+        let built = crate::commands::all().any(|&(op, _, _)| op == slot.opcode);
+        assert!(built, "{}: not built", slot.name);
+        let record = nvse::table::record_of(&e, slot.opcode);
+        assert_eq!(
+            nvse::table::guest_text(&e, e.mem.u32(record)),
+            slot.name.as_bytes()
+        );
+        assert_ne!(e.mem.u32(record + 0x18), 0, "{}: no execute", slot.name);
+    }
 }
 
 /// Not installed: no record is written (the opcodes stay xNVSE's empty padding).

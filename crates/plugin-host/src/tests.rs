@@ -1151,6 +1151,7 @@ mod verdict_tests {
             "nvtf.dll",
             "jip_nvse.dll",
             "johnnyguitar.dll",
+            "johnnyguitarnvse.dll",
             "showoffnvse.dll",
             "nvse_stewie_tweaks.dll",
             "ttw_nvse.dll",

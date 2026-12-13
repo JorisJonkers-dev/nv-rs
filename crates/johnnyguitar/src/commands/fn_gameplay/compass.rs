@@ -22,6 +22,9 @@ pub static COMMANDS: Handlers = &[
     (IS_HOSTILES_NEARBY, is_hostiles_nearby, None),
     (GET_COMPASS_HOSTILES, get_compass_hostiles, None),
     (SEND_TRESPASS_ALARM_ALT, send_trespass_alarm_alt, None),
+    // Fork-owned (`crime.rs`); listed here because one more table in `commands::all`'s chain
+    // passes the compiler's recursion limit.
+    (super::crime::IS_CRIME_OR_ENEMY, super::crime::is_crime_or_enemy, None),
 ];
 
 // The opcodes (each pinned to its slot's name by a test).

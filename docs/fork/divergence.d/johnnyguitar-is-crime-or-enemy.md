@@ -1,0 +1,7 @@
+### JohnnyGuitar's `IsCrimeOrEnemy`, the one slot slaterain/nv-rs#1464 leaves unbuilt
+- Files: `crates/johnnyguitar/src/commands/fn_gameplay/crime.rs` and `crime_tests.rs` (fork-owned); `fn_gameplay.rs` (`pub mod crime;`), `fn_gameplay/compass.rs` (one row of its command table) and `table_tests.rs` (the records test), listed in `.fork/allowed-divergence.d/johnnyguitar-is-crime-or-enemy`
+- Upstream approach: slaterain/nv-rs#1464 builds 374 of the 375 slots of JohnnyGuitar NVSE 5.28's table; `IsCrimeOrEnemy` (`0x31A5`) has its record and no handler, so a script line that calls it fails, and its `table_tests` takes the first unbuilt slot to check that
+- Fork approach: the command translated from the same source and commit as the rest (5.28, `0eaeb5f`, `Cmd_IsCrimeOrEnemy_Execute` and `IsCombatTarget`) in a file of the fork's own, reusing the batch's `hostile_compass_target`. Its handler is one row of `compass::COMMANDS` and not a table of its own, because one more table in `commands::all`'s chain passes the compiler's recursion limit. The records test now checks every slot has its name and an execute
+- Decision: drop when upstream builds the command (the fork's file and the three edits go; the table then lists upstream's handler)
+- Reason: it is the last missing command of 5.28's table, so a script that calls it no longer fails at that line while the built-in answers "installed"
+- Evidence: `commands::fn_gameplay::crime::tests` (a thing, a teammate, combat targets, the compass); `table::tests::installed_the_records_are_written`. Not run in the game yet

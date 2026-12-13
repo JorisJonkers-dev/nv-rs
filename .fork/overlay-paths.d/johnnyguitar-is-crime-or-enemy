@@ -1,0 +1,3 @@
+# JohnnyGuitar's IsCrimeOrEnemy, the one slot of 5.28's table slaterain/nv-rs#1464 leaves unbuilt (fork-owned).
+crates/johnnyguitar/src/commands/fn_gameplay/crime.rs
+crates/johnnyguitar/src/commands/fn_gameplay/crime_tests.rs

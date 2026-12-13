@@ -117,12 +117,42 @@ impl Drop for InFlight {
     }
 }
 
+/// What the poster runs right after a late job that ran on a worker has joined
+/// ([`set_after_join`]).
+pub type AfterJoin = fn(&mut Engine);
+
+/// The engine's [`AfterJoin`], when one was registered.
+#[derive(Default)]
+struct Joined {
+    after: Option<AfterJoin>,
+}
+
+/// Registers what the poster runs right after a late job on a worker has joined, before
+/// [`update`] returns: the script extender delivers the messages the job raised there
+/// (`nvse::handover`), so a listener hears them in the frame they were raised in, on the poster's
+/// thread, as it does when the body runs inline. Not run when the body ran on the caller (nothing
+/// was handed over). One per engine; a later registration replaces the earlier.
+pub fn set_after_join(e: &mut Engine, after: AfterJoin) {
+    e.ext::<Joined>().after = Some(after);
+}
+
 /// Runs `body` with `this`, on a worker when the switch allows it and on the caller otherwise.
 pub fn update(e: &mut Engine, this: Ptr, body: LateAiBody) {
     if !on() || BONES_ON_MAIN.load(Ordering::Relaxed) {
         body(e, this);
         return;
     }
+    // The job has joined and is no longer in flight when the registered function runs: the
+    // helper gave back what it held at its job's end, so the poster waits for nothing here.
+    if on_worker(e, this, body) {
+        if let Some(after) = e.ext_get::<Joined>().and_then(|j| j.after) {
+            after(e);
+        }
+    }
+}
+
+/// [`update`] with the switch on: whether the body ran on a worker (and has joined).
+fn on_worker(e: &mut Engine, this: Ptr, body: LateAiBody) -> bool {
     let _in_flight = InFlight::new();
     if e.real.is_none() {
         // The stepped helper runs with this thread's identity, control word and clock, and starts
@@ -136,11 +166,11 @@ pub fn update(e: &mut Engine, this: Ptr, body: LateAiBody) {
         if real_threads::post_havok(e, job) {
             let joined = real_threads::join_havok(e);
             finish_stepped(e, this, body, joined, &ran);
-        } else {
-            REFUSED.fetch_add(1, Ordering::Relaxed);
-            body(e, this);
+            return ran.load(Ordering::SeqCst);
         }
-        return;
+        REFUSED.fetch_add(1, Ordering::Relaxed);
+        body(e, this);
+        return false;
     }
     // One helper of the pool takes the whole body; main's part (number 0) is empty. `fork_join`
     // runs no game code on main until the helper has finished, so the tail's later calls see the
@@ -150,7 +180,7 @@ pub fn update(e: &mut Engine, this: Ptr, body: LateAiBody) {
     // its first helper. A refusal leaves every call on main.
     if real_threads::pool_busy() {
         body(e, this);
-        return;
+        return false;
     }
     let helpers = if real_threads::pool_made() {
         1
@@ -164,7 +194,9 @@ pub fn update(e: &mut Engine, this: Ptr, body: LateAiBody) {
     };
     if !real_threads::fork_join(e, helpers, &job) {
         body(e, this);
+        return false;
     }
+    true
 }
 
 /// After a stepped join: a join that found no posted job (`joined` false) with the body not run

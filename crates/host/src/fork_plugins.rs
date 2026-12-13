@@ -37,15 +37,138 @@ pub fn choice_from_env() -> plugin_host::verdicts::Choice {
 /// `NV_KNVSE_INSTALLED`, `crates/knvse`).
 pub const KNVSE_DLL: &str = "kNVSE.dll";
 
-/// The player's choice ([`choice_from_env`]) with the run's built-ins that are off: while kNVSE
-/// answers "not installed", its DLL is a plugin with no built-in counterpart (nv-rs#1336). Read
-/// after the extenders installed.
+/// One extender the engine builds in behind a switch: its DLL is refused only while the built-in
+/// is on in the run, and is a plugin like any other while it is off.
+pub struct BuiltInDll {
+    /// The DLL's file name(s) in `Data\NVSE\Plugins`, compared without case.
+    pub files: &'static [&'static str],
+    /// The extender, as the log names it.
+    pub name: &'static str,
+    /// What switches the built-in on, for the log line.
+    pub switch: &'static str,
+    /// Whether the built-in is on in this run (read after the extenders installed).
+    pub on: fn(&mut Engine) -> bool,
+    /// The support report's note for the DLL while the built-in is off.
+    pub off_note: &'static str,
+}
+
+/// Whether a built-in named `name` is in xNVSE's list of plugins (it answers "installed").
+fn listed(e: &Engine, name: &str) -> bool {
+    nvse::plugins::listed(e, name.as_bytes()).is_some()
+}
+
+/// The one table of the loader's rule for a built-in extender's DLL (the owner, 2026-12-13;
+/// nv-rs#788, nv-rs#1336): file name(s) -> the built-in's switch. Every file here is a "built
+/// in" row of `plugin_host::verdicts::CURATED`, and every such row is here or in
+/// [`ALWAYS_CARRIED`] (the test `the_built_in_table_and_the_verdict_table_name_the_same_files`).
+///
+/// File names: `johnnyguitar.dll` is what JohnnyGuitar NVSE's release ships (the owner's
+/// profile), `johnnyguitarnvse.dll` the name the built-in registers under (`johnnyguitar::FILE`);
+/// `ShowOffNVSE.dll`, `nvse_stewie_tweaks.dll`, `ttw_nvse.dll`, `ui_organizer.dll` and `kNVSE.dll`
+/// are the profile's files and their crates' names; `MCM.dll` is `mcm::FILE`.
+pub const BUILT_IN_DLLS: &[BuiltInDll] = &[
+    BuiltInDll {
+        files: &["johnnyguitar.dll", johnnyguitar::FILE],
+        name: "JohnnyGuitar NVSE",
+        switch: "row NV_JG_INSTALLED, or Tale of Two Wastelands' plugins (NV_TTW_PLUGINS)",
+        on: |e| listed(e, johnnyguitar::NAME),
+        off_note: "the built-in JohnnyGuitar NVSE is off (row NV_JG_INSTALLED)",
+    },
+    BuiltInDll {
+        files: &[KNVSE_DLL],
+        name: "kNVSE",
+        switch: "row NV_KNVSE_INSTALLED",
+        on: knvse::answers_installed,
+        off_note: "the built-in kNVSE is off (row NV_KNVSE_INSTALLED)",
+    },
+    BuiltInDll {
+        files: &[mcm::FILE],
+        name: "The Mod Configuration Menu",
+        switch: "row NV_MCM",
+        on: |e| listed(e, mcm::NAME),
+        off_note: "the built-in Mod Configuration Menu plugin is off (row NV_MCM)",
+    },
+    BuiltInDll {
+        files: &[stewie::FILE],
+        name: "lStewieAl's Tweaks",
+        switch: "row NV_STEWIE",
+        on: |e| stewie::on(e),
+        off_note: "the built-in lStewieAl's Tweaks rows are off (row NV_STEWIE)",
+    },
+    BuiltInDll {
+        files: &[showoff::identity::DLL],
+        name: "ShowOff xNVSE",
+        switch: "Tale of Two Wastelands' plugins (NV_TTW_PLUGINS)",
+        on: |e| listed(e, showoff::identity::NAME),
+        off_note: "the built-in ShowOff xNVSE is off (NV_TTW_PLUGINS)",
+    },
+    BuiltInDll {
+        files: &[ttw_nvse::FILE],
+        name: "TTW NVSE",
+        switch: "Tale of Two Wastelands' plugins (NV_TTW_PLUGINS)",
+        on: |e| listed(e, ttw_nvse::NAME),
+        off_note: "the built-in TTW NVSE is off (NV_TTW_PLUGINS)",
+    },
+    BuiltInDll {
+        files: &[uio::FILE],
+        name: "UI Organizer",
+        switch: "row NV_UIO",
+        on: |e| uio::on(e),
+        off_note: "the built-in UI Organizer is off (row NV_UIO)",
+    },
+];
+
+/// The "built in" rows of the verdict table whose DLL is refused in every run, each with why it
+/// has no switch here: JIP LN is the extender the other built-ins are written against, and the
+/// two patch plugins stand for single rows of the engine's own.
+pub const ALWAYS_CARRIED: &[(&str, &str)] = &[
+    ("jip_nvse.dll", "JIP LN NVSE is built in whole"),
+    (
+        "engineoptimizations.dll",
+        "a patch plugin: its effect is rows of the engine",
+    ),
+    (
+        "nvtf.dll",
+        "a patch plugin: its effect is rows of the engine",
+    ),
+];
+
+/// The row of [`BUILT_IN_DLLS`] that names `file` (without case, spaces around it dropped).
+pub fn built_in_dll(file: &str) -> Option<&'static BuiltInDll> {
+    let file = file.trim();
+    BUILT_IN_DLLS
+        .iter()
+        .find(|b| b.files.iter().any(|f| f.eq_ignore_ascii_case(file)))
+}
+
+/// The player's choice ([`choice_from_env`]) with the run's built-ins that are off: while a
+/// built-in of [`BUILT_IN_DLLS`] is off, its DLL is a plugin with no built-in counterpart
+/// (nv-rs#1336). Read after the extenders installed.
 pub fn choice_for(e: &mut Engine) -> plugin_host::verdicts::Choice {
-    let choice = choice_from_env();
-    if knvse::answers_installed(e) {
-        choice
-    } else {
-        choice.with_built_in_off(KNVSE_DLL)
+    let mut choice = choice_from_env();
+    for built_in in BUILT_IN_DLLS {
+        if !(built_in.on)(e) {
+            for file in built_in.files {
+                choice = choice.with_built_in_off(file);
+            }
+        }
+    }
+    choice
+}
+
+/// Tells the mod-support report, in every run, which built-ins of [`BUILT_IN_DLLS`] are off: the
+/// engine has no answer for their DLLs then, whatever the report's own table says.
+fn tell_support(e: &mut Engine) {
+    for built_in in BUILT_IN_DLLS {
+        if !(built_in.on)(e) {
+            for file in built_in.files {
+                fork_log::support::set_answer(
+                    file,
+                    fork_log::support::Answer::None,
+                    built_in.off_note,
+                );
+            }
+        }
     }
 }
 
@@ -108,10 +231,15 @@ pub fn plan(
             }
             Decision::Carried(c) => lines.push(format!(
                 "plugin DLLs: {file}: not loaded, {}",
-                match c {
-                    Class::BuiltIn => "the engine has it built in",
-                    Class::EngineHasFix => "the engine already has the fix",
-                    _ => "the engine does not need it",
+                match (c, built_in_dll(file)) {
+                    // A switched built-in is carried only while it is on.
+                    (Class::BuiltIn, Some(b)) => format!(
+                        "the engine has it built in: {} is on ({}); with the built-in off the DLL loads as any other plugin",
+                        b.name, b.switch
+                    ),
+                    (Class::BuiltIn, None) => "the engine has it built in".to_string(),
+                    (Class::EngineHasFix, _) => "the engine already has the fix".to_string(),
+                    _ => "the engine does not need it".to_string(),
                 }
             )),
             Decision::Skipped => lines.push(format!(
@@ -150,6 +278,7 @@ pub fn write_verdicts(e: &mut Engine, path: &str) -> String {
 /// Switches the loader on when the variable says so and loads the folder's DLLs. Returns the lines
 /// for the log: first the one on the kNVSE the player gets ([`knvse_line`]), in every run.
 pub fn load_all(e: &mut Engine, var: Option<&str>) -> Vec<String> {
+    tell_support(e);
     let mut lines = vec![knvse_start(e, plugin_host::wanted(var))];
     lines.extend(load_with(
         e,
@@ -213,15 +342,27 @@ pub fn load_with(e: &mut Engine, var: Option<&str>, runtime: Option<&str>) -> Ve
             Err(err) => format!("plugin DLLs: {path} cannot be read: {err}"),
         });
     }
-    let choice = choice_for(e);
-    let (wanted, left_out) = plan(&files, &choice);
-    lines.extend(left_out);
-    let mut todo: Vec<(String, Vec<u8>)> = Vec::new();
-    for file in wanted {
+    lines.extend(load_files(e, &files, |e, file| {
         let mut path = FOLDER.to_vec();
         path.push(b'\\');
         path.extend_from_slice(file.as_bytes());
-        match engine_core::mod_files::read(e, &path) {
+        engine_core::mod_files::read(e, &path)
+    }));
+    lines
+}
+
+/// The loader's path for the folder's DLLs `files`, their bytes from `read`: each one the run's
+/// choice leaves out gets its line and is never read; the others are mapped, queried and loaded.
+pub fn load_files(
+    e: &mut Engine,
+    files: &[String],
+    read: impl Fn(&Engine, &str) -> Option<Vec<u8>>,
+) -> Vec<String> {
+    let choice = choice_for(e);
+    let (wanted, mut lines) = plan(files, &choice);
+    let mut todo: Vec<(String, Vec<u8>)> = Vec::new();
+    for file in wanted {
+        match read(e, &file) {
             Some(bytes) => todo.push((file, bytes)),
             None => lines.push(format!("plugin DLLs: {file}: cannot be read")),
         }
@@ -303,6 +444,229 @@ mod tests {
         let (load, lines) = plan(&all, &choice_for(&mut e));
         assert!(load.is_empty(), "{load:?}");
         assert!(lines[0].contains("kNVSE.dll: not loaded, the engine has it built in"));
+    }
+
+    /// A listed record in xNVSE's list, as a built-in's install leaves it when it is on.
+    fn list(e: &mut Engine, file: &'static str, name: &'static str, base: u32, listed: bool) {
+        nvse::plugins::register(
+            e,
+            nvse::plugins::BuiltIn {
+                file,
+                name,
+                version: 1,
+                opcode_base: base,
+                listed,
+                listener: None,
+                save: None,
+                load: None,
+                pre_load: None,
+                new_game: None,
+            },
+        );
+    }
+
+    /// Switches the built-in of the row named `name` on, as its install does.
+    fn switch_on(e: &mut Engine, name: &str) {
+        match name {
+            "JohnnyGuitar NVSE" => list(e, johnnyguitar::FILE, johnnyguitar::NAME, 0x3100, true),
+            "kNVSE" => e.ext::<knvse::State>().answering = true,
+            "The Mod Configuration Menu" => list(e, mcm::FILE, mcm::NAME, mcm::OPCODE_BASE, true),
+            "lStewieAl's Tweaks" => e.ext::<stewie::Stewie>().installed = true,
+            "ShowOff xNVSE" => list(
+                e,
+                showoff::identity::DLL,
+                showoff::identity::NAME,
+                0x3d00,
+                true,
+            ),
+            "TTW NVSE" => list(e, ttw_nvse::FILE, ttw_nvse::NAME, 0x3800, true),
+            "UI Organizer" => e.set_uio(true),
+            other => panic!("{other}: a row of BUILT_IN_DLLS this test cannot switch on"),
+        }
+    }
+
+    fn every_switched_file() -> Vec<String> {
+        BUILT_IN_DLLS
+            .iter()
+            .flat_map(|b| b.files.iter().map(|f| f.to_string()))
+            .collect()
+    }
+
+    /// The owner's rule of 2026-12-13: the DLL of an extender the engine builds in behind a
+    /// switch is refused only while that built-in is on, with one line saying why; with the
+    /// built-in off it is planned as any other plugin. Row by row, each alone.
+    #[test]
+    fn a_switched_built_ins_dll_is_refused_only_while_the_built_in_is_on() {
+        let all = every_switched_file();
+        assert!(
+            [
+                "johnnyguitar.dll",
+                "ShowOffNVSE.dll",
+                "ttw_nvse.dll",
+                "nvse_stewie_tweaks.dll",
+                "MCM.dll",
+                "ui_organizer.dll",
+                "kNVSE.dll"
+            ]
+            .iter()
+            .all(|f| all.iter().any(|a| a.eq_ignore_ascii_case(f))),
+            "{all:?}"
+        );
+        let mut e = Engine::new();
+        // JohnnyGuitar's record is in the list also while it is off (not listed).
+        list(&mut e, "unlisted.dll", johnnyguitar::NAME, 0x3101, false);
+        let (load, lines) = plan(&all, &choice_for(&mut e));
+        assert_eq!(load, all, "every built-in is off: each DLL is a plugin");
+        assert!(lines.is_empty(), "{lines:?}");
+        for row in BUILT_IN_DLLS {
+            let mut e = Engine::new();
+            switch_on(&mut e, row.name);
+            assert!((row.on)(&mut e), "{}", row.name);
+            let (load, lines) = plan(&all, &choice_for(&mut e));
+            let others: Vec<String> = all
+                .iter()
+                .filter(|f| !row.files.contains(&f.as_str()))
+                .cloned()
+                .collect();
+            assert_eq!(load, others, "{}: only its own DLL is refused", row.name);
+            assert_eq!(
+                lines.len(),
+                row.files.len(),
+                "one line per refused DLL: {lines:?}"
+            );
+            for (file, line) in row.files.iter().zip(&lines) {
+                assert_eq!(
+                    *line,
+                    format!(
+                        "plugin DLLs: {file}: not loaded, the engine has it built in: {} is on ({}); with the built-in off the DLL loads as any other plugin",
+                        row.name, row.switch
+                    )
+                );
+            }
+            // Without case, as the folder may spell it.
+            let upper = row.files[0].to_ascii_uppercase();
+            assert!(plan(&[upper], &choice_for(&mut e)).0.is_empty());
+        }
+    }
+
+    /// nv-rs#788: the loader's table of switched built-ins and the verdict table's "built in"
+    /// rows name the same files, so neither can gain or lose one unnoticed: every "built in" row
+    /// is switched ([`BUILT_IN_DLLS`]) or always carried ([`ALWAYS_CARRIED`]), never both, and
+    /// each name is there once.
+    #[test]
+    fn the_built_in_table_and_the_verdict_table_name_the_same_files() {
+        use plugin_host::verdicts::{Class, CURATED};
+        let mut verdict_rows: Vec<String> = CURATED
+            .iter()
+            .filter(|r| r.1 == Class::BuiltIn)
+            .map(|r| r.0.to_string())
+            .collect();
+        verdict_rows.sort();
+        let mut ours: Vec<String> = every_switched_file()
+            .iter()
+            .map(|f| f.to_ascii_lowercase())
+            .chain(ALWAYS_CARRIED.iter().map(|c| c.0.to_string()))
+            .collect();
+        ours.sort();
+        let count = ours.len();
+        ours.dedup();
+        assert_eq!(ours.len(), count, "a file is named twice: {ours:?}");
+        assert_eq!(ours, verdict_rows);
+        // The verdict follows the switch for each: built in while on, judged as a plugin while off.
+        for row in BUILT_IN_DLLS {
+            let mut e = Engine::new();
+            let off = choice_for(&mut e);
+            switch_on(&mut e, row.name);
+            let on = choice_for(&mut e);
+            for file in row.files {
+                use plugin_host::verdicts::verdict_with;
+                assert_eq!(
+                    verdict_with(file, None, &on).verdict,
+                    "built into the engine"
+                );
+                let v = verdict_with(file, None, &off);
+                assert_ne!(v.verdict, "built into the engine", "{file}");
+                assert!(v
+                    .reason
+                    .starts_with("the engine's built-in is off in this run"));
+            }
+        }
+        // An always-carried built-in has no switch: refused in every run.
+        let mut e = Engine::new();
+        let files: Vec<String> = ALWAYS_CARRIED.iter().map(|c| c.0.to_string()).collect();
+        let (load, lines) = plan(&files, &choice_for(&mut e));
+        assert!(load.is_empty(), "{load:?}");
+        assert!(lines
+            .iter()
+            .all(|l| l.ends_with("not loaded, the engine has it built in")));
+    }
+
+    /// The load path itself, with a built-in's file and one nothing carries (nv-rs#788): the
+    /// refused DLL is never read; with the built-in off both go to the host.
+    #[test]
+    fn the_load_path_reads_a_built_ins_dll_only_while_the_built_in_is_off() {
+        let all = files(&["mystery.dll", "ShowOffNVSE.dll"]);
+        let read = std::cell::RefCell::new(Vec::new());
+        let reader = |_: &Engine, file: &str| {
+            read.borrow_mut().push(file.to_string());
+            Some(b"not a dll".to_vec())
+        };
+        let mut e = Engine::new();
+        plugin_host::set_enabled(&mut e, true);
+        let lines = load_files(&mut e, &all, reader);
+        assert_eq!(*read.borrow(), all, "the built-in is off: both are read");
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("plugin DLLs: ShowOffNVSE.dll: not loaded: ")),
+            "{lines:?}"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("plugin DLLs: mystery.dll: not loaded: ")),
+            "{lines:?}"
+        );
+
+        read.borrow_mut().clear();
+        let mut e = Engine::new();
+        plugin_host::set_enabled(&mut e, true);
+        switch_on(&mut e, "ShowOff xNVSE");
+        let lines = load_files(&mut e, &all, reader);
+        assert_eq!(
+            *read.borrow(),
+            files(&["mystery.dll"]),
+            "the refused DLL is not read"
+        );
+        assert!(
+            lines.iter().any(|l| l.starts_with(
+                "plugin DLLs: ShowOffNVSE.dll: not loaded, the engine has it built in: ShowOff xNVSE is on"
+            )),
+            "{lines:?}"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("plugin DLLs: mystery.dll: not loaded: ")),
+            "{lines:?}"
+        );
+    }
+
+    /// The mod-support report follows the switch too: with a built-in off, its DLL has no answer
+    /// in this run, whatever the report's own table says (nv-rs#788).
+    #[test]
+    fn the_support_report_has_no_answer_for_a_built_in_that_is_off() {
+        let mut e = Engine::new();
+        load_all(&mut e, None);
+        for row in BUILT_IN_DLLS {
+            for file in row.files {
+                assert_eq!(
+                    fork_log::support::answer_for(file),
+                    (fork_log::support::Answer::None, row.off_note),
+                    "{file}"
+                );
+            }
+        }
     }
 
     /// One start line says which kNVSE the player gets, in each case.
