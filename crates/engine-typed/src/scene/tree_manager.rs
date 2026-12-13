@@ -13,6 +13,7 @@ use super::tree_model::{
 };
 use super::trees::pointer;
 use super::{helpers, tree_init, tree_model, tree_wind, trees, FAMILY};
+use crate::forms;
 use crate::{
     ai_queries, crt, dispatch, game_update, image, lockfree, multibound, pathing, save, speedtree,
 };
@@ -39,11 +40,9 @@ const MATERIAL_CONSTRUCT: u32 = 0x00a7_5650;
 const FLAGS_CONSTRUCT: u32 = 0x00c4_2ff0;
 pub(super) const SET_EMITTANCE: u32 = 0x004b_c450;
 /// The setters of the canopy shadow mask (the `NiPointer` at `011f95e8`) and of the byte that has it
-/// made again (`01189184`), and the function that empties the `NiPointer`s at `011c7f0c` and
-/// `011c7ef8`.
+/// made again (`01189184`).
 const SET_CANOPY_SHADOW_MASK: u32 = 0x0045_1570;
 const SET_RECREATE_CANOPY_SHADOW_MASK: u32 = 0x0045_1520;
-const EMPTY_STATIC_POINTERS: u32 = 0x004f_3310;
 
 /// The shader's copy of the canopy shadow texture, an `NiPointer<NiTexture>`.
 const SHADER_CANOPY_SHADOW: u32 = 0x011f_95e4;
@@ -55,7 +54,6 @@ const REMOVE_TEXTURE_IMAGE: u32 = 0x0045_6800;
 /// `NiPixelData`'s constructor, pixels and `MarkAsChanged`, and the RGB24 `NiPixelFormat`.
 const PIXEL_DATA_CONSTRUCT: u32 = 0x00a7_c190;
 const PIXEL_DATA_PIXELS: u32 = 0x0064_dac0;
-const PIXEL_DATA_CHANGED: u32 = 0x004f_31b0;
 const PIXEL_FORMAT_RGB24: u32 = 0x011a_a2e8;
 /// `NiSourceTexture::Create` from pixel data, and the default `FormatPrefs`.
 const SOURCE_TEXTURE_CREATE: u32 = 0x00a5_ff10;
@@ -83,7 +81,6 @@ const SLOT_REMOVE: u32 = 0x14;
 /// `BSTreeModel::CreateArt`'s slot.
 const SLOT_CREATE_ART: u32 = 0x0c;
 /// Whether a tree form's `TESModel` has a model, and a reference's tree seed and scale.
-const MODEL_PRESENT: u32 = 0x0048_cee0;
 const REFERENCE_TREE_SEED: u32 = 0x0056_92d0;
 /// Deletes a tree node a loader thread made.
 const RELEASE_TREE: u32 = 0x00c4_5830;
@@ -339,7 +336,11 @@ pub fn destruct(e: &mut Engine, this: Ptr<BSTreeManager>) {
     typed_call!(FAMILY, 0x0066_4820, set_shader_canopy_shadow(e, 0));
     e.call(SET_CANOPY_SHADOW_MASK, &args![0u32]);
     e.call(SET_RECREATE_CANOPY_SHADOW_MASK, &args![1u32]);
-    e.call(EMPTY_STATIC_POINTERS, &args![]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x004f_3310,
+        crate::forms::region::clear_masks(e)
+    );
     let map = e.get(this, BSTreeManager::pBackgroundLoadedTreeMap);
     if !map.is_null() {
         e.vcall(map.addr(), 0, &args![1u32]);
@@ -613,7 +614,11 @@ fn tree_for(
     }
     let form_model = form + TREE_MODEL;
     if e.vcall(form_model, GET_MODEL, &args![]).u32() == 0
-        || e.call(MODEL_PRESENT, &args![form_model]).u32() == 0
+        || typed_call!(
+            forms::FAMILY,
+            0x0048_cee0,
+            forms::component_parts::string_part_length(e, form_model)
+        ) == 0
     {
         return None;
     }
@@ -745,7 +750,11 @@ fn make_white_canopy_shadow(e: &mut Engine) {
     });
     let pixels = e.call(PIXEL_DATA_PIXELS, &args![data, 0u32, 0u32]).u32();
     e.mem.write(pixels, &[0xff; (SIDE * SIDE * 3) as usize]);
-    e.call(PIXEL_DATA_CHANGED, &args![data]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x004f_31b0,
+        crate::forms::region::bump_pixel_revision(e, Ptr::new(data))
+    );
     e.with_stack(4, |e, name| {
         let name_at = e
             .call(FIXED_STRING_CONSTRUCT, &args![name, CANOPY_SHADOW_NAME])

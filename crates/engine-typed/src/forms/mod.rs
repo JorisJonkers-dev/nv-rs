@@ -97,6 +97,28 @@
 //! - [`media`]: the media classes (`run_00595310`, `run_005963d0`, `run_00599550`):
 //!   `MediaLocationController`, `MediaSet` and `TESAmmoEffect` with their record functions, copy,
 //!   compare and per-frame runs.
+//! - [`component_collection`]: the four walks over a form's 38-slot component collection
+//!   (initialize, clear, copy and compare each present component through its vtable).
+//! - [`actor_data_factions`]: the functions after `TESActorBaseData`'s unit: the actor data
+//!   block's buffered save and load, the player's factions' flag walk, the three faction flag
+//!   wrappers and the faction list's membership test.
+//! - [`component_members`]: small component members after it: the attack damage's, attributes',
+//!   description's and enchantable form's constructors and destructors, the attack damage setter,
+//!   the biped model form's icon and message icon text by sex, the `strstr` wrapper, the container
+//!   list's unique copy, the map base's destructor body and a scalar deleting destructor.
+//! - [`form_components`]: the small components in the run after `TESForm`'s unit: `TESFullName`'s
+//!   `FULL` chunk, copy and compare, `TESHealthForm`'s constructor and destructor, the texture
+//!   folders' getters, and `TESImageSpaceModifiableForm`'s constructor and save.
+//! - [`leveled_list`]: `TESLeveledList`'s functions and its entries': the constructors and
+//!   destructors, the flags, the chance of none, the entries' add, remove and pick, the fill of a
+//!   container for a level and for a reference, and the record's save.
+//! - [`component_parts`]: the form components' units after `TESForm`'s: `TESModel`'s,
+//!   `TESModelList`'s, `TESModelTextureSwap`'s, `TESProduceForm`'s, `TESRaceForm`'s,
+//!   `TESReactionForm`'s, `TESScriptableForm`'s, `TESSpellList`'s, `TESTexture`'s,
+//!   `TESValueForm`'s and `TESWeightForm`'s constructors and destructors, the counted word array's
+//!   functions, the race's and a string component's chunks, the weight's save game functions, a
+//!   form list's resolve after a load, the texture paths, the leveled list's revert step and
+//!   `AnimSequenceBase`'s constructor.
 //!
 //! Reached: each function stays registered at its exe address, so the translations' calls by
 //! address and the vtable slots that hold them (`TESForm`'s vtable `0101c794` and the form classes
@@ -105,7 +127,8 @@
 //! `tesactorbasedata.rs`, `tesactorbase.rs`, `tesattributes.rs`, `run_004801e0.rs`, `tesaiform.rs`,
 //! `run_0047f940.rs`, `tesobject.rs`, `packagelist.rs`, `run_0067ad20.rs`, `run_0067c330.rs`,
 //! `run_0067ec40.rs`, `run_0067fcb0.rs`, `run_0044a880.rs`, `run_0044a170.rs`, `package.rs`,
-//! `run_0067a1b0.rs`, `run_006730a0.rs` and `run_00673420.rs` themselves) call it by address now,
+//! `run_0067a1b0.rs`, `run_006730a0.rs`, `run_00673420.rs`, `run_0048a010.rs`, `run_0048cb40.rs`,
+//! `run_0048ce80.rs` and `run_0048e270.rs` themselves) call it by address now,
 //! so the game reaches the typed function from there too.
 //!
 //! Native: the one-line bodies the exe calls (the form type, its flag tests, the byte swaps, the
@@ -122,8 +145,9 @@
 //! script extender's in the destructor (`00483669`), JohnnyGuitar NVSE's after `SetTemporary`'s
 //! removal (`0048449a`) and at `GetFormDetailedString`'s name (`00486903`), JIP LN's G45 mask in the
 //! flags' load (`00484e03`, under its fix bit) and its clone of a model with lights of its own in
-//! `Clone3D` (`0050ef46`, while JIP LN is installed), and JIP LN's H16 combat controller size
-//! in `CreatePackage` (`00670c30`, while JIP LN is installed). A seam is a check inside the
+//! `Clone3D` (`0050ef46`, while JIP LN is installed), JIP LN's H16 combat controller size
+//! in `CreatePackage` (`00670c30`, while JIP LN is installed), and JIP LN's G83 icon path in a form's
+//! texture path (`0048e761`, under its fix bit). A seam is a check inside the
 //! function, not a registration over it, so it costs the family nothing; no extender or fix row
 //! registers over any of this family's addresses (`GetFormByEditorID`, which JohnnyGuitar NVSE
 //! replaces, and `TESObject::IsMarker`, which JIP LN rewrites, stay out), so the family's calls
@@ -155,6 +179,7 @@ use run_005e::{CreatureSound, CreatureSounds};
 pub mod actionpoints;
 pub mod actor_base;
 pub mod actor_base_data;
+pub mod actor_data_factions;
 pub mod actorcause;
 pub mod actorvalue;
 pub mod ai_form;
@@ -183,12 +208,17 @@ pub mod bgsbodypartdata;
 pub mod bgscamerapath;
 pub mod bgscamerapathmanager;
 pub mod caravan;
+pub mod component_collection;
+pub mod component_members;
+pub mod component_parts;
 pub mod conditions;
 pub mod container_item_extra;
 pub mod debug_string;
 pub mod decal_data;
 pub mod fallout_shared;
+pub mod form_components;
 pub mod globals;
+pub mod leveled_list;
 pub mod load_screen;
 pub mod map;
 pub mod media;
@@ -202,6 +232,7 @@ pub mod package_record;
 pub mod package_save;
 pub mod package_target;
 pub mod queued_maps;
+pub mod region;
 pub mod run_005e;
 pub mod schedule;
 pub mod std_exceptions;
@@ -221,13 +252,171 @@ pub static FORMS: Family = Family {
     past_gate: true,
     threads: Threads::Both,
     stage2: false,
-    funcs,
+    // Fork: without the functions kept on the fork's translations.
+    funcs: || crate::kept::registered(funcs()),
 };
 
 /// The family's functions, by exe address.
 #[rustfmt::skip]
 fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
+        entry!(0x004f_0b10, region::load_region(engine_core::Ptr, engine_core::Ptr) -> bool),
+        entry!(0x004f_4590, region::save_sound_data(engine_core::Ptr)),
+        entry!(0x004f_4860, region::load_sound_data(engine_core::Ptr, engine_core::Ptr) -> bool),
+        entry!(0x004f_4f90, region::pick_battle_media(engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_59f0, region::grass_generate_chance(engine_core::Ptr, engine_core::Ptr, u32, u8) -> f64),
+        entry!(0x004f_7310, region::segments_intersect(engine_core::Ptr, engine_core::Ptr, engine_core::Ptr, engine_core::Ptr) -> bool),
+        entry!(0x004f_6800, region::derived_data_at_point(engine_core::Ptr, u32, engine_core::Ptr, u32) -> u32),
+        entry!(0x004f_6850, region::derived_data(engine_core::Ptr, u32, u32, u32) -> u32),
+        entry!(0x004f_1980, region::load_grass_data(engine_core::Ptr, engine_core::Ptr) -> bool),
+        entry!(0x004f_5620, region::load_grass_object(engine_core::Ptr, engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_2ee0, region::default_full_mask() -> engine_core::Ptr),
+        entry!(0x004f_2640, region::player_has_imposter(u32) -> bool),
+        entry!(0x004f_77c0, region::save_points(engine_core::Ptr)),
+        entry!(0x004f_1be0, region::blend_grass_data(engine_core::Ptr, engine_core::Ptr, u32)),
+        entry!(0x004f_5320, region::blend_weather_data(engine_core::Ptr, engine_core::Ptr, u32)),
+        entry!(0x004f_4000, region::blend_map_data(engine_core::Ptr, engine_core::Ptr, u32)),
+        entry!(0x004f_4cf0, region::blend_sound_data(engine_core::Ptr, engine_core::Ptr, u32)),
+        entry!(0x004f_2b90, region::blend_landscape_data(engine_core::Ptr, engine_core::Ptr, u32)),
+        entry!(0x004f_0f80, region::init_region(engine_core::Ptr)),
+        entry!(0x004f_1300, region::save_region_game()),
+        entry!(0x004f_17c0, region::save_grass_data(engine_core::Ptr)),
+        entry!(0x004f_20b0, region::save_imposter_data(engine_core::Ptr)),
+        entry!(0x004f_79f0, region::load_points(engine_core::Ptr, engine_core::Ptr) -> bool),
+        entry!(0x004f_2620, region::set_imposter_node_flag(engine_core::Ptr, u8)),
+        entry!(0x004f_24e0, region::set_imposter_visible(engine_core::Ptr, u8, u8)),
+        entry!(0x004f_2480, region::set_imposters_visible(engine_core::Ptr, u8, u8)),
+        entry!(0x004f_2390, region::add_imposter(engine_core::Ptr, u32) -> bool),
+        entry!(0x004f_2190, region::load_imposter_data(engine_core::Ptr, engine_core::Ptr) -> bool),
+        entry!(0x004f_2290, region::init_imposter_data(engine_core::Ptr, engine_core::Ptr)),
+        entry!(0x004f_0ef0, region::clear_region(engine_core::Ptr)),
+        entry!(0x004f_1050, region::update_weather(engine_core::Ptr)),
+        entry!(0x004f_3690, region::construct_region_data(engine_core::Ptr, u32) -> engine_core::Ptr),
+        entry!(0x004f_3a00, region::load_region_data(engine_core::Ptr, engine_core::Ptr, engine_core::Ptr) -> bool),
+        entry!(0x004f_2770, region::player_region_list(engine_core::Ptr) -> u32),
+        entry!(0x004f_1260, region::set_world_space(engine_core::Ptr, u32)),
+        entry!(0x004f_16c0, region::copy_construct_grass_data(engine_core::Ptr, engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_1b60, region::copy_grass_data(engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_51f0, region::load_weather_data(engine_core::Ptr, engine_core::Ptr, engine_core::Ptr)),
+        entry!(0x004f_6e60, region::contains_form(engine_core::Ptr, u32, u8, u8) -> bool),
+        entry!(0x004f_61d0, region::blend_grass_list(engine_core::Ptr, f32, engine_core::Ptr, f32)),
+        entry!(0x004f_7130, region::copy_region_point(engine_core::Ptr, engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_7230, region::point_distance_squared(engine_core::Ptr, engine_core::Ptr) -> f32),
+        entry!(0x004f_71f0, region::point_distance(engine_core::Ptr, engine_core::Ptr) -> f64),
+        entry!(0x004f_72a0, region::line_x_at_y(engine_core::Ptr, engine_core::Ptr, f32) -> f32),
+        entry!(0x004f_7680, region::construct_point_list(engine_core::Ptr, u8) -> engine_core::Ptr),
+        entry!(0x004f_7740, region::destruct_point_list(engine_core::Ptr)),
+        entry!(0x004f_6e40, region::float_acos(f32) -> f32),
+        entry!(0x004f_6e00, region::vector_angle(f32, f32, f32) -> f32),
+        entry!(0x004f_6320, region::construct_region_list(engine_core::Ptr, u8) -> engine_core::Ptr),
+        entry!(0x004f_6480, region::delete_region_list(engine_core::Ptr, u32) -> engine_core::Ptr),
+        entry!(0x004f_64b0, region::destruct_region_list(engine_core::Ptr)),
+        entry!(0x004f_6600, region::add_region(engine_core::Ptr, u32) -> bool),
+        entry!(0x004f_6640, region::clear_region_list(engine_core::Ptr)),
+        entry!(0x004f_66c0, region::find_region(engine_core::Ptr, u32) -> u32),
+        entry!(0x004f_6730, region::region_lists_match(engine_core::Ptr, engine_core::Ptr) -> bool),
+        entry!(0x004f_5f80, region::find_grass(engine_core::Ptr, u32, i32) -> u32),
+        entry!(0x004f_6060, region::copy_grass_list(engine_core::Ptr, engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_6de0, region::data_ignored(engine_core::Ptr) -> u8),
+        entry!(0x004f_6f70, region::grass_has_list_form(engine_core::Ptr) -> bool),
+        entry!(0x004f_14c0, region::save_data(engine_core::Ptr)),
+        entry!(0x004f_29f0, region::save_landscape_data(engine_core::Ptr)),
+        entry!(0x004f_3e40, region::save_map_data(engine_core::Ptr)),
+        entry!(0x004f_51c0, region::save_weather_data(engine_core::Ptr)),
+        entry!(0x004f_1400, region::construct_data(engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_1430, region::delete_data(engine_core::Ptr, u32) -> engine_core::Ptr),
+        entry!(0x004f_1460, region::copy_construct_data(engine_core::Ptr, engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_1f70, region::copy_construct_imposter_data(engine_core::Ptr, engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_23d0, region::copy_imposter_data(engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_2450, region::blend_imposter_data(engine_core::Ptr, engine_core::Ptr, u32)),
+        entry!(0x004f_2a20, region::load_landscape_data(engine_core::Ptr, engine_core::Ptr) -> bool),
+        entry!(0x004f_2a70, region::get_canopy_texture(engine_core::Ptr, engine_core::Ptr) -> u32),
+        entry!(0x004f_2ab0, region::set_canopy_texture(engine_core::Ptr, engine_core::Ptr) -> bool),
+        entry!(0x004f_2eb0, region::validate_landscape_data(engine_core::Ptr) -> bool),
+        entry!(0x004f_31b0, region::bump_pixel_revision(engine_core::Ptr)),
+        entry!(0x004f_31d0, region::construct_format_prefs(engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_3200, region::set_base_clamp_mode(engine_core::Ptr, u32)),
+        entry!(0x004f_32b0, region::set_clamp_mode(engine_core::Ptr, u32)),
+        entry!(0x004f_3e90, region::load_map_data(engine_core::Ptr, engine_core::Ptr) -> bool),
+        entry!(0x004f_4330, region::get_incidental_media(engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_4350, region::set_incidental_media(engine_core::Ptr, engine_core::Ptr)),
+        entry!(0x004f_4390, region::delete_sound_data(engine_core::Ptr, u32) -> engine_core::Ptr),
+        entry!(0x004f_4480, region::copy_construct_sound_data(engine_core::Ptr, engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_4520, region::destruct_sound_data(engine_core::Ptr)),
+        entry!(0x004f_4830, region::construct_sound(engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_4bd0, region::clear_sounds(engine_core::Ptr)),
+        entry!(0x004f_4c40, region::set_music_type(engine_core::Ptr, engine_core::Ptr) -> bool),
+        entry!(0x004f_4c70, region::copy_sound_data(engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_4f70, region::validate_sound_data(engine_core::Ptr) -> bool),
+        entry!(0x004f_52e0, region::blend_weather_copy(engine_core::Ptr, engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_5570, region::validate_weather_data(engine_core::Ptr) -> u32),
+        entry!(0x004f_14a0, region::destruct_data(engine_core::Ptr)),
+        entry!(0x004f_1560, region::load_data(engine_core::Ptr, engine_core::Ptr) -> bool),
+        entry!(0x004f_15c0, region::set_priority(engine_core::Ptr, u8) -> bool),
+        entry!(0x004f_15f0, region::construct_grass_data(engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_1690, region::delete_grass_data(engine_core::Ptr, u32) -> engine_core::Ptr),
+        entry!(0x004f_1730, region::destruct_grass_data(engine_core::Ptr)),
+        entry!(0x004f_1ed0, region::construct_imposter_data(engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_1f40, region::delete_imposter_data(engine_core::Ptr, u32) -> engine_core::Ptr),
+        entry!(0x004f_2040, region::destruct_imposter_data(engine_core::Ptr)),
+        entry!(0x004f_2370, region::clear_imposters(engine_core::Ptr) -> bool),
+        entry!(0x004f_2790, region::construct_landscape_data(engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_2840, region::delete_landscape_data(engine_core::Ptr, u32) -> engine_core::Ptr),
+        entry!(0x004f_2870, region::copy_construct_landscape_data(engine_core::Ptr, engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_2930, region::destruct_landscape_data(engine_core::Ptr)),
+        entry!(0x004f_29c0, region::delete_texture(engine_core::Ptr, u32) -> engine_core::Ptr),
+        entry!(0x004f_2b10, region::copy_landscape_data(engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_32e0, region::set_word_field(engine_core::Ptr, u32, u32, u32)),
+        entry!(0x004f_3310, region::clear_masks()),
+        entry!(0x004f_3330, region::construct_data_list(engine_core::Ptr, u32) -> engine_core::Ptr),
+        entry!(0x004f_3360, region::destruct_data_list(engine_core::Ptr)),
+        entry!(0x004f_33c0, region::add_data(engine_core::Ptr, u32) -> bool),
+        entry!(0x004f_3400, region::clear_data_list(engine_core::Ptr)),
+        entry!(0x004f_3470, region::copy_data_list(engine_core::Ptr, u32) -> u32),
+        entry!(0x004f_35b0, region::find_data(engine_core::Ptr, u32) -> u32),
+        entry!(0x004f_3610, region::test_node(u32) -> bool),
+        entry!(0x004f_3660, region::construct_manager(engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_38b0, region::as_objects(engine_core::Ptr, engine_core::Ptr) -> u32),
+        entry!(0x004f_38e0, region::as_weather(engine_core::Ptr, engine_core::Ptr) -> u32),
+        entry!(0x004f_3910, region::as_map(engine_core::Ptr, engine_core::Ptr) -> u32),
+        entry!(0x004f_3940, region::as_landscape(engine_core::Ptr, engine_core::Ptr) -> u32),
+        entry!(0x004f_3970, region::as_grass(engine_core::Ptr, engine_core::Ptr) -> u32),
+        entry!(0x004f_39a0, region::as_sound(engine_core::Ptr, engine_core::Ptr) -> u32),
+        entry!(0x004f_39d0, region::as_imposter(engine_core::Ptr, engine_core::Ptr) -> u32),
+        entry!(0x004f_3ca0, region::construct_map_data(engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_3d20, region::delete_map_data(engine_core::Ptr, u32) -> engine_core::Ptr),
+        entry!(0x004f_3d50, region::copy_construct_map_data(engine_core::Ptr, engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_3de0, region::destruct_map_data(engine_core::Ptr)),
+        entry!(0x004f_3f10, region::get_map_name(engine_core::Ptr, engine_core::Ptr)),
+        entry!(0x004f_3f40, region::set_map_name(engine_core::Ptr, u32) -> bool),
+        entry!(0x004f_3f80, region::copy_map_data(engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_4280, region::string_size_with_nul(engine_core::Ptr) -> u32),
+        entry!(0x004f_42a0, region::construct_sound_data(engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_43c0, region::construct_sound_members(engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_4420, region::destruct_sound_members(engine_core::Ptr)),
+        entry!(0x004f_5040, region::construct_weather_data(engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_50b0, region::delete_weather_data(engine_core::Ptr, u32) -> engine_core::Ptr),
+        entry!(0x004f_50e0, region::destruct_weather_data(engine_core::Ptr)),
+        entry!(0x004f_5140, region::copy_construct_weather_data(engine_core::Ptr, engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_5260, region::copy_weather_data(engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_5590, region::construct_grass_object(engine_core::Ptr, u32, u32) -> engine_core::Ptr),
+        entry!(0x004f_55d0, region::delete_grass_object(engine_core::Ptr, u32) -> engine_core::Ptr),
+        entry!(0x004f_5600, region::construct_object_base(engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_5920, region::destruct_grass_object(engine_core::Ptr)),
+        entry!(0x004f_5940, region::copy_grass_object(engine_core::Ptr, engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_5db0, region::construct_grass_list(engine_core::Ptr, u8) -> engine_core::Ptr),
+        entry!(0x004f_5df0, region::delete_grass_list(engine_core::Ptr, u32) -> engine_core::Ptr),
+        entry!(0x004f_5e20, region::destruct_grass_list(engine_core::Ptr)),
+        entry!(0x004f_5e80, region::add_grass(engine_core::Ptr, u32) -> bool),
+        entry!(0x004f_5ec0, region::append_grass(engine_core::Ptr, u32)),
+        entry!(0x004f_5ef0, region::clear_grass_list(engine_core::Ptr)),
+        entry!(0x004f_5d90, region::set_second_float(engine_core::Ptr, f32)),
+        entry!(0x004f_6fc0, region::construct_point(engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_7000, region::copy_construct_point(engine_core::Ptr, engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_7030, region::construct_point_from_floats(engine_core::Ptr, engine_core::Ptr) -> engine_core::Ptr),
+        entry!(0x004f_7070, region::construct_point_at(engine_core::Ptr, f32, f32) -> engine_core::Ptr),
+        entry!(0x004f_70b0, region::points_match(engine_core::Ptr, engine_core::Ptr) -> bool),
+        entry!(0x004f_7620, region::point_and_value_match(engine_core::Ptr, engine_core::Ptr, f32) -> bool),
         entry!(0x0048_3370, tesform::construct(u32) -> u32),
         entry!(0x0048_35e0, tesform::handler_loading_file(u32) -> u32),
         entry!(0x0048_3600, tesform::scalar_deleting_destructor(u32, u32) -> u32),
@@ -1121,6 +1310,103 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x005f_4f10, run_005e::challenge_destruct(Ptr)),
         entry!(0x005f_4fd0, run_005e::challenge_defaults(Ptr)),
         entry!(0x005f_5020, run_005e::set_challenge_flag(Ptr, u8)),
+        entry!(0x0047_c560, component_collection::initialize_all(u32)),
+        entry!(0x0047_c5b0, component_collection::clear_all(u32)),
+        entry!(0x0047_c600, component_collection::copy_all(u32, u32)),
+        entry!(0x0047_c670, component_collection::differs(u32, u32) -> bool),
+        entry!(0x0047_ea30, actor_data_factions::save_to_buffer(u32, u32)),
+        entry!(0x0047_ea70, actor_data_factions::load_from_buffer(u32, u32)),
+        entry!(0x0047_ead0, actor_data_factions::flag_player_factions(u32, u32)),
+        entry!(0x0047_eb90, actor_data_factions::set_flag_10(u32, u8)),
+        entry!(0x0047_ebb0, actor_data_factions::set_flag_40(u32, u8)),
+        entry!(0x0047_ebd0, actor_data_factions::set_flag_20(u32, u8)),
+        entry!(0x0047_ebf0, actor_data_factions::has_faction(u32, u32) -> bool),
+        entry!(0x0047_fdc0, component_members::construct_attack_damage(u32) -> u32),
+        entry!(0x0047_fdf0, component_members::destruct_attack_damage(u32)),
+        entry!(0x0047_ff50, component_members::set_attack_damage(u32, u16)),
+        entry!(0x0047_ff70, component_members::construct_attributes(u32) -> u32),
+        entry!(0x0047_ffa0, component_members::destruct_attributes(u32)),
+        entry!(0x0048_1230, component_members::icon_text(u32, u32) -> u32),
+        entry!(0x0048_1280, component_members::message_icon_text(u32, u32) -> u32),
+        entry!(0x0048_12d0, component_members::message_icon_has_name(u32) -> u32),
+        entry!(0x0048_12f0, component_members::find_substring(u32, u32) -> u32),
+        entry!(0x0048_2b00, component_members::unique_items(u32) -> u32),
+        entry!(0x0048_2c50, component_members::construct_description(u32) -> u32),
+        entry!(0x0048_30a0, component_members::construct_enchantable(u32) -> u32),
+        entry!(0x0048_6a60, component_members::destruct_map_base(u32)),
+        entry!(0x0048_6f10, component_members::string_map_base_scalar_deleting_destructor(u32, u32) -> u32),
+        entry!(0x0048_7050, form_components::load_full_name(u32, u32)),
+        entry!(0x0048_70f0, form_components::copy_full_name(u32, u32)),
+        entry!(0x0048_7140, form_components::full_name_differs(u32, u32) -> bool),
+        entry!(0x0048_71d0, form_components::construct_health_form(u32) -> u32),
+        entry!(0x0048_7200, form_components::destruct_health_form(u32)),
+        entry!(0x0048_7400, form_components::textures_folder(u32) -> u32),
+        entry!(0x0048_7410, form_components::leaves_folder(u32) -> u32),
+        entry!(0x0048_7420, form_components::construct_image_space_form(u32) -> u32),
+        entry!(0x0048_7450, form_components::save_image_space_form(u32)),
+        entry!(0x0048_7620, leveled_list::destruct_object(u32)),
+        entry!(0x0048_7650, leveled_list::construct(u32) -> u32),
+        entry!(0x0048_76d0, leveled_list::destruct(u32)),
+        entry!(0x0048_7740, leveled_list::clear_fields(u32)),
+        entry!(0x0048_7770, leveled_list::clear_data_component(u32)),
+        entry!(0x0048_7790, leveled_list::chance_none(u32) -> u8),
+        entry!(0x0048_77e0, leveled_list::all_levels(u32) -> bool),
+        entry!(0x0048_7800, leveled_list::set_all_levels(u32, u8)),
+        entry!(0x0048_7840, leveled_list::each_item(u32) -> bool),
+        entry!(0x0048_7860, leveled_list::set_each_item(u32, u8)),
+        entry!(0x0048_78a0, leveled_list::use_all(u32) -> bool),
+        entry!(0x0048_78c0, leveled_list::set_use_all(u32, u8)),
+        entry!(0x0048_7900, leveled_list::empty_lists(u32)),
+        entry!(0x0048_7980, leveled_list::remove_script_added(u32)),
+        entry!(0x0048_7a00, leveled_list::add_script_object(u32, u32, u16, u16, u32, u32)),
+        entry!(0x0048_7a60, leveled_list::add_object(u32, u16, u16, u32, u32) -> u32),
+        entry!(0x0048_7ba0, leveled_list::construct_object(u32) -> u32),
+        entry!(0x0048_7be0, leveled_list::leveled_list_of(u32) -> u32),
+        entry!(0x0048_7d00, leveled_list::pick(u32, u16, u32, u32, u32, u8, i32)),
+        entry!(0x0048_7f50, leveled_list::random_number() -> u32),
+        entry!(0x0048_7f70, leveled_list::add_to_container(u32, u16, u16, u32, i32)),
+        entry!(0x0048_8350, leveled_list::add_for_reference(u32, u32, u32)),
+        entry!(0x0048_8400, leveled_list::save(u32)),
+        entry!(0x0048_8510, leveled_list::swap_record(u32)),
+        entry!(0x0048_8f10, component_parts::leveled_list_revert(u32, u32)),
+        entry!(0x0048_8f50, component_parts::model_construct(u32) -> u32),
+        entry!(0x0048_8fd0, component_parts::counted_words_construct(u32) -> u32),
+        entry!(0x0048_8ff0, component_parts::counted_words_destruct(u32) -> bool),
+        entry!(0x0048_9010, component_parts::model_delete(u32, u32) -> u32),
+        entry!(0x0048_99f0, component_parts::counted_words_copy(u32, u32)),
+        entry!(0x0048_9a60, component_parts::model_list_construct(u32) -> u32),
+        entry!(0x0048_9ae0, component_parts::model_list_destruct(u32)),
+        entry!(0x0048_a010, component_parts::pointer_array_clear(u32)),
+        entry!(0x0048_a0a0, component_parts::counted_words_delete(u32, u32) -> u32),
+        entry!(0x0048_a3d0, component_parts::texture_swap_construct(u32) -> u32),
+        entry!(0x0048_b560, component_parts::produce_form_construct(u32) -> u32),
+        entry!(0x0048_b800, component_parts::race_form_construct(u32) -> u32),
+        entry!(0x0048_b830, component_parts::race_form_save(u32)),
+        entry!(0x0048_ba00, component_parts::reaction_form_construct(u32) -> u32),
+        entry!(0x0048_ba70, component_parts::reaction_form_destruct(u32)),
+        entry!(0x0048_cb40, component_parts::resolve_form_list(u32, u32)),
+        entry!(0x0048_cc50, component_parts::scriptable_form_construct(u32) -> u32),
+        entry!(0x0048_cc80, component_parts::scriptable_form_initialize(u32)),
+        entry!(0x0048_ce80, component_parts::string_part_clear(u32)),
+        entry!(0x0048_cea0, component_parts::string_part_save(u32)),
+        entry!(0x0048_cee0, component_parts::string_part_length(u32) -> u32),
+        entry!(0x0048_cfe0, component_parts::spell_list_construct(u32) -> u32),
+        entry!(0x0048_d060, component_parts::spell_list_destruct(u32)),
+        entry!(0x0048_e270, component_parts::texture_construct(u32) -> u32),
+        entry!(0x0048_e2e0, component_parts::texture_destruct(u32)),
+        entry!(0x0048_e340, component_parts::texture_initialize(u32)),
+        entry!(0x0048_e660, component_parts::normal_map_path(u32, u32)),
+        entry!(0x0048_e6c0, component_parts::skin_map_path(u32, u32)),
+        entry!(0x0048_e720, component_parts::textures_folder(u32) -> u32),
+        entry!(0x0048_e730, component_parts::form_texture_path(u32, u32) -> u32),
+        entry!(0x0048_e7a0, component_parts::value_form_construct(u32) -> u32),
+        entry!(0x0048_e7d0, component_parts::value_form_destruct(u32)),
+        entry!(0x0048_ea40, component_parts::weight_form_save_game(u32, u32)),
+        entry!(0x0048_ea80, component_parts::weight_form_load_game(u32, u32)),
+        entry!(0x0048_eac0, component_parts::weight_form_construct(u32) -> u32),
+        entry!(0x0048_eaf0, component_parts::weight_form_destruct(u32)),
+        entry!(0x0048_ee50, component_parts::float_at_b8(u32) -> f32),
+        entry!(0x0048_ef40, component_parts::anim_sequence_base_construct(u32) -> u32),
     ]
 }
 
@@ -1146,6 +1432,7 @@ mod tests {
             0x0048_6903,
             0x0050_ef46,
             0x0067_0c30,
+            0x0048_e761,
         ] {
             assert!(engine_core::extend::all_sites().any(|row| row.addr == seam));
             assert!(!members.contains(&seam));

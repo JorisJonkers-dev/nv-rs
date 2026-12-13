@@ -1,0 +1,8 @@
+### The leveled list and the form components taken from slaterain/nv-rs#1495 before upstream merges it
+
+- Files: the files of `.fork/allowed-divergence.d/native-forms-019-upstream-1495` and those of the earlier records' lists that #1495 changes too (upstream files), and `.fork/overlay-paths.d/native-forms-019-upstream-1495` (the files it adds)
+- Upstream approach: slaterain/nv-rs#1495 (Simon Gies), open upstream, types batch forms-019 in the `forms` family (97 functions: the component collection's walks, the actor data's factions, `TESLeveledList`, `TESFullName`, `TESModel`, `TESTexture` and the other form components) with three differential suites, and keeps JIP LN NVSE's G83 seam at `0048e761`
+- Fork approach: taken on top of the earlier imports (author date kept). The map base's destructor body (`00486a60`) stays on the fork's translation, which frees a moved form map's table through `form_map::release_table` (`crates/engine-typed/src/kept.rs`); the form map's typed destructor reaches the address. Cases of the fork's and the earlier imports' suites that stand in one of the 97 functions, and #1495's cases that stand in a function the fork types in `forms`, name the family without them and go by address; the three suites run in the aggregate `fork_typed_native_5`
+- Decision: drop the entry and the overlay block when upstream merges slaterain/nv-rs#1495
+- Reason: the batch native on the fork without losing the form map's table release
+- Evidence: the fork's CI runs the suites and every touched one; the registered members of every family were compared before and after (none lost, 96 gained, all `forms`)

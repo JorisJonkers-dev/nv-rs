@@ -1,0 +1,11 @@
+# slaterain/nv-rs#1495 (Simon Gies): forms-019, the leveled list, form components and their members native; open upstream. Drop this block
+# when upstream merges it (the replay then stops on them as conflicts otherwise).
+crates/engine-typed/src/forms/actor_data_factions.rs
+crates/engine-typed/src/forms/component_collection.rs
+crates/engine-typed/src/forms/component_members.rs
+crates/engine-typed/src/forms/component_parts.rs
+crates/engine-typed/src/forms/form_components.rs
+crates/engine-typed/src/forms/leveled_list.rs
+crates/engine/tests/typed_forms_shared_a.rs
+crates/engine/tests/typed_forms_shared_b.rs
+crates/engine/tests/typed_forms_shared_c.rs

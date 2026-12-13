@@ -28,10 +28,10 @@
 //! the attributes' size `009d2510`, 7). The leaves' family's getters, the runtime's `memcpy` and
 //! `memset` wrappers (`00401460`, `00403d30`), the maps' lookup (`00853130`) and set
 //! (`00844700`) are typed calls of their families; this unit's functions call one another as typed
-//! calls; a word the exe reads twice with nothing between that could change it is read once. The
+//! calls, and type 0x39's clear (`0048ce80`, [`super::component_parts`]) is this family's; a word the exe reads twice with nothing between that could change it is read once. The
 //! form type's name (`00440e30`) is the form-type table's name pointer, read in place too.
 
-use super::FAMILY;
+use super::{component_collection, component_parts, FAMILY};
 use crate::{crt, dispatch, save, scene};
 use engine_core::typed::{form_array, form_map, leaf};
 use engine_core::x87::x87_quiet_bits;
@@ -76,14 +76,9 @@ const FILE_START_FORM: u32 = 0x0047_2e60;
 const FILE_ADD_FORM: u32 = 0x0047_2fe0;
 const FILE_AFTER_START: u32 = 0x0047_3090;
 const COMPONENTS_INIT: u32 = 0x0047_c070;
-const COMPONENTS_VISIT_FIRST: u32 = 0x0047_c560;
-const COMPONENTS_VISIT_SECOND: u32 = 0x0047_c5b0;
-const COMPONENTS_COPY: u32 = 0x0047_c600;
-const COMPONENTS_COMPARE: u32 = 0x0047_c670;
 /// A `FormComponentCollection`, built on the stack: 0x26 pointers, zeroed by its constructor
 /// (`0047c050`, through `0047c540`'s `memset`).
 const COMPONENT_COLLECTION_SIZE: u32 = 0x98;
-const CLEAR_SUB_OBJECT: u32 = 0x0048_ce80;
 /// The game's printf-style log: YUP and xNVSE may replace it.
 const LOG_MESSAGE: u32 = 0x005b_5e40;
 const RT_DYNAMIC_CAST: u32 = 0x00ec_43fb;
@@ -245,7 +240,7 @@ fn with_item<R>(e: &mut Engine, value: u32, f: impl FnOnce(&mut Engine, u32) -> 
 }
 
 /// Whether the target stores multi-byte values big-endian (`00401500`'s byte).
-fn is_big_endian(e: &mut Engine) -> bool {
+pub(super) fn is_big_endian(e: &mut Engine) -> bool {
     e.mem.u8(BIG_ENDIAN) != 0
 }
 
@@ -426,13 +421,21 @@ pub fn each_component_slot_0(e: &mut Engine, this: u32) {
         return;
     }
     if form_type == 0x39 {
-        e.call(CLEAR_SUB_OBJECT, &args![this.wrapping_add(0x18)]);
+        typed_call!(
+            FAMILY,
+            0x0048_ce80,
+            component_parts::string_part_clear(e, this.wrapping_add(0x18))
+        );
         return;
     }
     e.with_stack(COMPONENT_COLLECTION_SIZE, |e, collection| {
         e.mem.zero(collection.addr(), COMPONENT_COLLECTION_SIZE);
         e.call(COMPONENTS_INIT, &args![collection, this]);
-        e.call(COMPONENTS_VISIT_FIRST, &args![collection]);
+        typed_call!(
+            FAMILY,
+            0x0047_c560,
+            component_collection::initialize_all(e, collection.addr())
+        );
     });
 }
 
@@ -446,7 +449,11 @@ pub fn each_component_slot_1(e: &mut Engine, this: u32) {
     e.with_stack(COMPONENT_COLLECTION_SIZE, |e, collection| {
         e.mem.zero(collection.addr(), COMPONENT_COLLECTION_SIZE);
         e.call(COMPONENTS_INIT, &args![collection, this]);
-        e.call(COMPONENTS_VISIT_SECOND, &args![collection]);
+        typed_call!(
+            FAMILY,
+            0x0047_c5b0,
+            component_collection::clear_all(e, collection.addr())
+        );
     });
 }
 
@@ -1119,7 +1126,11 @@ fn with_both_collections<R>(
 /// `TESForm::CopyAllComponents` (Xbox PDB): `collection(this).Copy(collection(other))`.
 pub fn copy_all_components(e: &mut Engine, this: u32, other: u32) {
     with_both_collections(e, this, other, |e, mine, theirs| {
-        e.call(COMPONENTS_COPY, &args![mine, theirs]);
+        typed_call!(
+            FAMILY,
+            0x0047_c600,
+            component_collection::copy_all(e, mine, theirs)
+        );
     });
 }
 
@@ -1131,7 +1142,11 @@ pub fn compare_all_components(e: &mut Engine, this: u32, other: u32) -> u8 {
         return 1;
     }
     with_both_collections(e, this, other, |e, mine, theirs| {
-        e.call(COMPONENTS_COMPARE, &args![mine, theirs]).u8()
+        u8::from(typed_call!(
+            FAMILY,
+            0x0047_c670,
+            component_collection::differs(e, mine, theirs)
+        ))
     })
 }
 
@@ -2089,6 +2104,8 @@ pub fn map_base_construct(e: &mut Engine, this: u32, buckets: u32) -> u32 {
 pub fn form_map_destructor(e: &mut Engine, this: u32) {
     e.mem.set_u32(this, POINTER_MAP_VTABLE);
     e.call(MAP_CLEAR, &args![this]);
+    // Fork: by address. `00486a60` stays on its translation, which frees a moved form map's table
+    // through `form_map::release_table` (`KEPT_ON_TRANSLATIONS`).
     e.call(MAP_BASE_DESTROY, &args![this]);
 }
 

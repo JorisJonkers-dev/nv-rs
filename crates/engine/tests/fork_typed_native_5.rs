@@ -7,5 +7,13 @@
 mod typed_ai_combat_threat_map;
 #[path = "typed_ai_combat_utilities.rs"]
 mod typed_ai_combat_utilities;
+#[path = "typed_forms_region.rs"]
+mod typed_forms_region;
+#[path = "typed_forms_shared_a.rs"]
+mod typed_forms_shared_a;
+#[path = "typed_forms_shared_b.rs"]
+mod typed_forms_shared_b;
+#[path = "typed_forms_shared_c.rs"]
+mod typed_forms_shared_c;
 #[path = "typed_game_sound.rs"]
 mod typed_game_sound;

@@ -18,6 +18,7 @@ use super::{
     base_form, is_actor, refr_members, slot_3d, FAMILY, FORM_TYPE_23, GAME_LOADER_POINTER,
     RT_DYNAMIC_CAST, TES_POINTER,
 };
+use crate::forms;
 use crate::{
     ai_queries, animation, dispatch, extra_data, game_update, magic, multibound, pathing, scene,
     scene_node,
@@ -119,7 +120,6 @@ const CREATURE_NODE_FLAG: u32 = 0x008d_4ab0;
 const ADDON_CHOICE: u32 = 0x0044_8a20;
 const ADDON_STEP_FALSE: u32 = 0x0057_7e20;
 const ADDON_STEP_TRUE: u32 = 0x0057_8300;
-const RANDOM: u32 = 0x0048_7f50;
 const ADDON_SET_VALUE: u32 = 0x0057_84f0;
 const NODE_TYPE_28_STEP: u32 = 0x004b_5b20;
 const NODE_SET_BYTE: u32 = 0x00ba_9120;
@@ -152,8 +152,6 @@ const AFTER_ANIMATION: u32 = 0x0056_a4a0;
 const AFTER_ALL: u32 = 0x0057_6d50;
 const SET_FLAG_RECURSE: u32 = 0x00ba_91a0;
 const SHADER_FLAG_22_TEST: u32 = 0x0056_4f00;
-const SHADER_22_TEST: u32 = 0x004f_2640;
-const SHADER_22_SET: u32 = 0x004f_24e0;
 const SOUND_TEST: u32 = 0x00ad_8ce0;
 const SOUND_SET_NODE: u32 = 0x00ad_8f20;
 const LIGHT_RECORD: u32 = 0x004e_8030;
@@ -568,7 +566,11 @@ fn set_up_3d(e: &mut Engine, this: u32, addon: u8, loading: bool, frame: Ptr, en
         e.call(step, &args![node]);
     }
     if e.vcall(this, SLOT_ADDON_VALUE_TEST, &args![]).bool() {
-        let value = e.call(RANDOM, &args![]).u32();
+        let value = typed_call!(
+            forms::FAMILY,
+            0x0048_7f50,
+            forms::leveled_list::random_number(e)
+        );
         let time = x87_store32(x87_div(
             f64::from(value % RANDOM_MODULUS),
             e.global::<f64>(RANDOM_DIVISOR),
@@ -884,10 +886,18 @@ fn set_shader_flags(e: &mut Engine, this: u32, slot: u32) {
     if e.call(SHADER_FLAG_22_TEST, &args![this]).bool() {
         let node = held(e, slot);
         e.call(SET_FLAG_RECURSE, &args![node, SHADER_FLAG_22, 1u32]);
-        if e.call(SHADER_22_TEST, &args![this]).bool() {
-            e.call(SHADER_22_SET, &args![this, 1u32, 0u32]);
+        if e.call(0x004f_2640, &args![this]).bool() {
+            typed_call!(
+                crate::forms::FAMILY,
+                0x004f_24e0,
+                crate::forms::region::set_imposter_visible(e, Ptr::new(this), 1, 0)
+            );
         } else {
-            e.call(SHADER_22_SET, &args![this, 0u32, 1u32]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x004f_24e0,
+                crate::forms::region::set_imposter_visible(e, Ptr::new(this), 0, 1)
+            );
         }
     }
 }

@@ -180,7 +180,6 @@ const CALLEES: &[u32] = &[
     0x004e_4430,
     0x004e_8880,
     0x004e_ef00,
-    0x004f_4280,
     0x004f_8a30,
     0x004f_d3e0,
     0x004f_e160,
@@ -7170,6 +7169,10 @@ fn no_member_of_a_family_on_by_default_holds_a_seam() {
         (0x0048_449a, "forms"),
         (0x0048_4e03, "forms"),
         (0x0048_6903, "forms"),
+        (0x004f_49ab, "forms"),
+        (0x004f_49d2, "forms"),
+        (0x004f_4f90, "forms"),
+        (0x0048_e761, "forms"),
         (0x0050_ef46, "forms"),
         (0x0067_0c30, "forms"),
         (0x0058_d7bc, "forms"),
@@ -9157,6 +9160,7 @@ fn stats_menu_bs_string_operator_add_assign_ov2_diff() {
         interface::stats_menu::bs_string_operator_add_assign_ov2(Ptr, u32) -> Ptr
     ))
     .in_arena(&[Arg::Ptr, Arg::Ptr], CALLEES, &[])
+    .goes_by_address(&[0x004f_4280])
     .run()
     .assert_same();
 }
@@ -11470,6 +11474,7 @@ fn map_menu_fn_0079c0c0_diff() {
         0x0079_c0c0,
         interface::map_menu_p2::fn_0079c0c0(Ptr)
     ))
+    .goes_by_address(&[0x0048_7f50])
     .in_map_menu(&[Arg::MapMenu], &[0, 1, 2, 3, 7, 8], 400)
     .run()
     .assert_same();

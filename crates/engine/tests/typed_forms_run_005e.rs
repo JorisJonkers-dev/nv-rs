@@ -48,7 +48,8 @@ fn find_item_by_name() {
         0x005e_0860,
         run_005e::find_item_by_name(Ptr, u32, Ptr) -> bool
     ))
-    .family(&FORMS)
+    .family(&FORK_FORMS)
+    .goes_by_address(FORK_STOOD_IN)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Of(&[0, 0x7000, 0x7100, 0x7200])])
     .setup(|e, case| {
@@ -105,7 +106,8 @@ fn store_value_plus_size() {
         0x005e_0ad0,
         run_005e::store_value_plus_size(Ptr, u32, u32) -> u32
     ))
-    .family(&FORMS)
+    .family(&FORK_FORMS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word, Input::Word])
     .setup(|e, case| {
         e.register(0x0045_8b50, |e, a| ret(e.mem.u32(a[0])));
@@ -128,7 +130,8 @@ fn member_difference() {
         0x005e_0b10,
         run_005e::member_difference(Ptr) -> u32
     ))
-    .family(&FORMS)
+    .family(&FORK_FORMS)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         e.register(0x0045_8b50, |e, a| ret(e.mem.u32(a[0])));
         let this = e.mem.alloc(0x10);
@@ -158,7 +161,8 @@ fn hand_block_to_router() {
         0x005e_0b60,
         run_005e::hand_block_to_router(Ptr) -> Ptr
     ))
-    .family(&FORMS)
+    .family(&FORK_FORMS)
+    .goes_by_address(FORK_STOOD_IN)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Word])
     .setup(|e, case| {
@@ -176,7 +180,8 @@ fn construct_script_variable() {
         0x005e_28b0,
         run_005e::construct_script_variable(Ptr) -> Ptr
     ))
-    .family(&FORMS)
+    .family(&FORK_FORMS)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         e.register(0x0040_37b0, |_, _| Ret::default());
         let this = e.mem.alloc(0x20);
@@ -211,7 +216,8 @@ fn copy_script_variable() {
         0x005e_2910,
         run_005e::copy_script_variable(Ptr, u32) -> Ptr
     ))
-    .family(&FORMS)
+    .family(&FORK_FORMS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 1, 0xffff_ffff]),
         Input::Of(&[0, 0x8000_0000, 0x7ff0_0000, 0x3ff0_0000]),
@@ -310,7 +316,8 @@ fn body_part_construct_builds_the_part() {
         0x005e_3af0,
         run_005e::body_part_construct(Ptr) -> Ptr
     ))
-    .family(&FORMS)
+    .family(&FORK_FORMS)
+    .goes_by_address(FORK_STOOD_IN)
     .family(&leaf::LEAVES)
     .setup(|e, _| {
         e.map(0x011f_4000, 0x1000);
@@ -419,7 +426,8 @@ fn members_slot_1_calls_both_members() {
 #[test]
 fn resolve_loaded_ids_resolves_every_id() {
     Diff::new(entry!(0x005e_3d80, run_005e::resolve_loaded_ids(Ptr, Ptr)))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .family(&leaf::LEAVES)
         .ignore_calls(&[
             0x0046_0140, // the list's first node: inlined by the native get_file
@@ -452,7 +460,8 @@ fn resolve_loaded_ids_resolves_every_id() {
 #[test]
 fn resolve_loaded_ids_stops_for_a_null_file_or_a_true_check() {
     Diff::new(entry!(0x005e_3d80, run_005e::resolve_loaded_ids(Ptr, Ptr)))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .family(&leaf::LEAVES)
         .ignore_calls(&[0x0046_0140, 0x0047_c850])
         .inputs(&[Input::Flag])
@@ -1463,7 +1472,8 @@ fn resize_short_array_resizes() {
         0x005ef6a0,
         run_005e::resize_short_array(Ptr, u32, u32)
     ))
-    .family(&FORMS)
+    .family(&FORK_FORMS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 0x8000]),
         Input::Of(&[0, 2, 4]),
@@ -1482,7 +1492,8 @@ fn resize_short_array_resizes() {
 #[test]
 fn start_leg_array_starts_it() {
     Diff::new(entry!(0x005ef910, run_005e::start_leg_array(Ptr, u32, u32)))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 2, 4]), Input::Of(&[0, 1, 3])])
         .setup(|e, case| {
             e.register(PLACE_ELEMENT, |_, _| Ret::default());
@@ -1499,7 +1510,8 @@ fn construct_foot_entries_places_each() {
         0x005ef750,
         run_005e::construct_foot_entries(Ptr, u32, u32)
     ))
-    .family(&FORMS)
+    .family(&FORK_FORMS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0x5000]), Input::Of(&[0, 1, 3])])
     .setup(|e, case| {
         e.register(PLACE_ELEMENT, |_, _| Ret::default());
@@ -1516,7 +1528,8 @@ fn construct_look_entries_places_each() {
         0x005ef9a0,
         run_005e::construct_look_entries(Ptr, u32, u32)
     ))
-    .family(&FORMS)
+    .family(&FORK_FORMS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 3])])
     .setup(|e, case| {
         e.register(PLACE_ELEMENT, |_, a| ret(a[1]));
@@ -1566,7 +1579,8 @@ fn resize_foot_array_resizes() {
         0x005e_f860,
         run_005e::resize_foot_array(Ptr, u32, u32)
     ))
-    .family(&FORMS)
+    .family(&FORK_FORMS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 0x8000]),
         Input::Of(&[0, 2, 4]),
@@ -1609,7 +1623,8 @@ fn resize_grab_array_resizes() {
         0x005e_fc90,
         run_005e::resize_grab_array(Ptr, u32, u32)
     ))
-    .family(&FORMS)
+    .family(&FORK_FORMS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 0x8000]),
         Input::Of(&[0, 2, 4]),
@@ -1699,7 +1714,8 @@ fn construct_grab_entries_places_each() {
         0x005efbc0,
         run_005e::construct_grab_entries(Ptr, u32, u32)
     ))
-    .family(&FORMS)
+    .family(&FORK_FORMS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0x5000]), Input::Of(&[0, 1, 3])])
     .setup(|e, case| {
         e.register(PLACE_ELEMENT, |_, _| Ret::default());
@@ -1809,7 +1825,8 @@ fn challenge_destruct_restores_the_vtables() {
 #[test]
 fn challenge_defaults_and_flag() {
     Diff::new(entry!(0x005f_4fd0, run_005e::challenge_defaults(Ptr)))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             e.register(0x0040_3d30, |_, _| Ret::default());
             let this = e.mem.alloc(0x7c);
@@ -2026,7 +2043,8 @@ fn creature_sounds_forward_passes_this() {
         0x005f_0380,
         run_005e::creature_sounds_forward(Ptr<run_005e::CreatureSounds>)
     ))
-    .family(&FORMS)
+    .family(&FORK_FORMS)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         let this = e.mem.alloc(0x58);
         vec![this]
@@ -2151,7 +2169,8 @@ fn creature_sounds_clear_type_frees_the_list() {
         0x005f_0860,
         run_005e::creature_sounds_clear_type(Ptr<run_005e::CreatureSounds>, i32)
     ))
-    .family(&FORMS)
+    .family(&FORK_FORMS)
+    .goes_by_address(FORK_STOOD_IN)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
@@ -2180,7 +2199,8 @@ fn creature_sounds_clear_all_empties_every_type() {
         0x005f_0820,
         run_005e::creature_sounds_clear_all(Ptr<run_005e::CreatureSounds>)
     ))
-    .family(&FORMS)
+    .family(&FORK_FORMS)
+    .goes_by_address(FORK_STOOD_IN)
     .family(&leaf::LEAVES)
     .setup(|e, _| {
         let this = e.mem.alloc(0x58);
@@ -2207,7 +2227,8 @@ fn creature_sounds_add_keeps_the_chance_order() {
             i32,
         )
     ))
-    .family(&FORMS)
+    .family(&FORK_FORMS)
+    .goes_by_address(FORK_STOOD_IN)
     .family(&leaf::LEAVES)
     .inputs(&[
         Input::Of(&[0, 1, 2, 3, 4, 5, 0x16]),
@@ -2266,7 +2287,8 @@ fn creature_sounds_pick_rolls_the_chance() {
         0x005f_0a30,
         run_005e::creature_sounds_pick(Ptr<run_005e::CreatureSounds>, i32) -> u32
     ))
-    .family(&FORMS)
+    .family(&FORK_FORMS)
+    .goes_by_address(FORK_STOOD_IN)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Of(&[0, 2]), Input::Of(&[0, 49, 50, 99])])
     .setup(|e, case| {
@@ -2291,7 +2313,8 @@ fn creature_sounds_copy_copies_each_type() {
         0x005f_0640,
         run_005e::creature_sounds_copy(Ptr<run_005e::CreatureSounds>, u32)
     ))
-    .family(&FORMS)
+    .family(&FORK_FORMS)
+    .goes_by_address(FORK_STOOD_IN)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Flag])
     .setup(|e, case| {
@@ -2334,7 +2357,8 @@ fn creature_sounds_compare_walks_both_lists() {
         0x005f_06f0,
         run_005e::creature_sounds_compare(Ptr<run_005e::CreatureSounds>, u32) -> bool
     ))
-    .family(&FORMS)
+    .family(&FORK_FORMS)
+    .goes_by_address(FORK_STOOD_IN)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Flag, Input::Of(&[0, 1, 2, 3, 4])])
     .setup(|e, case| {
@@ -2375,3 +2399,22 @@ fn creature_sounds_compare_walks_both_lists() {
     .run()
     .assert_same();
 }
+
+/// Fork: functions the cases of this file stand in that are members of a family on the fork. The
+/// cases name the family without them and reach them by address, as the translation does.
+const FORK_STOOD_IN: &[u32] = &[0x0048_8f50, 0x0048_7f50];
+
+/// Fork: [`FORMS`] without [`FORK_STOOD_IN`].
+static FORK_FORMS: engine_core::typed::Family = engine_core::typed::Family {
+    name: "forms",
+    id: engine_typed::forms::FAMILY,
+    past_gate: FORMS.past_gate,
+    threads: FORMS.threads,
+    stage2: FORMS.stage2,
+    funcs: || {
+        (FORMS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
