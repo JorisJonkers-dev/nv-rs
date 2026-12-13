@@ -6,16 +6,18 @@
 //! each function is a translation registered at its address and called in the uniform form
 //! ([`engine_core::abi`]: argument words in order, `this` first). What the uniform form leaves
 //! out, and the guest needs, is the x86 convention: which registers carry arguments, how many
-//! words lie on the stack and who removes them, and where the result goes. That comes from the
-//! table `data/game_calls.tsv`, one row a function, each checked against the function's own
-//! `ret N` ([`check`]).
+//! words lie on the stack and who removes them, and where the result goes. That comes from a
+//! row per function: derived for every translated function whose registered signature and own
+//! `ret N` give it (`data/game_calls_derived.tsv`, [`crate::derive`], #1398), written by hand in
+//! `data/game_calls.tsv` for the few the derivation cannot give, each checked against the
+//! function's own `ret N` ([`check`]).
 //!
 //! A call to an address in the table runs the registered function through [`Engine::call`] on
 //! the calling thread (plugin code runs on the game's main thread; a call another game thread
 //! makes into it is handed to main first, `engine_core::main_calls`), puts `eax`/`edx` or `ST(0)`
 //! where the caller expects them and returns past the callee's words as its `ret N` would. An
-//! address in the game's image that is not in the table (or not translated) is refused as before,
-//! with one report line naming it, so the next missing function is visible in the play log.
+//! address in the game's image that has no row (its convention is not known) or is not translated
+//! is refused as before, with one report line naming it, so the next missing function is visible in the play log.
 
 use crate::x86::{Cpu, Stop, EAX, ECX, EDX, ESP};
 use engine_core::prelude::*;
@@ -145,15 +147,42 @@ pub fn check(rows: &[GameCall]) -> Vec<String> {
     wrong
 }
 
-/// The shipped table by address.
+/// The derived rows as shipped ([`crate::derive`]).
+pub(crate) const DERIVED: &str = include_str!("../data/game_calls_derived.tsv");
+
+/// The shipped table by address: the derived rows, and over them the rows written by hand
+/// (`data/game_calls.tsv`: the functions the derivation cannot give, and its overrides).
 pub fn table() -> &'static HashMap<u32, GameCall> {
     static T: OnceLock<HashMap<u32, GameCall>> = OnceLock::new();
     T.get_or_init(|| {
-        parse(TABLE)
-            .expect("data/game_calls.tsv parses (its test says where not)")
+        let derived = crate::derive::parse_derived(DERIVED)
+            .expect("data/game_calls_derived.tsv parses (its test says where not)");
+        let mut table: HashMap<u32, GameCall> = derived
             .into_iter()
-            .map(|r| (r.addr, r))
-            .collect()
+            .map(|(addr, (conv, stack_words, returns))| {
+                let ret = if conv.callee_cleans() {
+                    4 * stack_words
+                } else {
+                    0
+                };
+                let row = GameCall {
+                    addr,
+                    conv,
+                    stack_words,
+                    returns,
+                    ret,
+                    plugins: String::new(),
+                };
+                (addr, row)
+            })
+            .collect();
+        table.extend(
+            parse(TABLE)
+                .expect("data/game_calls.tsv parses (its test says where not)")
+                .into_iter()
+                .map(|r| (r.addr, r)),
+        );
+        table
     })
 }
 

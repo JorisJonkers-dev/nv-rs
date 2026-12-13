@@ -24,6 +24,7 @@
 //! plugin list. What is not built yet is listed in ADR-0018 and in the
 //! report of [`x86`].
 
+pub mod derive;
 pub mod game_calls;
 pub mod patches;
 pub mod pe;

@@ -52,7 +52,8 @@ fn mov_eax_call(addr: u32) -> Vec<u8> {
 fn the_table_parses_and_every_row_agrees_with_its_functions_ret() {
     let rows = parse(TABLE).expect("parses");
     assert_eq!(check(&rows), Vec::<String>::new());
-    assert!(rows.len() > 200, "{} rows", rows.len());
+    // The rows by hand are the few the derivation cannot give; the table is both.
+    assert!(table().len() > 40_000, "{} rows", table().len());
     // The Setting constructor MoonlightNVSE calls first (#1352): thiscall, two words, `ret 8`.
     let setting = &table()[&0x0040_c150];
     assert_eq!(
@@ -149,11 +150,12 @@ fn a_float_result_comes_back_in_st0() {
 #[test]
 fn an_address_not_in_the_table_or_not_registered_is_refused_by_name() {
     let mut e = engine();
-    // 00401010 is inside the game's code and in no row.
-    let at = stub(&mut e, &mov_eax_call(0x0040_1010));
+    // 00785ad3 is inside the game's code, in the middle of a function (ShowOffNVSE.dll jumps
+    // back there from a patch): no row, derived or by hand.
+    let at = stub(&mut e, &mov_eax_call(0x0078_5ad3));
     assert_eq!(
         call_guest(&mut e, 0, at, &[]),
-        Err(Stop::Missing("the game's function 0x00401010".into()))
+        Err(Stop::Missing("the game's function 0x00785ad3".into()))
     );
     // In the table, but nothing registered there in this engine.
     let at = stub(&mut e, &mov_eax_call(0x0040_c150));
