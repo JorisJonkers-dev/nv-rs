@@ -38,7 +38,8 @@ pub static MAIN: Family = Family {
     past_gate: true,
     threads: Threads::Both,
     stage2: false,
-    funcs,
+    // Fork: without the functions kept on the fork's translations.
+    funcs: || crate::kept::registered(funcs()),
 };
 
 /// The family's functions, by exe address.
@@ -46,5 +47,12 @@ fn funcs() -> Vec<(u32, AbiFn)> {
     let mut funcs = unit::funcs();
     funcs.extend(main_p2::funcs());
     funcs.extend(misc_018::funcs());
+    funcs.retain(|(addr, _)| !FORK_FAMILIES_HOLD.contains(addr));
     funcs
 }
+
+/// Fork: members of the fork's own families (ids 200 and up) that slaterain/nv-rs#1501 types here
+/// too. An address has one implementation, so these stay with the fork's families: the scene and
+/// interface draw flags (`s680707dea67c970e`), the stub that ignores both words (`f0086a830`) and
+/// the limit word (`s36e3734a7b8ae1e9`).
+const FORK_FAMILIES_HOLD: [u32; 4] = [0x0087_05c0, 0x0087_09f0, 0x0086_a830, 0x0087_81f0];

@@ -116,6 +116,43 @@ pub static MAGIC: Family = Family {
     funcs,
 };
 
+/// Fork: the functions of the modules slaterain/nv-rs#1501 carries without listing them in the
+/// family (its `magic/mod.rs` is upstream main's, which declares none of them). No family holds
+/// them, so the game runs their translations; their differential cases name them beside the family.
+pub fn fork_unlisted() -> Vec<(u32, AbiFn)> {
+    let mut all = absorb_effect::funcs();
+    all.extend(associated_item_effect::funcs());
+    all.extend(bhk_character_listener_spell::funcs());
+    all.extend(bhk_telekinesis_listener::funcs());
+    all.extend(bound_item_effect::funcs());
+    all.extend(calm_effect::funcs());
+    all.extend(chameleon_effect::funcs());
+    all.extend(command_creature_effect::funcs());
+    all.extend(command_effect::funcs());
+    all.extend(command_humanoid_effect::funcs());
+    all.extend(concussion_effect::funcs());
+    all.extend(cure_effect::funcs());
+    all.extend(darkness_effect::funcs());
+    all.extend(demoralize_effect::funcs());
+    all.extend(detect_life_effect::funcs());
+    all.extend(disintegrate_armor_effect::funcs());
+    all.extend(disintegrate_weapon_effect::funcs());
+    all.extend(dispel_effect::funcs());
+    all.extend(frenzy_effect::funcs());
+    all.extend(invisibility_effect::funcs());
+    all.extend(light_effect::funcs());
+    all.extend(limb_condition_effect::funcs());
+    all.extend(lock_effect::funcs());
+    all.extend(magic_ball_projectile::funcs());
+    all.extend(magic_bolt_projectile::funcs());
+    all.extend(magic_caster::funcs());
+    all.extend(magic_caster_explosion::funcs());
+    all.extend(magic_caster_projectile::funcs());
+    all.extend(magic_caster_targets::funcs());
+    all.extend(magic_fog_projectile::funcs());
+    all
+}
+
 /// The family's functions, by exe address: each file's list.
 fn funcs() -> Vec<(u32, AbiFn)> {
     let mut all = alchemy_item::funcs();

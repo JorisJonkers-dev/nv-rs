@@ -1874,7 +1874,12 @@ pub fn bgssaveloadgame_load_cell(e: &mut Engine, this: Ptr, cell: Ptr) {
     if e.call(GAME_LOADING_FLAG_TEST, &args![this]).bool() {
         return;
     }
-    bgssaveloadgame_load_form(e, this, cell);
+    // Fork: by address, `LoadForm` stays on the fork's translation (`kept.rs`).
+    typed_call!(
+        super::FAMILY,
+        0x0084_95d0,
+        bgssaveloadgame_load_form(e, this, cell)
+    );
     e.with_stack(0x34, |e, pending| {
         e.call(RECONSTRUCT_FORMS_CONSTRUCT, &args![pending]);
         let references = e.mem.u32(this.addr().wrapping_add(GAME_REFERENCES_MAP));
@@ -1888,7 +1893,12 @@ pub fn bgssaveloadgame_load_cell(e: &mut Engine, this: Ptr, cell: Ptr) {
         let count = fn_00849c80(e, pending);
         for index in 0..count {
             let reference = fn_00849ca0(e, pending, index);
-            bgssaveloadgame_load_form(e, this, Ptr::new(reference));
+            // Fork: by address, as above.
+            typed_call!(
+                super::FAMILY,
+                0x0084_95d0,
+                bgssaveloadgame_load_form(e, this, Ptr::new(reference))
+            );
         }
         e.call(RECONSTRUCT_DESTRUCT, &args![pending]);
     });
