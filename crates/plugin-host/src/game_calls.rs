@@ -190,6 +190,70 @@ fn arguments(e: &mut Engine, cpu: &Cpu, row: &GameCall) -> Result<Vec<u32>, Stop
     Ok(args)
 }
 
+thread_local! {
+    /// How many game calls made for a plugin are running on this thread ([`guarded_call`]).
+    static IN_PLUGIN_CALL: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// The panic hook stays silent for a stop [`guarded_call`] takes: the hooks under it write the
+/// run's final record and count an error, and this stop ends a plugin, not the run.
+fn quiet_hook() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let before = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            if IN_PLUGIN_CALL.with(std::cell::Cell::get) == 0 {
+                before(info);
+            }
+        }));
+    });
+}
+
+/// Runs the game's function at `addr` for a plugin. A stop inside it (the engine's stops are
+/// panics with a text: a read of an unmapped address, a function that is not translated) ends
+/// the plugin's call with [`Stop::Game`], so that the plugin is marked failed and the game goes
+/// on, as for every other failure in plugin code (#1400: a plugin must not be able to stop the
+/// game through a function the host provides). The engine's own stacks go back to where they
+/// were at the call. A guest C++ exception or a thread's end is not a stop and passes through.
+fn guarded_call(e: &mut Engine, addr: u32, args: &[u32]) -> Result<Ret, Stop> {
+    quiet_hook();
+    let locals = e.guest_stack_mark();
+    let (calls, frames) = (e.call_stack.len(), e.stack_frames.len());
+    IN_PLUGIN_CALL.with(|n| n.set(n.get() + 1));
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| e.call(addr, args)));
+    IN_PLUGIN_CALL.with(|n| n.set(n.get() - 1));
+    let payload = match r {
+        Ok(r) => return Ok(r),
+        Err(payload) => payload,
+    };
+    let text = match payload.downcast_ref::<String>() {
+        Some(s) => s.clone(),
+        None => match payload.downcast_ref::<&str>() {
+            Some(s) => (*s).to_string(),
+            None => std::panic::resume_unwind(payload),
+        },
+    };
+    // The game functions it was in, innermost first, as the engine's own stop line names them.
+    let path: Vec<String> = e
+        .call_stack
+        .get(calls..)
+        .unwrap_or_default()
+        .iter()
+        .rev()
+        .take(8)
+        .map(|a| format!("{a:08x}"))
+        .collect();
+    e.call_stack.truncate(calls);
+    e.stack_frames.truncate(frames);
+    e.guest_stack_restore(locals);
+    let why = if path.is_empty() {
+        text
+    } else {
+        format!("{text} (in {})", path.join(" < "))
+    };
+    Err(Stop::Game { addr, why })
+}
+
 /// The guest's `call` landed at `eip` in the game's image: runs the function if the table has it
 /// and something is registered there, and returns to the caller as the function's `ret` would.
 pub(crate) fn run(e: &mut Engine, cpu: &mut Cpu, eip: u32) -> Result<(), Stop> {
@@ -213,8 +277,9 @@ pub(crate) fn run(e: &mut Engine, cpu: &mut Cpu, eip: u32) -> Result<(), Stop> {
     // frames.
     let outer_sp = crate::state(e).sp;
     crate::state(e).sp = sp.wrapping_sub(256);
-    let r = e.call(eip, &args);
+    let r = guarded_call(e, eip, &args);
     crate::state(e).sp = outer_sp;
+    let r = r?;
     match row.returns {
         Returns::Int => {
             cpu.r[EAX] = r.eax;

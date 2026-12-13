@@ -705,7 +705,10 @@ fn handed_over(e: &mut Engine, addr: u32, args: &[u32]) -> Ret {
 /// game through a vtable slot it wrote (or an object's vtable pointer to a table of its own):
 /// a virtual call, which MSVC makes `thiscall` for every non-variadic method, so `this` goes in
 /// `ecx` and the other words on the stack; the callee's `ret N` is absorbed (the stack is the
-/// host's). The answer is `eax`. A plugin that fails in the call is reported and marked failed
+/// host's). A function the plugin put where a `cdecl` or `stdcall` game function was (#1400:
+/// lStewieAl's Tweaks replaces the handler of a script command, which takes the eight words of
+/// `COMMAND_ARGS` from the stack) gets every word on the stack instead: the game-call row of the
+/// function its word replaced says which. The answer is `eax`. A plugin that fails in the call is reported and marked failed
 /// as for any other call into it, and the game's call answers 0.
 fn enter_on_main(e: &mut Engine, addr: u32, args: &[u32]) -> Option<Ret> {
     let plugin = state(e)
@@ -717,7 +720,21 @@ fn enter_on_main(e: &mut Engine, addr: u32, args: &[u32]) -> Option<Ret> {
         unhook(e, plugin);
         return Some(Ret::default());
     }
+    // The function the plugin's word replaced says how the game's caller passes its words: a
+    // plugin's stand-in for a `cdecl` or `stdcall` function (a script command's handler) takes
+    // them all from the stack; a method, and any function whose slot is not known, is a
+    // `thiscall`.
+    let replaced = state(e).shadow.borrow().replaced_by(addr);
+    let all_on_stack = replaced
+        .and_then(|old| game_calls::table().get(&old))
+        .is_some_and(|row| {
+            matches!(
+                row.conv,
+                game_calls::Conv::Cdecl | game_calls::Conv::Stdcall | game_calls::Conv::Varargs
+            )
+        });
     let (this, rest) = match args.split_first() {
+        _ if all_on_stack => (0, args),
         Some((&this, rest)) => (this, rest),
         None => (0, args),
     };

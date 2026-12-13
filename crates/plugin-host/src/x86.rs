@@ -45,6 +45,9 @@ pub enum Stop {
     Budget,
     /// A call into something the host does not provide, named.
     Missing(String),
+    /// A game function the plugin called stopped (the engine's stop, with the game functions it
+    /// was in): the plugin's call ends there and the game goes on ([`crate::game_calls`]).
+    Game { addr: u32, why: String },
     /// The plugin asked for the process to end.
     Exit,
     /// A thread the plugin started called `ExitThread` with this code ([`crate::threads`]).
@@ -126,6 +129,12 @@ impl std::fmt::Display for Stop {
             ),
             Stop::Budget => write!(f, "instruction budget used up"),
             Stop::Missing(what) => write!(f, "wanted {what}, which the host does not provide"),
+            Stop::Game { addr, why } => {
+                write!(
+                    f,
+                    "the game's function {addr:#010x} it called stopped: {why}"
+                )
+            }
             Stop::Exit => write!(f, "asked the process to end"),
             Stop::ThreadExit(code) => write!(f, "the thread ended itself with code {code}"),
             Stop::ThreadWaits(what) => write!(f, "the thread waits for another thread ({what})"),
