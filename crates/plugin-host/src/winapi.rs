@@ -365,6 +365,10 @@ fn event_to(e: &mut Engine, h: u32, on: bool) -> Result<u32, Stop> {
 /// endless wait on an event nothing can set would never end: the call stops, reported. Any other
 /// handle (a file) counts as signalled.
 fn wait_for_single_object(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    // A thread the plugin started: it runs here if it has not yet ([`crate::threads`]).
+    if let Some(r) = crate::threads::wait(e, a[0], a[1]) {
+        return r;
+    }
     let Some(ev) = rt(e).events.get_mut(&a[0]) else {
         return Ok(0);
     };
@@ -375,6 +379,10 @@ fn wait_for_single_object(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
         return Ok(0);
     }
     if a[1] == u32::MAX {
+        crate::threads::waits(
+            e,
+            "an endless WaitForSingleObject on an event that is not set",
+        )?;
         return Err(Stop::Missing(
             "an endless wait on an event no other thread can set (WaitForSingleObject)".into(),
         ));
@@ -601,7 +609,23 @@ fn create_file_w(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     e.mem.free_asked(p);
     h
 }
+/// `Sleep(ms)`: no time is waited. In a thread the plugin started, the call that makes it a
+/// thread that waits for another ends it ([`crate::threads::sleep`]).
+fn sleep(e: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
+    crate::threads::sleep(e)?;
+    Ok(0)
+}
+/// `SleepConditionVariableSRW(variable, lock, ms, flags)`: `FALSE` at once on the game's thread,
+/// as before (nothing can wake it). A thread the plugin started ends here: only another thread
+/// could wake it ([`crate::threads::waits`]).
+fn sleep_condition_variable(e: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
+    crate::threads::waits(e, "SleepConditionVariableSRW")?;
+    Ok(0)
+}
 fn close_handle(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    if crate::threads::close(e, a[0]) {
+        return Ok(1);
+    }
     rt(e).events.remove(&a[0]);
     if let Some(f) = rt(e).files.remove(&a[0]) {
         if f.write && f.dirty {
@@ -905,7 +929,7 @@ pub const KERNEL32: &[(&str, HostFn, u32)] = &[
     ("GetTickCount64", tick64, 0),
     ("GetSystemTimeAsFileTime", system_time_as_file_time, 1),
     ("InitializeSListHead", slist_head, 1),
-    ("Sleep", zero, 1),
+    ("Sleep", sleep, 1),
     ("CloseHandle", close_handle, 1),
     ("CreateFileA", create_file, 7),
     ("ReadFile", read_file, 5),
@@ -964,7 +988,7 @@ pub const KERNEL32: &[(&str, HostFn, u32)] = &[
     ("AcquireSRWLockShared", zero, 1),
     ("ReleaseSRWLockExclusive", zero, 1),
     ("ReleaseSRWLockShared", zero, 1),
-    ("SleepConditionVariableSRW", zero, 4),
+    ("SleepConditionVariableSRW", sleep_condition_variable, 4),
     ("WakeAllConditionVariable", zero, 1),
     ("WakeConditionVariable", zero, 1),
     ("UnhandledExceptionFilter", zero, 1),

@@ -15,7 +15,8 @@
 //!
 //! **Mutexes.** Plugin code runs on the game's main thread only (#1383: a call from another
 //! game thread is handed to main), so a mutex never has to block: it is a recursion count and an
-//! owner in the plugin's own object. A lock that would have to wait (held by another owner, or a
+//! owner in the plugin's own object. The owner is the id `GetCurrentThreadId` answers: the main
+//! thread's, or a started thread's own while its function runs (`threads.rs`). A lock that would have to wait (held by another owner, or a
 //! plain mutex locked again by its owner) cannot be waited for, so it is refused with one report
 //! line and `_Thrd_busy`; it never hangs.
 //!
@@ -39,9 +40,10 @@
 //! one word; a non-zero answer of `_Mtx_lock` makes the plugin call `_Throw_Cpp_error(5)`.
 
 use crate::crt::{rd, wr};
+use crate::threads::current_id;
 use crate::winapi_more::who;
 use crate::x86::{Cpu, Stop, ECX};
-use crate::{report, CpuFn, HostFn, MAIN_THREAD_ID};
+use crate::{report, CpuFn, HostFn};
 use engine_core::prelude::*;
 
 /// The thread functions' answers (`_Thrd_result`): success, and "the resource is held".
@@ -78,14 +80,15 @@ enum Held {
 }
 
 fn take(e: &mut Engine, m: u32) -> Result<Held, Stop> {
+    let me = current_id(e);
     let count = word(e, m + MTX_COUNT)?;
     if count == 0 {
-        set_word(e, m + MTX_OWNER, MAIN_THREAD_ID)?;
+        set_word(e, m + MTX_OWNER, me)?;
         set_word(e, m + MTX_COUNT, 1)?;
         return Ok(Held::Taken);
     }
     let owner = word(e, m + MTX_OWNER)?;
-    if owner != MAIN_THREAD_ID {
+    if owner != me {
         return Ok(Held::Other(owner));
     }
     if word(e, m + MTX_TYPE)? & MTX_RECURSIVE == 0 {
@@ -139,7 +142,7 @@ fn mtx_unlock(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     let m = a[0];
     let count = word(e, m + MTX_COUNT)?;
     let owner = word(e, m + MTX_OWNER)?;
-    if count == 0 || owner != MAIN_THREAD_ID {
+    if count == 0 || owner != current_id(e) {
         let file = who(e);
         report(
             e,
@@ -170,7 +173,7 @@ fn mtx_destroy_in_situ(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
 
 /// `bool _Mtx_current_owns(_Mtx_t mtx)`: whether the calling thread holds it.
 fn mtx_current_owns(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
-    let held = word(e, a[0] + MTX_COUNT)? != 0 && word(e, a[0] + MTX_OWNER)? == MAIN_THREAD_ID;
+    let held = word(e, a[0] + MTX_COUNT)? != 0 && word(e, a[0] + MTX_OWNER)? == current_id(e);
     Ok(u32::from(held))
 }
 

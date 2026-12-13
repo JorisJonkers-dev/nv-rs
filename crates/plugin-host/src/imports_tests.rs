@@ -348,10 +348,12 @@ fn paths_are_under_the_game_folder() {
 }
 
 #[test]
-fn no_thread_process_or_pipe_is_made() {
+fn no_suspended_thread_process_or_pipe_is_made() {
     let mut e = Engine::new();
+    // A thread that starts suspended (CREATE_SUSPENDED); any other is a task for the game's
+    // thread (`threads_tests`).
     assert_eq!(
-        call(&mut e, k32("CreateThread"), &[0, 0, 0x1000_1234, 0, 0, 0]),
+        call(&mut e, k32("CreateThread"), &[0, 0, 0x1000_1234, 0, 4, 0]),
         0
     );
     assert_eq!(last_error(&mut e), 50);

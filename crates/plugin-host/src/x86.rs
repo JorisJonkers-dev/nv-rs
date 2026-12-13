@@ -47,6 +47,12 @@ pub enum Stop {
     Missing(String),
     /// The plugin asked for the process to end.
     Exit,
+    /// A thread the plugin started called `ExitThread` with this code ([`crate::threads`]).
+    /// Never seen outside the host.
+    ThreadExit(u32),
+    /// A thread the plugin started reached a wait only another thread could end: what it was
+    /// ([`crate::threads`]). Never seen outside the host.
+    ThreadWaits(String),
     /// A function of the host's C++ library that is documented as throwing was called and the
     /// host cannot throw that exception into plugin code yet ([`crate::msvcp`]): what it was.
     Runtime(String),
@@ -121,6 +127,8 @@ impl std::fmt::Display for Stop {
             Stop::Budget => write!(f, "instruction budget used up"),
             Stop::Missing(what) => write!(f, "wanted {what}, which the host does not provide"),
             Stop::Exit => write!(f, "asked the process to end"),
+            Stop::ThreadExit(code) => write!(f, "the thread ended itself with code {code}"),
+            Stop::ThreadWaits(what) => write!(f, "the thread waits for another thread ({what})"),
             Stop::Runtime(what) => write!(
                 f,
                 "{what}, and the host's C++ library does not throw into plugin code yet"

@@ -40,6 +40,7 @@ mod printf;
 mod profile;
 mod seh;
 pub mod thread;
+mod threads;
 mod winapi;
 mod winapi_more;
 mod winapi_ui;
@@ -153,6 +154,8 @@ pub struct State {
     ifaces: interfaces::Ifaces,
     /// C++ exceptions in flight ([`cxx_eh`]).
     eh: cxx_eh::Eh,
+    /// The threads plugins started ([`threads`]).
+    threads: threads::Threads,
     /// Told when a plugin is marked failed after its load ([`set_failed_hook`]).
     failed_hook: Option<FailedHook>,
 }
@@ -542,6 +545,8 @@ pub(crate) fn call_guest_regs(
     }
     if outermost {
         interfaces::di_hook_out(e);
+        // The threads this call started run now, before the game goes on ([`threads`]).
+        threads::drain(e);
     }
     r.map(|()| cpu.r[EAX])
 }
@@ -764,11 +769,15 @@ fn k32_one(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
 fn k32_feature(_: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     Ok(u32::from(matches!(a[0], 2 | 3 | 6 | 8 | 10 | 13)))
 }
-/// The id of the one thread that runs plugin code (what `GetCurrentThreadId` answers, and the
-/// owner a held mutex records: [`msvcp`]).
+/// The id of the one thread that runs plugin code (what `GetCurrentThreadId` answers there, and
+/// the owner a mutex it holds records: [`msvcp`]). A thread a plugin started has an id of its
+/// own while its function runs ([`threads`]).
 pub(crate) const MAIN_THREAD_ID: u32 = 1;
 fn k32_pid(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
     Ok(MAIN_THREAD_ID)
+}
+fn k32_tid(e: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
+    Ok(threads::current_id(e))
 }
 fn k32_pseudo_handle(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
     Ok(u32::MAX)
@@ -818,7 +827,7 @@ fn k32_terminate(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
 const SHIMS: &[(&str, &str, HostFn, u32, bool)] = &[
     ("kernel32.dll", "GetTickCount", k32_tick, 0, true),
     ("kernel32.dll", "GetCurrentProcessId", k32_pid, 0, true),
-    ("kernel32.dll", "GetCurrentThreadId", k32_pid, 0, true),
+    ("kernel32.dll", "GetCurrentThreadId", k32_tid, 0, true),
     (
         "kernel32.dll",
         "GetCurrentProcess",

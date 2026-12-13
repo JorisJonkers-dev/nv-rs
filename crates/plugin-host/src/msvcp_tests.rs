@@ -7,7 +7,7 @@ use super::*;
 use crate::testdll as dll;
 use crate::{
     bind_import, call_guest_regs, load, plugins_loaded, reports, set_enabled, state,
-    supply_runtime, Plugin,
+    supply_runtime, Plugin, MAIN_THREAD_ID,
 };
 
 fn engine() -> Engine {
