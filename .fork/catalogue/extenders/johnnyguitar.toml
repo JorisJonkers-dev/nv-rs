@@ -1365,6 +1365,12 @@ status = "implemented"
 ref = ["johnnyguitar:sendtrespassalarmalt"]
 
 [[item]]
+id = "iscrimeorenemy"
+title = "IsCrimeOrEnemy"
+status = "implemented"
+ref = ["johnnyguitar:iscrimeorenemy"]
+
+[[item]]
 id = "modnthtempeffecttimeleft"
 title = "ModNthTempEffectTimeLeft"
 status = "implemented"
