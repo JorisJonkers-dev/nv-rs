@@ -46,7 +46,6 @@ use engine_typed::ai_queries::AI_QUERIES;
 use engine_typed::crt::CRT;
 use engine_typed::dispatch::DISPATCH;
 use engine_typed::multibound::MULTIBOUND;
-use engine_typed::save::SAVE;
 
 #[path = "rtti/records.rs"]
 mod rtti_records;

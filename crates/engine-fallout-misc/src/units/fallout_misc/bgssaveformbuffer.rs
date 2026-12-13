@@ -24,6 +24,7 @@ const GET_SIZE_TYPE_SIZE: u32 = 0x0084_5d70;
 /// `SaveGameSizeToFile` (cdecl): writes `size` in the given size type.
 const SAVE_GAME_SIZE_TO_FILE: u32 = 0x0084_5d80;
 /// `BGSSaveLoadFile::Write` (`__thiscall` on the file: `(buffer, length)`).
+#[allow(dead_code)]
 const SAVE_LOAD_FILE_WRITE: u32 = 0x0084_6330;
 /// `BGSSaveGameBuffer::Save` overload that writes the buffer's bytes to a
 /// file (`__thiscall` on the form buffer: `(file, size)`).

@@ -51,6 +51,7 @@ fn slot(e: &mut Engine, a: &[u32]) -> Ret {
 }
 
 /// Registers [`slot`] at each address.
+#[allow(dead_code)]
 fn answering(e: &mut Engine, addresses: &[u32]) {
     for address in addresses {
         e.register(*address, slot);
@@ -64,8 +65,8 @@ fn object(e: &mut Engine, size: u32, slots: &[u32]) -> u32 {
         e.mem.set_u32(vtable + *slot, VT_FN + *slot);
         e.register(VT_FN + *slot, slot_fn);
     }
-    let o = block(e, size, &[vtable]);
-    o
+
+    block(e, size, &[vtable])
 }
 
 /// The stand-in for a vtable slot: answers 0 for a delete, 1 for a flag test, a name for a getter.
@@ -82,16 +83,12 @@ fn world(e: &mut Engine) {
     e.map(0x011d_e000, 0x1000);
     e.map(0x011d_d000, 0x1000);
     e.map(0x011c_3000, 0x1000);
-    e.register(0x0040_1000, |e, a| {
-        ret(e.mem.alloc(a[0].min(0x1000).max(4)))
-    });
+    e.register(0x0040_1000, |e, a| ret(e.mem.alloc(a[0].clamp(4, 0x1000))));
     e.register(0x0040_1030, |e, a| {
         log(e, 0x1030, a[0]);
         ret(0)
     });
-    e.register(0x00aa_1070, |e, a| {
-        ret(e.mem.alloc(a[0].min(0x1000).max(4)))
-    });
+    e.register(0x00aa_1070, |e, a| ret(e.mem.alloc(a[0].clamp(4, 0x1000))));
     e.register(0x00aa_10f0, |e, a| {
         log(e, 0x10f0, a[0]);
         ret(0)

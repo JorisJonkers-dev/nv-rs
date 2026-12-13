@@ -1782,11 +1782,7 @@ fn bsaudiomanager_00add1e0() {
         e.mem.set_u32(d + 0x144, 0x98);
         e.mem.set_u32(d + 0x148, directory_hash);
         for item in [a, b, d] {
-            if shape != 0 {
-                list_append(e, this.addr() + 0x94, item);
-            } else {
-                list_append(e, this.addr() + 0x94, item);
-            }
+            list_append(e, this.addr() + 0x94, item);
         }
         // _rand: a state word so the draws differ
         e.mem.set_u32(0x0300_0010, 1 + shape);

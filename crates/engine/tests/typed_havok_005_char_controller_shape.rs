@@ -21,6 +21,7 @@ fn nothing(_: &mut Engine, _: &[u32]) -> Ret {
     Ret::default()
 }
 
+#[allow(dead_code)]
 fn set_lanes(e: &mut Engine, at: u32, value: [f32; 4]) {
     for (i, lane) in value.into_iter().enumerate() {
         e.mem.set_f32(at + 4 * i as u32, lane);
@@ -69,6 +70,7 @@ mod char_controller_shape {
     const ALLOC_SLOT: u32 = 0x0900_0004;
     const SET_HK_OBJECT_SLOT: u32 = 0x0900_008c;
     const POST_INIT_SLOT: u32 = 0x0900_00bc;
+    #[allow(dead_code)]
     const ROUTER_OBJECT: u32 = 0x7100_0000;
 
     /// The memory router whose allocator (virtual slot 4) hands out zeroed blocks, and the

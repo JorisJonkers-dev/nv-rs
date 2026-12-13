@@ -591,6 +591,7 @@ const CONTROLS: u32 = 0x011f_35cc;
 
 /// What a parameter of the tested function takes.
 #[derive(Clone, Copy, Debug)]
+#[allow(dead_code)]
 pub enum Arg {
     /// An object, another one, or null.
     Ptr,
@@ -605,6 +606,7 @@ pub enum Arg {
     F32,
     /// Menu classes: each the menu manager's factory and reload tell apart, a gap in the table, the
     /// first past the range, 0.
+    #[allow(dead_code)]
     Class,
     /// Tile ids at the edges of each menu's `AttachTileByID` range: -1, 0 to 3, 7, 8, 18, 19, 31, 32,
     /// 59, 60.
@@ -667,17 +669,25 @@ pub enum Arg {
     RepairId,
 }
 
+#[allow(dead_code)]
 const PTRS: [u32; 3] = [ARENA + 3 * OBJECT, ARENA + 40 * OBJECT, 0];
+#[allow(dead_code)]
 const WORDS: [u32; 5] = [ARENA + 5 * OBJECT, 0, 1, 0x3eb, 0x7fff];
+#[allow(dead_code)]
 const INTS: [u32; 8] = [0, 1, 2, 0x3e9, 0x3ef, 0x43c, 0x43d, 1000];
+#[allow(dead_code)]
 const BYTES: [u32; 3] = [0, 1, 0xff];
+#[allow(dead_code)]
 const F32S: [u32; 5] = [0x3f80_0000, 0xbf00_0000, 0, 0x7fc0_0000, 0x7149_f2ca];
+#[allow(dead_code)]
 const CLASSES: [u32; 22] = [
     0x3ff, 0x40b, 0x425, 0x3ea, 0x3eb, 0x3ec, 0x3f5, 0x3ef, 0x403, 0x3f0, 0x402, 0x3f8, 0x423,
     0x41b, 0x41e, 0x420, 0x424, 0x432, 0x3e9, 0x3f2, 0x43d, 0,
 ];
+#[allow(dead_code)]
 const DIRECTIONS: [u32; 6] = [2, 1, 0xf, 0x10, 0, 3];
 /// The list box world's item tiles (`put_list_box` in the tests): objects 180 on.
+#[allow(dead_code)]
 const LIST_TILES: [u32; 5] = [
     ARENA + 180 * OBJECT,
     ARENA + 182 * OBJECT,
@@ -686,6 +696,7 @@ const LIST_TILES: [u32; 5] = [
     0,
 ];
 /// The list box world's nodes (`put_list_box` in the tests: the first node is the list's own).
+#[allow(dead_code)]
 const LIST_NODES: [u32; 5] = [
     ARENA + 3 * OBJECT + 4,
     ARENA + 161 * OBJECT,
@@ -693,27 +704,48 @@ const LIST_NODES: [u32; 5] = [
     ARENA + 165 * OBJECT,
     0,
 ];
+#[allow(dead_code)]
 const CODES: [u32; 3] = [CODE + 0x40, 0, CODE + 0x84];
+#[allow(dead_code)]
 const OBJECTS_ONE: [u32; 1] = [ARENA + 3 * OBJECT];
+#[allow(dead_code)]
 const SMALL: [u32; 8] = [0, 1, 2, 3, 4, 5, 0xa, 0xffff_ffff];
+#[allow(dead_code)]
 const BET_CLICKS: [u32; 8] = [3, 4, 5, 6, 7, 8, 9, 2];
+#[allow(dead_code)]
 const BETS: [u32; 7] = [1, 9, 0x14, 0x30, 0x64, 0x190, 0x300];
+#[allow(dead_code)]
 const COUNTS: [u32; 6] = [0, 1, 2, 3, 4, 5];
 /// The repair services menu's ids its click, enter and leave act on.
+#[allow(dead_code)]
 const REPAIR_SERVICES_IDS: [u32; 3] = [0x11, 0xe, 0xf];
+#[allow(dead_code)]
 const GROUPS: [u32; 6] = [0, 1, 2, 3, 4, 5];
+#[allow(dead_code)]
 const EFFECTS: [u32; 2] = [ARENA + 50 * OBJECT, ARENA + 51 * OBJECT];
+#[allow(dead_code)]
 const STATS_IDS: [u32; 9] = [0x1c, 0x1d, 0x1e, 0x35, 0x37, 0x39, 0x1b, 0x36, 0];
+#[allow(dead_code)]
 const CLICK_IDS: [u32; 10] = [6, 2, 0x1d, 9, 5, 0x31, 0x3b, 0x3c, 0xffff_ffff, 7];
+#[allow(dead_code)]
 const STATS_TILES: [u32; 3] = [0, ARENA + 116 * OBJECT, ARENA + 107 * OBJECT];
+#[allow(dead_code)]
 const KEYS: [u32; 10] = [1, 0xd, 4, 3, 0xb, 2, 9, 0xc, 0xe, 0x20];
+#[allow(dead_code)]
 const PAGE_KEYS: [u32; 2] = [4, 3];
+#[allow(dead_code)]
 const GAMEPAD_CODES: [u32; 6] = [13, 14, 15, 16, 10, 0];
+#[allow(dead_code)]
 const MAP_MENUS: [u32; 1] = [ARENA + 255 * OBJECT];
+#[allow(dead_code)]
 const MAP_IDS: [u32; 8] = [0xffff_ffff, 14, 15, 0x17, 0x18, 0x19, 0, 0x16];
+#[allow(dead_code)]
 const LOCK_CLICK_IDS: [u32; 8] = [3, 5, 6, 8, 9, 10, 0, 1];
+#[allow(dead_code)]
 const REPAIR_IDS: [u32; 5] = [0xe, 0, 1, 0x3eb, 0x43d];
+#[allow(dead_code)]
 const ACTOR_VALUES: [u32; 11] = [0x10, 0xc, 0x18, 0x36, 0x14, 0x17, 0x19, 0x1e, 0x1f, 5, 0x20];
+#[allow(dead_code)]
 const TILE_IDS: [u32; 13] = [
     0xffff_ffff,
     0,
@@ -730,6 +762,7 @@ const TILE_IDS: [u32; 13] = [
     0x3c,
 ];
 
+#[allow(dead_code)]
 fn values(arg: Arg) -> &'static [u32] {
     match arg {
         Arg::Ptr => &PTRS,
@@ -766,12 +799,14 @@ fn values(arg: Arg) -> &'static [u32] {
 }
 
 /// The indices of an argument's values (the first `n` of these).
+#[allow(dead_code)]
 static INDEX: [u32; 24] = [
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
 ];
 
 /// The other families' typed functions the family calls through `typed_call!`: by address in these
 /// tests (their stand-ins answer), each family's own tests run them.
+#[allow(dead_code)]
 const OTHER_FAMILIES: &[u32] = &[
     0x0040_fbe0,
     0x0043_d450,
@@ -864,6 +899,7 @@ const OTHER_FAMILIES: &[u32] = &[
 ];
 
 /// The world's settings for a Diff of the family.
+#[allow(dead_code)]
 pub trait InArena {
     /// The family named, the seeds and `args`'s values as the cases, the world built with stand-ins
     /// at `callees`; `plain`: the family's functions the translation reaches with a plain Rust call.
@@ -1057,10 +1093,12 @@ impl InArena for Diff {
 }
 
 /// A world input that is no argument: its values, and the function that writes each into the world.
+#[allow(dead_code)]
 type Extra = (&'static [u32], fn(&mut Engine, u32));
 
 /// The Diff of [`InArena`]'s methods.
 #[allow(clippy::too_many_arguments)]
+#[allow(dead_code)]
 fn arena_diff(
     diff: Diff,
     args: &'static [Arg],

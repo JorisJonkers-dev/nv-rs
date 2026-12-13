@@ -81,7 +81,7 @@ fn array(e: &mut Engine, max: u16, size: u16, values: &[u32]) -> u32 {
 fn simple_array(e: &mut Engine, values: &[u32]) -> u32 {
     let buffer = block(e, 4 * (values.len() as u32 + 4), values);
     // Its grow slot (+4) allocates a fresh buffer.
-    e.register(VT_FN + 4, |e, a| ret(e.mem.alloc(a[0].min(0x1000).max(4))));
+    e.register(VT_FN + 4, |e, a| ret(e.mem.alloc(a[0].clamp(4, 0x1000))));
     let vt = block(e, 8, &[0, VT_FN + 4]);
     block(
         e,
@@ -144,9 +144,7 @@ fn world(e: &mut Engine) {
         e.register(address, slot);
     }
     // The allocation the Add overloads make (operator new).
-    e.register(0x0040_1000, |e, a| {
-        ret(e.mem.alloc(a[0].min(0x1000).max(4)))
-    });
+    e.register(0x0040_1000, |e, a| ret(e.mem.alloc(a[0].clamp(4, 0x1000))));
 }
 
 #[test]
@@ -199,7 +197,6 @@ fn garbage_simple_helpers() {
 #[test]
 fn garbage_guard() {
     // 008681c0: a guard set for a kind, already set or not.
-    #[test]
     fn diff_011d_e804() {
         Diff::new(entry!(
             0x008681c0,
@@ -236,7 +233,6 @@ fn garbage_guard() {
     .run()
     .assert_same();
     // 00868250: whether the object may be destroyed in place.
-    #[test]
     fn diff_011d_df38() {
         Diff::new(entry!(0x00868250, garbage::collector::fn_00868250(Ptr) -> bool))
             .family(&garbage::GARBAGE)
@@ -251,6 +247,8 @@ fn garbage_guard() {
             .run()
             .assert_same();
     }
+    diff_011d_e804();
+    diff_011d_df38();
 }
 
 #[test]
@@ -285,7 +283,7 @@ fn garbage_array_helpers() {
     .family(&garbage::GARBAGE)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Word, Input::Word])
-    .setup(|e, c| {
+    .setup(|e, _c| {
         world(e);
         vec![array(e, 4, 2, &[0, 0]), array(e, 4, 0, &[])]
     })
@@ -298,7 +296,7 @@ fn garbage_array_helpers() {
     .family(&garbage::GARBAGE)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Word, Input::Word])
-    .setup(|e, c| {
+    .setup(|e, _c| {
         world(e);
         vec![array(e, 4, 2, &[0, 0]), array(e, 4, 0, &[])]
     })
@@ -404,7 +402,7 @@ fn garbage_collector_core() {
     .family(&garbage::GARBAGE)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Word, Input::Word])
-    .setup(|e, c| {
+    .setup(|e, _c| {
         world(e);
         vec![simple_array(e, &[0, 0x44]), simple_array(e, &[])]
     })

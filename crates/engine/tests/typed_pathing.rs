@@ -23704,7 +23704,7 @@ fn slp_request_case(e: &mut Engine, case: &Case) -> (u32, u32) {
     e.mem.set_u32(0x0106_b8b4 + 8, VT_FN + 8);
     let _outer = f64::from(f32::from_bits(case.word(5)));
     let _inner = f64::from(f32::from_bits(case.word(6)));
-    let run = case.word(7);
+    let _run = case.word(7);
     let this = e.mem.alloc(0x2110);
     // The search's vtable: no connections, and every node a goal; the node map's bucket 0.
     let search_vt = vtable(e);
@@ -46293,7 +46293,7 @@ fn sflee_get_node_connections() {
         let node = sflee_node(e, case, &w);
         let list_data = e.mem.alloc(0x40);
         let list = array(e, list_data, 0, 4);
-        let request = e.mem.u32(this + 0x2058);
+        let _request = e.mem.u32(this + 0x2058);
         e.mem.set_u32(CASE0 + 88, cw(case, 5));
         e.mem.set_u32(CASE0 + 92, 0x8000);
         e.mem.set_u32(CASE0 + 96, cw(case, 6));
@@ -61862,7 +61862,7 @@ fn navmesh_search_get_node_connections_expands_edges() {
         );
         // The neighbour record: flags per variant.
         let neighbour_flags = match variant {
-            5 | 6 | 7 | 8 => 0x1000u32,
+            5..=8 => 0x1000u32,
             9 => 0x10,
             10 | 11 => 0x200,
             12 => 0x200,
@@ -61871,14 +61871,14 @@ fn navmesh_search_get_node_connections_expands_edges() {
         };
         e.mem.set_u32(triangles + 2 * 0x10 + 0xc, neighbour_flags);
         if variant == 12 {
-            e.mem.set_u32(triangles + 1 * 0x10 + 0xc, 0x200);
+            e.mem.set_u32(triangles + 0x10 + 0xc, 0x200);
         } else {
             let flagged = u32::from(matches!(variant, 1 | 2 | 16 | 17));
-            e.mem.set_u32(triangles + 1 * 0x10 + 0xc, 0x20 | flagged);
+            e.mem.set_u32(triangles + 0x10 + 0xc, 0x20 | flagged);
         }
         if variant == 20 {
             // Triangle 1's edge 2 links to itself.
-            e.mem.set_u16(triangles + 1 * 0x10 + 6 + 2 * 2, 1);
+            e.mem.set_u16(triangles + 0x10 + 6 + 2 * 2, 1);
         }
         // Water on the neighbour's mesh and on its own (triangle 1's record is the same mesh).
         e.mem.set_u32(

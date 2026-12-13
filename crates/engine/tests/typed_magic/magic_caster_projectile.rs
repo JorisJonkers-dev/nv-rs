@@ -8,7 +8,7 @@
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input, F32_VALUES};
 use engine_core::typed::leaf;
-use engine_typed::magic::{self, magic_caster_projectile as projectile};
+use engine_typed::magic::magic_caster_projectile as projectile;
 
 fn ret(eax: u32) -> Ret {
     Ret {
@@ -59,6 +59,7 @@ fn constants(e: &mut Engine) {
 }
 
 const PLAYER: u32 = 0x011d_ea3c;
+#[allow(dead_code)]
 const SPEED_SETTING: u32 = 0x011d_16f8;
 const SETTING_VALUE: u32 = 0x0040_3e20;
 const GET_COSTLIEST_EFFECT: u32 = 0x0040_64d0;
@@ -72,6 +73,7 @@ const PROJECTILE_SPEED: u32 = 0x009b_0bd0;
 const GET_LOOKING: u32 = 0x0093_1d70;
 const ANGLE_TO_TARGET: u32 = 0x009a_86e0;
 const ANGLE_TO_TARGET_OV2: u32 = 0x009a_87f0;
+#[allow(dead_code)]
 const COMBAT_SEGMENT: u32 = 0x0098_1920;
 const POINT_ADD: u32 = 0x0063_c8a0;
 const POINT_SUM: u32 = 0x0043_9e90;
@@ -145,7 +147,7 @@ fn fire_projectile_launches_from_an_actor_or_a_reference() {
             ],
         );
         e.register_double(0x0300_0100, move |_, _| ret(u32::from(w & 1 != 0)));
-        let reference = stats;
+        let _reference = stats;
         let desired = object(e, &[(4, 0x0300_0004)]);
         e.register_double(0x0300_0004, |_, _| ret(0x1234));
         let caster_vt_base = e.mem.alloc(0x800);

@@ -41,7 +41,9 @@ mod character_proxy {
     const SERIALIZABLE_CLONE_UNLOCK: u32 = 0x00c8_7700;
     const SERIALIZABLE_GET_VIEWER_STRINGS: u32 = 0x00c8_78c0;
     const REF_OBJECT_LINK: u32 = 0x00c8_7c90;
+    #[allow(dead_code)]
     const REF_OBJECT_CONSTRUCT: u32 = 0x00c8_7c30;
+    #[allow(dead_code)]
     const POINT_COLLECTOR_CONSTRUCT: u32 = 0x00cd_3410;
     const STREAM_BEFORE_LOAD: u32 = 0x00a6_45b0;
     const STREAM_GET_OBJECT_FROM_LINK_ID: u32 = 0x00a6_3430;
@@ -59,7 +61,9 @@ mod character_proxy {
     const COPY_INFO_TO_PROXY: u32 = 0x00ca_c9a0;
     const PROXY_RTTI: u32 = 0x0126_8344;
     const DEFAULT_VECTOR: u32 = 0x0126_7e30;
+    #[allow(dead_code)]
     const POSITION_NAME: u32 = 0x010c_8400;
+    #[allow(dead_code)]
     const VELOCITY_NAME: u32 = 0x010c_83fc;
     const HAVOK_ERROR_OBJECT: u32 = 0x0126_8360;
     const COUNT_CHARACTER_PROXY: u32 = 0x0126_8340;

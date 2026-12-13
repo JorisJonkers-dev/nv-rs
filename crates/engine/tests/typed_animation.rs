@@ -2942,7 +2942,7 @@ fn animation_object_group_speed_as_int() {
                 0x00ff_4000,
             ],
         );
-        let holding = block(e, 0x20, &[holding_vt]);
+        let _holding = block(e, 0x20, &[holding_vt]);
         e.mem.set_u32(0x0600_0000 + 8, keeps_several);
         e.mem.set_u32(0x0600_0000 + 16, empty);
         e.mem.set_u32(0x0600_0000 + 24, 0xffff_ffff);
@@ -3063,7 +3063,7 @@ fn animation_clear_group() {
             };
             e.mem.set_u32(this + 0xe0 + 4 * slot, sequence);
             if sequence != 0 {
-                e.mem.set_u32(sequence + 0x44, (slot & 3) as u32);
+                e.mem.set_u32(sequence + 0x44, slot & 3);
                 e.mem.set_u32(sequence + 0x58, 0x0700_0080 + slot);
             }
         }
@@ -3363,7 +3363,7 @@ fn animation_group_starts() {
     ))
     .family(&animation::ANIMATION)
     .inputs(&[Input::Word, Input::Word])
-    .setup(|e, case| {
+    .setup(|e, _case| {
         animation_world(e);
         let this = block(e, 0x13c, &[]);
         e.register(0x0049_c390, |_e: &mut Engine, _a: &[u32]| ret(0));
@@ -3389,7 +3389,7 @@ fn animation_group_starts() {
     Diff::new(entry!(0x0049_46a0, anim_object::add_group(Ptr<_>, Ptr<_>)))
         .family(&animation::ANIMATION)
         .inputs(&[Input::Word])
-        .setup(|e, case| {
+        .setup(|e, _case| {
             animation_world(e);
             let this = block(e, 0x13c, &[]);
             vec![this, 0]

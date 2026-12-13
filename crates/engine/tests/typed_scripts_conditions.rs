@@ -165,6 +165,7 @@ fn ret(eax: u32) -> Ret {
     }
 }
 
+#[allow(dead_code)]
 fn ret_f(st0: f64) -> Ret {
     Ret {
         st0,

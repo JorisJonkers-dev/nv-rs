@@ -34,17 +34,25 @@ mod collision_object {
     const NODE_UPDATE: u32 = 0x00a6_8bf0;
     const SET_LINEAR_VELOCITY_OBJECT: u32 = 0x0056_16d0;
     const SET_ANGULAR_VELOCITY_OBJECT: u32 = 0x0056_1800;
+    #[allow(dead_code)]
     const GET_LINEAR_VELOCITY: u32 = 0x0056_0d80;
+    #[allow(dead_code)]
     const GET_ANGULAR_VELOCITY: u32 = 0x0056_0e10;
+    #[allow(dead_code)]
     const SET_LINEAR_VELOCITY: u32 = 0x0056_1690;
+    #[allow(dead_code)]
     const SET_ANGULAR_VELOCITY: u32 = 0x0056_17c0;
     const BODY_GET_ROTATION: u32 = 0x0056_0c20;
     const BODY_GET_TRANSLATION: u32 = 0x0056_0bc0;
     const QUATERNION_TO_MATRIX: u32 = 0x004f_0180;
+    #[allow(dead_code)]
     const QUATERNION_FROM_ROTATION: u32 = 0x00a6_df40;
+    #[allow(dead_code)]
     const POSITION_TO_VECTOR: u32 = 0x004a_3e00;
     const VECTOR_TO_POINT: u32 = 0x0045_8620;
+    #[allow(dead_code)]
     const NORMALIZE_QUATERNION: u32 = 0x0056_11c0;
+    #[allow(dead_code)]
     const OBJECT_TEST: u32 = 0x0047_b470;
     const MOTION_TYPE_TEST: u32 = 0x00c8_cce0;
     const BODY_WORD: u32 = 0x0051_7630;
@@ -305,7 +313,7 @@ mod collision_object {
         ])
         .goes_by_address(&[ACTIVATE])
         .setup(|e, c| {
-            let scenario = c.word(0);
+            let _scenario = c.word(0);
             e.map(LOCK, 8);
             e.mem.set_u32(LOCK, 0);
             e.mem.set_u32(LOCK + 4, 0);

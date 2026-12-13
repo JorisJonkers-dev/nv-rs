@@ -394,7 +394,7 @@ fn scripts_locals_size() {
     .setup(|e, case| {
         locals_world(e);
         e.mem.set_u32(SAVE_LOAD_GAME, 0x011d_e000);
-        e.mem.set_u32(CONFIG, u32::from(case.word(0)));
+        e.mem.set_u32(CONFIG, case.word(0));
         e.mem.set_u8(CONFIG + 4, case.word(1) as u8);
         e.register(0x0086_2110, |e, _| ret(e.mem.u32(CONFIG)));
         e.register(0x0040_8d60, |_, _| ret(CONFIG + 4));
@@ -2257,7 +2257,7 @@ fn scripts_old_save_format() {
     .setup(|e, case| {
         save_world(e, case.word(0) != 0, 0x75, case.word(1) != 0);
         e.register(0x004f_d3e0, |e, _| ret(e.mem.alloc(0x20)));
-        e.register(0x0048_39c0, |e, a| ret(a[0] + 0x10));
+        e.register(0x0048_39c0, |_e, a| ret(a[0] + 0x10));
         e.register(0x0040_1460, copy_bytes);
         let master = e.mem.alloc(0x54);
         let object = e.mem.alloc(0x10);

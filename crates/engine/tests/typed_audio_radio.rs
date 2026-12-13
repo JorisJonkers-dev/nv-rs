@@ -8,17 +8,22 @@ use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::leaf;
 use engine_typed::audio;
 
+#[allow(dead_code)]
 const STATICS: u32 = 0x011d_d000;
 const STATION_LIST: u32 = 0x011d_d554;
 const RECEIVER_LIST: u32 = 0x011d_d58c;
+#[allow(dead_code)]
 const DISCOVERED_LIST: u32 = 0x011d_d59c;
 const CURRENT_PIPBOY_STATION: u32 = 0x011d_d42c;
+#[allow(dead_code)]
 const LOST_PIPBOY_STATION: u32 = 0x011d_d430;
 const PIPBOY_RADIO_ON: u32 = 0x011d_d434;
 const SHUTTING_DOWN: u32 = 0x011d_d436;
 const QUEUED_STATE: u32 = 0x011d_d438;
 const RADIO_STATE: u32 = 0x011d_d43c;
+#[allow(dead_code)]
 const PIPBOY_HANDLE_5BC: u32 = 0x011d_d5bc;
+#[allow(dead_code)]
 const PIPBOY_HANDLE_638: u32 = 0x011d_d638;
 
 /// The `StationState` fields, at their offsets in a station's state.
@@ -180,6 +185,7 @@ const PLAIN: &[u32] = &[
     0x0044_fae0, // file name buffer
 ];
 
+#[allow(dead_code)]
 fn ret(eax: u32) -> Ret {
     Ret {
         eax,
@@ -731,6 +737,7 @@ fn radio_00833170() {
 }
 
 // The station's power and the flag setters' words.
+#[allow(dead_code)]
 const STATE_TARGET_POWER: u32 = 0x11;
 
 #[test]

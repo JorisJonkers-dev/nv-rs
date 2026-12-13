@@ -123,10 +123,13 @@ const DOUBLE_TWO: u32 = 0x0101_1590;
 const DOUBLE_THREE: u32 = 0x0102_1928;
 const DOUBLE_FOUR: u32 = 0x0101_db80;
 const PLAYER: u32 = 0x011d_ea3c;
+#[allow(dead_code)]
 const CALENDAR: u32 = 0x011d_e7b8;
 const MISC_STAT_TABLE: u32 = 0x011c_6d50;
 const INT_GLOBAL_5A3650: u32 = 0x0119_f344;
+#[allow(dead_code)]
 const SETTING_OBJECT: u32 = 0x011d_0844;
+#[allow(dead_code)]
 const PROCESS_LISTS: u32 = 0x011e_0e80;
 
 fn ret(eax: u32) -> Ret {

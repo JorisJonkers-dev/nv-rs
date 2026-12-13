@@ -57,7 +57,7 @@ fn rig(e: &mut Engine, value: i32, player_test: bool, is_player: bool, kind: u32
     e.mem.set_u32(actor + 0xa4, owner);
     e.mem.set_u32(PLAYER, if is_player { actor } else { 1 });
     let high = object(e, &[(0x610, kind)]);
-    let hit = object(e, &[(0, 0), (0xc4, 0)]);
+    let _hit = object(e, &[(0, 0), (0xc4, 0)]);
     let model = e.mem.alloc(0x600);
     e.mem.set_u32(model + 0x14, model + 0x14);
     e.register_double(model + 0x14, |_, _| ret(0x4444));

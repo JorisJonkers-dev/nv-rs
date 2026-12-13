@@ -8,7 +8,7 @@
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::leaf;
-use engine_typed::magic::{self, dispel_effect as effect};
+use engine_typed::magic::dispel_effect as effect;
 
 fn ret(eax: u32) -> Ret {
     Ret {

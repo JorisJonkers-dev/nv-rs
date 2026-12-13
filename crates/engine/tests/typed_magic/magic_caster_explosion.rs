@@ -105,7 +105,9 @@ const AABB_PHANTOM_CONSTRUCT: u32 = 0x0056_e550;
 const AABB_PHANTOM_DESTRUCT: u32 = 0x00c9_f530;
 const WORLD_OBJECT_ADD: u32 = 0x00c8_5810;
 const PHANTOM_REMOVE: u32 = 0x00c9_f420;
+#[allow(dead_code)]
 const PROXY_ENTRY: u32 = 0x0062_9ab0;
+#[allow(dead_code)]
 const ENTRY_REFERENCE: u32 = 0x004b_59f0;
 const CELL_HAVOK_WORLD: u32 = 0x0045_43c0;
 const CHARACTER_PROXY: u32 = 0x004a_e750;

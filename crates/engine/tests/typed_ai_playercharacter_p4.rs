@@ -51,6 +51,7 @@ const CONTROLLER: u32 = SCRATCH + 0x48;
 const CONTROLLER_STATE_WORD: u32 = SCRATCH + 0x4c;
 const CELL_TEST: u32 = SCRATCH + 0x50;
 const SLEEP_TEST: u32 = SCRATCH + 0x54;
+#[allow(dead_code)]
 const SLEEP_PLACE: u32 = SCRATCH + 0x58;
 const INTERIOR: u32 = SCRATCH + 0x5c;
 const PROCESS_TEST: u32 = SCRATCH + 0x60;
@@ -487,7 +488,7 @@ fn stand_ins(e: &mut Engine) {
         }
         ret(a[1])
     });
-    e.register(0x0043_6aa0, |e: &mut Engine, a| ret(a[0] + 0x8c));
+    e.register(0x0043_6aa0, |_e: &mut Engine, a| ret(a[0] + 0x8c));
     e.register(0x0066_ca00, |e: &mut Engine, a| {
         for i in 0..3 {
             let value = e.mem.f32(a[0] + 0x10 + 4 * i);
@@ -565,9 +566,9 @@ fn stand_ins(e: &mut Engine) {
         e.mem.set_u32(a[0] + 4, 0);
         ret(0)
     });
-    e.register(0x0041_0360, |e: &mut Engine, a| ret(a[0]));
-    e.register(0x0067_f030, |e: &mut Engine, a| ret(a[0]));
-    e.register(0x0067_ff70, |e: &mut Engine, a| ret(a[0]));
+    e.register(0x0041_0360, |_e: &mut Engine, a| ret(a[0]));
+    e.register(0x0067_f030, |_e: &mut Engine, a| ret(a[0]));
+    e.register(0x0067_ff70, |_e: &mut Engine, a| ret(a[0]));
     e.register(0x0041_8770, |e: &mut Engine, a| {
         ret(u32::from(e.mem.u16(a[0] + 0x10)))
     });
@@ -576,12 +577,12 @@ fn stand_ins(e: &mut Engine) {
         ret(0)
     });
     e.register(0x0041_d120, |e: &mut Engine, a| {
-        ret((e.mem.u32(a[0] + 0x18) & 1) as u32)
+        ret(e.mem.u32(a[0] + 0x18) & 1)
     });
     e.register(0x0041_26c0, |e: &mut Engine, a| {
         ret((e.mem.u32(a[0] + 0x20) == e.mem.u32(a[1] + 0x20)) as u32)
     });
-    e.register(0x00ec_62c0, |e: &mut Engine, a| {
+    e.register(0x00ec_62c0, |_e: &mut Engine, a| {
         let value = f64::from_bits(u64::from(a[0]) | u64::from(a[1]) << 32);
         ret(value as i32 as u32)
     });
@@ -1464,7 +1465,7 @@ fn pc_p4_combat_clean_up() {
 
 /// The player and its process with the slots the package starters use, and a package whose
 /// target object sits at +0x30.
-fn package_world(e: &mut Engine, seed: u32) -> (u32, u32) {
+fn package_world(e: &mut Engine, _seed: u32) -> (u32, u32) {
     let player = new_player(e);
     let process = new_process(e);
     e.mem.set_u32(player + 0x68, process);
@@ -1674,7 +1675,7 @@ fn pc_p4_marker_search() {
         let radii: Vec<f64> = (0..count)
             .map(|i| f64::from(((seed >> i) % 5) as f32 * 2.0))
             .collect();
-        let mut next = 0usize;
+        let next = 0usize;
         let lengths_copy = lengths.clone();
         e.register_double(0x0059_5c80, move |_: &mut Engine, _: &[u32]| {
             st0(lengths_copy[next % lengths_copy.len()])
@@ -1721,8 +1722,8 @@ fn hardcore_world(e: &mut Engine, seed: u32) -> u32 {
         e.set_global(0x011e_0d74, 80.0f32);
     }
     e.mem.set_u8(player + 0xe39, ((seed >> 1) & 1) as u8);
-    e.mem.set_u32(STATE_ANSWER, (seed & 1) as u32);
-    e.mem.set_u32(NEEDS_ANSWER, ((seed >> 2) & 1) as u32);
+    e.mem.set_u32(STATE_ANSWER, seed & 1);
+    e.mem.set_u32(NEEDS_ANSWER, (seed >> 2) & 1);
     answer(e, player, 0x3b0, 0);
     player
 }
@@ -1787,7 +1788,7 @@ fn pc_p4_set_hardcore() {
         let extra_0x15 = e.mem.alloc(0x20);
         e.mem.set_u32(EXTRA_LIST_WORD, extra_list);
         e.mem.set_u32(EXTRA_0X15_WORD, extra_0x15);
-        e.mem.set_u32(GLOBAL_FLAG, (case.word(0) & 1) as u32);
+        e.mem.set_u32(GLOBAL_FLAG, case.word(0) & 1);
         vec![player, case.word(1), case.word(2) & 1]
     })
     .run()

@@ -234,10 +234,7 @@ fn fog_object(e: &mut Engine) -> (u32, u32) {
     let vtable = e.mem.u32(this);
     e.mem.set_u32(vtable + 0x1d0, vtable + 0x1d0);
     e.mem.set_u32(vtable + 0x1f4, vtable + 0x1f4);
-    e.register_double(vtable + 0x1d0, {
-        let node = node;
-        move |_, _| ret(node)
-    });
+    e.register_double(vtable + 0x1d0, move |_, _| ret(node));
     e.register_double(vtable + 0x1f4, move |_, _| ret(position));
     e.register(PROJECTILE_CASTER, |_, _| ret(0));
     (this, node)
@@ -441,7 +438,7 @@ fn init_3d_scales_the_area_effect_and_starts_the_idle() {
             let has_node = case.word(0) != 0;
             let has_manager = case.word(1) != 0;
             engine(e);
-            let (this, node) = fog_object(e);
+            let (this, _node) = fog_object(e);
             if !has_node {
                 let vtable = e.mem.u32(this);
                 e.register_double(vtable + 0x1d0, |_, _| ret(0));

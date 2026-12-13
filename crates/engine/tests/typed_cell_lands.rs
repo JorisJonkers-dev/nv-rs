@@ -711,8 +711,8 @@ fn destructor_world(e: &mut Engine, lands_in_use: u32, statics: bool) -> u32 {
         e.register(0x00e0_0104, nothing);
         e.register(0x00e0_0108, nothing);
     }
-    let this = land(e);
-    this
+
+    land(e)
 }
 
 #[test]
@@ -1429,7 +1429,7 @@ fn tes_object_land_un_load_vertices_frees_the_loaded_data() {
                 let array = e.mem.alloc(0x10);
                 for quadrant in 0..4 {
                     e.mem.set_u32(array + 4 * quadrant, 0x5000 + quadrant);
-                    e.mem.set_u32(data + 4 + 0x10 * 0 + 4 * quadrant, 0);
+                    e.mem.set_u32((data + 4) + 4 * quadrant, 0);
                 }
                 e.mem.set_u32(data + 4, array);
                 e.mem.set_u32(data + 8, array);
