@@ -1797,7 +1797,7 @@
     },
     {
       "commands": {
-        "implemented": 374,
+        "implemented": 375,
         "implemented_names": [
           "Clamp",
           "Remap",
@@ -1990,6 +1990,7 @@
           "IsHostilesNearby",
           "GetCompassHostiles",
           "SendTrespassAlarmAlt",
+          "IsCrimeOrEnemy",
           "ModNthTempEffectTimeLeft",
           "GetTempIngestibleEffects",
           "GetPlayingEffectShaders",
