@@ -1044,6 +1044,94 @@ fn winapi_call(e: &mut Engine, name: &str, args: &[u32]) -> u32 {
     winapi::lookup("kernel32.dll", name).unwrap().0(e, args).unwrap()
 }
 
+/// The statically linked C runtime's set-up of thread-safe statics (#1362) asks
+/// `GetModuleHandleW(L"kernel32.dll")` and gives up when it is 0: the system modules answer a
+/// stable handle of the host's own, and `GetProcAddress` on it resolves through the same import
+/// binding (the same thunk), null for a function the host does not answer.
+#[test]
+fn system_modules_have_a_handle_and_their_functions_resolve_as_imports() {
+    let mut e = engine();
+    let wide = |e: &mut Engine, s: &str| {
+        let w = e.mem.alloc(64);
+        for (i, c) in s.encode_utf16().chain([0]).enumerate() {
+            e.mem.set_u16(w + 2 * i as u32, c);
+        }
+        w
+    };
+    let w = wide(&mut e, "KERNEL32.DLL");
+    let k32 = winapi_call(&mut e, "GetModuleHandleW", &[w]);
+    assert_ne!(k32, 0);
+    let a = e.mem.alloc(32);
+    e.mem.set_cstr(a, b"kernel32");
+    assert_eq!(winapi_call(&mut e, "GetModuleHandleA", &[a]), k32);
+    for (name, other) in [
+        ("ntdll.dll", true),
+        ("kernelbase.dll", true),
+        ("ucrtbase.dll", true),
+    ] {
+        let w = wide(&mut e, name);
+        let h = winapi_call(&mut e, "GetModuleHandleW", &[w]);
+        assert_eq!(h != 0 && h != k32, other, "{name}");
+    }
+    // An `api-ms-win-core-*` set stays not loaded: the runtime then asks for kernel32.
+    let set = wide(&mut e, "api-ms-win-core-synch-l1-2-0.dll");
+    assert_eq!(winapi_call(&mut e, "GetModuleHandleW", &[set]), 0);
+
+    let name = e.mem.alloc(64);
+    e.mem.set_cstr(name, b"WakeAllConditionVariable");
+    let got = winapi_call(&mut e, "GetProcAddress", &[k32, name]);
+    assert_ne!(got, 0);
+    assert_eq!(
+        got,
+        bind_import(&mut e, "kernel32.dll", "WakeAllConditionVariable").0
+    );
+    e.mem.set_cstr(name, b"SleepConditionVariableCS");
+    assert_eq!(winapi_call(&mut e, "GetProcAddress", &[k32, name]), 0);
+    // ucrtbase answers from the api-ms-win-crt sets.
+    let w = wide(&mut e, "ucrtbase.dll");
+    let ucrt = winapi_call(&mut e, "GetModuleHandleW", &[w]);
+    e.mem.set_cstr(name, b"malloc");
+    let malloc = winapi_call(&mut e, "GetProcAddress", &[ucrt, name]);
+    assert_eq!(
+        malloc,
+        bind_import(&mut e, "api-ms-win-crt-heap-l1-1-0.dll", "malloc").0
+    );
+}
+
+/// A runtime that gives up is reported as that, with its fast-fail code, not as an instruction
+/// not built: `int 0x29`, and the `int3` after a no-return `__scrt_fastfail(7)` that came back.
+#[test]
+fn a_runtime_that_gives_up_is_reported_as_a_fast_fail() {
+    // push 7; call +1 (a `ret`); int3; ret
+    let after_call = dll::build_with_entry(&[0x6a, 7, 0xe8, 1, 0, 0, 0, 0xcc, 0xc3]);
+    // mov ecx, 7; int 0x29
+    let int29 = dll::build_with_entry(&[0xb9, 7, 0, 0, 0, 0xcd, 0x29]);
+    for (file, f) in [("anh.dll", after_call), ("cloud.dll", int29)] {
+        let mut e = engine();
+        set_enabled(&mut e, true);
+        let r = load(&mut e, file, &f);
+        assert!(
+            matches!(&r, Err(LoadError::Refused(why)) if why.contains("DllMain") && why.contains("gave up") && why.contains("fast fail code 7")),
+            "{r:?}"
+        );
+        assert!(
+            reports(&mut e)
+                .iter()
+                .any(|l| l.starts_with(&format!("{file}: DllMain")) && l.contains("gave up")),
+            "{:?}",
+            reports(&mut e)
+        );
+    }
+    // An `int3` that follows no call stays an instruction not built.
+    let mut e = engine();
+    set_enabled(&mut e, true);
+    let r = load(&mut e, "x.dll", &dll::build_with_entry(&[0x90, 0xcc]));
+    assert!(
+        matches!(&r, Err(LoadError::Refused(why)) if why.contains("not built")),
+        "{r:?}"
+    );
+}
+
 mod verdict_tests {
     use super::*;
     use crate::verdicts::{self, Class, Observed};
@@ -1820,4 +1908,60 @@ fn the_c_runtimes_console_fibre_and_locale_imports() {
     let h = winapi_call(&mut e, "CreateFileW", &[name, 0x4000_0000, 1, 0, 2, 0, 0]);
     assert_ne!(h, u32::MAX);
     assert_eq!(winapi_call(&mut e, "GetFileType", &[h]), 1);
+}
+
+/// A game virtual call whose slot a plugin filled with its own function (#1361) runs that
+/// function in the interpreter as a `thiscall` (`this` in `ecx`, the rest on the stack), instead
+/// of stopping as an untranslated game function; a plugin that fails there is reported and the
+/// call answers 0; an address in no plugin image still stops as before.
+#[test]
+fn a_game_virtual_call_into_a_plugin_function_runs_it() {
+    let mut e = engine();
+    set_enabled(&mut e, true);
+    let code = [
+        0xb8, 1, 0, 0, 0, 0xc2, 12, 0, // DllMain: mov eax,1; ret 12
+        0x89, 0xc8, 0x03, 0x44, 0x24, 0x04, 0xc2, 4,
+        0, // +8: mov eax,ecx; add eax,[esp+4]; ret 4
+        0x0f, 0x0b, // +17: ud2
+    ];
+    let i = load(&mut e, "knvse.dll", &dll::build_with_entry(&code)).expect("loads");
+    let base = plugins_loaded(&mut e)[i].base;
+    let func = base + 0x1000 + dll::ENTRY + 8;
+    let broken = base + 0x1000 + dll::ENTRY + 17;
+    // A game object whose vtable (in the game's data) has the plugin's function in slot 0xa4.
+    let vtable = e.mem.alloc(0x100);
+    e.mem.set_u32(vtable + 0xa4, func);
+    e.mem.set_u32(vtable + 0xa8, broken);
+    let object = e.mem.alloc(0x20);
+    e.mem.set_u32(object, vtable);
+    assert_eq!(e.vcall(object, 0xa4, &[5]).eax, object + 5);
+    // Off the main thread the call still stops (plugin code runs on the main thread only).
+    e.kernel.threads.current = 1;
+    let stop = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        e.vcall(object, 0xa4, &[5]);
+    }));
+    e.kernel.threads.current = 0;
+    let why = stop.expect_err("stops off the main thread");
+    let text = why.downcast_ref::<String>().cloned().unwrap_or_default();
+    assert!(
+        text.contains("open function")
+            && text.contains("knvse.dll")
+            && text.contains("main thread"),
+        "{text}"
+    );
+    assert_eq!(e.vcall(object, 0xa8, &[5]).eax, 0);
+    assert!(plugins_loaded(&mut e)[i].failed.is_some());
+    assert!(
+        reports(&mut e)
+            .iter()
+            .any(|l| l.starts_with("knvse.dll: the game's call into") && l.contains("not built")),
+        "{:?}",
+        reports(&mut e)
+    );
+    let stop = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        e.call(0x0012_3450, &[]);
+    }));
+    let why = stop.expect_err("stops");
+    let text = why.downcast_ref::<String>().cloned().unwrap_or_default();
+    assert!(text.contains("not translated yet"), "{text}");
 }

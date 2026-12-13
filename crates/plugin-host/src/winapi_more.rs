@@ -91,6 +91,37 @@ fn file_attributes_ex_a(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     wr(e, a[2], &data)?;
     Ok(1)
 }
+/// `GetFileAttributesW(name)`: [`file_attributes_a`] for a UTF-16 name.
+fn file_attributes_w(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let name = wide_name(e, a[0])?;
+    match attributes(e, &name) {
+        Some((at, _)) => Ok(at),
+        None => fail(e, ERROR_FILE_NOT_FOUND, u32::MAX),
+    }
+}
+/// `GetFileAttributesExW(name, level, data)`: [`file_attributes_ex_a`] for a UTF-16 name. The
+/// C++ library's `std::filesystem::status` asks this first (`__std_fs_get_stats`): a folder
+/// answers `FILE_ATTRIBUTE_DIRECTORY`, a missing name `ERROR_FILE_NOT_FOUND`, which the library
+/// takes as "not found" rather than an error (#1363).
+fn file_attributes_ex_w(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let name = wide_name(e, a[0])?;
+    let p = e.mem.alloc_asked(name.len() as u32 + 1);
+    e.mem.write(p, &name);
+    e.mem.set_u8(p + name.len() as u32, 0);
+    let r = file_attributes_ex_a(e, &[p, a[1], a[2]]);
+    e.mem.free_asked(p);
+    r
+}
+/// `CreateDirectoryW(name, security)`: a mod's folder through the mod-files seam; its error
+/// (`ERROR_ALREADY_EXISTS`, `ERROR_PATH_NOT_FOUND`, `ERROR_ACCESS_DENIED` outside the game's
+/// folder) is the last error, as `std::filesystem::create_directories` reads it.
+fn create_directory_w(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    let name = wide_name(e, a[0])?;
+    match engine_core::mod_files::create_directory_or_error(e, &name) {
+        Ok(()) => Ok(1),
+        Err(code) => fail(e, code, 0),
+    }
+}
 /// The size of an open file, or none for a handle that is not one.
 fn open_size(e: &mut Engine, h: u32) -> Option<u64> {
     rt(e).files.get(&h).map(|f| f.data.len() as u64)
@@ -695,6 +726,9 @@ pub const KERNEL32: &[(&str, HostFn, u32)] = &[
     ("SetFileInformationByHandle", access_denied, 4),
     ("GetFileAttributesA", file_attributes_a, 1),
     ("GetFileAttributesExA", file_attributes_ex_a, 3),
+    ("GetFileAttributesW", file_attributes_w, 1),
+    ("GetFileAttributesExW", file_attributes_ex_w, 3),
+    ("CreateDirectoryW", create_directory_w, 2),
     ("GetFileInformationByHandle", file_information, 2),
     ("GetFileInformationByHandleEx", file_information_ex, 4),
     ("GetFileTime", file_time, 4),

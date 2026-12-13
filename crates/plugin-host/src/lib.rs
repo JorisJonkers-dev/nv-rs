@@ -96,6 +96,8 @@ pub struct Plugin {
     pub name: String,
     pub version: u32,
     pub base: u32,
+    /// The mapped image's size (`SizeOfImage`): `base..base + size` is its code and data.
+    pub size: u32,
     pub opcode_base: u32,
     next_opcode: u32,
     /// (opcode, name) of each command it registered.
@@ -521,6 +523,50 @@ fn fail(e: &mut Engine, plugin: usize, doing: &str, stop: &Stop) {
     report(e, format!("{name}: {doing}: {stop}"));
 }
 
+/// The engine's entry for a call from translated game code to an address with no translation
+/// ([`engine_core::foreign_code`], #1361): an address inside a mapped plugin image runs as that
+/// plugin's code; any other address is declined (the engine's stop stays as it was).
+///
+/// The call comes in the engine's uniform form, `this` first. A plugin's function reaches the
+/// game through a vtable slot it wrote (or an object's vtable pointer to a table of its own):
+/// a virtual call, which MSVC makes `thiscall` for every non-variadic method, so `this` goes in
+/// `ecx` and the other words on the stack; the callee's `ret N` is absorbed (the stack is the
+/// host's). The answer is `eax`. Plugin code runs on the game's main thread only: a call from
+/// any other thread stops, naming the plugin. A plugin that fails in the call is reported and
+/// marked failed as for any other call into it, and the game's call answers 0.
+fn enter_from_game(e: &mut Engine, addr: u32, args: &[u32]) -> Option<Ret> {
+    let plugin = state(e)
+        .plugins
+        .iter()
+        .position(|p| p.base != 0 && addr >= p.base && addr - p.base < p.size)?;
+    let file = state(e).plugins[plugin].file.clone();
+    if !engine_core::thread_host::on_main(e) {
+        panic!(
+            "open function {addr:08x}: code of the plugin {file}, called from the game off the main \
+             thread (plugin code runs on the main thread only)"
+        );
+    }
+    if state(e).plugins[plugin].failed.is_some() {
+        return Some(Ret::default());
+    }
+    let (this, rest) = match args.split_first() {
+        Some((&this, rest)) => (this, rest),
+        None => (0, args),
+    };
+    let doing = format!("the game's call into {addr:#010x}");
+    let eax = match call_guest_regs(e, plugin, addr, rest, (this, 0)) {
+        Ok(v) => v,
+        Err(stop) => {
+            fail(e, plugin, &doing, &stop);
+            0
+        }
+    };
+    Some(Ret {
+        eax,
+        ..Ret::default()
+    })
+}
+
 fn guarded(e: &mut Engine, plugin: usize, doing: &str, addr: u32, args: &[u32]) -> Option<u32> {
     if state(e).plugins[plugin].failed.is_some() {
         return None;
@@ -648,6 +694,21 @@ const SHIMS: &[(&str, &str, HostFn, u32, bool)] = &[
     ),
     ("kernel32.dll", "TerminateProcess", k32_terminate, 2, true),
 ];
+
+/// [`bind_import`]'s thunk for a function the host answers, `None` (and no thunk made) for one
+/// it does not: what `GetProcAddress` on a system module's handle answers.
+fn bind_known(e: &mut Engine, dll: &str, name: &str) -> Option<u32> {
+    let known = state(e)
+        .runtime_exports
+        .contains_key(&(dll.to_ascii_lowercase(), name.to_string()))
+        || cxx_eh::lookup(dll, name).is_some()
+        || seh::lookup_cpu(dll, name).is_some()
+        || seh::lookup_host(dll, name).is_some()
+        || SHIMS.iter().any(|s| s.0 == dll && s.1 == name)
+        || winapi::lookup(dll, name).is_some()
+        || crt::lookup(dll, name).is_some();
+    known.then(|| bind_import(e, dll, name).0)
+}
 
 fn bind_import(e: &mut Engine, dll: &str, name: &str) -> (u32, bool) {
     let key = format!("{dll}!{name}");
@@ -998,11 +1059,13 @@ pub fn supply_runtime(e: &mut Engine, file: &str, bytes: &[u8]) -> Result<(), Lo
         })
         .map_err(|x| LoadError::Pe(x.to_string()))?;
     attach_tls(e, &image, base)?;
+    engine_core::foreign_code::install(enter_from_game);
     let idx = state(e).plugins.len();
     state(e).plugins.push(Plugin {
         file: file.to_string(),
         name: file.to_string(),
         base,
+        size: image.size_of_image,
         unresolved: unresolved.clone(),
         runtime: true,
         ..Plugin::default()
@@ -1148,6 +1211,7 @@ fn map_one(e: &mut Engine, file: &str, bytes: &[u8]) -> Result<usize, LoadError>
         })
         .map_err(|x| LoadError::Pe(x.to_string()))?;
     attach_tls(e, &image, base)?;
+    engine_core::foreign_code::install(enter_from_game);
     let idx = state(e).plugins.len();
     let query = image.export("NVSEPlugin_Query").map(|r| base + r);
     let load_fn = image.export("NVSEPlugin_Load").map(|r| base + r);
@@ -1155,6 +1219,7 @@ fn map_one(e: &mut Engine, file: &str, bytes: &[u8]) -> Result<usize, LoadError>
         file: file.to_string(),
         name: file.to_string(),
         base,
+        size: image.size_of_image,
         unresolved: unresolved.clone(),
         query_at: query.unwrap_or(0),
         load_at: load_fn.unwrap_or(0),

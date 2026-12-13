@@ -1,1 +1,4 @@
 crates/engine-fallout-forms/src/units/fallout_shared/bgsopencloseform.rs  # 0047aab0 and 0047b220 answer their callee's eax, as the exe leaves it (kNVSE's ActivateSequence/DeactivateSequence results; ActivateAnim and DeactivateAnim answered 0)
+crates/engine-typed/src/game_update/cell_frame.rs  # the typed 0047b220 (manager_finish_sequence) answers the slot's eax like the translation: the registered typed body answered nothing, so DeactivateAnim still read 0 (nv-rs#1365)
+crates/engine-typed/src/game_update/mod.rs  # the entry of 0047b220 declares its u32 answer (nv-rs#1365)
+crates/engine/tests/typed_game_update.rs  # the differential case of 0047b220 declares its u32 answer (nv-rs#1365)

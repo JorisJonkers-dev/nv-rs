@@ -76,6 +76,7 @@ mod engine;
 pub mod estimate;
 pub mod exe;
 pub mod extend;
+pub mod foreign_code;
 pub mod hitch;
 pub mod lamp_distance;
 pub mod land_lights;
