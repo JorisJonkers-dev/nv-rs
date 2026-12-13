@@ -1174,6 +1174,18 @@ pub enum LoadError {
     Refused(String),
 }
 
+/// The reason in plain words, as a log line gives it (#1388).
+impl std::fmt::Display for LoadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LoadError::Off => f.write_str("the plugin loader is off"),
+            LoadError::Pe(why) | LoadError::Refused(why) => f.write_str(why),
+            LoadError::NoQuery => f.write_str("no NVSEPlugin_Query or NVSEPlugin_Load export"),
+            LoadError::TooMany => f.write_str("more plugins than the host has room for"),
+        }
+    }
+}
+
 /// The image's implicit thread-local storage, when it has any ([`thread::attach_tls`]).
 fn attach_tls(e: &mut Engine, image: &pe::Pe, base: u32) -> Result<(), LoadError> {
     if image.tls == 0 {

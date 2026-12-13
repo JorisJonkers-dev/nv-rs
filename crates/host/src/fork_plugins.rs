@@ -341,10 +341,10 @@ pub fn load_runtime(e: &mut Engine, dir: &str) -> Vec<String> {
     for f in files {
         let name = f.file_name().to_string_lossy().into_owned();
         match std::fs::read(f.path()) {
-            Ok(bytes) => match plugin_host::supply_runtime(e, &name, &bytes) {
-                Ok(()) => lines.push(format!("plugin DLLs: runtime {name}: mapped")),
-                Err(err) => lines.push(format!("plugin DLLs: runtime {name}: not mapped: {err:?}")),
-            },
+            Ok(bytes) => {
+                let mapped = plugin_host::supply_runtime(e, &name, &bytes);
+                lines.push(runtime_line(&name, &mapped));
+            }
             Err(err) => lines.push(format!(
                 "plugin DLLs: runtime {name}: cannot be read: {err}"
             )),
@@ -404,6 +404,7 @@ pub fn load_files(
     }
     // As xNVSE does: every DLL mapped, then each queried, then each loaded.
     let results = plugin_host::load_many(e, &todo);
+    let mut refused = Vec::new();
     for ((file, _), r) in todo.iter().zip(results) {
         match r {
             Ok(i) => {
@@ -415,15 +416,52 @@ pub fn load_files(
                     p.commands.len()
                 ));
             }
-            Err(err) => lines.push(format!("plugin DLLs: {file}: not loaded: {err:?}")),
+            Err(err) => lines.push(not_loaded_line(file, &err, &mut refused)),
         }
     }
-    lines.extend(
-        plugin_host::reports(e)
-            .into_iter()
-            .map(|l| format!("plugin DLLs: {l}")),
-    );
+    lines.extend(report_lines(plugin_host::reports(e), &refused));
     lines
+}
+
+/// The line for a runtime DLL the player supplied.
+fn runtime_line(name: &str, mapped: &Result<(), plugin_host::LoadError>) -> String {
+    match mapped {
+        Ok(()) => format!("plugin DLLs: runtime {name}: mapped"),
+        Err(err) => format!("plugin DLLs: runtime {name}: not mapped: {err}"),
+    }
+}
+
+/// The one line for a DLL that was not loaded, the reason in plain words (#1388: it read
+/// `Refused("...")` with escaped quotes). The refusal is noted in `refused`, so the plugin
+/// host's own report of it is not written again ([`report_lines`]).
+fn not_loaded_line(
+    file: &str,
+    err: &plugin_host::LoadError,
+    refused: &mut Vec<(String, String)>,
+) -> String {
+    let why = err.to_string();
+    let line = format!("plugin DLLs: {file}: not loaded: {why}");
+    refused.push((file.to_string(), why));
+    line
+}
+
+/// The plugin host's report lines for the log, without those that only repeat a refusal
+/// already written ([`not_loaded_line`]): the host reports a refusal as `file: reason` or
+/// `file: not loaded: reason`.
+fn report_lines(reports: Vec<String>, refused: &[(String, String)]) -> Vec<String> {
+    reports
+        .into_iter()
+        .filter(|l| {
+            !refused.iter().any(|(file, why)| {
+                l.strip_prefix(file.as_str())
+                    .and_then(|rest| rest.strip_prefix(": "))
+                    .is_some_and(|rest| {
+                        rest == why || rest.strip_prefix("not loaded: ") == Some(why)
+                    })
+            })
+        })
+        .map(|l| format!("plugin DLLs: {l}"))
+        .collect()
 }
 
 #[cfg(test)]
@@ -434,6 +472,62 @@ mod tests {
 
     fn files(names: &[&str]) -> Vec<String> {
         names.iter().map(|n| n.to_string()).collect()
+    }
+
+    /// #1388: a refused DLL has one log line, in plain words: the refusal as the error's
+    /// `Display`, and the plugin host's own report of the same refusal is not repeated after it.
+    #[test]
+    fn a_refused_dll_gets_one_line_in_plain_words() {
+        use plugin_host::LoadError;
+        let ended = "NVSEPlugin_Load: asked the process to end";
+        let twice = "a plugin named \"AnhNVSE\" is registered already (AnhNVSE.dll): \
+                     NVSEPlugin_Load not called";
+        let mut refused = Vec::new();
+        let mut lines = vec![
+            not_loaded_line(
+                "DepthResolve.dll",
+                &LoadError::Refused(ended.into()),
+                &mut refused,
+            ),
+            not_loaded_line(
+                "AnhNVSE.dll",
+                &LoadError::Refused(twice.into()),
+                &mut refused,
+            ),
+            not_loaded_line("Many.dll", &LoadError::TooMany, &mut refused),
+        ];
+        let reports = vec![
+            format!("DepthResolve.dll: {ended}"),
+            format!("AnhNVSE.dll: not loaded: {twice}"),
+            "DepthResolve.dll: patches the game's code: 2 write(s), 8 byte(s), dropped".to_string(),
+            "Other.dll: NVSEPlugin_Load: asked the process to end".to_string(),
+        ];
+        lines.extend(report_lines(reports, &refused));
+        assert_eq!(
+            lines,
+            [
+                "plugin DLLs: DepthResolve.dll: not loaded: NVSEPlugin_Load: asked the process to end",
+                "plugin DLLs: AnhNVSE.dll: not loaded: a plugin named \"AnhNVSE\" is registered \
+                 already (AnhNVSE.dll): NVSEPlugin_Load not called",
+                "plugin DLLs: Many.dll: not loaded: more plugins than the host has room for",
+                "plugin DLLs: DepthResolve.dll: patches the game's code: 2 write(s), 8 byte(s), dropped",
+                "plugin DLLs: Other.dll: NVSEPlugin_Load: asked the process to end",
+            ]
+        );
+        assert!(
+            lines
+                .iter()
+                .all(|l| !l.contains("Refused(") && !l.contains('\\')),
+            "no debug form: {lines:?}"
+        );
+        assert_eq!(
+            runtime_line("msvcp140.dll", &Err(LoadError::Pe("not a PE file".into()))),
+            "plugin DLLs: runtime msvcp140.dll: not mapped: not a PE file"
+        );
+        assert_eq!(
+            runtime_line("msvcp140.dll", &Ok(())),
+            "plugin DLLs: runtime msvcp140.dll: mapped"
+        );
     }
 
     #[test]
