@@ -882,11 +882,7 @@ fn set_shader_flags(e: &mut Engine, this: u32, slot: u32) {
     if e.call(SHADER_FLAG_22_TEST, &args![this]).bool() {
         let node = held(e, slot);
         e.call(SET_FLAG_RECURSE, &args![node, SHADER_FLAG_22, 1u32]);
-        if typed_call!(
-            crate::forms::FAMILY,
-            0x004f_2640,
-            crate::forms::region::player_has_imposter(e, this)
-        ) {
+        if e.call(0x004f_2640, &args![this]).bool() {
             typed_call!(
                 crate::forms::FAMILY,
                 0x004f_24e0,
