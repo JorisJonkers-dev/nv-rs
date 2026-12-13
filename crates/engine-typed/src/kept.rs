@@ -110,6 +110,7 @@ pub const KEPT_ON_TRANSLATIONS: &[u32] = &[
     // own changes:
     0x0045_95e0, // TES::LoadGame: a grid slot past the game's grids read as no cell (UGRIDS_LOAD_NULL_CELL)
     0x0073_06d0, // BarterMenu::DoIdle: the DR tile without a DT (INVENTORY_STAT_ALPHAS)
+    0x0073_08e0, // the item list's destructor: the host's fix for the repair menu's target registers here
     0x0073_0950, // the barter list emptied: the repair menu's target kept (REPAIR_TARGET_KEPT)
     0x0073_1d70, // BlackJackMenu::InitCasinoData: the shoe one card short (BLACKJACK_SHOE_COUNT)
     0x0073_3630, // BlackJackMenu::Create: invalid casino records removed (CASINO_INVALID_CHIPS)
