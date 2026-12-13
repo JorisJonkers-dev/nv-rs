@@ -1085,7 +1085,11 @@ mod tests {
         e.call_log = Some(vec![]);
         let result = e.call(0x00ca_c680, &args![proxy]).u32();
         assert_eq!(result, proxy + 0x10 + 2);
-        assert_eq!(order(&e)[1..], [0x0900_0060, 0x0900_0060, 0x0900_0061]);
+        // The detach (`00cac150`, typed since slaterain/nv-rs#1501) goes by address, so the log has it.
+        assert_eq!(
+            order(&e)[1..],
+            [0x0900_0060, 0x00ca_c150, 0x0900_0060, 0x0900_0061]
+        );
     }
 
     #[test]
