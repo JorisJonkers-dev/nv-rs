@@ -8,3 +8,9 @@ rules:
     ignore:
       - fork-ci.yml
       - fork-release-build.yml
+  # fork-cache-prune.yml runs after a Pipeline run of the repository's own `fork` (a job condition refuses any other
+  # repository's or a pull request's run), checks out nothing and runs no code of the repository: it lists and deletes
+  # cache entries of refs/heads/fork. The trigger is what lets it run right after the run that saved the new entries.
+  dangerous-triggers:
+    ignore:
+      - fork-cache-prune.yml

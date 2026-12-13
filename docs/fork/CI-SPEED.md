@@ -147,3 +147,48 @@ stale", fresh locally). Each generated file the pull-request checks compare, and
 
 The two reports moved to the progress bot run after every push to `fork` (job `count` of `fork-progress.yml`), and the Catalogue reports job no longer renders the census. Until the first push after this
 change, `fork` holds the census of #972 (the nightly that was to regenerate it has not passed since).
+
+## mbx through its action against rust-cache (2026-12-12, #1359): rejected
+
+Trial: `jdx/mr-boxington-action` (pinned 3f106fb3) in place of `Swatinem/rust-cache` on two jobs, typed AI processes,
+forms and the interface (Linux) and medium crates (Windows), each with a cache key of its own; every other job kept
+rust-cache. The action saves Cargo's pruned `target/` keyed on a dependency digest, plus rustc's incremental state of
+the workspace crates in a second entry, so it was expected to win when only a leaf crate changes. Seconds per job, read
+from the step times of each run (`gh api .../runs/<id>/jobs`):
+
+| Job | Cache | Run | Restore | Test step | Save | Job total |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| typed AI (Linux) | rust-cache | 49024584120 (push to `fork`) | 5 | 435 | 3 | 459 |
+| typed AI (Linux) | mbx, cold | 49026151458 | 3 | 663 | 25 | 719 |
+| typed AI (Linux) | mbx, warm (comment in a leaf crate) | 49027656555 | 28 | 635 | 24 | 716 |
+| medium crates (Windows) | rust-cache | 48963183116 | 10 | 625 | 24 | 695 |
+| medium crates (Windows) | mbx, cold | 49026151458 | - | 649 | 114 | 801 |
+| medium crates (Windows) | mbx, warm (comment in a leaf crate) | 49027656555 | 68 | 797 | 174 | 1085 |
+
+- mbx lost on both jobs, cold and warm: the warm run was 56 % (typed AI) and 56 % (medium crates) slower than
+  rust-cache. A third run (a comment in `engine-core`) was not made: it only counts if the warm case had won somewhere.
+- The warm run did not get a warm hit. A comment in `crates/engine/tests/fork_typed_ai.rs` and
+  `crates/d3d9-replay/src/lib.rs` changed the action's dependency digest (typed AI `e82b7272` to `e8910bce`, medium
+  crates `c6bb54aa` to `f77e7671`), so it restored run 1's entries through the prefix fallback, rebuilt, and saved a
+  whole new set. On the Windows job, downloading and uploading the 2.6 GB set cost 242 s of the 1085.
+- Size: one run saved 4.3 GB of entries for the two jobs (typed AI 636 MB + 1,147 MB incremental, medium crates
+  809 MB + 1,693 MB incremental); after run 2 the pull request's scope held 8.6 GiB. rust-cache keeps one 307 MB
+  `integration` entry for every typed job. Rolled out to all jobs, that would be several times the repository's 10 GB
+  limit, and every pull request saves into its own scope.
+- Decision: keep rust-cache. The trial wiring is reverted; its cache entries were deleted. Local builds keep mbx
+  (the shared cache across worktrees is where it pays).
+
+## Repository cache: one rust-cache set at a time (2026-12-12)
+
+On 12 Dec the repository cache held 11.1 GB in 91 entries, over the 10 GB limit, so GitHub was evicting by least
+recent use. Most rust-cache names had two or three entries: rust-cache ends its key with a hash of the toolchain and
+of `Cargo.lock` plus the manifests (`v0-rust-<name>-<os>-a9cc5218-<hash>`), and #1346, #1340 and #1355 each changed a
+manifest, so each push to `fork` after them saved a full new set (about 5 GB, hashes `1c211946`, `0b89195a`,
+`a7c7a790`) next to the older ones. No run restores an older set: the exact key misses and the prefix fallback takes
+the newest entry. The old sets only pushed out entries still in use (the Windows ones, which are restored least often).
+
+Made: `fork-cache-prune.yml` runs after every Pipeline run of `fork` (and by hand), lists the `v0-rust-` entries of
+`refs/heads/fork` and deletes all but the newest per name (the key without its last two parts). It checks out nothing
+and runs no code of the repository (`actions: write` only; zizmor's `dangerous-triggers` is ignored for that file with
+the reason in `.github/zizmor.yml`). On the list of the evening of 12 Dec it would delete 5 entries (791 MB); before
+GitHub's own eviction it was about 5 GB.
