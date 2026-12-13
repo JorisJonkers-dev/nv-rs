@@ -93,3 +93,7 @@ crates/engine/tests/typed_animation.rs  # slaterain/nv-rs#1501, the run's batch 
 crates/engine/tests/typed_magic/effect_lists.rs  # slaterain/nv-rs#1501, the run's batch conversions
 crates/engine/tests/typed_magic/items.rs  # slaterain/nv-rs#1501, the run's batch conversions
 crates/engine/tests/typed_magic/settings.rs  # slaterain/nv-rs#1501, the run's batch conversions
+crates/engine-typed/src/interface/interface_cpp_p2.rs  # fork: the screen ratio takes the x87's quotient, so a zero divisor gives one NaN on every processor (slaterain/nv-rs#1501)
+crates/engine/tests/typed_distant_terrain/terrain_chunk.rs  # fork: its cases that stand in slaterain/nv-rs#1501's new members name their families without them
+crates/engine/tests/typed_distant_terrain/terrain_node.rs  # fork: its cases that stand in slaterain/nv-rs#1501's new members name their families without them
+crates/engine/tests/typed_script_params.rs  # fork: its cases that stand in slaterain/nv-rs#1501's new members name their families without them
