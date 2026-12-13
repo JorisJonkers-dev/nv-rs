@@ -14,6 +14,10 @@
   coverage_report.py pick-run --runs runs.json --merge-base SHA
       The id of the nightly (or manual) run that measured exactly the commit SHA, from the JSON of
       `gh run list --json databaseId,headSha,event,conclusion` (newest first); nothing when there is none.
+  coverage_report.py carry --runs runs.json --merge-base SHA --component NAME
+      Run from a checkout of the merge base. "<run id> <sha>" of the newest nightly (or manual) run on an ancestor of
+      SHA when the component is not affected between that run's commit and SHA (components.py, the build's own
+      selection without the test-impact map): that run's lcov of the component is the merge base's. Nothing otherwise.
 
 Stdlib only; Python 3.11 or newer.
 """
@@ -222,20 +226,62 @@ def gate_eval(measured, ranges, crates, minimum):
     return total, miss, value, per
 
 
+# baseline.txt of a component whose base is known while a nightly run exists: the nightly on the merge base itself, a
+# nightly on an ancestor whose commits up to the merge base do not reach the component (carried), the merge base
+# measured in the run, or not measured because the component changed since the nightly (the delta is then left out).
+NIGHTLY_BASELINES = ("the last nightly", "the nightly run", "the merge base", "not measured:")
+
+
 def has_nightly_baseline(baselines):
-    """A baseline made at the merge base: a nightly run on that very commit, or the commit measured in the run
-    (when the last nightly was on another commit); not the one measured because no nightly run exists at all."""
-    return any(b.startswith(("the last nightly", "the merge base")) for b in baselines)
+    """A nightly run exists to compare with (see NIGHTLY_BASELINES); not the base commit measured because no nightly
+    run exists at all."""
+    return any(b.startswith(NIGHTLY_BASELINES) for b in baselines)
 
 
 def pick_run(runs, merge_base):
     """The newest successful run that is not a pull request's and measured exactly `merge_base`, else None."""
-    for run in runs:
-        if run.get("event") == "pull_request" or run.get("conclusion", "success") != "success":
-            continue
+    for run in nightly_runs(runs):
         if run.get("headSha") == merge_base:
             return run.get("databaseId")
     return None
+
+
+def nightly_runs(runs):
+    """The successful runs that are not a pull request's, newest first as `gh run list` gives them."""
+    return [r for r in runs if r.get("event") != "pull_request" and r.get("conclusion", "success") == "success"]
+
+
+def carry_run(runs, merge_base, component, is_ancestor, affected):
+    """(run id, sha) of the newest nightly run on a proper ancestor of `merge_base` whose commit differs from the merge
+    base in nothing that reaches `component` (affected(sha): the components the change sha..merge_base reaches), else
+    None. Only the newest ancestor is tried: an older run cannot be unchanged where the newer one is not."""
+    for run in nightly_runs(runs):
+        sha = run.get("headSha")
+        if not sha or sha == merge_base or not is_ancestor(sha):
+            continue
+        return None if component in affected(sha) else (run.get("databaseId"), sha)
+    return None
+
+
+def affected_components(base, head, root="."):
+    """The Linux components the change base..head reaches, by the checkout's own components.py (no test-impact map)."""
+    doc = json.loads(sh(sys.executable, "-I", os.path.join(root, "scripts/fork/components.py"), "matrix",
+                        "--event", "pull_request", "--base", base, "--head", head))
+    return {e["component"] for e in doc["include"] if e["os"] == "ubuntu-latest"}
+
+
+def carry_cmd(args):
+    with open(args.runs, encoding="utf-8") as fh:
+        runs = json.load(fh)
+
+    def is_ancestor(sha):
+        return subprocess.run(["git", "merge-base", "--is-ancestor", sha, args.merge_base],
+                              capture_output=True, check=False).returncode == 0
+
+    found = carry_run(runs, args.merge_base, args.component, is_ancestor,
+                      lambda sha: affected_components(sha, args.merge_base))
+    if found is not None:
+        print(f"{found[0]} {found[1]}")
 
 
 def pick_run_cmd(args):
@@ -268,7 +314,9 @@ def render_gate(cfg, crates, baselines, result):
     return "\n".join(out) + "\n", status, enforcing
 
 
-def merge_dir(directory, plan_doc, ranges):
+def merge_dir(directory, plan_doc, ranges, compared=None):
+    """Rows per component and the merged lcov of the pull request and of the base. `compared`, when a dict, receives the
+    pull request's lcov of the components that have a base, so the headline delta compares the same components."""
     rows, merged_pr, merged_base, missing = [], {}, {}, []
     baselines = set()
     for item in plan_doc["include"]:
@@ -283,7 +331,10 @@ def merge_dir(directory, plan_doc, ranges):
         if pr is None:
             missing.append(comp)
             continue
-        for src, dst in ((pr, merged_pr), (base or {}, merged_base)):
+        pairs = [(pr, merged_pr), (base or {}, merged_base)]
+        if compared is not None and base is not None:
+            pairs.append((pr, compared))
+        for src, dst in pairs:
             for f, lines in src.items():
                 d = dst.setdefault(f, {})
                 for n, h in lines.items():
@@ -314,12 +365,16 @@ def report(args):
     plan_doc = load_plan(args.plan, args.dir)
     ranges = changed_ranges(args.base, args.head)
     all_changed = changed_files(args.base, args.head)
-    rows, merged_pr, merged_base, missing, baselines = merge_dir(args.dir, plan_doc, ranges)
+    compared = {}
+    rows, merged_pr, merged_base, missing, baselines = merge_dir(args.dir, plan_doc, ranges, compared)
 
     p_hit, p_found = totals(merged_pr)
     b_hit, b_found = totals(merged_base)
     have_base = bool(merged_base)
     p_pct, b_pct = pct(p_hit, p_found), (pct(b_hit, b_found) if have_base else None)
+    # The delta compares the components that have a base (a component that changed since the nightly has none).
+    c_pct = pct(*totals(compared)) if have_base else None
+    without_base = [r[0] for r in rows if r[2] is None]
 
     # Changed Rust lines: executable ones that a measured component covers or misses.
     changed_rows, unc_total, exec_total, unmeasured = [], 0, 0, []
@@ -346,7 +401,7 @@ def report(args):
     else:
         out += ["| | This pull request | Base | Delta |", "| --- | ---: | ---: | ---: |",
                 f"| Line coverage | **{fmt_pct(p_pct)}** ({p_hit}/{p_found}) | "
-                f"{fmt_pct(b_pct)}{f' ({b_hit}/{b_found})' if have_base else ''} | {fmt_delta(p_pct, b_pct)} |",
+                f"{fmt_pct(b_pct)}{f' ({b_hit}/{b_found})' if have_base else ''} | {fmt_delta(c_pct, b_pct)} |",
                 f"| Changed Rust files | {len(ranges)} | | |",
                 f"| Changed executable lines | {exec_total} | | |",
                 f"| Uncovered changed lines | **{unc_total}** | | |"]
@@ -355,6 +410,8 @@ def report(args):
         for comp, (h, fnd), base, unc in rows:
             bp = pct(*base) if base else None
             out.append(f"| {comp} | {fnd} | {fmt_pct(pct(h, fnd))} | {fmt_pct(bp)} | {fmt_delta(pct(h, fnd), bp)} | {unc} |")
+        if without_base and have_base:
+            out += ["", f"Base and delta over the components with a base; none for: {', '.join(without_base)}."]
         if changed_rows:
             out += ["", f"<details><summary>Changed files ({len(changed_rows)} with executable changed lines)</summary>", "",
                     "| File | Changed lines | Uncovered | Uncovered lines |", "| --- | ---: | ---: | --- |"]
@@ -405,8 +462,12 @@ def main():
     k = sub.add_parser("pick-run")
     k.add_argument("--runs", required=True)
     k.add_argument("--merge-base", required=True)
+    c = sub.add_parser("carry")
+    c.add_argument("--runs", required=True)
+    c.add_argument("--merge-base", required=True)
+    c.add_argument("--component", required=True)
     a = ap.parse_args()
-    {"plan": plan, "report": report, "gate": gate, "pick-run": pick_run_cmd}[a.cmd](a)
+    {"plan": plan, "report": report, "gate": gate, "pick-run": pick_run_cmd, "carry": carry_cmd}[a.cmd](a)
 
 
 if __name__ == "__main__":

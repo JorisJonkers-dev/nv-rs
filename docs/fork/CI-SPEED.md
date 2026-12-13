@@ -192,3 +192,53 @@ Made: `fork-cache-prune.yml` runs after every Pipeline run of `fork` (and by han
 and runs no code of the repository (`actions: write` only; zizmor's `dangerous-triggers` is ignored for that file with
 the reason in `.github/zizmor.yml`). On the list of the evening of 12 Dec it would delete 5 entries (791 MB); before
 GitHub's own eviction it was about 5 GB.
+
+## Coverage baseline: carried from the nightly, not measured again (2026-12-13)
+
+Source: every job of the pull-request Pipeline runs 49025370845, 49025054077, 49019075629, 49018993808 and 49013575687 (all
+reach the engine) and the smaller 49027378103 and 49029904384, plus the push run 49028315176, read with
+`gh api .../runs/<id>/jobs` and the run logs (compile seconds = the `compile:` log groups of `run-component.sh`).
+
+Runner seconds of run 49025370845 (11 546 in all, 20 min wall):
+
+| Jobs | Runner s | Build s | Test s |
+| --- | ---: | ---: | ---: |
+| integration (9 jobs: typed families, host) | 4396 | about 2200 | about 2300 |
+| Coverage measure (25 jobs) | 3188 | (instrumented build and run in one step) | |
+| other component jobs | 2989 | engine parts 572 | engine parts 234 |
+| Clippy (whole workspace) | 298 | 273 | |
+| everything else (format, checks, plan, hygiene) | about 680 | | |
+
+Which job ends the run (seconds after the run was created):
+
+| Run | Last build job ends | Coverage report ends | Run ends | Baseline step, all jobs (runner s) | Share of the run |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 49025370845 | 878 | 1178 | 1196 | 1268 | 11 % |
+| 49025054077 | 885 | 1114 | 1133 | 1182 | 11 % |
+| 49019075629 | 788 | 1121 | 1151 | 1204 | 12 % |
+| 49018993808 | 1322 | 1300 | 1337 | 1069 | 10 % |
+| 49013575687 | 790 | 1142 | 1161 | 1143 | 11 % |
+
+The coverage jobs run three at a time and end the run in four of the five. Half of each coverage job was the step
+`Baseline`: with no nightly run on the exact merge base (`fork` takes about 100 commits a day, the nightly measures one),
+every job checked out the merge base and ran `cargo llvm-cov` on it again. Only 1 of 8 such runs found a nightly on its
+merge base (49017634609, 44 s). The repeated compile of the engine closure in the integration jobs (about 2200 s) is
+larger but not avoidable this way: the shared test archive was measured slower (docs/fork/CI.md, "Compile once, run sharded").
+
+**Change.** A component's base is the nightly lcov on the merge base, or the nightly lcov on an ancestor when no commit
+between them reaches the component (`components.py`'s own selection, run in a checkout of the merge base), or not
+measured (no delta for that component). The label `ci:coverage-base` measures the merge base as before. The gate is
+unchanged: it reads only the pull request's coverage of its changed lines, and it enforces whenever a nightly exists.
+
+**Expected, from the same jobs** (a three-lane replay of the coverage jobs with the Baseline step at 5 s):
+
+| Run | Coverage lane, now (replay) | Without the re-measure | Run ends, now | Run ends, after (max of build and coverage, +30 s) | Runner s saved |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 49025370845 | 1143 | 724 | 1196 | about 910 | 1143 |
+| 49025054077 | 1072 | 695 | 1133 | about 915 | 1057 |
+| 49019075629 | 1073 | 690 | 1151 | about 820 | 1084 |
+| 49018993808 | 1029 | 665 | 1337 | 1337 (build-bound) | 949 |
+| 49013575687 | 1103 | 757 | 1161 | about 820 | 1023 |
+
+So an engine pull request run uses about 1000 to 1150 runner seconds less (10 to 12 %) and ends 4 to 5 minutes earlier
+(about 19.5 to about 14.5 min); the slowest build job (`engine parts`, about 830 s) is the end of the run again.

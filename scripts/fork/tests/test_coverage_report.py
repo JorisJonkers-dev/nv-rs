@@ -78,6 +78,14 @@ class GateTests(unittest.TestCase):
         self.assertTrue(cr.render_gate(cfg, ["fork-log"], exact, result)[2])
         self.assertTrue(cr.render_gate(cfg, ["fork-log"], measured, result)[2])
 
+    def test_a_carried_or_unmeasured_base_beside_a_nightly_enforces(self):
+        result = cr.gate_eval(self.MEASURED, self.RANGES, {"fork-log"}, 70.0)
+        cfg = {"enforce": True, "min_changed_line_coverage": 70.0}
+        carried = {"the nightly run 7 on def, formats unchanged up to the merge base abc"}
+        unmeasured = {"not measured: formats changed between the nightly run 7 on def and the merge base abc"}
+        self.assertTrue(cr.render_gate(cfg, ["fork-log"], carried, result)[2])
+        self.assertTrue(cr.render_gate(cfg, ["fork-log"], unmeasured, result)[2])
+
     def test_gate_fails_when_the_plan_artifact_is_missing(self):
         d = tempfile.mkdtemp()
         args = argparse.Namespace(dir=d, plan=str(Path(d) / "cov-plan" / "plan.json"),
@@ -123,6 +131,24 @@ class MergeTests(unittest.TestCase):
         self.assertEqual(merged_base, {})
         self.assertEqual(missing, ["core"])
         self.assertEqual(baselines, {"nightly 123"})
+
+    def test_the_compared_lcov_holds_only_the_components_with_a_base(self):
+        d = Path(tempfile.mkdtemp())
+        for comp, text in (("formats", LCOV), ("core", "SF:/w/crates/engine-core/src/c.rs\nDA:1,0\nend_of_record\n")):
+            (d / f"cov-{comp}").mkdir()
+            (d / f"cov-{comp}" / "lcov.info").write_text(text)
+        (d / "cov-formats" / "base.info").write_text(LCOV)
+        compared = {}
+        rows, merged_pr, merged_base, _, _ = cr.merge_dir(
+            str(d), {"include": [{"component": "formats"}, {"component": "core"}]}, {}, compared)
+        self.assertEqual(sorted(compared), ["crates/bsa/src/b.rs", "crates/esm/src/a.rs"])
+        self.assertIn("crates/engine-core/src/c.rs", merged_pr)
+        self.assertEqual(totals_pct(compared), totals_pct(merged_base))
+        self.assertIsNone(dict((r[0], r[2]) for r in rows)["core"])
+
+
+def totals_pct(files):
+    return cr.pct(*cr.totals(files))
 
 class FormatTests(unittest.TestCase):
     def test_spans(self):
@@ -181,6 +207,41 @@ class PickRunTests(unittest.TestCase):
     def test_no_run_on_that_commit_is_none(self):
         self.assertIsNone(cr.pick_run(self.RUNS, "zzz"))
         self.assertIsNone(cr.pick_run([], "aaa"))
+
+
+class CarryTests(unittest.TestCase):
+    RUNS = PickRunTests.RUNS
+    # History: aaa < bbb < ccc < mb (ccc is the newest nightly; zzz is on another line).
+    ANCESTORS = {"aaa", "bbb", "ccc"}
+
+    def carry(self, runs, component, affected):
+        calls = []
+
+        def aff(sha):
+            calls.append(sha)
+            return affected.get(sha, set())
+        return cr.carry_run(runs, "mb", component, lambda s: s in self.ANCESTORS, aff), calls
+
+    def test_an_unaffected_component_carries_the_newest_ancestor_nightly(self):
+        found, calls = self.carry(self.RUNS, "formats", {"ccc": {"core"}})
+        self.assertEqual(found, (5, "ccc"))
+        self.assertEqual(calls, ["ccc"])
+
+    def test_an_affected_component_carries_nothing_and_no_older_run_is_tried(self):
+        found, calls = self.carry(self.RUNS, "core", {"ccc": {"core"}})
+        self.assertIsNone(found)
+        self.assertEqual(calls, ["ccc"])
+
+    def test_runs_off_the_merge_base_history_pull_requests_and_failures_are_skipped(self):
+        runs = [{"databaseId": 9, "headSha": "zzz", "event": "schedule", "conclusion": "success"}] + self.RUNS[1:]
+        found, calls = self.carry(runs, "formats", {})
+        self.assertEqual(found, (2, "bbb"))
+        self.assertEqual(calls, ["bbb"])
+
+    def test_a_run_on_the_merge_base_itself_is_pick_runs_not_carrys(self):
+        runs = [{"databaseId": 8, "headSha": "mb", "event": "schedule", "conclusion": "success"}]
+        self.assertEqual(self.carry(runs, "formats", {}), (None, []))
+        self.assertEqual(self.carry([], "formats", {}), (None, []))
 
 
 
