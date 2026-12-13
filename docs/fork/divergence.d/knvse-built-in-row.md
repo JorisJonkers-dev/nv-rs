@@ -1,5 +1,5 @@
 ### kNVSE built in behind its own row
-- Files: `crates/host/src/fixes.rs` (`KNVSE_INSTALLED`), `crates/host/data/game_ini.tsv` and `distribution/nv-rs-sections.ini` (`bKNVSEInstalled`)
+- Files: `crates/host/src/fork_fix_rows.rs` (`KNVSE_INSTALLED`, fork-owned), `crates/host/src/fixes.rs` (its lines in `OFF_IN_EVERY_PRESET` and `NO_ADDRESS`, its test), `crates/host/data/game_ini.tsv` and `distribution/nv-rs-sections.ini` (`bKNVSEInstalled`)
 - Upstream approach: upstream has no kNVSE; a script that calls one of its commands fails to compile unless the plugin's DLL is loaded
 - Fork approach: the built-in kNVSE (`crates/knvse`) answers "installed" only with the fixes row `NV_KNVSE_INSTALLED`, off in every preset until its commands are checked in the game; off, the plugin loader treats a player's `kNVSE.dll` as a plugin with no built-in counterpart, and one start line says which kNVSE the run has
 - Decision: keep
