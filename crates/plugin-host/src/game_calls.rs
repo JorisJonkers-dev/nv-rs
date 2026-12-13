@@ -6,16 +6,18 @@
 //! each function is a translation registered at its address and called in the uniform form
 //! ([`engine_core::abi`]: argument words in order, `this` first). What the uniform form leaves
 //! out, and the guest needs, is the x86 convention: which registers carry arguments, how many
-//! words lie on the stack and who removes them, and where the result goes. That comes from the
-//! table `data/game_calls.tsv`, one row a function, each checked against the function's own
-//! `ret N` ([`check`]).
+//! words lie on the stack and who removes them, and where the result goes. That comes from a
+//! row per function: derived for every translated function whose registered signature and own
+//! `ret N` give it (`data/game_calls_derived.tsv`, [`crate::derive`], #1398), written by hand in
+//! `data/game_calls.tsv` for the few the derivation cannot give, each checked against the
+//! function's own `ret N` ([`check`]).
 //!
 //! A call to an address in the table runs the registered function through [`Engine::call`] on
 //! the calling thread (plugin code runs on the game's main thread; a call another game thread
 //! makes into it is handed to main first, `engine_core::main_calls`), puts `eax`/`edx` or `ST(0)`
 //! where the caller expects them and returns past the callee's words as its `ret N` would. An
-//! address in the game's image that is not in the table (or not translated) is refused as before,
-//! with one report line naming it, so the next missing function is visible in the play log.
+//! address in the game's image that has no row (its convention is not known) or is not translated
+//! is refused as before, with one report line naming it, so the next missing function is visible in the play log.
 
 use crate::x86::{Cpu, Stop, EAX, ECX, EDX, ESP};
 use engine_core::prelude::*;
@@ -145,15 +147,42 @@ pub fn check(rows: &[GameCall]) -> Vec<String> {
     wrong
 }
 
-/// The shipped table by address.
+/// The derived rows as shipped ([`crate::derive`]).
+pub(crate) const DERIVED: &str = include_str!("../data/game_calls_derived.tsv");
+
+/// The shipped table by address: the derived rows, and over them the rows written by hand
+/// (`data/game_calls.tsv`: the functions the derivation cannot give, and its overrides).
 pub fn table() -> &'static HashMap<u32, GameCall> {
     static T: OnceLock<HashMap<u32, GameCall>> = OnceLock::new();
     T.get_or_init(|| {
-        parse(TABLE)
-            .expect("data/game_calls.tsv parses (its test says where not)")
+        let derived = crate::derive::parse_derived(DERIVED)
+            .expect("data/game_calls_derived.tsv parses (its test says where not)");
+        let mut table: HashMap<u32, GameCall> = derived
             .into_iter()
-            .map(|r| (r.addr, r))
-            .collect()
+            .map(|(addr, (conv, stack_words, returns))| {
+                let ret = if conv.callee_cleans() {
+                    4 * stack_words
+                } else {
+                    0
+                };
+                let row = GameCall {
+                    addr,
+                    conv,
+                    stack_words,
+                    returns,
+                    ret,
+                    plugins: String::new(),
+                };
+                (addr, row)
+            })
+            .collect();
+        table.extend(
+            parse(TABLE)
+                .expect("data/game_calls.tsv parses (its test says where not)")
+                .into_iter()
+                .map(|r| (r.addr, r)),
+        );
+        table
     })
 }
 
@@ -190,6 +219,70 @@ fn arguments(e: &mut Engine, cpu: &Cpu, row: &GameCall) -> Result<Vec<u32>, Stop
     Ok(args)
 }
 
+thread_local! {
+    /// How many game calls made for a plugin are running on this thread ([`guarded_call`]).
+    static IN_PLUGIN_CALL: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// The panic hook stays silent for a stop [`guarded_call`] takes: the hooks under it write the
+/// run's final record and count an error, and this stop ends a plugin, not the run.
+fn quiet_hook() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let before = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            if IN_PLUGIN_CALL.with(std::cell::Cell::get) == 0 {
+                before(info);
+            }
+        }));
+    });
+}
+
+/// Runs the game's function at `addr` for a plugin. A stop inside it (the engine's stops are
+/// panics with a text: a read of an unmapped address, a function that is not translated) ends
+/// the plugin's call with [`Stop::Game`], so that the plugin is marked failed and the game goes
+/// on, as for every other failure in plugin code (#1400: a plugin must not be able to stop the
+/// game through a function the host provides). The engine's own stacks go back to where they
+/// were at the call. A guest C++ exception or a thread's end is not a stop and passes through.
+fn guarded_call(e: &mut Engine, addr: u32, args: &[u32]) -> Result<Ret, Stop> {
+    quiet_hook();
+    let locals = e.guest_stack_mark();
+    let (calls, frames) = (e.call_stack.len(), e.stack_frames.len());
+    IN_PLUGIN_CALL.with(|n| n.set(n.get() + 1));
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| e.call(addr, args)));
+    IN_PLUGIN_CALL.with(|n| n.set(n.get() - 1));
+    let payload = match r {
+        Ok(r) => return Ok(r),
+        Err(payload) => payload,
+    };
+    let text = match payload.downcast_ref::<String>() {
+        Some(s) => s.clone(),
+        None => match payload.downcast_ref::<&str>() {
+            Some(s) => (*s).to_string(),
+            None => std::panic::resume_unwind(payload),
+        },
+    };
+    // The game functions it was in, innermost first, as the engine's own stop line names them.
+    let path: Vec<String> = e
+        .call_stack
+        .get(calls..)
+        .unwrap_or_default()
+        .iter()
+        .rev()
+        .take(8)
+        .map(|a| format!("{a:08x}"))
+        .collect();
+    e.call_stack.truncate(calls);
+    e.stack_frames.truncate(frames);
+    e.guest_stack_restore(locals);
+    let why = if path.is_empty() {
+        text
+    } else {
+        format!("{text} (in {})", path.join(" < "))
+    };
+    Err(Stop::Game { addr, why })
+}
+
 /// The guest's `call` landed at `eip` in the game's image: runs the function if the table has it
 /// and something is registered there, and returns to the caller as the function's `ret` would.
 pub(crate) fn run(e: &mut Engine, cpu: &mut Cpu, eip: u32) -> Result<(), Stop> {
@@ -213,8 +306,9 @@ pub(crate) fn run(e: &mut Engine, cpu: &mut Cpu, eip: u32) -> Result<(), Stop> {
     // frames.
     let outer_sp = crate::state(e).sp;
     crate::state(e).sp = sp.wrapping_sub(256);
-    let r = e.call(eip, &args);
+    let r = guarded_call(e, eip, &args);
     crate::state(e).sp = outer_sp;
+    let r = r?;
     match row.returns {
         Returns::Int => {
             cpu.r[EAX] = r.eax;

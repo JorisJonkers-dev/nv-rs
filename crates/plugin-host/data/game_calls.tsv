@@ -1,6 +1,12 @@
-# The game's functions plugin DLLs call by address (ADR-0018, "The game's own addresses"; #1352).
-# FalloutNV.exe 1.4.0.525. A guest call to an address listed here runs the function registered at
-# that address through Engine::call; any other address in the game's image stays refused.
+# The game's functions plugin DLLs call by address that the derived table cannot give (ADR-0018,
+# "The game's own addresses"; #1352, #1398). FalloutNV.exe 1.4.0.525.
+#
+# A guest call to an address in the game's image runs the function registered there through
+# Engine::call when a row says how it takes its arguments. The rows are derived, for every
+# translated function whose signature and own `ret N` give its convention, in
+# `game_calls_derived.tsv` (`src/derive.rs`). This file holds what is left: functions whose
+# registered signature does not give the words, and overrides of a derived row (none now). A row
+# here wins. An address that is in neither stays refused, with a line that names it.
 #
 # Columns (tab separated):
 #   address      the function's entry
@@ -12,278 +18,30 @@
 #                stdcall and fastcall (the callee removes them), 0 for cdecl and varargs
 #   plugins      the DLLs whose code calls it (relocation-free `mov reg, address; call reg`)
 #
-# How the rows were found: every `mov reg, imm32; call|jmp reg` in the code of AnhNVSE,
-# BetterCaravan, race_menu_presets, supNVSE, ModernMinimap, CloudUpgrade, kNVSE, MoonlightNVSE and
-# ClimateControl whose immediate lies in the game's code. `ret` is read from the executable at the
-# function's end; thiscall is a function that reads ecx before it writes it; a cdecl function's
-# words are what its body reads above its frame, else what the callers push. Not listed (they
-# are not function entries in this executable, so a call there stays refused): 006803a0 and
-# 00680420 (MoonlightNVSE, under its editor check), and the jump targets in the middle of
-# functions that patches return to (BetterCaravan 007415b1..007478c0, race_menu_presets
-# 007aedff/007aee0d, kNVSE 00895119/00a330b0/00a5e935).
-# Added from a run's report line, not the static walk (a call through a pointer the plugin read
-# from a game vtable): 00a3fdb0, NiTransformInterpolator::Update, which kNVSE.dll's function in
-# the loading menu's model slot calls (nv-rs#1385: without the row the DLL failed in frame 0).
-# Added from report lines of in-game pass 6 (nv-rs#1393: each DLL loaded and was marked failed in
-# the first frames at its first call of the function). The convention and words are the
-# translation's own signature, the `ret` is the function's own in the executable:
-#   004a4020  improved_console: `byte_is_positive(this)` (engine-typed f004a4020, "thiscall, no
-#             stack argument"), plain `ret`.
-#   005b4be0  nvse_stewie_tweaks (built-in off): a script command's execute function, the eight
-#             words of COMMAND_ARGS (`fn_005b4be0(ScriptArgs) -> bool`, tesscriptfunctions.rs),
-#             plain `ret`.
-#   00634110  CloudUpgrade: `Clouds::Update(this, sky, time)` (`clouds_update(Ptr<Clouds>, u32,
-#             f32)`, "thiscall, two words"), `ret 8`; the float is a stack word and nothing comes
-#             back.
-#   00b97fa0  Alpha Fixes: the render state's alpha-blend setter (`fn_00b97fa0(u8, i32)`,
-#             bsrenderstate_xenon.rs, "cdecl, two words"), plain `ret`.
+# Why each is here:
+#   00401000, 00401030  operator new and delete: registered more than once with different
+#             parameter lists, so the signature gives no word count.
+#   005accb0  Script::ParseParameters: seven fixed words and a variable tail; registered without
+#             a typed signature.
+#   00703e80  registered without a typed signature (ten words).
+#   009295c0  an argument type whose width the registration does not give.
+#
+# Rows that were here and are now derived: 244. Ten of them differed from the derived row, and
+# in each the derived row is the one that matches the translation:
+#   00457fe0, 00702360, 00703fa0, 007d0700, 008c7aa0  cdecl, listed with the words their callers
+#             push; the translations take none. The caller removes them either way.
+#   00884dc0  Actor::GetWalkSpeed, listed as int; the translation returns a float (ST(0)).
+#   00a2e280, 00a2ec50, 00a2f800  listed as stdcall with n words; the translations take n + 1
+#             (the object first, which the bodies do not read), so the row handed them one word
+#             too few. Now thiscall with the same n and the same `ret`.
+#   00b6b610  cdecl, listed with 8 words; the translation takes 9.
+# Not function entries in this executable, so a call there stays refused: 006803a0 and 00680420
+# (MoonlightNVSE, under its editor check), and the jump targets in the middle of functions that
+# patches return to (BetterCaravan 007415b1..007478c0, race_menu_presets 007aedff/007aee0d,
+# kNVSE 00895119/00a330b0/00a5e935, ShowOffNVSE 00785ad3/00785de8).
 #address	convention	stack_words	returns	ret	plugins
 00401000	cdecl	1	int	0	kNVSE,supNVSE
 00401030	cdecl	1	int	0	BetterCaravan,kNVSE,supNVSE
-00403e20	thiscall	0	int	0	kNVSE
-00404a00	thiscall	0	int	0	MoonlightNVSE
-0040c150	thiscall	2	int	8	MoonlightNVSE
-00410220	thiscall	1	int	4	kNVSE,supNVSE
-0043b1e0	thiscall	0	int	0	kNVSE
-0043b200	thiscall	1	int	4	kNVSE
-0043cfd0	thiscall	0	int	0	kNVSE
-0043d090	thiscall	0	int	0	kNVSE
-00447080	thiscall	6	int	24	kNVSE
-004471c0	thiscall	1	int	4	kNVSE
-004568c0	thiscall	4	int	16	BetterCaravan
-00456a20	cdecl	4	int	0	kNVSE
-00457fe0	cdecl	2	int	0	race_menu_presets
-00474a80	thiscall	0	int	0	kNVSE
-00476c00	cdecl	0	int	0	BetterCaravan
-0047a520	thiscall	1	int	4	kNVSE
-0047aab0	thiscall	6	int	24	kNVSE
-0047b220	thiscall	2	int	8	kNVSE
-0047dd50	thiscall	3	int	12	race_menu_presets
-004839c0	cdecl	1	int	0	race_menu_presets
-00483a00	cdecl	1	int	0	kNVSE
-00484490	thiscall	0	int	0	kNVSE
-0048eff0	thiscall	1	int	4	kNVSE
-0048f500	thiscall	2	int	8	kNVSE
-0048fef0	thiscall	1	int	4	kNVSE
-0048ff50	thiscall	0	int	0	kNVSE
-00490d90	thiscall	0	int	0	kNVSE
-00490e10	thiscall	0	int	0	kNVSE
-00491040	thiscall	1	int	4	kNVSE
-004937e0	thiscall	0	int	0	kNVSE
-00493800	thiscall	1	float	4	kNVSE
-004938c0	thiscall	0	int	0	kNVSE
-00493d50	thiscall	1	int	4	kNVSE
-00494390	thiscall	4	int	16	kNVSE
-00494740	thiscall	4	int	16	kNVSE
-004949a0	thiscall	3	int	12	kNVSE
-00495580	cdecl	0	int	0	kNVSE
-00495740	thiscall	2	int	8	kNVSE
-00495be0	thiscall	0	int	0	kNVSE
-00495e40	thiscall	1	int	4	kNVSE
-00496080	thiscall	2	int	8	kNVSE
-00497f20	thiscall	4	int	16	kNVSE
-00498910	thiscall	2	int	8	kNVSE
-00499240	thiscall	1	int	4	kNVSE
-004994f0	thiscall	2	int	8	kNVSE
-004997b0	thiscall	0	int	0	kNVSE
-0049c390	thiscall	2	int	8	kNVSE
-004a4020	thiscall	0	int	0	improved_console
-004a49e0	thiscall	1	int	4	race_menu_presets
-004aae30	cdecl	2	int	0	BetterCaravan,kNVSE
-004ab0c0	cdecl	1	int	0	kNVSE
-004ab130	thiscall	1	int	4	kNVSE
-004b7240	cdecl	3	int	0	BetterCaravan
-004bda70	thiscall	1	int	4	kNVSE
-004bf220	cdecl	1	int	0	kNVSE
-004c0bf0	thiscall	0	int	0	kNVSE
-004c8f30	thiscall	1	int	4	kNVSE
-004dff00	cdecl	1	int	0	kNVSE
-004ed8c0	thiscall	1	int	4	race_menu_presets
-004ee9f0	thiscall	2	int	8	kNVSE
-004efdc0	thiscall	2	int	8	kNVSE
-004fe160	thiscall	1	int	4	kNVSE
-0051e2a0	thiscall	1	int	4	kNVSE
-00525980	thiscall	1	int	4	kNVSE
-0054cf20	thiscall	2	int	8	ModernMinimap
-0054e830	thiscall	2	int	8	ModernMinimap
-00555ad0	thiscall	0	float	0	MoonlightNVSE
-005620e0	thiscall	1	int	4	supNVSE
-0056f930	cdecl	1	int	0	kNVSE
-005715d0	thiscall	0	int	0	kNVSE
-00575830	thiscall	1	int	4	supNVSE
-00595ea0	thiscall	0	float	0	MoonlightNVSE
-00595f50	thiscall	0	float	0	MoonlightNVSE
-00595fc0	thiscall	0	float	0	MoonlightNVSE
-00596030	thiscall	0	float	0	MoonlightNVSE
-005aa0f0	thiscall	0	int	0	kNVSE
-005aa1a0	thiscall	0	int	0	kNVSE
-005abe50	thiscall	1	int	4	kNVSE
-005ac1e0	thiscall	4	int	16	kNVSE
-005ac400	thiscall	3	int	12	kNVSE
 005accb0	varargs	7	int	0	AnhNVSE,kNVSE
-005ae490	thiscall	0	int	0	kNVSE
-005ae5c0	thiscall	0	int	0	kNVSE
-005aeb90	thiscall	2	int	8	kNVSE
-005b4be0	cdecl	8	int	0	nvse_stewie_tweaks
-005c0880	thiscall	0	int	0	kNVSE
-005ccb20	cdecl	5	int	0	supNVSE
-005f2440	cdecl	1	int	0	kNVSE
-005f38d0	cdecl	4	int	0	kNVSE
-005f3a20	cdecl	2	int	0	kNVSE
-0060b240	thiscall	2	int	8	race_menu_presets
-00613fd0	thiscall	0	int	0	race_menu_presets
-00634110	thiscall	2	int	8	CloudUpgrade
-00646020	thiscall	1	float	4	kNVSE
-00653290	thiscall	1	int	4	kNVSE
-006b05a0	thiscall	0	int	0	kNVSE
-006bf8f0	thiscall	2	int	8	BetterCaravan
-006e7970	thiscall	1	int	4	kNVSE
-006ecd40	thiscall	1	int	4	kNVSE
-00702360	cdecl	1	int	0	kNVSE
-00702450	cdecl	1	int	0	BetterCaravan
 00703e80	cdecl	10	int	0	kNVSE,race_menu_presets
-00703fa0	cdecl	1	int	0	race_menu_presets
-007052f0	cdecl	6	int	0	kNVSE
-00706ff0	cdecl	1	int	0	race_menu_presets
-0070ec70	thiscall	0	int	0	kNVSE
-0071b160	cdecl	1	int	0	AnhNVSE,BetterCaravan,ClimateControl,kNVSE,race_menu_presets,supNVSE
-0071d0a0	thiscall	2	int	8	AnhNVSE,BetterCaravan,ClimateControl,kNVSE,race_menu_presets,supNVSE
-00749740	thiscall	0	int	0	BetterCaravan
-00749a40	thiscall	1	int	4	BetterCaravan
-0074b700	thiscall	2	int	8	BetterCaravan
-0074d190	thiscall	1	int	4	BetterCaravan
-0074d730	thiscall	2	int	8	BetterCaravan
-0074e480	thiscall	1	int	4	BetterCaravan
-0074e6d0	thiscall	2	int	8	BetterCaravan
-0074ecb0	thiscall	1	int	4	BetterCaravan
-0074f6c0	thiscall	4	int	16	BetterCaravan
-00752d40	thiscall	2	int	8	BetterCaravan
-00771700	cdecl	1	int	0	supNVSE
-007ac700	thiscall	1	int	4	race_menu_presets
-007af180	thiscall	1	int	4	race_menu_presets
-007af610	thiscall	0	int	0	race_menu_presets
-007af6b0	thiscall	0	int	0	race_menu_presets
-007afa40	thiscall	1	int	4	race_menu_presets
-007b18f0	thiscall	1	int	4	race_menu_presets
-007b1ca0	thiscall	0	int	0	race_menu_presets
-007b1e70	thiscall	3	int	12	race_menu_presets
-007b25a0	thiscall	0	int	0	race_menu_presets
-007b27c0	thiscall	0	int	0	race_menu_presets
-007b2b50	thiscall	1	int	4	race_menu_presets
-007b3760	thiscall	1	int	4	race_menu_presets
-007b39e0	thiscall	2	int	8	race_menu_presets
-007b3b80	thiscall	2	int	8	race_menu_presets
-007b3bb0	thiscall	2	int	8	race_menu_presets
-007b40d0	thiscall	0	int	0	race_menu_presets
-007b4410	thiscall	0	int	0	race_menu_presets
-007cb2e0	thiscall	1	int	4	BetterCaravan,kNVSE
-007d0700	cdecl	1	int	0	kNVSE
-007d61e0	thiscall	4	int	16	kNVSE
-007fe950	thiscall	1	int	4	race_menu_presets
-00821640	thiscall	0	float	0	kNVSE
-0084ff30	thiscall	1	int	4	supNVSE
-00853130	thiscall	2	int	8	kNVSE
-00869640	thiscall	2	int	8	supNVSE
-0087acb0	thiscall	1	int	4	kNVSE
-00884dc0	thiscall	0	int	0	kNVSE
-00897910	thiscall	4	int	16	kNVSE
-008a16d0	thiscall	0	int	0	kNVSE
-008a73e0	thiscall	2	int	8	kNVSE
-008a8dd0	thiscall	1	int	4	kNVSE
-008b28c0	thiscall	2	int	8	kNVSE
-008b78c0	thiscall	1	int	4	race_menu_presets
-008b7b70	thiscall	0	int	0	kNVSE
-008ba3e0	thiscall	0	int	0	kNVSE
-008ba410	thiscall	0	int	0	kNVSE
-008ba600	thiscall	0	int	0	kNVSE
-008bb650	thiscall	3	int	12	kNVSE
-008c7aa0	cdecl	4	int	0	kNVSE
-008d8380	thiscall	1	int	4	kNVSE
 009295c0	thiscall	1	int	4	kNVSE
-00950110	thiscall	1	int	4	supNVSE
-00950a60	thiscall	1	int	4	kNVSE
-00952ba0	thiscall	0	int	0	supNVSE
-0095e5f0	thiscall	0	int	0	race_menu_presets
-00969040	thiscall	0	int	0	kNVSE
-009a4320	thiscall	2	int	8	BetterCaravan
-009dd0a0	thiscall	0	int	0	kNVSE
-009ea3e0	thiscall	1	int	4	kNVSE
-009ff8a0	cdecl	2	int	0	kNVSE
-00a01000	thiscall	1	int	4	ModernMinimap
-00a011b0	thiscall	1	float	4	BetterCaravan,supNVSE
-00a012d0	thiscall	3	int	12	BetterCaravan,ModernMinimap,kNVSE,supNVSE
-00a01350	thiscall	3	int	12	BetterCaravan,kNVSE,supNVSE
-00a013d0	thiscall	0	float	0	kNVSE
-00a01440	thiscall	0	float	0	kNVSE
-00a01860	cdecl	1	int	0	ModernMinimap,kNVSE,race_menu_presets,supNVSE
-00a01b00	thiscall	1	int	4	BetterCaravan,kNVSE,supNVSE
-00a04640	thiscall	1	int	4	race_menu_presets
-00a07c60	thiscall	5	int	20	supNVSE
-00a07dc0	thiscall	1	int	4	supNVSE
-00a09030	cdecl	1	int	0	ModernMinimap
-00a0a270	thiscall	2	int	8	supNVSE
-00a1c4a0	thiscall	0	int	0	kNVSE
-00a1c520	thiscall	0	int	0	kNVSE
-00a1d910	thiscall	0	int	0	kNVSE
-00a1dc20	thiscall	1	int	4	kNVSE
-00a1dc70	thiscall	2	int	8	kNVSE
-00a1ddb0	thiscall	3	int	12	kNVSE,race_menu_presets,supNVSE
-00a1dfb0	cdecl	0	float	0	kNVSE
-00a20610	thiscall	1	int	4	ModernMinimap
-00a22cb0	cdecl	0	int	0	race_menu_presets
-00a23390	thiscall	2	int	8	BetterCaravan
-00a23a50	thiscall	2	int	8	BetterCaravan,race_menu_presets
-00a24180	thiscall	2	int	8	BetterCaravan
-00a24660	thiscall	2	int	8	kNVSE
-00a2e280	stdcall	7	int	28	kNVSE
-00a2ec50	stdcall	1	int	4	kNVSE
-00a2ee40	thiscall	2	int	8	kNVSE
-00a2f0c0	thiscall	3	int	12	kNVSE
-00a2f170	thiscall	2	int	8	kNVSE
-00a2f800	stdcall	5	int	20	kNVSE
-00a30880	thiscall	0	int	0	kNVSE
-00a30970	thiscall	2	float	8	kNVSE
-00a32010	thiscall	2	float	8	kNVSE
-00a328b0	thiscall	2	int	8	kNVSE
-00a32bc0	thiscall	3	int	12	kNVSE
-00a32c70	thiscall	1	int	4	kNVSE
-00a34ba0	thiscall	2	int	8	kNVSE
-00a34f20	thiscall	6	int	24	kNVSE
-00a35030	thiscall	2	int	8	kNVSE
-00a350d0	thiscall	7	int	28	kNVSE
-00a386a0	thiscall	1	int	4	kNVSE
-00a38830	thiscall	2	int	8	kNVSE
-00a392b0	thiscall	4	int	16	kNVSE
-00a393c0	thiscall	1	int	4	kNVSE
-00a39f60	thiscall	3	int	12	kNVSE
-00a3fae0	thiscall	8	int	32	kNVSE
-00a3fdb0	thiscall	3	int	12	kNVSE
-00a59c60	thiscall	1	int	4	BetterCaravan
-00a5b690	cdecl	1	int	0	AnhNVSE,ModernMinimap,kNVSE,supNVSE
-00a5b950	thiscall	1	int	4	kNVSE
-00a5bca0	thiscall	1	int	4	kNVSE
-00a5d680	thiscall	0	int	0	kNVSE
-00a5f030	cdecl	0	int	0	ModernMinimap,kNVSE
-00a71430	cdecl	0	int	0	ModernMinimap
-00a7b2e0	thiscall	0	int	0	kNVSE
-00a7b300	thiscall	0	int	0	kNVSE
-00aa13e0	cdecl	1	int	0	kNVSE
-00aa1460	cdecl	2	int	0	kNVSE
-00aa3e40	thiscall	1	int	4	BetterCaravan,kNVSE,race_menu_presets,supNVSE
-00aa4060	thiscall	1	int	4	BetterCaravan,kNVSE,race_menu_presets
-00aa5230	thiscall	1	int	4	BetterCaravan,kNVSE,supNVSE
-00ad7480	thiscall	4	int	16	kNVSE
-00ad7550	thiscall	3	int	12	BetterCaravan,race_menu_presets
-00ad8830	thiscall	1	int	4	BetterCaravan,kNVSE,race_menu_presets
-00ad8b60	thiscall	3	int	12	kNVSE
-00ad8f20	thiscall	1	int	4	kNVSE
-00af4be0	cdecl	3	int	0	kNVSE
-00af6ba0	cdecl	4	int	0	kNVSE
-00afe420	cdecl	4	int	0	kNVSE
-00b6b610	cdecl	8	int	0	ModernMinimap
-00b6d370	thiscall	4	int	16	ModernMinimap
-00b97fa0	cdecl	2	int	0	Alpha Fixes
-00c3a8a0	thiscall	2	int	8	kNVSE
-00c6bd00	cdecl	2	int	0	supNVSE
-00c75b40	thiscall	0	int	0	kNVSE
-00ec43fb	cdecl	5	int	0	AnhNVSE,BetterCaravan,kNVSE,supNVSE

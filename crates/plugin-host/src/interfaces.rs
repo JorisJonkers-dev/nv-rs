@@ -110,7 +110,7 @@ fn fault(addr: u32, write: bool) -> Stop {
 
 /// A NUL-ended text a plugin passed (0: none), read a page at a time: one that runs into
 /// unmapped memory or past [`MAX_TEXT`] stops the call.
-fn text(e: &Engine, at: u32) -> Result<Vec<u8>, Stop> {
+pub(crate) fn text(e: &Engine, at: u32) -> Result<Vec<u8>, Stop> {
     const PAGE: u32 = 0x1000;
     let mut out = Vec::new();
     if at == 0 {
@@ -819,7 +819,7 @@ const T_STRING: u8 = 3;
 const T_ARRAY: u8 = 4;
 
 /// A plugin's element, read: `None` for one of no type.
-fn read_element(e: &mut Engine, at: u32) -> Result<Option<Value>, Stop> {
+pub(crate) fn read_element(e: &mut Engine, at: u32) -> Result<Option<Value>, Stop> {
     let b = rd(e, at, 9)?;
     let word = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
     Ok(match b[8] {
@@ -848,7 +848,7 @@ fn read_key(e: &mut Engine, at: u32) -> Result<Option<Key>, Stop> {
 
 /// Writes an element for the plugin (`InternalElemToPluginElem`): a form as its address, a
 /// string as a guest copy it owns.
-fn write_element(e: &mut Engine, at: u32, data: &Data) -> Result<(), Stop> {
+pub(crate) fn write_element(e: &mut Engine, at: u32, data: &Data) -> Result<(), Stop> {
     let (word, kind): (u64, u8) = match data {
         Data::Number(n) => (n.to_bits(), T_NUMBER),
         Data::Form(id) => (u64::from(form_address(e, *id)), T_FORM),

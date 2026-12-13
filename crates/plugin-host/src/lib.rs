@@ -24,6 +24,7 @@
 //! plugin list. What is not built yet is listed in ADR-0018 and in the
 //! report of [`x86`].
 
+pub mod derive;
 pub mod game_calls;
 pub mod patches;
 pub mod pe;
@@ -33,7 +34,9 @@ pub mod x86;
 mod crt;
 mod crt_math;
 mod crt_more;
+mod crt_rtti;
 mod cxx_eh;
+mod expr_utils;
 mod interfaces;
 mod msvcp;
 mod printf;
@@ -705,7 +708,10 @@ fn handed_over(e: &mut Engine, addr: u32, args: &[u32]) -> Ret {
 /// game through a vtable slot it wrote (or an object's vtable pointer to a table of its own):
 /// a virtual call, which MSVC makes `thiscall` for every non-variadic method, so `this` goes in
 /// `ecx` and the other words on the stack; the callee's `ret N` is absorbed (the stack is the
-/// host's). The answer is `eax`. A plugin that fails in the call is reported and marked failed
+/// host's). A function the plugin put where a `cdecl` or `stdcall` game function was (#1400:
+/// lStewieAl's Tweaks replaces the handler of a script command, which takes the eight words of
+/// `COMMAND_ARGS` from the stack) gets every word on the stack instead: the game-call row of the
+/// function its word replaced says which. The answer is `eax`. A plugin that fails in the call is reported and marked failed
 /// as for any other call into it, and the game's call answers 0.
 fn enter_on_main(e: &mut Engine, addr: u32, args: &[u32]) -> Option<Ret> {
     let plugin = state(e)
@@ -717,7 +723,21 @@ fn enter_on_main(e: &mut Engine, addr: u32, args: &[u32]) -> Option<Ret> {
         unhook(e, plugin);
         return Some(Ret::default());
     }
+    // The function the plugin's word replaced says how the game's caller passes its words: a
+    // plugin's stand-in for a `cdecl` or `stdcall` function (a script command's handler) takes
+    // them all from the stack; a method, and any function whose slot is not known, is a
+    // `thiscall`.
+    let replaced = state(e).shadow.borrow().replaced_by(addr);
+    let all_on_stack = replaced
+        .and_then(|old| game_calls::table().get(&old))
+        .is_some_and(|row| {
+            matches!(
+                row.conv,
+                game_calls::Conv::Cdecl | game_calls::Conv::Stdcall | game_calls::Conv::Varargs
+            )
+        });
     let (this, rest) = match args.split_first() {
+        _ if all_on_stack => (0, args),
         Some((&this, rest)) => (this, rest),
         None => (0, args),
     };
@@ -879,6 +899,7 @@ fn bind_known(e: &mut Engine, dll: &str, name: &str) -> Option<u32> {
         || msvcp::lookup(dll, name).is_some()
         || cxx_eh::lookup(dll, name).is_some()
         || seh::lookup_cpu(dll, name).is_some()
+        || crt_rtti::lookup_cpu(dll, name).is_some()
         || seh::lookup_host(dll, name).is_some()
         || SHIMS.iter().any(|s| s.0 == dll && s.1 == name)
         || winapi::lookup(dll, name).is_some()
@@ -904,6 +925,9 @@ fn bind_import(e: &mut Engine, dll: &str, name: &str) -> (u32, bool) {
         return (thunk_cpu(e, &key, fc, argc, stdcall), true);
     }
     if let Some((fc, argc, stdcall)) = seh::lookup_cpu(dll, name) {
+        return (thunk_cpu(e, &key, fc, argc, stdcall), true);
+    }
+    if let Some((fc, argc, stdcall)) = crt_rtti::lookup_cpu(dll, name) {
         return (thunk_cpu(e, &key, fc, argc, stdcall), true);
     }
     if let Some((f, argc)) = seh::lookup_host(dll, name) {
@@ -971,6 +995,9 @@ fn register(e: &mut Engine, info: u32, returns: Returns) -> Result<u32, Stop> {
         read(e, 0x14),
     );
     let (execute, eval, flags) = (read(e, 0x18), read(e, 0x20), read(e, 0x24));
+    // `Cmd_Expression_Plugin_Parse`: the marker of a command that takes its arguments through
+    // the expression evaluator; xNVSE's `RegisterCommand` puts `Cmd_Expression_Parse` there.
+    let expression = read(e, 0x1c) == table::PLUGIN_EXPRESSION_PARSE;
     let plugin = &mut state(e).plugins[p];
     if plugin.opcode_base == 0 {
         // A plugin that never called `SetOpcodeBase` has no opcodes (xNVSE refuses it).
@@ -998,7 +1025,7 @@ fn register(e: &mut Engine, info: u32, returns: Returns) -> Result<u32, Stop> {
         execute,
         eval,
         flags,
-        expression: false,
+        expression,
         returns,
     };
     table::add_plugin_record(e, opcode, &record);
@@ -1054,8 +1081,11 @@ fn nvse_query_interface(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     }
 }
 
-fn nvse_expr_utils(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
-    Ok(0)
+fn nvse_expr_utils(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    match a.first() {
+        Some(&utils) if utils != 0 => expr_utils::init(e, a),
+        _ => Ok(0),
+    }
 }
 
 fn msg_register_listener(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {

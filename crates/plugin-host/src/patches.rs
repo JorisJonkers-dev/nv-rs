@@ -111,6 +111,14 @@ impl Shadow {
         in_image(addr, 4) && self.in_plugin(value)
     }
 
+    /// The game's word a plugin replaced with `new` (the function that was in the slot the game
+    /// now reaches the plugin's function through), when exactly one such word is known.
+    pub fn replaced_by(&self, new: u32) -> Option<u32> {
+        let mut olds = self.hooks.iter().filter(|h| h.new == new).map(|h| h.old);
+        let first = olds.next()?;
+        olds.all(|o| o == first).then_some(first)
+    }
+
     /// Takes the hooks of `plugin` out of the list: (slot, the game's word, the plugin's word).
     pub fn take_hooks(&mut self, plugin: usize) -> Vec<(u32, u32, u32)> {
         let (its, others): (Vec<Hook>, Vec<Hook>) = std::mem::take(&mut self.hooks)
