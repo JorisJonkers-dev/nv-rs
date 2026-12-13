@@ -117,10 +117,11 @@ def impact_usable(impact, is_ancestor, now=None, max_age_days=IMPACT_MAX_AGE_DAY
 
 
 class Model:
-    def __init__(self, cfg, meta, root=None, linux_ok=(), overlay=()):
+    def __init__(self, cfg, meta, root=None, linux_ok=(), overlay=(), linux_skip=()):
         """cfg: the parsed components.toml; meta: cargo metadata (no deps); root: where the crate directories
         are on disk (default: the workspace root of the metadata); linux_ok: crates listed in linux-ok.txt;
-        overlay: the fork's own paths (.fork/overlay-paths and .fork/overlay-paths.d/)."""
+        overlay: the fork's own paths (.fork/overlay-paths and .fork/overlay-paths.d/); linux_skip: the test name
+        filters of .fork/linux-skip.txt."""
         self.cfg = cfg
         self.root = (root or meta["workspace_root"]).replace("\\", "/")
         mroot = meta["workspace_root"].replace("\\", "/")
@@ -129,7 +130,7 @@ class Model:
         for n, p in self.pk.items():
             rel = os.path.relpath(os.path.dirname(p["manifest_path"].replace("\\", "/")), mroot).replace("\\", "/")
             self.dirs[rel] = n
-        self.linux_ok, self.overlay = set(linux_ok), list(overlay)
+        self.linux_ok, self.overlay, self.linux_skip = set(linux_ok), list(overlay), list(linux_skip)
         # Normal and build dependencies (what a library build needs) and dev-dependencies (what a crate's own
         # tests additionally link): the fallout crates dev-depend on each other, so the two differ.
         self.deps = {n: {d["name"] for d in p["dependencies"] if d["name"] in self.pk and d.get("kind") != "dev"}
@@ -209,6 +210,7 @@ class Model:
             if not c["crates"] and "commands" not in c:
                 self.errors.append(f"{name}: has no crates and no commands")
             self.check_jobs(name, c)
+        self.check_linux_skip()
         if self.errors:
             return
         for name in self.comps:
@@ -300,6 +302,15 @@ class Model:
             for o in job.get("optional_tests", []):
                 crate, _, t = o.partition("/")
                 optional.setdefault(crate, set()).add(t)
+                # An entry that can never add a test is a stale line (nv-rs#1064). The test file itself may be
+                # missing: that is what the list is for.
+                where = f"{name}: job {job.get('name')!r} optional_tests {o!r}"
+                if not crate or not t:
+                    self.errors.append(f"{where} must be \"crate/test\"")
+                elif crate not in self.pk:
+                    self.errors.append(f"{where}: {crate} is not a workspace crate")
+                elif not any(crate in self.flags(r, "-p") and self.flags(r, "--test") for r in job.get("args", [])):
+                    self.errors.append(f"{where}: no command of the job is `-p {crate} --test ...`, so the test would never run")
             if not job.get("name") or not job.get("args"):
                 self.errors.append(f"{name}: every job needs a name and args")
             if int(job.get("shards", 1)) > 1:
@@ -343,6 +354,38 @@ class Model:
             for extra in ("examples", "benches", "src/bin"):
                 if named[crate] and d and os.path.isdir(os.path.join(self.root, d, extra)):
                     self.errors.append(f"{name}: {crate}/{extra} exists, and a split job list does not run it")
+
+    FN_OR_MOD = re.compile(r"\b(?:fn|mod)\s+([A-Za-z_][A-Za-z0-9_]*)")
+
+    def check_linux_skip(self):
+        """Every name of .fork/linux-skip.txt must match a test (nv-rs#1064): run-component.sh passes each as `--skip`,
+        a substring of the test's path, and a name that matches nothing (the test was renamed or removed) skips nothing
+        and stays unnoticed. The check reads the sources, it compiles nothing: a name matches when one Rust file of a
+        workspace crate has, for each `::` part of the name, a function, a module or a piece of its own path that
+        contains the part. A test whose name only a macro makes cannot be listed."""
+        if not self.linux_skip:
+            return
+        left = {name: [p for p in name.split("::") if p] for name in self.linux_skip}
+        for d in sorted(self.dirs):
+            if not left:
+                break
+            for base, dirs, files in os.walk(os.path.join(self.root, d)):
+                dirs[:] = [x for x in dirs if x != "target" and not x.startswith(".")]
+                for f in files:
+                    if not f.endswith(".rs"):
+                        continue
+                    path = os.path.join(base, f)
+                    try:
+                        with open(path, encoding="utf-8", errors="replace") as fh:
+                            idents = set(self.FN_OR_MOD.findall(fh.read()))
+                    except OSError:
+                        continue
+                    idents.update(os.path.relpath(path, os.path.join(self.root, d))[:-3].replace("\\", "/").split("/"))
+                    for name in [n for n, parts in left.items() if all(any(p in i for i in idents) for p in parts)]:
+                        del left[name]
+        for name in sorted(left):
+            self.errors.append(f".fork/linux-skip.txt: {name} matches no test of a workspace crate (renamed or removed? "
+                               "delete the line or name the test)")
 
     # ---- graph ------------------------------------------------------------------------------------------------
 
@@ -854,7 +897,8 @@ def other_platforms(event, label):
     return event in ("schedule", "workflow_dispatch") or bool(label)
 
 
-def load(toml_path=".fork/components.toml", metadata=None, linux_ok=".fork/linux-ok.txt", overlay=".fork/overlay-paths"):
+def load(toml_path=".fork/components.toml", metadata=None, linux_ok=".fork/linux-ok.txt", overlay=".fork/overlay-paths",
+         linux_skip=".fork/linux-skip.txt"):
     with open(toml_path, "rb") as fh:
         cfg = tomllib.load(fh)
     if metadata:
@@ -863,7 +907,8 @@ def load(toml_path=".fork/components.toml", metadata=None, linux_ok=".fork/linux
     else:
         meta = json.loads(sh("cargo", "metadata", "--format-version", "1", "--no-deps", "--locked"))
     # A saved metadata names the workspace root of the machine that made it: the crate directories are here.
-    return Model(cfg, meta, root=os.getcwd() if metadata else None, linux_ok=read_list(linux_ok), overlay=read_lists(overlay))
+    return Model(cfg, meta, root=os.getcwd() if metadata else None, linux_ok=read_list(linux_ok), overlay=read_lists(overlay),
+                 linux_skip=read_list(linux_skip))
 
 
 def lines_of(model, crates, cache={}):  # noqa: B006 (a cache on purpose)

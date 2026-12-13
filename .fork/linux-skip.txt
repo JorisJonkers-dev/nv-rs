@@ -2,3 +2,5 @@
 # They run on Windows. Add a line only for a reason that is not a fixture (a path, a separator, a line ending, a file
 # permission): those are fixed in the test (nv-rs#295). The three `files` entries this file held (kept files, code pages,
 # the player's file read in place) pass on Linux and are gone.
+# `components.py check` fails on a name that matches no test (a function, a module or a file of a workspace crate
+# for each `::` part): a renamed or removed test must not leave a line here that skips nothing (nv-rs#1064).

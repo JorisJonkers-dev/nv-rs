@@ -83,7 +83,8 @@ def real_model(**kw):
         cfg = components.tomllib.load(fh)
     meta = real_graph()
     m = components.Model(cfg, meta, root=str(REPO), overlay=components.read_lists(REPO / ".fork" / "overlay-paths"),
-                         linux_ok=kw.get("linux_ok", components.read_list(REPO / ".fork" / "linux-ok.txt")))
+                         linux_ok=kw.get("linux_ok", components.read_list(REPO / ".fork" / "linux-ok.txt")),
+                         linux_skip=kw.get("linux_skip", components.read_list(REPO / ".fork" / "linux-skip.txt")))
     m.check()
     return m
 
@@ -194,6 +195,49 @@ class Jobs(unittest.TestCase):
         m = model([comp("c", ["big", "small"], job=jobs)], self.meta, root=str(self.tmp))
         self.assertEqual(m.errors, [])
         self.assertIn("-p big --test one --test two --test dir --test later", m.entries("c")[0]["script"])
+
+    # nv-rs#1064: an entry that can never apply is a stale line nobody would notice.
+
+    def optional(self, *names):
+        jobs = [{"name": "j", "args": ["-p big --test one --test two --test dir", "-p small"], "optional_tests": list(names)}]
+        return model([comp("c", ["big", "small"], job=jobs)], self.meta, root=str(self.tmp))
+
+    def test_an_optional_test_of_a_crate_that_does_not_exist_fails(self):
+        m = self.optional("gone/later")
+        self.assertTrue(any("optional_tests" in e and "gone/later" in e and "not a workspace crate" in e for e in m.errors), m.errors)
+
+    def test_an_optional_test_of_a_crate_the_job_runs_without_a_test_list_fails(self):
+        # `-p small` runs the whole crate: the name would never be added to a command.
+        m = self.optional("small/later")
+        self.assertTrue(any("optional_tests" in e and "small/later" in e and "--test" in e for e in m.errors), m.errors)
+
+    def test_an_optional_test_without_a_crate_or_a_test_name_fails(self):
+        for entry in ("later", "big/", "/later"):
+            m = self.optional(entry)
+            self.assertTrue(any("optional_tests" in e and repr(entry) in e for e in m.errors), (entry, m.errors))
+
+    def test_a_linux_skip_name_that_matches_a_test_passes(self):
+        src = self.tmp / "crates" / "big" / "src"
+        src.mkdir()
+        (src / "files.rs").write_text("mod inner {\n    #[test]\n    fn keeps_the_code_page() {}\n}\n")
+        (self.tmp / "crates" / "big" / "tests" / "one.rs").write_text("#[test]\nfn reads_in_place() {}\n")
+        for name in ("keeps_the_code_page", "inner::keeps_the", "files::inner::keeps_the_code_page", "code_page",
+                     "reads_in_place"):
+            m = model([comp("c", ["big", "small"])], self.meta, root=str(self.tmp), linux_skip=[name])
+            self.assertEqual(m.errors, [], name)
+
+    def test_a_linux_skip_name_that_matches_no_test_fails(self):
+        src = self.tmp / "crates" / "big" / "src"
+        src.mkdir()
+        (src / "files.rs").write_text("#[test]\nfn keeps_the_code_page() {}\n")
+        for name in ("renamed_long_ago", "files::renamed_long_ago", "elsewhere::keeps_the_code_page"):
+            m = model([comp("c", ["big", "small"])], self.meta, root=str(self.tmp), linux_skip=[name])
+            self.assertTrue(any(".fork/linux-skip.txt" in e and name in e and "matches no test" in e for e in m.errors),
+                            (name, m.errors))
+
+    def test_the_real_lists_pass(self):
+        m = real_model()
+        self.assertEqual([e for e in m.errors if "optional_tests" in e or "linux-skip" in e], [])
 
     def test_a_job_that_takes_unlisted_tests_runs_every_file_no_job_names(self):
         # A new test file needs no line in the map: the job that takes the crate's unlisted tests runs it.
