@@ -15,21 +15,35 @@ tasks:
       - zizmor --offline --no-progress .github/workflows/fork-*.yml .github/workflows/release.yml
 
   publish:dry-run:
-    desc: What the release workflow publishes to crates.io (fork-scene, the one crate that is not publish = false), up to the upload; needs a clean tree
+    desc: What the release workflow publishes to crates.io (PACKAGES in release.yml: fork-scene), up to the upload; needs a clean tree
     cmds:
-      - cargo publish --workspace --dry-run --locked
+      - |
+        for pkg in $(sed -n 's/^ *PACKAGES: *//p' .github/workflows/release.yml); do
+          cargo publish --package "$pkg" --dry-run --locked
+        done
       - task: publish:consistency
 
+  # Upstream's crate manifests are not changed (verify-sync would call that divergence), so they do not say
+  # `publish = false`; the release names its packages, one by one, and never runs `cargo publish --workspace`.
   publish:consistency:
-    desc: PACKAGES in release.yml is the set of packages cargo publishes, the package holds the licence text, and the suite files copied into fork-scene equal the ones in docs/fork/scenes
+    desc: PACKAGES in release.yml are publishable, every other crate of the fork's own (.fork/overlay-paths) is publish = false, and the licence and suite copies of fork-scene equal their originals
     cmd: |
       set -eu
-      published="$(cargo metadata --no-deps --format-version 1 | jq -r '[.packages[] | select(.publish != []) | .name] | sort | join(" ")')"
-      listed="$(sed -n 's/^ *PACKAGES: *//p' .github/workflows/release.yml | tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/ $//')"
-      if [ "$published" != "$listed" ]; then
-        echo "release.yml PACKAGES is '$listed' but the publishable packages are '$published'" >&2
-        exit 1
-      fi
+      listed="$(sed -n 's/^ *PACKAGES: *//p' .github/workflows/release.yml)"
+      test -n "$listed" || { echo "no PACKAGES in release.yml" >&2; exit 1; }
+      overlay="$(cat .fork/overlay-paths .fork/overlay-paths.d/* | sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^[[:space:]]*$/d')"
+      cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | "\(.name) \(.publish == []) \(.manifest_path)"' | while read -r name private manifest; do
+        rel="${manifest#"$PWD"/}"
+        case " $listed " in
+          *" $name "*)
+            [ "$private" = false ] || { echo "$name is in PACKAGES but is publish = false" >&2; exit 1; } ;;
+          *)
+            [ "$private" = true ] && continue
+            if printf '%s\n' "$overlay" | grep -qxF -e "$rel" -e "${rel%Cargo.toml}"; then
+              echo "$name is the fork's own crate and is neither in PACKAGES nor publish = false" >&2; exit 1
+            fi ;;
+        esac
+      done
       cmp -s LICENSE crates/fork-scene/LICENSE || { echo "crates/fork-scene/LICENSE differs from the root LICENSE" >&2; exit 1; }
       for f in crates/fork-scene/scenes/*.toml; do
         cmp -s "$f" "docs/fork/scenes/$(basename "$f")" || { echo "$f differs from docs/fork/scenes/$(basename "$f")" >&2; exit 1; }
