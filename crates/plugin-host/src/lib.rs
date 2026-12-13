@@ -564,6 +564,36 @@ fn fail(e: &mut Engine, plugin: usize, doing: &str, stop: &Stop) {
         }
     }
     report(e, format!("{name}: {doing}: {stop}"));
+    unhook(e, plugin);
+}
+
+/// A failed plugin gives the game's tables back (#1385): each word of the game's image it had
+/// pointed at plugin code (a vtable slot written with `SafeWrite32`; [`patches::Shadow::note_word`])
+/// and that still holds what it wrote gets the word it held before. Calls into a failed plugin
+/// answer 0 without running anything, which is not what the game's function there did: kNVSE's
+/// replacement of the sequence's deactivation answered 0 for ever, the loading screen's model
+/// kept "animating" and the loading-menu thread (`0078d490`) never paused for main. With the
+/// word back the game runs its own function, as without the DLL. One report line says how many.
+fn unhook(e: &mut Engine, plugin: usize) {
+    let hooks = state(e).shadow.borrow_mut().take_hooks(plugin);
+    let mut back = 0;
+    for (slot, old, new) in hooks {
+        let mut now = [0u8; 4];
+        if e.mem.try_read(slot, &mut now).is_ok() && u32::from_le_bytes(now) == new {
+            e.mem.set_u32(slot, old);
+            back += 1;
+        }
+    }
+    if back > 0 {
+        let name = state(e).plugins[plugin].file.clone();
+        report(
+            e,
+            format!(
+                "{name}: {back} word(s) of the game's tables it had pointed at its own code \
+                 hold the game's again (the game goes on there as without the DLL)"
+            ),
+        );
+    }
 }
 
 /// The mapped images, for every thread's engine: with real threads a game thread's engine holds
@@ -582,6 +612,7 @@ struct Mapped {
 /// start).
 fn note_mapped(e: &mut Engine, base: u32, size: u32, file: &str) {
     engine_core::main_calls::install(e);
+    state(e).shadow.borrow_mut().mapped.push((base, size));
     e.ext_free::<Mapped>()
         .images
         .lock()
@@ -606,8 +637,9 @@ fn mapped_at(e: &Engine, addr: u32) -> Option<String> {
 /// Plugin code runs on the game's main thread only (one interpreter state, the main thread's
 /// engine's). A call from another game thread (#1376: a function a plugin wrote into a game
 /// vtable is called by whichever thread makes the virtual call) is handed to the main thread
-/// ([`engine_core::main_calls`]): this thread waits, main runs the call as its own while it waits
-/// for a thread, sleeps or reaches its safe point, and the answer comes back here. A call main
+/// ([`engine_core::main_calls`]): this thread waits, main runs the call as its own in whichever
+/// wait it is in (for an object, a semaphore, a critical section), before it sleeps or at its
+/// safe point, and the answer comes back here. A call main
 /// does not take up (no frame is running) is refused: one report line, and the game's call
 /// answers 0; the plugin is not marked failed.
 fn enter_from_game(e: &mut Engine, addr: u32, args: &[u32]) -> Option<Ret> {
@@ -620,7 +652,8 @@ fn enter_from_game(e: &mut Engine, addr: u32, args: &[u32]) -> Option<Ret> {
         Err(why) => {
             let thread = engine_core::thread_host::current_id(e);
             let line = format!(
-                "{file}: the game's call into {addr:#010x} from game thread {thread} is refused                  (it answers 0): {why}"
+                "{file}: the game's call into {addr:#010x} from game thread {thread} is refused \
+                 (it answers 0): {why}"
             );
             eprintln!("plugin-host: {line}");
             if let Some(m) = e.ext_get::<Mapped>() {
@@ -653,6 +686,8 @@ fn enter_on_main(e: &mut Engine, addr: u32, args: &[u32]) -> Option<Ret> {
         .iter()
         .position(|p| p.base != 0 && addr >= p.base && addr - p.base < p.size)?;
     if state(e).plugins[plugin].failed.is_some() {
+        // Failed some other way than in a call (its load): its hooks go back at the first call.
+        unhook(e, plugin);
         return Some(Ret::default());
     }
     let (this, rest) = match args.split_first() {
@@ -1137,6 +1172,18 @@ pub enum LoadError {
     TooMany,
     /// `NVSEPlugin_Query` or `NVSEPlugin_Load` said no, or stopped; the report has the line.
     Refused(String),
+}
+
+/// The reason in plain words, as a log line gives it (#1388).
+impl std::fmt::Display for LoadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LoadError::Off => f.write_str("the plugin loader is off"),
+            LoadError::Pe(why) | LoadError::Refused(why) => f.write_str(why),
+            LoadError::NoQuery => f.write_str("no NVSEPlugin_Query or NVSEPlugin_Load export"),
+            LoadError::TooMany => f.write_str("more plugins than the host has room for"),
+        }
+    }
 }
 
 /// The image's implicit thread-local storage, when it has any ([`thread::attach_tls`]).

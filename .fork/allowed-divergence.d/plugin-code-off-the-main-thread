@@ -1,3 +1,4 @@
 crates/engine-core/src/thread_host.rs  # a game thread hands a call to main inside the stepped switch (`Yield::Call`, `serve_call`, `hand_to_main`): plugin code runs on the main thread only (nv-rs#1376, ADR-0018); drop when upstream loads plugin DLLs
-crates/engine-core/src/real_threads.rs  # main serves the calls game threads handed to it in its object waits and before its sleeps (nv-rs#1376); drop with the lines in thread_host.rs
+crates/engine-core/src/real_threads.rs  # main serves the calls game threads handed to it in its object waits, its waits for a critical section and before its sleeps (`serve_parked`; nv-rs#1376, nv-rs#1386), and the module of their tests; drop with the lines in thread_host.rs
+crates/engine-core/src/real_sync.rs  # main serves the calls game threads handed to it in each pass of a wait for an event or a semaphore (nv-rs#1386); drop with the lines in thread_host.rs
 crates/engine-core/src/lib.rs  # `pub mod main_calls;` (nv-rs#1376); drop with the lines in thread_host.rs

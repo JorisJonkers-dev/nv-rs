@@ -36,6 +36,23 @@ pub struct Shadow {
     pub reads: BTreeSet<(usize, u32)>,
     /// The executable's own code bytes, when the user supplied an unpacked copy: (address, bytes).
     pub image: Vec<(u32, Vec<u8>)>,
+    /// The mapped plugin images: (base, size).
+    pub mapped: Vec<(u32, u32)>,
+    /// Words of the game's own tables a plugin pointed at plugin code ([`Shadow::note_word`]).
+    hooks: Vec<Hook>,
+}
+
+/// A word in the game's image (a vtable slot, a function pointer) a plugin overwrote with an
+/// address inside a plugin image: a hook. Such a write is data and is applied; what the word
+/// held is kept so a plugin that fails can give it back ([`Shadow::take_hooks`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Hook {
+    plugin: usize,
+    slot: u32,
+    /// What the word held before the plugin's first write to it.
+    old: u32,
+    /// What the plugin wrote last.
+    new: u32,
 }
 
 pub type Shared = Rc<RefCell<Shadow>>;
@@ -57,6 +74,50 @@ impl Shadow {
             addr,
             bytes: data.to_vec(),
         });
+    }
+
+    fn in_plugin(&self, addr: u32) -> bool {
+        self.mapped
+            .iter()
+            .any(|&(base, size)| addr >= base && addr - base < size)
+    }
+
+    /// The running plugin wrote the word `new` over `old` at `addr` in guest memory. Kept when
+    /// it is a hook: a word of the game's image now pointing into a plugin image. A second write
+    /// to the same word keeps the first old value (the game's).
+    pub fn note_word(&mut self, addr: u32, old: u32, new: u32) {
+        if !in_image(addr, 4) || !self.in_plugin(new) {
+            return;
+        }
+        let who = self.who;
+        match self
+            .hooks
+            .iter_mut()
+            .find(|h| h.plugin == who && h.slot == addr)
+        {
+            Some(h) => h.new = new,
+            None => self.hooks.push(Hook {
+                plugin: who,
+                slot: addr,
+                old,
+                new,
+            }),
+        }
+    }
+
+    /// Whether a 4-byte write of `value` to `addr` may be a hook ([`Shadow::note_word`]): the
+    /// cheap test made before the old word is read.
+    pub fn may_hook(&self, addr: u32, value: u32) -> bool {
+        in_image(addr, 4) && self.in_plugin(value)
+    }
+
+    /// Takes the hooks of `plugin` out of the list: (slot, the game's word, the plugin's word).
+    pub fn take_hooks(&mut self, plugin: usize) -> Vec<(u32, u32, u32)> {
+        let (its, others): (Vec<Hook>, Vec<Hook>) = std::mem::take(&mut self.hooks)
+            .into_iter()
+            .partition(|h| h.plugin == plugin);
+        self.hooks = others;
+        its.into_iter().map(|h| (h.slot, h.old, h.new)).collect()
     }
 
     pub fn read(&mut self, addr: u32, out: &mut [u8]) {

@@ -200,6 +200,11 @@ fn with_no_frame_running_a_game_threads_call_is_refused_with_a_line() {
             && lines[0].contains("no frame is running"),
         "{lines:?}"
     );
+    // The line as a reader greps it (#1386: a run of blanks sat in the middle of it).
+    assert!(
+        lines[0].contains("from game thread 2 is refused (it answers 0): the main thread did not"),
+        "{lines:?}"
+    );
     assert!(
         plugins_loaded(&mut e)[0].failed.is_none(),
         "the plugin is not marked failed: it did nothing wrong"
@@ -216,4 +221,121 @@ fn with_no_frame_running_a_game_threads_call_is_refused_with_a_line() {
     assert_eq!(e.mem.u32(ANSWER), object.wrapping_add(10));
     assert_eq!(*seen.borrow(), vec![(0, 1, 5)], "on main's engine");
     assert_eq!(reports(&mut e).len(), 1, "no new line");
+}
+
+// ---------------------------------------------------------------------------------------------
+// The loading screen's thread and a failed plugin (#1385)
+// ---------------------------------------------------------------------------------------------
+
+/// A vtable slot in the game's data (the sequence's deactivation), the game's function it holds,
+/// and the words of the thread's block: the model's sequence state (1: animating), main's
+/// request to pause, the thread's acknowledgement and its turns.
+const SEQUENCE_SLOT: u32 = 0x0118_f0a4;
+const GAME_DEACTIVATE: u32 = 0x0050_1230;
+const STATE: u32 = DATA + 0x20;
+const SUSPEND: u32 = DATA + 0x24;
+const SUSPENDED: u32 = DATA + 0x28;
+const TURNS: u32 = DATA + 0x2c;
+/// The turns the thread makes before it gives up (the game's thread never does: #1385's hang).
+const TURN_LIMIT: u32 = 200;
+
+/// The game's own function behind the slot: the sequence stops animating.
+fn deactivate(e: &mut Engine, _: &[u32]) -> Ret {
+    e.mem.set_u32(STATE, 0);
+    Ret {
+        eax: 1,
+        ..Ret::default()
+    }
+}
+
+/// `LoadingMenuThread::ThreadProc`'s shape (`0078d490`): each turn it draws, asks the model's
+/// sequence to stop through the virtual slot, and honours main's request to pause only once the
+/// sequence no longer animates (the game's exception for the first load, `0078a1f0`).
+fn drawing_thread(e: &mut Engine, _: &[u32]) -> Ret {
+    let object = e.mem.u32(OBJECT);
+    for turn in 1..=TURN_LIMIT {
+        e.mem.set_u32(TURNS, turn);
+        e.vcall(object, 0xa4, &[0]);
+        if e.mem.u32(SUSPEND) == 1 && e.mem.u32(STATE) != 1 {
+            e.mem.set_u32(SUSPENDED, 1);
+            break;
+        }
+    }
+    Ret::default()
+}
+
+/// A plugin (kNVSE.dll's shape) that writes its own function over the sequence's slot and fails
+/// in another of its hooks, on main, before the loading screen's thread runs.
+fn engine_with_a_failed_hooking_plugin(real: bool) -> Engine {
+    let mut e = Engine::new();
+    e.map(0x0118_e000, 0x9000);
+    e.map(DATA, 0x1_0000);
+    nvse::table::install(&mut e);
+    set_enabled(&mut e, true);
+    e.register(GAME_DEACTIVATE, deactivate);
+    e.register(THREAD, drawing_thread);
+    e.mem.set_u32(SEQUENCE_SLOT, GAME_DEACTIVATE);
+    let mut code = vec![
+        0xb8, 1, 0, 0, 0, 0xc2, 12, 0, // DllMain: mov eax,1; ret 12
+        0x31, 0xc0, 0xc2, 4,
+        0, // +8, its deactivation: xor eax,eax; ret 4 (the sequence goes on)
+        // +13, the install: call next; pop eax; sub eax, 10; mov [SEQUENCE_SLOT], eax; ret
+        0xe8, 0, 0, 0, 0, 0x58, 0x83, 0xe8, 10, 0x89, 0x05,
+    ];
+    code.extend_from_slice(&SEQUENCE_SLOT.to_le_bytes());
+    code.push(0xc3);
+    code.extend_from_slice(&[0x0f, 0x0b]); // +29, another hook: ud2 (it fails)
+    let i = load(&mut e, "knvse.dll", &dll::build_with_entry(&code)).expect("loads");
+    let entry = plugins_loaded(&mut e)[i].base + 0x1000 + dll::ENTRY;
+    let own = e.mem.alloc(0x10);
+    e.mem.set_u32(own, entry + 13);
+    e.mem.set_u32(own + 4, entry + 29);
+    let helper = e.mem.alloc(0x10);
+    e.mem.set_u32(helper, own);
+    e.vcall(helper, 0, &[]);
+    assert_eq!(
+        e.mem.u32(SEQUENCE_SLOT),
+        entry + 8,
+        "the plugin hooked the slot"
+    );
+    let object = e.mem.alloc(0x20);
+    e.mem.set_u32(object, SEQUENCE_SLOT - 0xa4);
+    e.mem.zero(DATA, 0x40);
+    e.mem.set_u32(OBJECT, object);
+    e.mem.set_u32(STATE, 1);
+    if real {
+        real_threads::start(&mut e).expect("real threads on");
+    }
+    // The plugin fails in its other hook (kNVSE: a game function without a row, frame 0).
+    assert_eq!(e.vcall(helper, 4, &[]).eax, 0);
+    assert!(plugins_loaded(&mut e)[i].failed.is_some());
+    e
+}
+
+/// Main asks the drawing thread to pause and waits for it; the thread calls the hooked slot each
+/// turn. With the plugin failed the slot holds the game's function again, the sequence stops
+/// and the thread pauses on its first turn; it does not draw on for ever.
+fn the_drawing_thread_pauses(real: bool) {
+    let mut e = engine_with_a_failed_hooking_plugin(real);
+    e.mem.set_u32(SUSPEND, 1);
+    thread_host::create(&mut e, HANDLE, THREAD, 0, false);
+    let deadline = real.then(|| e.clock_now_us() + 30_000_000);
+    let ended = thread_host::host_for(&e).block(&mut e, &[HANDLE], false, deadline, thread_ended);
+    assert!(ended);
+    assert_eq!(
+        (e.mem.u32(SUSPENDED), e.mem.u32(TURNS)),
+        (1, 1),
+        "(paused, turns): the thread honoured main's request at once"
+    );
+    assert_eq!(e.mem.u32(STATE), 0, "the game's own function ran");
+}
+
+#[test]
+fn a_failed_plugins_hook_does_not_keep_the_loading_thread_drawing_stepped() {
+    the_drawing_thread_pauses(false);
+}
+
+#[test]
+fn a_failed_plugins_hook_does_not_keep_the_loading_thread_drawing_real() {
+    the_drawing_thread_pauses(true);
 }

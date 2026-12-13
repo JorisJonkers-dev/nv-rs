@@ -224,3 +224,29 @@ fn a_refusal_says_why() {
     );
     assert!(Refused::NobodyServes.to_string().contains("no frame"));
 }
+
+/// `NV_MAIN_CALLS_LOG`'s line for a served call names the asking thread, the address, the wait
+/// main served it in and the answer; the switch is off for nothing, `0` and `off`.
+#[test]
+fn the_log_line_names_thread_target_and_wait_site() {
+    let call = Call::new(body, 0x2011_a2c0, &[1], 11);
+    let line = served_line(&call, WaitSite::EventOrSemaphore, 7);
+    assert!(
+        line.starts_with(
+            "main calls: game thread 11 handed 2011a2c0 to main; served in a wait for an event \
+             or a semaphore after "
+        ) && line.ends_with(" ms; answered 00000007"),
+        "{line}"
+    );
+    let sites = [
+        WaitSite::Objects,
+        WaitSite::EventOrSemaphore,
+        WaitSite::Section,
+        WaitSite::Sleep,
+        WaitSite::FrameTick,
+    ];
+    let words: std::collections::BTreeSet<_> = sites.iter().map(|s| s.words()).collect();
+    assert_eq!(words.len(), sites.len(), "each site has its own words");
+    assert!(log_value("1") && log_value("yes"));
+    assert!(!log_value("") && !log_value("0") && !log_value(" off "));
+}

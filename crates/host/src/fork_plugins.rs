@@ -170,6 +170,23 @@ pub fn choice_for(e: &mut Engine) -> plugin_host::verdicts::Choice {
     choice
 }
 
+/// The choice the loader's pass of this run was made with ([`load_files`]).
+#[derive(Default)]
+struct LoadChoice(Option<plugin_host::verdicts::Choice>);
+
+/// The choice the verdicts are judged with: the one the load used, when the loader ran, so a
+/// verdict follows each built-in's switch exactly as the load did (#1387). The switches cannot
+/// be read again after the load: a built-in is "on" while its name is in the plugin list, and a
+/// DLL loaded in its place (`ttw_nvse.dll`, `ShowOffNVSE.dll`, `johnnyguitar.dll` with their
+/// built-ins off) registers that very name, so the switch then looks on and the loaded DLL's
+/// verdict read "built into the engine". Without a load, the switches as they are.
+pub fn verdict_choice(e: &mut Engine) -> plugin_host::verdicts::Choice {
+    match e.ext::<LoadChoice>().0.clone() {
+        Some(choice) => choice,
+        None => choice_for(e),
+    }
+}
+
 /// Tells the mod-support report, in every run, which built-ins of [`BUILT_IN_DLLS`] are off: the
 /// engine has no answer for their DLLs then, whatever the report's own table says.
 fn tell_support(e: &mut Engine) {
@@ -301,7 +318,7 @@ fn dll_names(e: &Engine) -> Vec<String> {
 /// fix for needs no run. Returns the line for the log.
 pub fn write_verdicts(e: &mut Engine, path: &str) -> String {
     let names = dll_names(e);
-    let choice = choice_for(e);
+    let choice = verdict_choice(e);
     let v = plugin_host::verdicts::verdicts_with(e, &names, &choice);
     match std::fs::write(path, plugin_host::verdicts::to_json(&v)) {
         Ok(()) => format!("plugin DLLs: {} verdict(s) written to {path}", v.len()),
@@ -341,10 +358,10 @@ pub fn load_runtime(e: &mut Engine, dir: &str) -> Vec<String> {
     for f in files {
         let name = f.file_name().to_string_lossy().into_owned();
         match std::fs::read(f.path()) {
-            Ok(bytes) => match plugin_host::supply_runtime(e, &name, &bytes) {
-                Ok(()) => lines.push(format!("plugin DLLs: runtime {name}: mapped")),
-                Err(err) => lines.push(format!("plugin DLLs: runtime {name}: not mapped: {err:?}")),
-            },
+            Ok(bytes) => {
+                let mapped = plugin_host::supply_runtime(e, &name, &bytes);
+                lines.push(runtime_line(&name, &mapped));
+            }
             Err(err) => lines.push(format!(
                 "plugin DLLs: runtime {name}: cannot be read: {err}"
             )),
@@ -393,6 +410,7 @@ pub fn load_files(
     read: impl Fn(&Engine, &str) -> Option<Vec<u8>>,
 ) -> Vec<String> {
     let choice = choice_for(e);
+    e.ext::<LoadChoice>().0 = Some(choice.clone());
     let (wanted, mut lines) = plan(files, &choice);
     plugin_host::set_left_out(e, &left_out(files, &choice));
     let mut todo: Vec<(String, Vec<u8>)> = Vec::new();
@@ -404,6 +422,7 @@ pub fn load_files(
     }
     // As xNVSE does: every DLL mapped, then each queried, then each loaded.
     let results = plugin_host::load_many(e, &todo);
+    let mut refused = Vec::new();
     for ((file, _), r) in todo.iter().zip(results) {
         match r {
             Ok(i) => {
@@ -415,15 +434,52 @@ pub fn load_files(
                     p.commands.len()
                 ));
             }
-            Err(err) => lines.push(format!("plugin DLLs: {file}: not loaded: {err:?}")),
+            Err(err) => lines.push(not_loaded_line(file, &err, &mut refused)),
         }
     }
-    lines.extend(
-        plugin_host::reports(e)
-            .into_iter()
-            .map(|l| format!("plugin DLLs: {l}")),
-    );
+    lines.extend(report_lines(plugin_host::reports(e), &refused));
     lines
+}
+
+/// The line for a runtime DLL the player supplied.
+fn runtime_line(name: &str, mapped: &Result<(), plugin_host::LoadError>) -> String {
+    match mapped {
+        Ok(()) => format!("plugin DLLs: runtime {name}: mapped"),
+        Err(err) => format!("plugin DLLs: runtime {name}: not mapped: {err}"),
+    }
+}
+
+/// The one line for a DLL that was not loaded, the reason in plain words (#1388: it read
+/// `Refused("...")` with escaped quotes). The refusal is noted in `refused`, so the plugin
+/// host's own report of it is not written again ([`report_lines`]).
+fn not_loaded_line(
+    file: &str,
+    err: &plugin_host::LoadError,
+    refused: &mut Vec<(String, String)>,
+) -> String {
+    let why = err.to_string();
+    let line = format!("plugin DLLs: {file}: not loaded: {why}");
+    refused.push((file.to_string(), why));
+    line
+}
+
+/// The plugin host's report lines for the log, without those that only repeat a refusal
+/// already written ([`not_loaded_line`]): the host reports a refusal as `file: reason` or
+/// `file: not loaded: reason`.
+fn report_lines(reports: Vec<String>, refused: &[(String, String)]) -> Vec<String> {
+    reports
+        .into_iter()
+        .filter(|l| {
+            !refused.iter().any(|(file, why)| {
+                l.strip_prefix(file.as_str())
+                    .and_then(|rest| rest.strip_prefix(": "))
+                    .is_some_and(|rest| {
+                        rest == why || rest.strip_prefix("not loaded: ") == Some(why)
+                    })
+            })
+        })
+        .map(|l| format!("plugin DLLs: {l}"))
+        .collect()
 }
 
 #[cfg(test)]
@@ -434,6 +490,62 @@ mod tests {
 
     fn files(names: &[&str]) -> Vec<String> {
         names.iter().map(|n| n.to_string()).collect()
+    }
+
+    /// #1388: a refused DLL has one log line, in plain words: the refusal as the error's
+    /// `Display`, and the plugin host's own report of the same refusal is not repeated after it.
+    #[test]
+    fn a_refused_dll_gets_one_line_in_plain_words() {
+        use plugin_host::LoadError;
+        let ended = "NVSEPlugin_Load: asked the process to end";
+        let twice = "a plugin named \"AnhNVSE\" is registered already (AnhNVSE.dll): \
+                     NVSEPlugin_Load not called";
+        let mut refused = Vec::new();
+        let mut lines = vec![
+            not_loaded_line(
+                "DepthResolve.dll",
+                &LoadError::Refused(ended.into()),
+                &mut refused,
+            ),
+            not_loaded_line(
+                "AnhNVSE.dll",
+                &LoadError::Refused(twice.into()),
+                &mut refused,
+            ),
+            not_loaded_line("Many.dll", &LoadError::TooMany, &mut refused),
+        ];
+        let reports = vec![
+            format!("DepthResolve.dll: {ended}"),
+            format!("AnhNVSE.dll: not loaded: {twice}"),
+            "DepthResolve.dll: patches the game's code: 2 write(s), 8 byte(s), dropped".to_string(),
+            "Other.dll: NVSEPlugin_Load: asked the process to end".to_string(),
+        ];
+        lines.extend(report_lines(reports, &refused));
+        assert_eq!(
+            lines,
+            [
+                "plugin DLLs: DepthResolve.dll: not loaded: NVSEPlugin_Load: asked the process to end",
+                "plugin DLLs: AnhNVSE.dll: not loaded: a plugin named \"AnhNVSE\" is registered \
+                 already (AnhNVSE.dll): NVSEPlugin_Load not called",
+                "plugin DLLs: Many.dll: not loaded: more plugins than the host has room for",
+                "plugin DLLs: DepthResolve.dll: patches the game's code: 2 write(s), 8 byte(s), dropped",
+                "plugin DLLs: Other.dll: NVSEPlugin_Load: asked the process to end",
+            ]
+        );
+        assert!(
+            lines
+                .iter()
+                .all(|l| !l.contains("Refused(") && !l.contains('\\')),
+            "no debug form: {lines:?}"
+        );
+        assert_eq!(
+            runtime_line("msvcp140.dll", &Err(LoadError::Pe("not a PE file".into()))),
+            "plugin DLLs: runtime msvcp140.dll: not mapped: not a PE file"
+        );
+        assert_eq!(
+            runtime_line("msvcp140.dll", &Ok(())),
+            "plugin DLLs: runtime msvcp140.dll: mapped"
+        );
     }
 
     #[test]
@@ -860,6 +972,51 @@ mod tests {
         let gone = load_runtime(&mut e, dir.join("nowhere").to_str().unwrap());
         assert!(gone[0].contains("cannot be read"), "{gone:?}");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// #1387: the verdict follows the built-in's switch as the load did. With the built-in TTW
+    /// NVSE off, `ttw_nvse.dll` is loaded as a plugin and registers under its own name, which is
+    /// the built-in's name too: read again after the load, the switch looked on and the verdict
+    /// said "built into the engine" beside `loaded: true` and the DLL's nine commands.
+    #[test]
+    fn the_verdict_of_a_loaded_built_ins_dll_follows_the_switch_the_load_used() {
+        use plugin_host::verdicts::{verdict_with, Observed};
+        let mut e = Engine::new();
+        plugin_host::set_enabled(&mut e, true);
+        let all = files(&[ttw_nvse::FILE]);
+        // The loader's pass: the built-in is off, so the DLL is planned (its bytes are no DLL
+        // here; what the host saw of the real one is given below).
+        let lines = load_files(&mut e, &all, |_, _| Some(b"MZ".to_vec()));
+        assert!(
+            lines.iter().all(|l| !l.contains("built in")),
+            "planned as a plugin: {lines:?}"
+        );
+        // The loaded DLL registers its name in the plugin list, as the built-in would.
+        list(&mut e, ttw_nvse::FILE, ttw_nvse::NAME, 0x3800, true);
+        assert!((built_in_dll(ttw_nvse::FILE).unwrap().on)(&mut e));
+        let seen = Observed {
+            mapped: true,
+            queried: true,
+            loaded: true,
+            commands: 9,
+            patch_writes: 20,
+            patch_bytes: 62,
+            stopped: None,
+            missing_imports: 32,
+        };
+        let v = verdict_with(ttw_nvse::FILE, Some(seen), &verdict_choice(&mut e));
+        assert_eq!(v.verdict, "serves commands", "{}", v.reason);
+        assert!(
+            v.reason.contains("built-in is off in this run")
+                && v.reason.contains("9 command(s), 20 write(s)"),
+            "{}",
+            v.reason
+        );
+        // A run that loaded nothing reads the switches as they are.
+        let mut e = Engine::new();
+        list(&mut e, ttw_nvse::FILE, ttw_nvse::NAME, 0x3800, true);
+        let v = verdict_with(ttw_nvse::FILE, None, &verdict_choice(&mut e));
+        assert_eq!(v.verdict, "built into the engine");
     }
 
     #[test]

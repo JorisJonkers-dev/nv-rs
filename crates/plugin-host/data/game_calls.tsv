@@ -21,6 +21,9 @@
 # 00680420 (MoonlightNVSE, under its editor check), and the jump targets in the middle of
 # functions that patches return to (BetterCaravan 007415b1..007478c0, race_menu_presets
 # 007aedff/007aee0d, kNVSE 00895119/00a330b0/00a5e935).
+# Added from a run's report line, not the static walk (a call through a pointer the plugin read
+# from a game vtable): 00a3fdb0, NiTransformInterpolator::Update, which kNVSE.dll's function in
+# the loading menu's model slot calls (nv-rs#1385: without the row the DLL failed in frame 0).
 #address	convention	stack_words	returns	ret	plugins
 00401000	cdecl	1	int	0	kNVSE,supNVSE
 00401030	cdecl	1	int	0	BetterCaravan,kNVSE,supNVSE
@@ -238,6 +241,7 @@
 00a393c0	thiscall	1	int	4	kNVSE
 00a39f60	thiscall	3	int	12	kNVSE
 00a3fae0	thiscall	8	int	32	kNVSE
+00a3fdb0	thiscall	3	int	12	kNVSE
 00a59c60	thiscall	1	int	4	BetterCaravan
 00a5b690	cdecl	1	int	0	AnhNVSE,ModernMinimap,kNVSE,supNVSE
 00a5b950	thiscall	1	int	4	kNVSE
