@@ -1,0 +1,5 @@
+# slaterain/nv-rs#1511 (Lau5555): unplaced-b-011, BSWin32GameSound and its Ogg Vorbis reader native; open upstream. Drop this block
+# when upstream merges it (the replay then stops on them as conflicts otherwise).
+crates/engine-typed/src/game_sound/mod.rs
+crates/engine-typed/src/game_sound/sound.rs
+crates/engine/tests/typed_game_sound.rs
