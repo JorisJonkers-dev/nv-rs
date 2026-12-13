@@ -169,8 +169,8 @@ have explicit incomplete markers and remain `partial` in the task queue.
 | `004799f0` | `crates/engine-fallout-forms/src/units/fallout_shared/bgsidlecollection.rs:447` |
 | `0047a130` | `crates/engine-fallout-forms/src/units/fallout_shared/run_0047a110.rs:8` |
 | `0047a1a0` | `crates/engine-fallout-forms/src/units/fallout_shared/run_0047a110.rs:42` |
-| `0047a560` | `crates/engine-fallout-forms/src/units/fallout_shared/bgsopencloseform.rs:277` |
-| `0047b360` | `crates/engine-fallout-forms/src/units/fallout_shared/bgsopencloseform.rs:773` |
+| `0047a560` | `crates/engine-fallout-forms/src/units/fallout_shared/bgsopencloseform.rs:283` |
+| `0047b360` | `crates/engine-fallout-forms/src/units/fallout_shared/bgsopencloseform.rs:779` |
 | `0047c700` | `crates/engine-fallout-forms/src/units/fallout_shared/tesactorbasedata.rs:369` |
 | `0047c880` | `crates/engine-fallout-forms/src/units/fallout_shared/tesactorbasedata.rs:459` |
 | `0047ce10` | `crates/engine-fallout-forms/src/units/fallout_shared/tesactorbasedata.rs:670` |
@@ -5993,7 +5993,7 @@ have explicit incomplete markers and remain `partial` in the task queue.
 
 Game code (functions whose subsystem or unit is neither platform nor library): **45663** functions, of which 45659 (100.0%) are translated, run from the static-initializer table, or traced.
 
-Rust cites 102478 distinct `.text` addresses; 1047 of them lie outside every function in the map (mid-instruction data, or code no function covers).
+Rust cites 102484 distinct `.text` addresses; 1047 of them lie outside every function in the map (mid-instruction data, or code no function covers).
 
 Names by tier (see the engine-map README for each tier's evidence):
 
