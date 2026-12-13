@@ -167,58 +167,107 @@ fn the_seams_send_xnvses_messages() {
     );
 }
 
-/// nv-rs#1339: with `NV_LATE_AI=1` the late AI body runs on the stepped Havok helper while main
-/// joins it. A reference attach on that path raises xNVSE's reference-attach message there: the
-/// helper must not wait for the script extender's slot that main holds (main waits for the
-/// helper), must not run the plugin's listener (plugin code runs on main only), and must give the
-/// slot back when its job ends, so main's next use of it does not wait for the idle helper. The
-/// whole frame runs on a thread of its own, watched with a time limit: a deadlock fails the test
-/// instead of hanging it.
-#[test]
-fn a_late_ai_job_on_the_havok_helper_hands_its_message_over_without_a_deadlock() {
+/// What one frame with a late AI job on the Havok helper heard: before `late_ai::update`
+/// returned and the frame tail's next call, at main's next safe point, and main's thread.
+type LateAiFrame = (Vec<Heard>, Vec<Heard>, std::thread::ThreadId);
+
+const LATE_REF: u32 = 0x0200_0100;
+const TAIL_REF: u32 = 0x0200_0200;
+
+/// One frame with `NV_LATE_AI=1`, once for the process (the stepped Havok helper belongs to one
+/// run a process): the late AI body's queued child attach, reduced to the extender's site it
+/// reaches, runs on the helper while main, holding the script extender's slot from earlier in the
+/// frame, joins it; then the frame tail's next call raises its own message on main. The whole
+/// frame runs on a thread of its own, watched with a time limit: a deadlock fails the tests
+/// instead of hanging them.
+fn late_ai_frame() -> &'static Result<LateAiFrame, &'static str> {
     use engine_core::{late_ai, real_threads, Ptr};
     use std::sync::mpsc;
     use std::time::Duration;
 
-    const REF: u32 = 0x0200_0100;
-    // The late AI body's queued child attach, reduced to the extender's site it reaches.
     fn body(e: &mut Engine, this: Ptr) {
         assert!(real_threads::on_havok_helper(), "the body ran inline");
         e.site(crate::call_sites::REF_ATTACH.addr(), &[this.addr()]);
+        assert!(heard().is_empty(), "the listener ran on the helper");
     }
 
-    let (done, finished) = mpsc::channel();
-    std::thread::Builder::new()
-        .name("late-ai frame".into())
-        .spawn(move || {
-            let mut e = engine();
-            e.share_ext::<Nvse>();
-            // The cell state setter the sites wrap; this test does not call it.
-            e.register(0x0045_12a0, |_, _| Ret::default());
-            crate::call_sites::install(&mut e);
-            // Main holds the script extender's slot from earlier in the frame.
-            let _ = e.ext::<Nvse>();
-            late_ai::set_on_for_test(true);
-            late_ai::update(&mut e, Ptr::new(REF), body as late_ai::LateAiBody);
-            late_ai::set_on_for_test(false);
-            assert!(heard().is_empty(), "the listener ran off main");
-            // Main takes the slot again (the helper gave it back) and delivers at its safe point.
-            let _ = e.ext::<Nvse>();
-            deliver(&mut e);
-            done.send(heard()).expect("the test is waiting");
-        })
-        .expect("the frame's thread");
-    let got = match finished.recv_timeout(Duration::from_secs(20)) {
-        Ok(got) => got,
-        Err(mpsc::RecvTimeoutError::Timeout) => {
-            panic!("deadlock: main joins the Havok helper, the helper waits for main's slot")
+    static FRAME: std::sync::OnceLock<Result<LateAiFrame, &'static str>> =
+        std::sync::OnceLock::new();
+    FRAME.get_or_init(|| {
+        let (done, finished) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("late-ai frame".into())
+            .spawn(move || {
+                let mut e = engine();
+                e.share_ext::<Nvse>();
+                // The cell state setter the sites wrap; this frame does not call it.
+                e.register(0x0045_12a0, |_, _| Ret::default());
+                crate::call_sites::install(&mut e);
+                // Main holds the script extender's slot from earlier in the frame.
+                let _ = e.ext::<Nvse>();
+                late_ai::set_on_for_test(true);
+                late_ai::update(&mut e, Ptr::new(LATE_REF), body as late_ai::LateAiBody);
+                late_ai::set_on_for_test(false);
+                assert!(!late_ai::posted(), "the job was still in flight");
+                // The frame tail's next call, on main: its message goes out at once.
+                e.site(crate::call_sites::REF_ATTACH.addr(), &[TAIL_REF]);
+                let same_frame = heard();
+                // Main takes the slot again (the helper gave it back) at its next safe point.
+                let _ = e.ext::<Nvse>();
+                deliver(&mut e);
+                done.send((same_frame, heard(), std::thread::current().id()))
+                    .expect("the test is waiting");
+            })
+            .expect("the frame's thread");
+        match finished.recv_timeout(Duration::from_secs(20)) {
+            Ok(got) => Ok(got),
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                Err("deadlock: main joins the Havok helper, the helper waits for main's slot")
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err("the frame stopped (above)"),
         }
-        Err(mpsc::RecvTimeoutError::Disconnected) => panic!("the frame stopped (above)"),
+    })
+}
+
+/// nv-rs#1339: with `NV_LATE_AI=1` the late AI body runs on the stepped Havok helper while main
+/// joins it. A reference attach on that path raises xNVSE's reference-attach message there: the
+/// helper must not wait for the script extender's slot that main holds (main waits for the
+/// helper), must not run the plugin's listener (plugin code runs on main only), and must give the
+/// slot back when its job ends, so main's next use of it (the delivery after the join, the next
+/// safe point) does not wait for the idle helper.
+#[test]
+fn a_late_ai_job_on_the_havok_helper_hands_its_message_over_without_a_deadlock() {
+    let (same_frame, next_frame, main) = match late_ai_frame() {
+        Ok(frame) => frame,
+        Err(why) => panic!("{why}"),
     };
-    let heard: Vec<(u32, u32, Vec<u32>)> = got.into_iter().map(|(k, l, w, _)| (k, l, w)).collect();
-    assert_eq!(
-        heard,
-        [(28, 4, vec![REF])],
-        "the attach message, once, on main"
+    let all: Vec<&Heard> = same_frame.iter().chain(next_frame).collect();
+    assert!(
+        all.iter().all(|h| h.3 == *main),
+        "the listener ran off main"
     );
+    let attaches: Vec<&&Heard> = all.iter().filter(|h| h.2 == [LATE_REF]).collect();
+    assert_eq!(attaches.len(), 1, "the attach message, once, on main");
+    assert_eq!((attaches[0].0, attaches[0].1), (28, 4));
+}
+
+/// A late AI job's message reaches the listeners in the frame it was raised in: main delivers
+/// right after the join, inside `late_ai::update`, before the frame tail's next call raises its
+/// own message. So the order heard is the order raised, as with the body inline, all of it on
+/// main, and main's next safe point has nothing left of it.
+#[test]
+fn a_late_ai_jobs_message_is_delivered_in_the_same_frame_right_after_the_join() {
+    let (same_frame, next_frame, main) = match late_ai_frame() {
+        Ok(frame) => frame,
+        Err(why) => panic!("{why}"),
+    };
+    assert_eq!(
+        *same_frame,
+        [
+            (28, 4, vec![LATE_REF], *main),
+            (28, 4, vec![TAIL_REF], *main)
+        ],
+        "the job's message first, then the tail's, both on main, in this frame"
+    );
+    assert!(next_frame.is_empty(), "{next_frame:?}");
 }

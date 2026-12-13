@@ -34,6 +34,7 @@ pub enum Class {
 pub const CURATED: &[(&str, Class, &str, u32, &str)] = &[
     ("jip_nvse.dll", Class::BuiltIn, "JIP LN NVSE Plugin", 554, "all 1,118 commands and 171 of 183 game patches are native"),
     ("johnnyguitar.dll", Class::BuiltIn, "JohnnyGuitar NVSE", 555, "native; the commands still missing are built natively (#555-#557)"),
+    ("johnnyguitarnvse.dll", Class::BuiltIn, "JohnnyGuitar NVSE", 555, "native; the commands still missing are built natively (#555-#557)"),
     ("showoffnvse.dll", Class::BuiltIn, "ShowOff xNVSE", 558, "native; the commands still missing are built natively (#558-#560)"),
     ("nvse_stewie_tweaks.dll", Class::BuiltIn, "IStewieAI Tweaks", 561, "native engine-fix rows; its 8 commands are not built yet (#561, #562)"),
     ("ttw_nvse.dll", Class::BuiltIn, "TTW NVSE", 406, "native, 3 of 3 commands"),
@@ -124,8 +125,10 @@ fn curated(file: &str) -> Option<&'static (&'static str, Class, &'static str, u3
 
 /// The player's choice of plugin DLLs: file names, without case. `pick` loads a DLL although the
 /// engine carries its plugin; `skip` never loads it (it wins over `pick`). `off` is the run's, not
-/// the player's: the DLLs of a built-in row whose built-in is off in this run (kNVSE without its
-/// row `NV_KNVSE_INSTALLED`), each then a plugin with no built-in counterpart (nv-rs#1336).
+/// the player's: the DLLs of a built-in row whose built-in is off in this run (the host's table
+/// `fork_plugins::BUILT_IN_DLLS`: kNVSE without its row `NV_KNVSE_INSTALLED`, JohnnyGuitar,
+/// ShowOff, TTW NVSE, Tweaks, MCM and UIO without theirs), each then a plugin with no built-in
+/// counterpart (nv-rs#1336).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Choice {
     pub pick: Vec<String>,

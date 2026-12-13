@@ -11,6 +11,7 @@
 
 pub mod actors;
 pub mod compass;
+pub mod crime;
 pub mod effects;
 pub mod navmesh;
 pub mod sounds;
