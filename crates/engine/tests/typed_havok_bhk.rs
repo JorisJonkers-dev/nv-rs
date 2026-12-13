@@ -6460,7 +6460,8 @@ mod blend_controller_area {
                 if c.word(0) == 1 {
                     let instance = e.mem.alloc(0x40);
                     e.mem.set_u32(instance + 0x14, 0xa1);
-                    e.set(
+                    engine_core::bhk::set(
+                        e,
                         this,
                         bhk_constraint::BhkConstraint::phkObject,
                         Ptr::new(instance),
@@ -6487,7 +6488,8 @@ mod blend_controller_area {
                 if c.word(0) == 1 {
                     let instance = e.mem.alloc(0x40);
                     e.mem.set_u32(instance + 0x18, 0xb2);
-                    e.set(
+                    engine_core::bhk::set(
+                        e,
                         this,
                         bhk_constraint::BhkConstraint::phkObject,
                         Ptr::new(instance),
@@ -6547,7 +6549,8 @@ mod blend_controller_area {
                     0 => {}
                     1 => {
                         let instance = e.mem.alloc(0x20);
-                        e.set(
+                        engine_core::bhk::set(
+                            e,
                             this,
                             bhk_constraint::BhkConstraint::phkObject,
                             Ptr::new(instance),
@@ -6556,7 +6559,8 @@ mod blend_controller_area {
                     _ => {
                         let instance = e.mem.alloc(0x20);
                         e.mem.set_u32(instance + 8, 1);
-                        e.set(
+                        engine_core::bhk::set(
+                            e,
                             this,
                             bhk_constraint::BhkConstraint::phkObject,
                             Ptr::new(instance),
@@ -6623,7 +6627,8 @@ mod blend_controller_area {
                 if c.word(0) & 1 != 0 {
                     let old_data = e.mem.alloc(0x20);
                     e.mem.set_u32(old_data + 8, 0x55);
-                    e.set(
+                    engine_core::bhk::set(
+                        e,
                         cinfo,
                         bhk_constraint::HkConstraintCinfo::pData,
                         Ptr::new(old_data),
@@ -7072,13 +7077,14 @@ mod blend_controller_area {
                 e.mem.set_u16(list + 0xe, 3);
                 let cinfo: Ptr<bhk_constraint::HkConstraintCinfo> = e.new_object();
                 if c.word(0) == 0 {
-                    e.set(
+                    engine_core::bhk::set(
+                        e,
                         cinfo,
                         bhk_constraint::HkConstraintCinfo::pData,
                         Ptr::new(data),
                     );
                 }
-                e.set(cinfo, bhk_constraint::HkConstraintCinfo::ePriority, 7);
+                engine_core::bhk::set(e, cinfo, bhk_constraint::HkConstraintCinfo::ePriority, 7);
                 e.mem.set_u32(cinfo.addr() + 0xc, 0xe1);
                 e.mem.set_u32(cinfo.addr() + 0x10, 0xe2);
                 vec![cinfo.addr(), list]
