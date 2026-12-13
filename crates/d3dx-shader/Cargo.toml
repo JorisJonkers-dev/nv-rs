@@ -5,6 +5,7 @@ description = "The shader compiler seam of D3DX off Windows: the request, the co
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+publish = false
 
 [dependencies]
 # dlopen of libvkd3d-shader (already in the dependency tree through wgpu).

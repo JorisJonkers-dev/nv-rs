@@ -5,6 +5,7 @@ description = "kNVSE built in: the override folders and sets, their seams in the
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+publish = false
 
 [dependencies]
 engine-core = { path = "../engine-core" }

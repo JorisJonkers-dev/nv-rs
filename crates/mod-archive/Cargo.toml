@@ -5,6 +5,7 @@ description = "Lists and unpacks the archives mods come in (zip, and 7z with sol
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+publish = false
 
 [dependencies]
 # Pure Rust readers (zip: MIT; sevenz-rust2: Apache-2.0). Reading only: zip's Deflate through

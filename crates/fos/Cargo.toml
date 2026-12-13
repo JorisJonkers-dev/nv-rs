@@ -5,6 +5,7 @@ description = "Reader for Fallout: New Vegas's own save files (.fos)"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+publish = false
 
 [features]
 # Test support: builds synthetic saves (crate::write).

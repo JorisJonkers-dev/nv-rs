@@ -5,6 +5,7 @@ description = "JohnnyGuitar NVSE (the NVSE plugin of script commands and engine 
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+publish = false
 
 [dependencies]
 engine-core = { path = "../engine-core" }

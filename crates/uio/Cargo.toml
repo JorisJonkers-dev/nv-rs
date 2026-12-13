@@ -5,6 +5,7 @@ description = "UI Organizer (the NVSE plugin that puts UI mods' additions into t
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+publish = false
 
 [dependencies]
 engine-core = { path = "../engine-core" }

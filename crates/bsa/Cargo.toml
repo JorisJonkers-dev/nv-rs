@@ -5,6 +5,7 @@ description = "Reader for Fallout 3 / New Vegas BSA archives (versions 103 and 1
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+publish = false
 
 [dependencies]
 # Shared zlib decoder and Windows-1252 text handling.

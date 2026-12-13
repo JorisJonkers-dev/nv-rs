@@ -5,6 +5,7 @@ description = "The mod installer's text front end, the same on Windows, Linux an
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+publish = false
 
 [dependencies]
 fomod = { path = "../fomod" }

@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 description = "What DirectSound does with the game's sound buffers, as measured on the player's machine: the mixer, the two sample-rate converters, speaker placement, the 3D stage, the distortion effect, and the output to the default device; used by the engine's platform layer and by programs without the engine (the launcher)"
+publish = false
 
 [dependencies]
 # The sound output's thread is not background work for Windows (sound_out.rs).

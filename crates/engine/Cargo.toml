@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 description = "FalloutNV.exe translated function by function into Rust, on a model of the game's memory (ADR-0006): the engine crates assembled, every function registered"
+publish = false
 
 # The engine is split into crates so a compile fits the machine
 # (docs/ENGINE_CRATE.md, "The engine crates"); this one depends on all of them,

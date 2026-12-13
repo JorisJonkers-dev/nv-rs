@@ -5,6 +5,7 @@ description = "AnhNVSE built in: its 46 script commands translated from the plug
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+publish = false
 
 [dependencies]
 engine-core = { path = "../engine-core" }

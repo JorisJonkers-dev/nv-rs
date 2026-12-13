@@ -2155,28 +2155,14 @@ pub fn sweep_observed(
 // ---------------------------------------------------------------------------------------------------------------------
 // bench
 
-/// The built-in suites: a name and the place file it stands for (the files are in `docs/fork/scenes`).
+/// The built-in suites: a name and the place file it stands for (the files are in `scenes/`; copies of
+/// those in `docs/fork/scenes`, which `task publish:consistency` keeps equal).
 pub const SUITES: [(&str, &str); 5] = [
-    (
-        "route",
-        include_str!("../../../docs/fork/scenes/bench-route.toml"),
-    ),
-    (
-        "quick",
-        include_str!("../../../docs/fork/scenes/bench-quick.toml"),
-    ),
-    (
-        "mojave",
-        include_str!("../../../docs/fork/scenes/mojave-far.toml"),
-    ),
-    (
-        "soak",
-        include_str!("../../../docs/fork/scenes/soak-far-moves.toml"),
-    ),
-    (
-        "capital",
-        include_str!("../../../docs/fork/scenes/ttw-capital.toml"),
-    ),
+    ("route", include_str!("../scenes/bench-route.toml")),
+    ("quick", include_str!("../scenes/bench-quick.toml")),
+    ("mojave", include_str!("../scenes/mojave-far.toml")),
+    ("soak", include_str!("../scenes/soak-far-moves.toml")),
+    ("capital", include_str!("../scenes/ttw-capital.toml")),
 ];
 
 /// Other `nv-viewer` processes running now (a bench that shared the machine is marked noisy).

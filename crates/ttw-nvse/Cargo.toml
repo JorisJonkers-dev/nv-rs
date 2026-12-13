@@ -5,6 +5,7 @@ description = "The script extender plugin Tale of Two Wastelands ships (ttw_nvse
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+publish = false
 
 [dependencies]
 engine-core = { path = "../engine-core" }
