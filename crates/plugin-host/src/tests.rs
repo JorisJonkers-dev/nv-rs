@@ -1909,3 +1909,45 @@ fn the_c_runtimes_console_fibre_and_locale_imports() {
     assert_ne!(h, u32::MAX);
     assert_eq!(winapi_call(&mut e, "GetFileType", &[h]), 1);
 }
+
+/// A game virtual call whose slot a plugin filled with its own function (#1361) runs that
+/// function in the interpreter as a `thiscall` (`this` in `ecx`, the rest on the stack), instead
+/// of stopping as an untranslated game function; a plugin that fails there is reported and the
+/// call answers 0; an address in no plugin image still stops as before.
+#[test]
+fn a_game_virtual_call_into_a_plugin_function_runs_it() {
+    let mut e = engine();
+    set_enabled(&mut e, true);
+    let code = [
+        0xb8, 1, 0, 0, 0, 0xc2, 12, 0, // DllMain: mov eax,1; ret 12
+        0x89, 0xc8, 0x03, 0x44, 0x24, 0x04, 0xc2, 4,
+        0, // +8: mov eax,ecx; add eax,[esp+4]; ret 4
+        0x0f, 0x0b, // +17: ud2
+    ];
+    let i = load(&mut e, "knvse.dll", &dll::build_with_entry(&code)).expect("loads");
+    let base = plugins_loaded(&mut e)[i].base;
+    let func = base + 0x1000 + dll::ENTRY + 8;
+    let broken = base + 0x1000 + dll::ENTRY + 17;
+    // A game object whose vtable (in the game's data) has the plugin's function in slot 0xa4.
+    let vtable = e.mem.alloc(0x100);
+    e.mem.set_u32(vtable + 0xa4, func);
+    e.mem.set_u32(vtable + 0xa8, broken);
+    let object = e.mem.alloc(0x20);
+    e.mem.set_u32(object, vtable);
+    assert_eq!(e.vcall(object, 0xa4, &[5]).eax, object + 5);
+    assert_eq!(e.vcall(object, 0xa8, &[5]).eax, 0);
+    assert!(plugins_loaded(&mut e)[i].failed.is_some());
+    assert!(
+        reports(&mut e)
+            .iter()
+            .any(|l| l.starts_with("knvse.dll: the game's call into") && l.contains("not built")),
+        "{:?}",
+        reports(&mut e)
+    );
+    let stop = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        e.call(0x0012_3450, &[]);
+    }));
+    let why = stop.expect_err("stops");
+    let text = why.downcast_ref::<String>().cloned().unwrap_or_default();
+    assert!(text.contains("not translated yet"), "{text}");
+}
