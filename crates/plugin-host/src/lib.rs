@@ -36,6 +36,7 @@ mod crt_math;
 mod crt_more;
 mod crt_rtti;
 mod cxx_eh;
+mod expr_utils;
 mod interfaces;
 mod msvcp;
 mod printf;
@@ -994,6 +995,9 @@ fn register(e: &mut Engine, info: u32, returns: Returns) -> Result<u32, Stop> {
         read(e, 0x14),
     );
     let (execute, eval, flags) = (read(e, 0x18), read(e, 0x20), read(e, 0x24));
+    // `Cmd_Expression_Plugin_Parse`: the marker of a command that takes its arguments through
+    // the expression evaluator; xNVSE's `RegisterCommand` puts `Cmd_Expression_Parse` there.
+    let expression = read(e, 0x1c) == table::PLUGIN_EXPRESSION_PARSE;
     let plugin = &mut state(e).plugins[p];
     if plugin.opcode_base == 0 {
         // A plugin that never called `SetOpcodeBase` has no opcodes (xNVSE refuses it).
@@ -1021,7 +1025,7 @@ fn register(e: &mut Engine, info: u32, returns: Returns) -> Result<u32, Stop> {
         execute,
         eval,
         flags,
-        expression: false,
+        expression,
         returns,
     };
     table::add_plugin_record(e, opcode, &record);
@@ -1077,8 +1081,11 @@ fn nvse_query_interface(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     }
 }
 
-fn nvse_expr_utils(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
-    Ok(0)
+fn nvse_expr_utils(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    match a.first() {
+        Some(&utils) if utils != 0 => expr_utils::init(e, a),
+        _ => Ok(0),
+    }
 }
 
 fn msg_register_listener(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
