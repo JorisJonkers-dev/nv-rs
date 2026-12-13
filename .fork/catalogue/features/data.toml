@@ -6,3 +6,9 @@ origin = "original"
 items_from = "ref/features_data.tsv"
 items_from_status = "missing"
 notes = "Engine features built from the exe's compile units (features.tsv, units.tsv; docs/fork/ENGINE-FEATURES.md). Implemented only when every function is native typed code; until then the evidence says the feature works through the translation of the game's own code, with its native share."
+
+[[item]]
+id = "save_buffers"
+title = "Save and load buffers"
+status = "implemented"
+notes = "every function of the feature's units is native typed code since the import of slaterain/nv-rs#1501 (Bipboop-beep's batch conversions)"

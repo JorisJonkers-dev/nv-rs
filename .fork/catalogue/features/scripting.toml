@@ -18,3 +18,9 @@ id = "conditions"
 title = "Conditions"
 status = "implemented"
 notes = "every function of the feature's units is native typed code since the import of slaterain/nv-rs#1498 and #1517 (pt3r's ai natives, Bipboop-beep's 24 native batches)"
+
+[[item]]
+id = "condition_functions"
+title = "Condition functions"
+status = "implemented"
+notes = "every function of the feature's units is native typed code since the import of slaterain/nv-rs#1501 (Bipboop-beep's batch conversions)"
