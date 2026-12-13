@@ -14,8 +14,7 @@ use super::tree_model::{
 use super::trees::pointer;
 use super::{helpers, tree_init, tree_model, tree_wind, trees, FAMILY};
 use crate::{
-    ai, ai_queries, crt, dispatch, game_update, image, lockfree, multibound, pathing, save,
-    speedtree,
+    ai_queries, crt, dispatch, game_update, image, lockfree, multibound, pathing, save, speedtree,
 };
 use engine_core::ptr::{Layout, Ptr};
 use engine_core::typed::leaf;
@@ -554,11 +553,7 @@ pub fn clear_models(e: &mut Engine, only_unreferenced: u8) {
                 e.mem.set_u32(value.addr(), 0);
                 let form = e.mem.u32(key.addr());
                 let map = model_map(e);
-                typed_call!(
-                    ai::FAMILY,
-                    0x0040_5430,
-                    ai::combat_threat_map::remove_at(e, map, form)
-                );
+                e.call(0x0040_5430, &args![map, form]);
                 // The removal leaves the iterator's item invalid.
                 let first = first_item(e);
                 e.mem.set_u32(iterator.addr(), first);

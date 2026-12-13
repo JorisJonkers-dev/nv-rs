@@ -919,11 +919,7 @@ pub fn map_destruct(e: &mut Engine, this: Ptr<CombatThreatMap>) {
 // Typed from 009a50b0
 /// Removes every expired threat under write lock (`thiscall`). Empty map skips locking.
 pub fn remove_expired(e: &mut Engine, this: Ptr<CombatThreatMap>) {
-    let first = typed_call!(
-        scene::FAMILY,
-        0x004b_9ba0,
-        scene::maths::map_first(e, this.cast())
-    );
+    let first = e.call(0x004b_9ba0, &args![this]).u32();
     if first == 0 {
         return;
     }
@@ -946,7 +942,7 @@ pub fn remove_expired(e: &mut Engine, this: Ptr<CombatThreatMap>) {
                 threat_scalar_destruct(e, Ptr::new(threat), 1)
             );
             let key = e.mem.u32(key_slot);
-            typed_call!(FAMILY, 0x0040_5430, remove_at(e, this.cast(), key));
+            e.call(0x0040_5430, &args![this, key]);
         }
     });
     e.call(
@@ -1002,7 +998,7 @@ pub fn remove_threat(e: &mut Engine, this: Ptr<CombatThreatMap>, reference: Ptr)
                 );
             }
             let key = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, reference));
-            typed_call!(FAMILY, 0x0040_5430, remove_at(e, this.cast(), key));
+            e.call(0x0040_5430, &args![this, key]);
         }
     });
     e.call(
@@ -1014,11 +1010,7 @@ pub fn remove_threat(e: &mut Engine, this: Ptr<CombatThreatMap>, reference: Ptr)
 // Typed from 009a5270
 /// Destroys every threat value in the map, then calls `NiTMapBase::RemoveAll` (`thiscall`).
 pub fn clear_threats(e: &mut Engine, this: Ptr<CombatThreatMap>) {
-    let first = typed_call!(
-        scene::FAMILY,
-        0x004b_9ba0,
-        scene::maths::map_first(e, this.cast())
-    );
+    let first = e.call(0x004b_9ba0, &args![this]).u32();
     for_each_entry(e, this.cast(), first, true, |e, _, threat| {
         if threat != 0 {
             typed_call!(
@@ -1260,11 +1252,7 @@ pub fn total_threat_at(
     e.call(LOCK_ENTER, &args![this.byte_add(CombatThreatMap::lock.off)]);
     let mut total = 0.0f32.to_bits();
     let deadline = deadline_bits(e, time);
-    let first = typed_call!(
-        scene::FAMILY,
-        0x004b_9ba0,
-        scene::maths::map_first(e, this.cast())
-    );
+    let first = e.call(0x004b_9ba0, &args![this]).u32();
     e.with_stack(0x30, |e, frame| {
         let at = |off: u32| frame.addr().wrapping_add(off);
         let (point, compare_slot) = (at(0), at(0x10));
@@ -1361,11 +1349,7 @@ pub fn avoid_nodes(
     let mut best = 0u32;
     let mut best_score = 0.0f32;
     e.call(LOCK_ENTER, &args![this.byte_add(CombatThreatMap::lock.off)]);
-    let first = typed_call!(
-        scene::FAMILY,
-        0x004b_9ba0,
-        scene::maths::map_first(e, this.cast())
-    );
+    let first = e.call(0x004b_9ba0, &args![this]).u32();
     e.with_stack(0x40, |e, frame| {
         let at = |off: u32| frame.addr().wrapping_add(off);
         let (pos, key, value, node) = (at(0), at(4), at(8), at(0x10));
@@ -1440,11 +1424,7 @@ pub fn avoid_nodes(
 pub fn save_game(e: &mut Engine, this: Ptr<CombatThreatMap>, buffer: Ptr) {
     let mut count = 0u32;
     let start = e.call(SAVE_START_VARIABLE, &args![buffer]).u32();
-    let first = typed_call!(
-        scene::FAMILY,
-        0x004b_9ba0,
-        scene::maths::map_first(e, this.cast())
-    );
+    let first = e.call(0x004b_9ba0, &args![this]).u32();
     for_each_entry(e, this.cast(), first, false, |e, key_slot, threat| {
         if threat != 0 {
             let key = e.mem.u32(key_slot);
@@ -1542,11 +1522,7 @@ pub fn threat_default_construct(e: &mut Engine, this: Ptr<CombatThreat>) -> Ptr<
 /// `CombatThreatMap::InitLoadGame` (`thiscall`, `RET 4`): resolves each loaded threat and removes
 /// unresolved entries.
 pub fn init_load_game(e: &mut Engine, this: Ptr<CombatThreatMap>, argument: u32) {
-    let first = typed_call!(
-        scene::FAMILY,
-        0x004b_9ba0,
-        scene::maths::map_first(e, this.cast())
-    );
+    let first = e.call(0x004b_9ba0, &args![this]).u32();
     for_each_entry(e, this.cast(), first, false, |e, key_slot, threat| {
         if threat != 0 {
             typed_call!(
@@ -1561,7 +1537,7 @@ pub fn init_load_game(e: &mut Engine, this: Ptr<CombatThreatMap>, argument: u32)
                     threat_scalar_destruct(e, Ptr::new(threat), 1)
                 );
                 let key = e.mem.u32(key_slot);
-                typed_call!(FAMILY, 0x0040_5430, remove_at(e, this.cast(), key));
+                e.call(0x0040_5430, &args![this, key]);
             }
         }
     });
@@ -1570,11 +1546,7 @@ pub fn init_load_game(e: &mut Engine, this: Ptr<CombatThreatMap>, argument: u32)
 // Typed from 009a5cd0
 /// Calls `004534f0(threat, flag)` on every non-null threat in the map (`thiscall`, `RET 4`).
 pub fn set_all_debug(e: &mut Engine, this: Ptr<CombatThreatMap>, flag: u32) {
-    let first = typed_call!(
-        scene::FAMILY,
-        0x004b_9ba0,
-        scene::maths::map_first(e, this.cast())
-    );
+    let first = e.call(0x004b_9ba0, &args![this]).u32();
     for_each_entry(e, this.cast(), first, false, |e, _, threat| {
         if threat != 0 {
             typed_call!(

@@ -398,11 +398,7 @@ pub fn load_references_for_cell(e: &mut Engine, this: Ptr, cell: Ptr, reconstruc
             index = index.wrapping_add(1);
         }
         let map = e.mem.u32(map_slot);
-        typed_call!(
-            ai::FAMILY,
-            0x0040_5430,
-            ai::combat_threat_map::remove_at(e, Ptr::new(map), key)
-        );
+        e.call(0x0040_5430, &args![map, key]);
         let list = e.mem.u32(list_slot);
         if list != 0 {
             e.vcall(list, 0, &args![1u32]);

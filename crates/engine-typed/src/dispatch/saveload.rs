@@ -15,8 +15,8 @@
 //! same byte for byte. The inserts still walk their chain as the exe does (a smaller cost: once per
 //! expired cell).
 
+use crate::lockfree;
 use crate::save::references_map;
-use crate::{ai, lockfree};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::{args, typed_call, Engine};
@@ -327,11 +327,7 @@ fn body(e: &mut Engine, this: u32, queue: u32, frame: u32) {
                 );
                 // The exe reaches the next two removals through small wrappers: `0084b470` (calls `00405430`)
                 // and `0084b490` (adds 0x10, calls `00852a10`). As in the translation, they are skipped.
-                typed_call!(
-                    ai::FAMILY,
-                    0x0040_5430,
-                    ai::combat_threat_map::remove_at(e, Ptr::new(references_map), key)
-                );
+                e.call(0x0040_5430, &args![references_map, key]);
                 let cell_id = e.mem.u32(second_init);
                 let cell = e.call(LOOKUP_FORM, &args![cell_id]).u32();
                 if cell != 0 && e.call(FORM_GET_TYPE, &args![cell]).u32() == 0x41 {

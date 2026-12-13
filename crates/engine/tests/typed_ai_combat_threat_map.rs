@@ -7,8 +7,28 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::leaf;
 use engine_core::x87::{x87_add, x87_m32, x87_mul, x87_quiet_bits, x87_store32, x87_sub};
-use engine_typed::ai::{combat_threat_map, AI};
+use engine_typed::ai::combat_threat_map;
 use engine_typed::{dispatch, pathing, save};
+
+/// Fork: the members of `ai` these cases stand in (slaterain/nv-rs#1498 and #1501 type them, stacked
+/// here before this suite's pull request). A stand-in over a member would run on one side only, so
+/// the cases name [`AI`] without them and reach them by address, as the translation does.
+const STOOD_IN_MEMBERS: &[u32] = &[0x008a_7f80, 0x0097_5300];
+
+/// Fork: [`engine_typed::ai::AI`] without [`STOOD_IN_MEMBERS`].
+static AI: engine_core::typed::Family = engine_core::typed::Family {
+    name: "ai",
+    id: engine_typed::ai::FAMILY,
+    past_gate: engine_typed::ai::AI.past_gate,
+    threads: engine_typed::ai::AI.threads,
+    stage2: engine_typed::ai::AI.stage2,
+    funcs: || {
+        (engine_typed::ai::AI.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !STOOD_IN_MEMBERS.contains(addr))
+            .collect()
+    },
+};
 
 /// Page holding the call log and stand-in answers for each case.
 const LOG: u32 = 0x0300_0000;
@@ -560,6 +580,7 @@ impl CtmDiff for Diff {
         self.family(&AI)
             .family(&leaf::LEAVES)
             .goes_by_address(NATIVES_BY_ADDRESS)
+            .goes_by_address(STOOD_IN_MEMBERS)
     }
 }
 

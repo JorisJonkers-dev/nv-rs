@@ -30,7 +30,6 @@
 //!
 //! No float maths.
 
-use crate::ai;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::{args, entry, typed_call, AbiFn, Engine};
@@ -378,11 +377,7 @@ pub fn set_model(e: &mut Engine, this: Ptr, key: u32, model: u32) {
     e.call(0x0065_2140, &args![]);
     with_pointer(e, |e, entry| {
         if model == 0 {
-            typed_call!(
-                ai::FAMILY,
-                0x0040_5430,
-                ai::combat_threat_map::remove_at(e, Ptr::new(base.wrapping_add(4)), key)
-            );
+            e.call(0x0040_5430, &args![base.wrapping_add(4), key]);
             e.call(0x0065_2190, &args![]);
             return;
         }

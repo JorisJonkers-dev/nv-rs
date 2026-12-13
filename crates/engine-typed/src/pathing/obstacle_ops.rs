@@ -6,7 +6,7 @@ use engine_core::typed::leaf;
 use engine_core::{args, typed_call, Engine};
 
 use super::FAMILY;
-use crate::{ai, distant_terrain};
+use crate::distant_terrain;
 
 /// Callees.
 const NI_POINTER_INIT: u32 = 0x0063_3c90;
@@ -361,14 +361,9 @@ pub fn replace_reference_obstacles(e: &mut Engine, this: Ptr, form_id: u32, othe
                 super::obstacle_listeners::unregister_listeners(e, this, rigid_body)
             );
             let rigid_body = rigid_body_of(e, obstacle);
-            typed_call!(
-                ai::FAMILY,
+            e.call(
                 0x0040_5430,
-                ai::combat_threat_map::remove_at(
-                    e,
-                    Ptr::new(base + RIGID_BODY_TO_OBSTACLE_MAP),
-                    rigid_body,
-                )
+                &args![base + RIGID_BODY_TO_OBSTACLE_MAP, rigid_body],
             );
             typed_call!(
                 FAMILY,

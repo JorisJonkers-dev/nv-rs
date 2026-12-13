@@ -522,11 +522,7 @@ pub fn has_time_controllers(e: &mut Engine, node: u32) -> bool {
 // Typed from 00565670
 /// `cdecl(key)`: the key removed from the map at `011ca0e0` (`00405430`), and whether it was there.
 pub fn map_remove(e: &mut Engine, key: u32) -> bool {
-    typed_call!(
-        ai::FAMILY,
-        0x0040_5430,
-        ai::combat_threat_map::remove_at(e, Ptr::new(MAP), key)
-    )
+    e.call(0x0040_5430, &args![MAP, key]).bool()
 }
 
 // Typed from 00565690
