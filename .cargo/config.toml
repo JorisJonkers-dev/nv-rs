@@ -25,3 +25,13 @@ rustflags = [
   # Windows-only code (the profiler, the loader).
   "-Aclippy::manual_c_str_literals",
 ]
+
+# Fork-only. Debug information of the dev profile: line tables only (file and line in a backtrace; a panic's own
+# file and line never depend on it), not the full variable and type information, which nothing here reads and which
+# makes every build slower and larger. It is set here and not in a session's environment so that every build of this
+# repository on a machine passes rustc the same `-C debuginfo`, and a shared build cache serves all of them
+# (docs/fork/CI-SPEED.md). The test profile inherits it. Do not add `[profile.test]`: CI turns debug information off
+# with CARGO_PROFILE_DEV_DEBUG=0 (the environment wins over this file), and a test profile set here would not follow
+# that variable. For a debugger session: CARGO_PROFILE_DEV_DEBUG=full.
+[profile.dev]
+debug = "line-tables-only"

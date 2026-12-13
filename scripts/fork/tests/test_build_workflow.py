@@ -1,8 +1,10 @@
-"""Tests of the format check's place in fork-build.yml (nv-rs#1065; no YAML dependency, no network, no cargo).
+"""Tests of the format check's place in fork-build.yml (nv-rs#1065) and of the debug level of the builds (no YAML
+dependency, no network, no cargo).
 
 Run: python3 -I -m unittest discover -s scripts/fork/tests -v
 """
 import re
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -51,6 +53,28 @@ class FormatTests(unittest.TestCase):
             step = text[at:text.index("\n      - ", at + 1)] if "\n      - " in text[at + 1:] else text[at:]
             self.assertIn("if: ${{ !cancelled() }}", step)
         self.assertIn("cargo clippy --locked --workspace --all-targets --message-format json -- -D warnings", text[clippy:])
+
+
+class DebugInformationTests(unittest.TestCase):
+    """.cargo/config.toml gives every local build the same debug level, and CI keeps turning it off."""
+
+    def test_the_dev_profile_has_line_tables_and_no_test_profile_overrides_ci(self):
+        with open(ROOT / ".cargo/config.toml", "rb") as fh:
+            profiles = tomllib.load(fh).get("profile", {})
+        self.assertEqual(profiles.get("dev", {}).get("debug"), "line-tables-only")
+        # The test profile inherits dev. Set here it would not follow CARGO_PROFILE_DEV_DEBUG=0 of the workflows.
+        self.assertNotIn("debug", profiles.get("test", {}))
+
+    def test_upstreams_manifest_sets_no_debug_level_for_dev_or_test(self):
+        with open(ROOT / "Cargo.toml", "rb") as fh:
+            profiles = tomllib.load(fh).get("profile", {})
+        for name in ("dev", "test"):
+            self.assertNotIn("debug", profiles.get(name, {}), name)
+
+    def test_the_build_and_coverage_workflows_still_turn_debug_information_off(self):
+        for name in ("fork-build.yml", "fork-coverage.yml", "fork-test-impact.yml"):
+            text = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
+            self.assertRegex(text, r"(?m)^  CARGO_PROFILE_DEV_DEBUG: 0$", name)
 
 
 if __name__ == "__main__":

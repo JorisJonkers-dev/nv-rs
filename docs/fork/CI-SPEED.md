@@ -272,3 +272,26 @@ longest first.
 
 The shared job has a new cache (`cov-small-Linux`), which only a run on `fork` saves: until the first nightly after
 the merge it starts cold (it installs `cargo-llvm-cov` and builds every dependency).
+
+## Debug information of local builds is set in the repository (2026-12-13)
+
+`mbx explain` showed that builds of this repository on one machine did not share cache entries: sessions that
+exported `CARGO_PROFILE_DEV_DEBUG=line-tables-only` and `CARGO_PROFILE_TEST_DEBUG=line-tables-only` passed rustc
+`-C debuginfo=line-tables-only`, every other build of the same sources the dev profile's full `-C debuginfo=2`, so
+each compiled everything for itself. `.cargo/config.toml` (fork-owned) now has `[profile.dev] debug =
+"line-tables-only"`: every build gets the same flag without an environment variable. Upstream's `Cargo.toml` sets no
+debug level for dev or test.
+
+Checked with Cargo 1.100.1 on a one-crate workspace (`cargo test --no-run -v`, the `-C debuginfo` of the rustc lines):
+
+| `.cargo/config.toml` | Environment | Test build |
+| --- | --- | --- |
+| `[profile.dev]` only | none | `line-tables-only` (the test profile inherits dev) |
+| `[profile.dev]` only | `CARGO_PROFILE_DEV_DEBUG=0` (every CI workflow) | none, as before |
+| `[profile.dev]` and `[profile.test]` | `CARGO_PROFILE_DEV_DEBUG=0` | `line-tables-only`: CI would build with debug information again |
+
+So only `[profile.dev]` is set: CI is unchanged (seven workflow files, upstream's `ci.yml` among them, set only the
+dev variable) and local test builds get the same flag the two variables gave. Nothing reads the full information:
+CI builds and tests with none, `cargo llvm-cov` adds its own instrumentation flags and needs no debug information,
+and a panic message's file and line come from the compiled-in location, not from debug information. A backtrace
+keeps file and line. What is lost locally is variables in a debugger: `CARGO_PROFILE_DEV_DEBUG=full` for that session.
