@@ -40,6 +40,28 @@ class Move(unittest.TestCase):
             git(root, "commit", "-qm", "moved")
             self.assertEqual(move_entries.move(root, "new-thing", "fork"), ["nothing to move"])
 
+    def test_a_line_the_branch_adds_again_moves_with_every_copy(self):
+        """A comment the base list already has, added twice more by the branch (#1358's import): the base keeps its
+        one copy and the topic's file gets both of the branch's, in their places."""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            git(root, "init", "-q", "-b", "fork")
+            (root / ".fork").mkdir()
+            (root / ".fork/overlay-paths").write_text("# old\n# --- imported\n.fork/\n")
+            git(root, "add", "-A")
+            git(root, "commit", "-qm", "base")
+            git(root, "checkout", "-qb", "feature")
+            added = "# --- imported\ncrates/a/\n# --- imported\ncrates/b/\ncrates/a/\n"
+            (root / ".fork/overlay-paths").write_text("# old\n# --- imported\n.fork/\n" + added)
+            git(root, "commit", "-qam", "feature")
+            move_entries.move(root, "imported", "fork")
+            self.assertEqual((root / ".fork/overlay-paths").read_text(), "# old\n# --- imported\n.fork/\n")
+            self.assertEqual((root / ".fork/overlay-paths.d/imported").read_text(), added)
+            git(root, "add", "-A")
+            git(root, "commit", "-qm", "moved")
+            self.assertEqual(move_entries.move(root, "imported", "fork"), ["nothing to move"])
+            self.assertEqual((root / ".fork/overlay-paths.d/imported").read_text(), added)
+
     def test_the_shared_fixture_merges_as_fork_tables_does(self):
         d = Path(__file__).resolve().parent / "fixtures/tables"
         frags = [(n, (d / n).read_text()) for n in ("a.tsv", "b.tsv")]
