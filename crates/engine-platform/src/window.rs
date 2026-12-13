@@ -642,8 +642,8 @@ fn border(e: &mut Engine, style: u32, menu: u32, ex_style: u32) -> [i32; 4] {
 /// (`GetWindowLongA(GWL_STYLE)`, the record's) and, as `bMenu`, its class's menu name
 /// (`GetClassLongA(GCL_MENUNAME)`), then `SetWindowPos` with the grown rectangle. `None` when the
 /// window is unknown or the table has no border for that style.
-// Fork: off Windows the fork's window layer does not read it (upstream's winit layer does).
-#[allow(dead_code)]
+// Fork: off Windows the fork's window layer (fork_d3d9rec.rs) reads it; the Win32 layer does not.
+#[cfg(any(not(windows), test))]
 pub(crate) fn game_frame(e: &mut Engine, handle: u32) -> Option<[i32; 4]> {
     let w = window(e, handle)?.clone();
     let menu = state!(e)

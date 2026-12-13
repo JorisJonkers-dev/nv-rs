@@ -1,7 +1,5 @@
 //! Windows declarations the recorder needs beyond `nv-win`.
 
-#![allow(non_snake_case, clippy::upper_case_acronyms)]
-
 use std::ffi::c_void;
 
 pub type Handle = *mut c_void;

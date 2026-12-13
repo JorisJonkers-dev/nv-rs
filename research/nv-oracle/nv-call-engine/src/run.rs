@@ -94,30 +94,26 @@ fn parse_args() -> Result<Options, String> {
 /// CPU vendor and brand string from CPUID.
 fn cpu_info() -> (String, String) {
     use std::arch::x86::__cpuid;
-    // SAFETY: CPUID exists on every CPU this program can run on.
-    #[allow(unused_unsafe)]
-    unsafe {
-        let l0 = __cpuid(0);
-        let mut vendor = Vec::new();
-        for r in [l0.ebx, l0.edx, l0.ecx] {
-            vendor.extend_from_slice(&r.to_le_bytes());
-        }
-        let mut brand = Vec::new();
-        if __cpuid(0x8000_0000).eax >= 0x8000_0004 {
-            for leaf in 0x8000_0002..=0x8000_0004u32 {
-                let r = __cpuid(leaf);
-                for x in [r.eax, r.ebx, r.ecx, r.edx] {
-                    brand.extend_from_slice(&x.to_le_bytes());
-                }
+    let l0 = __cpuid(0);
+    let mut vendor = Vec::new();
+    for r in [l0.ebx, l0.edx, l0.ecx] {
+        vendor.extend_from_slice(&r.to_le_bytes());
+    }
+    let mut brand = Vec::new();
+    if __cpuid(0x8000_0000).eax >= 0x8000_0004 {
+        for leaf in 0x8000_0002..=0x8000_0004u32 {
+            let r = __cpuid(leaf);
+            for x in [r.eax, r.ebx, r.ecx, r.edx] {
+                brand.extend_from_slice(&x.to_le_bytes());
             }
         }
-        let clean = |b: Vec<u8>| {
-            String::from_utf8_lossy(&b)
-                .trim_matches(|c: char| c == '\0' || c.is_whitespace())
-                .to_string()
-        };
-        (clean(vendor), clean(brand))
     }
+    let clean = |b: Vec<u8>| {
+        String::from_utf8_lossy(&b)
+            .trim_matches(|c: char| c == '\0' || c.is_whitespace())
+            .to_string()
+    };
+    (clean(vendor), clean(brand))
 }
 
 /// A bump allocator over a block of memory for vector buffers. Placed at a

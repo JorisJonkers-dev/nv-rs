@@ -2,7 +2,6 @@
 //! port loads them today (`engine_platform::d3dxreal::texture_levels`): the create call on a
 //! real HAL device, every level read back with `LockRect(D3DLOCK_READONLY)`, the texture
 //! released. Raw COM through the vtables; Windows only.
-#![allow(clippy::upper_case_acronyms)]
 use std::ffi::c_void;
 
 #[link(name = "kernel32")]
@@ -113,11 +112,11 @@ impl Dll {
         assert!(!dll.is_null(), "d3dx9_38.dll");
         Dll {
             device,
-            texture: std::mem::transmute(GetProcAddress(
+            texture: std::mem::transmute::<*mut c_void, CreateFromFile>(GetProcAddress(
                 dll,
                 b"D3DXCreateTextureFromFileInMemory\0".as_ptr(),
             )),
-            cube: std::mem::transmute(GetProcAddress(
+            cube: std::mem::transmute::<*mut c_void, CreateFromFile>(GetProcAddress(
                 dll,
                 b"D3DXCreateCubeTextureFromFileInMemory\0".as_ptr(),
             )),

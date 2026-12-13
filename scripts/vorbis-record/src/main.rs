@@ -21,7 +21,6 @@
 //! `D3DCREATE_FPU_PRESERVE`), default the process's (53 bits). `--read` is the length asked of
 //! each `ov_read` (default 4096). `--float`: `ov_read_float` instead (up to `--read` samples a
 //! call), recording the library's `f32` samples interleaved.
-#![allow(clippy::missing_safety_doc)]
 
 mod sha256;
 
@@ -101,7 +100,8 @@ fn set_control_word(cw: u16) {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut plain = Vec::new();
-    let (mut precision, mut limit, mut only, mut pcm, mut chunk) = (None, usize::MAX, None, None, 4096i32);
+    let (mut precision, mut limit, mut only, mut pcm, mut chunk) =
+        (None, usize::MAX, None, None, 4096i32);
     let mut float = false;
     let mut blocks = false;
     let mut i = 0;
@@ -131,12 +131,20 @@ fn main() {
         }
         i += 2;
     }
-    assert!(plain.len() >= 3, "usage: vorbis-record <libvorbisfile.dll> <out.tsv> <archive.bsa>...");
+    assert!(
+        plain.len() >= 3,
+        "usage: vorbis-record <libvorbisfile.dll> <out.tsv> <archive.bsa>..."
+    );
     unsafe {
         let name = format!("{}\0", plain[0].replace('/', "\\"));
         // LOAD_WITH_ALTERED_SEARCH_PATH: its libvorbis.dll from the same folder.
         let dll = LoadLibraryExA(name.as_ptr(), std::ptr::null_mut(), 8);
-        assert!(!dll.is_null(), "LoadLibrary {}: {}", plain[0], std::io::Error::last_os_error());
+        assert!(
+            !dll.is_null(),
+            "LoadLibrary {}: {}",
+            plain[0],
+            std::io::Error::last_os_error()
+        );
         let f = |n: &str| {
             let c = format!("{n}\0");
             let p = GetProcAddress(dll, c.as_ptr());
@@ -162,7 +170,9 @@ fn main() {
         if let Some(crafted) = std::env::var_os("VORBIS_PACKETS") {
             // A measuring file of bare packets (crates/vorbis `diag::packets`): its blocks, to
             // `<out.tsv>` (the second argument) as `f32`.
-            let lib = plain[0].replace('/', "\\").replace("libvorbisfile.dll", "libvorbis.dll");
+            let lib = plain[0]
+                .replace('/', "\\")
+                .replace("libvorbisfile.dll", "libvorbis.dll");
             let data = std::fs::read(crafted).unwrap();
             std::fs::write(&plain[1], record_blocks(&lib, &data)).unwrap();
             return;
@@ -172,7 +182,11 @@ fn main() {
         let mut done = 0;
         for archive in &plain[2..] {
             let a = bsa::Archive::open(archive).unwrap_or_else(|e| panic!("{archive}: {e}"));
-            let short = std::path::Path::new(archive).file_name().unwrap().to_string_lossy().into_owned();
+            let short = std::path::Path::new(archive)
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned();
             for entry in a.files() {
                 if done >= limit {
                     break;
@@ -189,7 +203,9 @@ fn main() {
                 if blocks {
                     if let (Some(dir), Some(o)) = (&pcm, &only) {
                         if entry.path.contains(o.as_str()) {
-                            let lib = plain[0].replace('/', "\\").replace("libvorbisfile.dll", "libvorbis.dll");
+                            let lib = plain[0]
+                                .replace('/', "\\")
+                                .replace("libvorbisfile.dll", "libvorbis.dll");
                             let out = record_blocks(&lib, &a.read(entry).unwrap());
                             std::fs::create_dir_all(dir).unwrap();
                             let file = entry.path.replace(['\\', '/'], "_");
@@ -198,10 +214,24 @@ fn main() {
                     }
                     continue;
                 }
-                let mut src = Source { data: a.read(entry).unwrap(), at: 0 };
+                let mut src = Source {
+                    data: a.read(entry).unwrap(),
+                    at: 0,
+                };
                 let mut vf = vec![0u8; 0x1000];
-                let cb = Callbacks { read, seek, close: 0, tell };
-                let r = open(&mut src as *mut _ as *mut c_void, vf.as_mut_ptr(), std::ptr::null(), 0, cb);
+                let cb = Callbacks {
+                    read,
+                    seek,
+                    close: 0,
+                    tell,
+                };
+                let r = open(
+                    &mut src as *mut _ as *mut c_void,
+                    vf.as_mut_ptr(),
+                    std::ptr::null(),
+                    0,
+                    cb,
+                );
                 if r != 0 {
                     writeln!(out, "{short}\t{}\topen {r}", entry.path).unwrap();
                     continue;
@@ -209,7 +239,11 @@ fn main() {
                 let vi = info(vf.as_mut_ptr(), -1);
                 let fields: Vec<i32> = (0..6).map(|k| *vi.add(k)).collect();
                 let s = seekable(vf.as_mut_ptr());
-                let total = if s != 0 { pcm_total(vf.as_mut_ptr(), 0) } else { -1 };
+                let total = if s != 0 {
+                    pcm_total(vf.as_mut_ptr(), 0)
+                } else {
+                    -1
+                };
                 let mut pcm_bytes = Vec::new();
                 let mut buf = vec![0u8; chunk as usize];
                 let mut calls = 0u32;
@@ -230,7 +264,15 @@ fn main() {
                         }
                         continue;
                     }
-                    let n = ov_read(vf.as_mut_ptr(), buf.as_mut_ptr(), chunk, 0, 2, 1, &mut bitstream);
+                    let n = ov_read(
+                        vf.as_mut_ptr(),
+                        buf.as_mut_ptr(),
+                        chunk,
+                        0,
+                        2,
+                        1,
+                        &mut bitstream,
+                    );
                     calls += 1;
                     if n <= 0 {
                         break n;
@@ -292,8 +334,14 @@ unsafe fn record_blocks(lib: &str, data: &[u8]) -> Vec<u8> {
     let headerin: F3 = std::mem::transmute(f("vorbis_synthesis_headerin"));
     let synthesis_init: F2 = std::mem::transmute(f("vorbis_synthesis_init"));
     let block_init: F2 = std::mem::transmute(f("vorbis_block_init"));
-    let synthesis: unsafe extern "C" fn(*mut u8, *const OggPacket) -> i32 = std::mem::transmute(f("vorbis_synthesis"));
-    let (mut vi, mut vc, mut vd, mut vb) = (vec![0u8; 4096], vec![0u8; 4096], vec![0u8; 4096], vec![0u8; 4096]);
+    let synthesis: unsafe extern "C" fn(*mut u8, *const OggPacket) -> i32 =
+        std::mem::transmute(f("vorbis_synthesis"));
+    let (mut vi, mut vc, mut vd, mut vb) = (
+        vec![0u8; 4096],
+        vec![0u8; 4096],
+        vec![0u8; 4096],
+        vec![0u8; 4096],
+    );
     info_init(vi.as_mut_ptr());
     comment_init(vc.as_mut_ptr());
     let packets = vorbis::diag::packets(data);

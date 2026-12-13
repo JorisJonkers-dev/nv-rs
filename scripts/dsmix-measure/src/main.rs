@@ -33,7 +33,13 @@ extern "system" {
 #[link(name = "ole32")]
 extern "system" {
     fn CoInitializeEx(reserved: *mut c_void, flags: u32) -> u32;
-    fn CoCreateInstance(clsid: *const [u8; 16], outer: *mut c_void, context: u32, iid: *const [u8; 16], out: *mut *mut Obj) -> u32;
+    fn CoCreateInstance(
+        clsid: *const [u8; 16],
+        outer: *mut c_void,
+        context: u32,
+        iid: *const [u8; 16],
+        out: *mut *mut Obj,
+    ) -> u32;
 }
 #[link(name = "kernel32")]
 extern "system" {
@@ -68,15 +74,34 @@ type Fn2 = unsafe extern "system" fn(*mut Obj, usize, usize) -> u32;
 type Fn3 = unsafe extern "system" fn(*mut Obj, usize, usize, usize) -> u32;
 type Fn4 = unsafe extern "system" fn(*mut Obj, usize, usize, usize, usize) -> u32;
 type Fn5 = unsafe extern "system" fn(*mut Obj, usize, usize, usize, usize, usize) -> u32;
-type Fn7 = unsafe extern "system" fn(*mut Obj, usize, usize, usize, usize, usize, usize, usize) -> u32;
-type FnInit = unsafe extern "system" fn(*mut Obj, u32, u32, i64, i64, *const u8, *const c_void) -> u32;
+type Fn7 =
+    unsafe extern "system" fn(*mut Obj, usize, usize, usize, usize, usize, usize, usize) -> u32;
+type FnInit =
+    unsafe extern "system" fn(*mut Obj, u32, u32, i64, i64, *const u8, *const c_void) -> u32;
 type FnF1 = unsafe extern "system" fn(*mut Obj, f32, u32) -> u32;
 type FnF3 = unsafe extern "system" fn(*mut Obj, f32, f32, f32, u32) -> u32;
 
 fn guid(s: &str) -> [u8; 16] {
     let h: String = s.chars().filter(|c| c.is_ascii_hexdigit()).collect();
     let b = |i: usize| u8::from_str_radix(&h[2 * i..2 * i + 2], 16).unwrap();
-    [b(3), b(2), b(1), b(0), b(5), b(4), b(7), b(6), b(8), b(9), b(10), b(11), b(12), b(13), b(14), b(15)]
+    [
+        b(3),
+        b(2),
+        b(1),
+        b(0),
+        b(5),
+        b(4),
+        b(7),
+        b(6),
+        b(8),
+        b(9),
+        b(10),
+        b(11),
+        b(12),
+        b(13),
+        b(14),
+        b(15),
+    ]
 }
 
 unsafe fn qi(o: *mut Obj, iid: &[u8; 16]) -> *mut Obj {
@@ -109,6 +134,49 @@ pub fn signal_seeded(frames: usize, channels: usize, bits: u16, seed: u32) -> Ve
     out
 }
 
+/// What a list of cases calls for each case: its name and the settings it changes.
+type AddCase<'a> = dyn FnMut(&'static str, &dyn Fn(&mut Case)) + 'a;
+
+/// A case's 3D settings: the buffer's position, velocity, min and max distance, and the
+/// listener's rolloff and Doppler factors.
+#[derive(Clone, Copy)]
+struct ThreeD {
+    pos: [f32; 3],
+    vel: [f32; 3],
+    min: f32,
+    max: f32,
+    rolloff: f32,
+    doppler: f32,
+}
+
+/// As the tuple it was: `cases.txt` keeps the same text.
+impl std::fmt::Debug for ThreeD {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("")
+            .field(&self.pos)
+            .field(&self.vel)
+            .field(&self.min)
+            .field(&self.max)
+            .field(&self.rolloff)
+            .field(&self.doppler)
+            .finish()
+    }
+}
+
+impl ThreeD {
+    /// At `pos`, still, min distance 1, no max distance in reach, rolloff and Doppler 1.
+    fn at(pos: [f32; 3]) -> Self {
+        Self {
+            pos,
+            vel: [0.0; 3],
+            min: 1.0,
+            max: 1.0e9,
+            rolloff: 1.0,
+            doppler: 1.0,
+        }
+    }
+}
+
 struct Case {
     name: &'static str,
     channels: u16,
@@ -118,8 +186,8 @@ struct Case {
     volume: i32,
     pan: i32,
     frequency: u32,
-    /// 3D: position, velocity, min distance, max distance; listener rolloff, Doppler.
-    three_d: Option<([f32; 3], [f32; 3], f32, f32, f32, f32)>,
+    /// 3D: the buffer's place and the listener's factors.
+    three_d: Option<ThreeD>,
     distortion: Option<[f32; 5]>,
     /// 3D: the listener's front and top (else +z and +y).
     orientation: Option<([f32; 3], [f32; 3])>,
@@ -161,20 +229,41 @@ fn cases() -> Vec<Case> {
     add("mono48", &|_| {});
     add("stereo48", &|c| c.channels = 2);
     add("mono48_8bit", &|c| c.bits = 8);
-    for (n, vol) in [("vol_m100", -100), ("vol_m600", -600), ("vol_m2000", -2000), ("vol_m6000", -6000)] {
+    for (n, vol) in [
+        ("vol_m100", -100),
+        ("vol_m600", -600),
+        ("vol_m2000", -2000),
+        ("vol_m6000", -6000),
+    ] {
         add(n, &move |c| c.volume = vol);
     }
-    for (n, pan) in [("pan_m10000", -10000), ("pan_m5000", -5000), ("pan_m1000", -1000), ("pan_p1000", 1000), ("pan_p5000", 5000), ("pan_p10000", 10000)] {
+    for (n, pan) in [
+        ("pan_m10000", -10000),
+        ("pan_m5000", -5000),
+        ("pan_m1000", -1000),
+        ("pan_p1000", 1000),
+        ("pan_p5000", 5000),
+        ("pan_p10000", 10000),
+    ] {
         add(n, &move |c| c.pan = pan);
     }
     add("stereo48_pan_p1000", &|c| {
         c.channels = 2;
         c.pan = 1000
     });
-    for (n, rate) in [("mono22050", 22050), ("mono44100", 44100), ("mono11025", 11025), ("mono32000", 32000)] {
+    for (n, rate) in [
+        ("mono22050", 22050),
+        ("mono44100", 44100),
+        ("mono11025", 11025),
+        ("mono32000", 32000),
+    ] {
         add(n, &move |c| c.rate = rate);
     }
-    for (n, f) in [("freq48_to_24000", 24000), ("freq48_to_47000", 47000), ("freq48_to_60000", 60000)] {
+    for (n, f) in [
+        ("freq48_to_24000", 24000),
+        ("freq48_to_47000", 47000),
+        ("freq48_to_60000", 60000),
+    ] {
         add(n, &move |c| c.frequency = f);
     }
     for (n, pos, vel) in [
@@ -190,22 +279,38 @@ fn cases() -> Vec<Case> {
     ] {
         add(n, &move |c| {
             c.flags = 0x300b0 | 0x8000;
-            c.three_d = Some((pos, vel, 1.0, 1.0e9, 1.0, 1.0));
+            c.three_d = Some(ThreeD {
+                vel,
+                ..ThreeD::at(pos)
+            });
         });
     }
     add("3d_front_10_min5", &|c| {
         c.flags = 0x300b0 | 0x8000;
-        c.three_d = Some(([0.0, 0.0, 10.0], [0.0; 3], 5.0, 1.0e9, 1.0, 1.0));
+        c.three_d = Some(ThreeD {
+            min: 5.0,
+            ..ThreeD::at([0.0, 0.0, 10.0])
+        });
     });
     add("3d_front_10_rolloff2", &|c| {
         c.flags = 0x300b0 | 0x8000;
-        c.three_d = Some(([0.0, 0.0, 10.0], [0.0; 3], 1.0, 1.0e9, 2.0, 1.0));
+        c.three_d = Some(ThreeD {
+            rolloff: 2.0,
+            ..ThreeD::at([0.0, 0.0, 10.0])
+        });
     });
     add("3d_front_10_max4", &|c| {
         c.flags = 0x300b0 | 0x8000;
-        c.three_d = Some(([0.0, 0.0, 10.0], [0.0; 3], 1.0, 4.0, 1.0, 1.0));
+        c.three_d = Some(ThreeD {
+            max: 4.0,
+            ..ThreeD::at([0.0, 0.0, 10.0])
+        });
     });
-    for (n, gain) in [("distortion_m18", -18.0f32), ("distortion_m40", -40.0), ("distortion_0", 0.0)] {
+    for (n, gain) in [
+        ("distortion_m18", -18.0f32),
+        ("distortion_m40", -40.0),
+        ("distortion_0", 0.0),
+    ] {
         add(n, &move |c| {
             c.flags = 0x2e0 | 0x8000;
             c.distortion = Some([gain, 0.0, 5000.0, 1135.0, 5000.0]);
@@ -220,10 +325,16 @@ fn cases() -> Vec<Case> {
     }
     if std::env::var_os("DSMIX_SWEEP").is_some() {
         let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
-        for vol in [-1, -5, -9, -10, -11, -49, -50, -51, -99, -101, -150, -199, -200, -555, -1000, -1234, -3000, -5000, -8000, -9000, -9999, -10000] {
+        for vol in [
+            -1, -5, -9, -10, -11, -49, -50, -51, -99, -101, -150, -199, -200, -555, -1000, -1234,
+            -3000, -5000, -8000, -9000, -9999, -10000,
+        ] {
             add(leak(format!("sweep_vol_{vol}")), &move |c| c.volume = vol);
         }
-        for pan in [-1, -9, -10, -11, -50, -99, -100, -101, -250, -2000, -3000, -4000, -4500, -4900, -5001, -6000, -9999] {
+        for pan in [
+            -1, -9, -10, -11, -50, -99, -100, -101, -250, -2000, -3000, -4000, -4500, -4900, -5001,
+            -6000, -9999,
+        ] {
             add(leak(format!("sweep_pan_{pan}")), &move |c| c.pan = pan);
         }
         add("sweep_vol_m300_pan_m700", &|c| {
@@ -234,19 +345,34 @@ fn cases() -> Vec<Case> {
             let a = (deg as f32).to_radians();
             add(leak(format!("sweep_az_{deg}")), &move |c| {
                 c.flags = 0x300b0 | 0x8000;
-                c.three_d = Some(([a.sin(), 0.0, a.cos()], [0.0; 3], 1.0, 1.0e9, 1.0, 1.0));
+                c.three_d = Some(ThreeD::at([a.sin(), 0.0, a.cos()]));
             });
         }
-        for (d, min, roll) in [(0.5f32, 1.0f32, 1.0f32), (1.5, 1.0, 1.0), (2.0, 1.0, 1.0), (3.0, 1.0, 1.0), (7.0, 1.0, 1.0), (100.0, 1.0, 1.0), (2.0, 1.0, 0.5), (2.0, 1.0, 0.0), (20.0, 3.0, 1.0), (4.0, 1.0, 1.5)] {
+        for (d, min, roll) in [
+            (0.5f32, 1.0f32, 1.0f32),
+            (1.5, 1.0, 1.0),
+            (2.0, 1.0, 1.0),
+            (3.0, 1.0, 1.0),
+            (7.0, 1.0, 1.0),
+            (100.0, 1.0, 1.0),
+            (2.0, 1.0, 0.5),
+            (2.0, 1.0, 0.0),
+            (20.0, 3.0, 1.0),
+            (4.0, 1.0, 1.5),
+        ] {
             add(leak(format!("sweep_dist_{d}_{min}_{roll}")), &move |c| {
                 c.flags = 0x300b0 | 0x8000;
-                c.three_d = Some(([0.0, 0.0, d], [0.0; 3], min, 1.0e9, roll, 1.0));
+                c.three_d = Some(ThreeD {
+                    min,
+                    rolloff: roll,
+                    ..ThreeD::at([0.0, 0.0, d])
+                });
             });
         }
         add("sweep_az_30_vol_m500", &|c| {
             c.flags = 0x300b0 | 0x8000;
             c.volume = -500;
-            c.three_d = Some(([0.5, 0.0, 0.8660254], [0.0; 3], 1.0, 1.0e9, 1.0, 1.0));
+            c.three_d = Some(ThreeD::at([0.5, 0.0, 0.8660254]));
         });
     }
     if std::env::var_os("DSMIX_3D").is_some() {
@@ -260,7 +386,7 @@ fn cases() -> Vec<Case> {
                     }
                     add(leak(format!("sweep_dense_3d_{x}_{y}_{z}")), &move |c| {
                         c.flags = 0x300b0 | 0x8000;
-                        c.three_d = Some(([x, y, z], [0.0; 3], 1.0, 1.0e9, 1.0, 1.0));
+                        c.three_d = Some(ThreeD::at([x, y, z]));
                     });
                 }
             }
@@ -269,7 +395,9 @@ fn cases() -> Vec<Case> {
     if std::env::var_os("DSMIX_DENSE").is_some() {
         let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
         for vol in (1..=3000).step_by(7).map(|x: i32| -x) {
-            add(leak(format!("sweep_dense_vol_{vol}")), &move |c| c.volume = vol);
+            add(leak(format!("sweep_dense_vol_{vol}")), &move |c| {
+                c.volume = vol
+            });
         }
     }
     if std::env::var_os("DSMIX_EXACT").is_some() {
@@ -293,17 +421,21 @@ fn cases() -> Vec<Case> {
 /// stereo, 16 and 8 bits, every edge band, and buffers at 11025 and 32000 Hz played at
 /// 48000 Hz (the effect runs at the format's rate, so its limits at a third of the rate show
 /// without resampling).
-fn exact_cases(add: &mut dyn FnMut(&'static str, &dyn Fn(&mut Case))) {
+fn exact_cases(add: &mut AddCase<'_>) {
     let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
     let three = 0x300b0 | 0x8000;
     // Turned listeners (front, top), a source at a few places.
     let turns: [(&str, [f32; 3], [f32; 3]); 7] = [
         ("yaw30", [0.5, 0.0, 0.8660254], [0.0, 1.0, 0.0]),
-        ("yaw100", [0.98480775, 0.0, -0.17364818], [0.0, 1.0, 0.0]),
+        ("yaw100", [0.984_807_7, 0.0, -0.17364818], [0.0, 1.0, 0.0]),
         ("yaw33_7", [0.55484474, 0.0, 0.8319391], [0.0, 1.0, 0.0]),
-        ("yawm71_2", [-0.9466330, 0.0, 0.32227355], [0.0, 1.0, 0.0]),
-        ("pitch20", [0.0, 0.34202015, 0.9396926], [0.0, 0.9396926, -0.34202015]),
-        ("roll25", [0.0, 0.0, 1.0], [-0.42261827, 0.90630779, 0.0]),
+        ("yawm71_2", [-0.946_633, 0.0, 0.32227355], [0.0, 1.0, 0.0]),
+        (
+            "pitch20",
+            [0.0, 0.34202015, 0.9396926],
+            [0.0, 0.9396926, -0.34202015],
+        ),
+        ("roll25", [0.0, 0.0, 1.0], [-0.42261827, 0.906_307_8, 0.0]),
         ("mixed", [0.3, 0.2, 0.9], [0.1, 1.0, -0.2]),
     ];
     for (tn, front, top) in turns {
@@ -314,7 +446,7 @@ fn exact_cases(add: &mut dyn FnMut(&'static str, &dyn Fn(&mut Case))) {
         ] {
             add(leak(format!("x_turn_{tn}_{pn}")), &move |c| {
                 c.flags = three;
-                c.three_d = Some((pos, [0.0; 3], 1.0, 1.0e9, 1.0, 1.0));
+                c.three_d = Some(ThreeD::at(pos));
                 c.orientation = Some((front, top));
             });
         }
@@ -331,22 +463,33 @@ fn exact_cases(add: &mut dyn FnMut(&'static str, &dyn Fn(&mut Case))) {
     ] {
         add(leak(format!("x_3d_{n}")), &move |c| {
             c.flags = three;
-            c.three_d = Some((pos, [0.0; 3], 1.0e9, 1.0e9, 1.0, 1.0));
+            c.three_d = Some(ThreeD {
+                min: 1.0e9,
+                ..ThreeD::at(pos)
+            });
         });
     }
     add("x_3d_uncommitted", &|c| {
         c.flags = three;
-        c.three_d = Some(([-3.0, 0.0, 1.0], [0.0; 3], 1.0, 1.0e9, 1.0, 1.0));
+        c.three_d = Some(ThreeD::at([-3.0, 0.0, 1.0]));
         c.uncommitted = true;
     });
     add("x_3d_vol_m1234_min3", &|c| {
         c.flags = three;
         c.volume = -1234;
-        c.three_d = Some(([1.0, 0.0, 6.0], [0.0; 3], 3.0, 1.0e9, 1.0, 1.0));
+        c.three_d = Some(ThreeD {
+            min: 3.0,
+            ..ThreeD::at([1.0, 0.0, 6.0])
+        });
     });
     // The distortion.
     let game = [-18.2f32, 0.0, 5000.0, 1135.0, 5000.0];
-    for (n, channels, bits) in [("mono16", 1u16, 16u16), ("stereo16", 2, 16), ("mono8", 1, 8), ("stereo8", 2, 8)] {
+    for (n, channels, bits) in [
+        ("mono16", 1u16, 16u16),
+        ("stereo16", 2, 16),
+        ("mono8", 1, 8),
+        ("stereo8", 2, 8),
+    ] {
         add(leak(format!("x_fx_game_{n}")), &move |c| {
             c.flags = 0x2e0 | 0x8000;
             c.channels = channels;
@@ -387,7 +530,10 @@ unsafe fn loopback(endpoint: Option<&str>) -> (*mut Obj, *mut Obj, Vec<u8>) {
     let mut dev: *mut Obj = std::ptr::null_mut();
     match endpoint {
         Some(id) => {
-            let wide: Vec<u16> = format!("{{0.0.0.00000000}}.{{{id}}}").encode_utf16().chain([0]).collect();
+            let wide: Vec<u16> = format!("{{0.0.0.00000000}}.{{{id}}}")
+                .encode_utf16()
+                .chain([0])
+                .collect();
             let r = slot::<Fn2>(en, 0x14)(en, wide.as_ptr() as usize, &mut dev as *mut _ as usize);
             assert_eq!(r, 0, "no endpoint {id}");
         }
@@ -397,7 +543,13 @@ unsafe fn loopback(endpoint: Option<&str>) -> (*mut Obj, *mut Obj, Vec<u8>) {
     }
     let mut client: *mut Obj = std::ptr::null_mut();
     let iid_client = guid("1cb9ad4c-dbfa-4c32-b178-c2f568a703b2");
-    let r = slot::<Fn4>(dev, 0xc)(dev, iid_client.as_ptr() as usize, 0x17, 0, &mut client as *mut _ as usize);
+    let r = slot::<Fn4>(dev, 0xc)(
+        dev,
+        iid_client.as_ptr() as usize,
+        0x17,
+        0,
+        &mut client as *mut _ as usize,
+    );
     assert_eq!(r, 0, "IMMDevice::Activate");
     let mut fmt: *const u8 = std::ptr::null();
     slot::<Fn1>(client, 0x20)(client, &mut fmt as *mut _ as usize);
@@ -407,7 +559,11 @@ unsafe fn loopback(endpoint: Option<&str>) -> (*mut Obj, *mut Obj, Vec<u8>) {
     assert_eq!(r, 0, "IAudioClient::Initialize loopback");
     let mut cap: *mut Obj = std::ptr::null_mut();
     let iid_cap = guid("c8adbd64-e71e-48a0-a4de-185c395cd317");
-    slot::<Fn2>(client, 0x38)(client, iid_cap.as_ptr() as usize, &mut cap as *mut _ as usize);
+    slot::<Fn2>(client, 0x38)(
+        client,
+        iid_cap.as_ptr() as usize,
+        &mut cap as *mut _ as usize,
+    );
     if std::env::var_os("DSMIX_HOOK").is_some() {
         let frame_bytes = u16::from_le_bytes([fmt_bytes[12], fmt_bytes[13]]) as usize;
         hook::install(dev, fmt, frame_bytes);
@@ -432,7 +588,14 @@ unsafe fn drain(cap: *mut Obj, frame_bytes: usize, out: &mut Vec<u8>) {
             return;
         }
         let (mut data, mut frames, mut flags) = (std::ptr::null_mut::<u8>(), 0u32, 0u32);
-        slot::<Fn5>(cap, 0xc)(cap, &mut data as *mut _ as usize, &mut frames as *mut _ as usize, &mut flags as *mut _ as usize, 0, 0);
+        slot::<Fn5>(cap, 0xc)(
+            cap,
+            &mut data as *mut _ as usize,
+            &mut frames as *mut _ as usize,
+            &mut flags as *mut _ as usize,
+            0,
+            0,
+        );
         let len = frames as usize * frame_bytes;
         if flags & 2 != 0 {
             out.extend(std::iter::repeat(0u8).take(len));
@@ -461,19 +624,30 @@ fn main() {
         let (client, cap, fmt) = loopback(endpoint.as_deref());
         let channels = u16::from_le_bytes([fmt[2], fmt[3]]) as usize;
         let frame_bytes = u16::from_le_bytes([fmt[12], fmt[13]]) as usize;
-        writeln!(tsv, "format\t{}", fmt.iter().map(|b| format!("{b:02x}")).collect::<String>()).unwrap();
+        writeln!(
+            tsv,
+            "format\t{}",
+            fmt.iter().map(|b| format!("{b:02x}")).collect::<String>()
+        )
+        .unwrap();
         let mut ds: *mut Obj = std::ptr::null_mut();
-        let device = match &endpoint {
-            Some(id) => Some(direct_sound_guid(id)),
-            None => None,
-        };
-        let r = DirectSoundCreate8(device.as_ref().map_or(std::ptr::null(), |g| g.as_ptr()), &mut ds, std::ptr::null_mut());
+        let device = endpoint.as_deref().map(direct_sound_guid);
+        let r = DirectSoundCreate8(
+            device.as_ref().map_or(std::ptr::null(), |g| g.as_ptr()),
+            &mut ds,
+            std::ptr::null_mut(),
+        );
         writeln!(tsv, "device	{endpoint:?}	{device:x?}	{r:x}").unwrap();
         slot::<Fn2>(ds, 0x18)(ds, GetDesktopWindow() as usize, 2);
         // The primary buffer and its listener, as the game makes them.
         let desc: [u32; 9] = [0x24, 0x91, 0, 0, 0, 0, 0, 0, 0];
         let mut primary: *mut Obj = std::ptr::null_mut();
-        slot::<Fn3>(ds, 0xc)(ds, desc.as_ptr() as usize, &mut primary as *mut _ as usize, 0);
+        slot::<Fn3>(ds, 0xc)(
+            ds,
+            desc.as_ptr() as usize,
+            &mut primary as *mut _ as usize,
+            0,
+        );
         let listener = qi(primary, &guid("279afa84-4981-11ce-a521-0020af0be560"));
         slot::<Fn0>(client, 0x28)(client);
         let mut warm = Vec::new();
@@ -496,7 +670,9 @@ fn main() {
         }
         for c in cases() {
             let dense = c.name.starts_with("sweep_dense");
-            let frames = c.frames.unwrap_or(if dense { 2400 } else { (c.rate / 2) as usize }); // half a second
+            let frames = c
+                .frames
+                .unwrap_or(if dense { 2400 } else { (c.rate / 2) as usize }); // half a second
             let align = c.channels * c.bits / 8;
             let wf: [u8; 18] = {
                 let mut b = [0u8; 18];
@@ -522,7 +698,16 @@ fn main() {
             }
             let data = signal(frames, c.channels as usize, c.bits);
             let (mut p, mut n) = (std::ptr::null_mut::<u8>(), 0u32);
-            slot::<Fn7>(b, 0x2c)(b, 0, bytes as usize, &mut p as *mut _ as usize, &mut n as *mut _ as usize, 0, 0, 0);
+            slot::<Fn7>(b, 0x2c)(
+                b,
+                0,
+                bytes as usize,
+                &mut p as *mut _ as usize,
+                &mut n as *mut _ as usize,
+                0,
+                0,
+                0,
+            );
             std::ptr::copy_nonoverlapping(data.as_ptr(), p, n as usize);
             slot::<Fn4>(b, 0x4c)(b, p as usize, n as usize, 0, 0);
             let mut results = Vec::new();
@@ -534,13 +719,38 @@ fn main() {
                 results.push(slot::<Fn1>(b, 0x44)(b, c.frequency as usize));
             }
             let mut three_d: *mut Obj = std::ptr::null_mut();
-            if let Some((pos, vel, min, max, rolloff, doppler)) = c.three_d {
+            if let Some(ThreeD {
+                pos,
+                vel,
+                min,
+                max,
+                rolloff,
+                doppler,
+            }) = c.three_d
+            {
                 three_d = qi(b, &guid("279afa86-4981-11ce-a521-0020af0be560"));
                 let (front, top) = c.orientation.unwrap_or(([0.0, 0.0, 1.0], [0.0, 1.0, 0.0]));
                 let w = |v: f32| v.to_bits() as usize;
-                results.push(slot::<Fn7>(listener, 0x34)(listener, w(front[0]), w(front[1]), w(front[2]), w(top[0]), w(top[1]), w(top[2]), 0));
-                results.push(slot::<FnF3>(three_d, 0x4c)(three_d, pos[0], pos[1], pos[2], u32::from(c.uncommitted)));
-                results.push(slot::<FnF3>(three_d, 0x50)(three_d, vel[0], vel[1], vel[2], 0));
+                results.push(slot::<Fn7>(listener, 0x34)(
+                    listener,
+                    w(front[0]),
+                    w(front[1]),
+                    w(front[2]),
+                    w(top[0]),
+                    w(top[1]),
+                    w(top[2]),
+                    0,
+                ));
+                results.push(slot::<FnF3>(three_d, 0x4c)(
+                    three_d,
+                    pos[0],
+                    pos[1],
+                    pos[2],
+                    u32::from(c.uncommitted),
+                ));
+                results.push(slot::<FnF3>(three_d, 0x50)(
+                    three_d, vel[0], vel[1], vel[2], 0,
+                ));
                 results.push(slot::<FnF1>(three_d, 0x44)(three_d, min, 0));
                 results.push(slot::<FnF1>(three_d, 0x40)(three_d, max, 0));
                 results.push(slot::<FnF1>(listener, 0x3c)(listener, rolloff, 0));
@@ -554,9 +764,20 @@ fn main() {
                 let g = guid("ef114c90-cd1d-484e-96e5-09cfaf912a21");
                 std::ptr::copy_nonoverlapping(g.as_ptr(), ed.as_mut_ptr().add(2) as *mut u8, 16);
                 let mut code = 0u32;
-                results.push(slot::<Fn3>(b8, 0x54)(b8, 1, ed.as_ptr() as usize, &mut code as *mut _ as usize));
+                results.push(slot::<Fn3>(b8, 0x54)(
+                    b8,
+                    1,
+                    ed.as_ptr() as usize,
+                    &mut code as *mut _ as usize,
+                ));
                 let iid = guid("8ecf4326-455f-4d8b-bda9-8d5d3e9e3e0b");
-                results.push(slot::<Fn4>(b8, 0x5c)(b8, g.as_ptr() as usize, 0, iid.as_ptr() as usize, &mut fx as *mut _ as usize));
+                results.push(slot::<Fn4>(b8, 0x5c)(
+                    b8,
+                    g.as_ptr() as usize,
+                    0,
+                    iid.as_ptr() as usize,
+                    &mut fx as *mut _ as usize,
+                ));
                 if !fx.is_null() {
                     results.push(slot::<Fn1>(fx, 0xc)(fx, params.as_ptr() as usize));
                 }
@@ -888,7 +1109,13 @@ unsafe fn setpos_order(
 
 /// `DSMIX_MULTI`: several mono 48 kHz 16-bit voices (seeds 1, 2, ...) with their own volume and
 /// pan, played one right after the other, captured together: how the voices are added.
-unsafe fn multi(ds: *mut Obj, cap: *mut Obj, frame_bytes: usize, dir: &std::path::Path, tsv: &mut std::fs::File) {
+unsafe fn multi(
+    ds: *mut Obj,
+    cap: *mut Obj,
+    frame_bytes: usize,
+    dir: &std::path::Path,
+    tsv: &mut std::fs::File,
+) {
     let groups: [(&str, &[(i32, i32)]); 4] = [
         ("multi2", &[(0, 0), (-600, 0)]),
         ("multi3", &[(-100, 0), (-600, -1000), (-2000, 3000)]),
@@ -897,11 +1124,23 @@ unsafe fn multi(ds: *mut Obj, cap: *mut Obj, frame_bytes: usize, dir: &std::path
     ];
     for (name, voices) in groups {
         let frames = 24000usize;
-        let wf: [u8; 18] = [1, 0, 1, 0, 0x80, 0xbb, 0, 0, 0, 0x77, 1, 0, 2, 0, 16, 0, 0, 0];
+        let wf: [u8; 18] = [
+            1, 0, 1, 0, 0x80, 0xbb, 0, 0, 0, 0x77, 1, 0, 2, 0, 16, 0, 0, 0,
+        ];
         let bytes = frames as u32 * 2;
         let mut made = Vec::new();
         for (i, &(volume, pan)) in voices.iter().enumerate() {
-            let d: [u32; 9] = [0x24, 0xe0 | 0x8000, bytes, 0, wf.as_ptr() as u32, 0, 0, 0, 0];
+            let d: [u32; 9] = [
+                0x24,
+                0xe0 | 0x8000,
+                bytes,
+                0,
+                wf.as_ptr() as u32,
+                0,
+                0,
+                0,
+                0,
+            ];
             let mut b: *mut Obj = std::ptr::null_mut();
             slot::<Fn3>(ds, 0xc)(ds, d.as_ptr() as usize, &mut b as *mut _ as usize, 0);
             assert!(!b.is_null(), "{name}: CreateSoundBuffer");
@@ -914,7 +1153,16 @@ unsafe fn multi(ds: *mut Obj, cap: *mut Obj, frame_bytes: usize, dir: &std::path
                 }
             }
             let (mut p, mut n) = (std::ptr::null_mut::<u8>(), 0u32);
-            slot::<Fn7>(b, 0x2c)(b, 0, bytes as usize, &mut p as *mut _ as usize, &mut n as *mut _ as usize, 0, 0, 0);
+            slot::<Fn7>(b, 0x2c)(
+                b,
+                0,
+                bytes as usize,
+                &mut p as *mut _ as usize,
+                &mut n as *mut _ as usize,
+                0,
+                0,
+                0,
+            );
             std::ptr::copy_nonoverlapping(data.as_ptr(), p, n as usize);
             slot::<Fn4>(b, 0x4c)(b, p as usize, n as usize, 0, 0);
             slot::<Fn1>(b, 0x3c)(b, volume as usize);
@@ -936,19 +1184,30 @@ unsafe fn multi(ds: *mut Obj, cap: *mut Obj, frame_bytes: usize, dir: &std::path
             slot::<Fn0>(b, 8)(b);
         }
         std::fs::write(dir.join(format!("{name}.f32")), &out).unwrap();
-        writeln!(tsv, "{name}\tvoices {voices:?}\tframes {}", out.len() / frame_bytes).unwrap();
+        writeln!(
+            tsv,
+            "{name}\tvoices {voices:?}\tframes {}",
+            out.len() / frame_bytes
+        )
+        .unwrap();
         Sleep(100);
     }
 }
 
-type EnumCallback = unsafe extern "system" fn(*const [u8; 16], *const u8, *const u8, *mut c_void) -> i32;
+type EnumCallback =
+    unsafe extern "system" fn(*const [u8; 16], *const u8, *const u8, *mut c_void) -> i32;
 #[link(name = "dsound")]
 extern "system" {
     fn DirectSoundEnumerateA(callback: EnumCallback, context: *mut c_void) -> u32;
 }
 
 /// The DirectSound device whose description contains the text in `context`.
-unsafe extern "system" fn find_device(g: *const [u8; 16], description: *const u8, _module: *const u8, context: *mut c_void) -> i32 {
+unsafe extern "system" fn find_device(
+    g: *const [u8; 16],
+    description: *const u8,
+    _module: *const u8,
+    context: *mut c_void,
+) -> i32 {
     let found = &mut *(context as *mut (String, Option<[u8; 16]>));
     let text = std::ffi::CStr::from_ptr(description as *const i8).to_string_lossy();
     if !g.is_null() && text.contains(found.0.as_str()) {
@@ -960,20 +1219,30 @@ unsafe extern "system" fn find_device(g: *const [u8; 16], description: *const u8
 
 /// The DirectSound device GUID for the description given as the program's third argument.
 fn direct_sound_guid(_id: &str) -> [u8; 16] {
-    let text = std::env::args().nth(3).expect("the device's description (third argument)");
+    let text = std::env::args()
+        .nth(3)
+        .expect("the device's description (third argument)");
     let mut found = (text, None);
     unsafe { DirectSoundEnumerateA(find_device, &mut found as *mut _ as *mut c_void) };
-    found.1.unwrap_or_else(|| panic!("no DirectSound device {}", found.0))
+    found
+        .1
+        .unwrap_or_else(|| panic!("no DirectSound device {}", found.0))
 }
 
 /// `DSMIX_SRC`: the sample-rate converter (`mixer::Resampler`): where a voice that is not at the
 /// device's rate ends, volume and pan with it, stereo, 8-bit, and `SetFrequency` before and
 /// while it plays (rates whose ratio needs the converter's table and the ones that do not).
-fn src_cases(add: &mut dyn FnMut(&'static str, &dyn Fn(&mut Case))) {
+fn src_cases(add: &mut AddCase<'_>) {
     // The device check: at the device's rate, every sample as written (the exact path).
     add("src_check_48000", &|_| {});
     // Lengths around where the converter has read the last frame (44100 on 48000: 32 frames ahead).
-    for (n, f) in [("src_end_22059", 22059usize), ("src_end_22081", 22081), ("src_end_22082", 22082), ("src_end_22100", 22100), ("src_end_22083", 22083)] {
+    for (n, f) in [
+        ("src_end_22059", 22059usize),
+        ("src_end_22081", 22081),
+        ("src_end_22082", 22082),
+        ("src_end_22100", 22100),
+        ("src_end_22083", 22083),
+    ] {
         add(n, &move |c| {
             c.rate = 44100;
             c.frames = Some(f)
@@ -997,7 +1266,10 @@ fn src_cases(add: &mut dyn FnMut(&'static str, &dyn Fn(&mut Case))) {
         c.bits = 8
     });
     // Changes of 0.2% or less keep the device on its first converter.
-    for (n, rate, f) in [("src_small_44100_44150", 44100, 44150), ("src_small_22050_22071", 22050, 22071)] {
+    for (n, rate, f) in [
+        ("src_small_44100_44150", 44100, 44150),
+        ("src_small_22050_22071", 22050, 22071),
+    ] {
         add(n, &move |c| {
             c.rate = rate;
             c.frequency = f
@@ -1007,7 +1279,9 @@ fn src_cases(add: &mut dyn FnMut(&'static str, &dyn Fn(&mut Case))) {
         c.rate = 44100;
         c.later = Some((15, 44130))
     });
-    add("src_small_later_48000_48050", &|c| c.later = Some((15, 48050)));
+    add("src_small_later_48000_48050", &|c| {
+        c.later = Some((15, 48050))
+    });
     add("src_small_later_22071_22090", &|c| {
         c.rate = 22071;
         c.later = Some((15, 22090))
@@ -1017,7 +1291,12 @@ fn src_cases(add: &mut dyn FnMut(&'static str, &dyn Fn(&mut Case))) {
         c.rate = 44100;
         c.other = Some((15, 30000))
     });
-    for (n, rate, f) in [("src_freq_22050_23456", 22050, 23456), ("src_freq_44100_44101", 44100, 44101), ("src_freq_32000_36000", 32000, 36000), ("src_freq_22050_19000", 22050, 19000)] {
+    for (n, rate, f) in [
+        ("src_freq_22050_23456", 22050, 23456),
+        ("src_freq_44100_44101", 44100, 44101),
+        ("src_freq_32000_36000", 32000, 36000),
+        ("src_freq_22050_19000", 22050, 19000),
+    ] {
         add(n, &move |c| {
             c.rate = rate;
             c.frequency = f
@@ -1048,7 +1327,11 @@ fn src_cases(add: &mut dyn FnMut(&'static str, &dyn Fn(&mut Case))) {
         c.rate = 22050;
         c.bits = 8
     });
-    for (n, rate, at, f) in [("src_later_48000_44100", 48000, 15, 44100), ("src_later_22050_30000", 22050, 15, 30000), ("src_later_44100_23456", 44100, 15, 23456)] {
+    for (n, rate, at, f) in [
+        ("src_later_48000_44100", 48000, 15, 44100),
+        ("src_later_22050_30000", 22050, 15, 30000),
+        ("src_later_44100_23456", 44100, 15, 23456),
+    ] {
         add(n, &move |c| {
             c.rate = rate;
             c.later = Some((at, f))
@@ -1107,13 +1390,23 @@ mod hook {
         FRAME.store(frame_bytes, Ordering::SeqCst);
         let mut client: *mut Obj = std::ptr::null_mut();
         let iid_client = guid("1cb9ad4c-dbfa-4c32-b178-c2f568a703b2");
-        let r = slot::<Fn4>(dev, 0xc)(dev, iid_client.as_ptr() as usize, 0x17, 0, &mut client as *mut _ as usize);
+        let r = slot::<Fn4>(dev, 0xc)(
+            dev,
+            iid_client.as_ptr() as usize,
+            0x17,
+            0,
+            &mut client as *mut _ as usize,
+        );
         assert_eq!(r, 0, "Activate (render)");
         let r = slot::<FnInit>(client, 0xc)(client, 0, 0, 10_000_000, 0, fmt, std::ptr::null());
         assert_eq!(r, 0, "IAudioClient::Initialize render");
         let mut render: *mut Obj = std::ptr::null_mut();
         let iid = guid("f294acfc-3146-4483-a7bf-addca7c260e2");
-        let r = slot::<Fn2>(client, 0x38)(client, iid.as_ptr() as usize, &mut render as *mut _ as usize);
+        let r = slot::<Fn2>(client, 0x38)(
+            client,
+            iid.as_ptr() as usize,
+            &mut render as *mut _ as usize,
+        );
         assert_eq!(r, 0, "IAudioRenderClient");
         let vt = (*render).vtable as *mut usize;
         let mut old = 0u32;

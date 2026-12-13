@@ -72,7 +72,6 @@ const K: [u32; 64] = [
 
 /// The SHA-256 of `data` as 64 lower-case hex digits. The names follow FIPS 180-4.
 #[must_use]
-#[allow(clippy::many_single_char_names)]
 pub fn hex(data: &[u8]) -> String {
     let mut h: [u32; 8] = [
         0x6a09_e667,

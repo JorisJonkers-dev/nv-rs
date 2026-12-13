@@ -514,7 +514,7 @@ fn time_both(
         t_dll.as_secs_f64(),
         t_ours.as_secs_f64()
     );
-    slow.sort_by(|x, y| y.1.cmp(&x.1));
+    slow.sort_by_key(|x| std::cmp::Reverse(x.1));
     println!("slowest for d3dx-tex (ours ms / DLL ms):");
     for (a, b, name) in slow.iter().take(12) {
         println!(
@@ -523,7 +523,7 @@ fn time_both(
             a.as_secs_f64() * 1e3
         );
     }
-    slow.sort_by(|x, y| y.0.cmp(&x.0));
+    slow.sort_by_key(|x| std::cmp::Reverse(x.0));
     println!("slowest for the DLL (ours ms / DLL ms):");
     for (a, b, name) in slow.iter().take(6) {
         println!(
@@ -1596,7 +1596,7 @@ fn main() {
             }
         }
         let mut v: Vec<_> = groups.into_iter().collect();
-        v.sort_by(|a, b| b.1 .0.cmp(&a.1 .0));
+        v.sort_by_key(|a| std::cmp::Reverse(a.1 .0));
         for (s, (n, example)) in v {
             println!("{n}\t{s}\t{example}");
         }
@@ -1716,7 +1716,7 @@ fn main() {
     if !panics.is_empty() {
         println!("stopped (not provided):");
         let mut v: Vec<_> = panics.into_iter().collect();
-        v.sort_by(|a, b| b.1.cmp(&a.1));
+        v.sort_by_key(|a| std::cmp::Reverse(a.1));
         for (s, n) in v.iter().take(20) {
             println!("  {n}  {s}");
         }
@@ -1724,14 +1724,14 @@ fn main() {
     if !shapes.is_empty() {
         println!("different shape:");
         let mut v: Vec<_> = shapes.into_iter().collect();
-        v.sort_by(|a, b| b.1.cmp(&a.1));
+        v.sort_by_key(|a| std::cmp::Reverse(a.1));
         for (s, n) in v.iter().take(20) {
             println!("  {n}  {s}");
         }
     }
     if !by_kind.is_empty() {
         let mut v: Vec<_> = by_kind.into_iter().collect();
-        v.sort_by(|a, b| b.1.cmp(&a.1));
+        v.sort_by_key(|a| std::cmp::Reverse(a.1));
         println!(
             "levels that differ, by format and size: {}",
             v.iter()

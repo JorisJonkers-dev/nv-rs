@@ -12,8 +12,6 @@
 //! `NV_PERF_FILE=path` also appends one tab-separated line per frame (the frame's wall time and
 //! the nanoseconds of each category) for plotting. Numbers only.
 
-#![allow(clippy::needless_range_loop)]
-
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};

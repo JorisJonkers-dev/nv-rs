@@ -2669,7 +2669,6 @@ impl Mem {
     /// used only once that byte says the page is mapped.
     #[inline(always)]
     /// The host address of guest address 0, for the backend's linear memory (ADR-0020).
-    #[allow(dead_code)] // Used only by differential-test support.
     pub(crate) fn guest_base(&self) -> *mut u8 {
         self.space.base
     }

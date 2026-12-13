@@ -20,10 +20,12 @@
 //! 4. Lists the player's folders again and reports any file that appeared, disappeared or
 //!    changed size or time. Exit status 0 only when nothing changed.
 
-#![cfg_attr(not(all(windows, target_arch = "x86")), allow(dead_code))]
 
+#[cfg(all(windows, target_arch = "x86"))]
 use std::collections::BTreeMap;
+#[cfg(all(windows, target_arch = "x86"))]
 use std::path::{Path, PathBuf};
+#[cfg(all(windows, target_arch = "x86"))]
 use std::time::SystemTime;
 
 #[cfg(not(all(windows, target_arch = "x86")))]
@@ -33,6 +35,7 @@ fn main() {
 }
 
 /// Every file under `dir` with (size, modified), by path. A missing folder is empty.
+#[cfg(all(windows, target_arch = "x86"))]
 fn listing(dir: &Path, out: &mut BTreeMap<PathBuf, (u64, Option<SystemTime>)>) {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
@@ -56,6 +59,7 @@ fn listing(dir: &Path, out: &mut BTreeMap<PathBuf, (u64, Option<SystemTime>)>) {
     }
 }
 
+#[cfg(all(windows, target_arch = "x86"))]
 fn snapshot(dirs: &[PathBuf]) -> BTreeMap<PathBuf, (u64, Option<SystemTime>)> {
     let mut out = BTreeMap::new();
     for d in dirs {
@@ -64,6 +68,7 @@ fn snapshot(dirs: &[PathBuf]) -> BTreeMap<PathBuf, (u64, Option<SystemTime>)> {
     out
 }
 
+#[cfg(all(windows, target_arch = "x86"))]
 fn compare(
     before: &BTreeMap<PathBuf, (u64, Option<SystemTime>)>,
     after: &BTreeMap<PathBuf, (u64, Option<SystemTime>)>,
@@ -91,6 +96,7 @@ fn compare(
     changes
 }
 
+#[cfg(all(windows, target_arch = "x86"))]
 fn copy_tree(from: &Path, to: &Path) -> std::io::Result<u64> {
     let mut n = 0;
     std::fs::create_dir_all(to)?;
@@ -165,6 +171,7 @@ fn main() {
 }
 
 /// The installed game (this machine's Steam library).
+#[cfg(all(windows, target_arch = "x86"))]
 const STEAM_GAME: &str = r"C:\Games\Steam\steamapps\common\Fallout New Vegas";
 
 #[cfg(all(windows, target_arch = "x86"))]
@@ -316,8 +323,11 @@ fn run() -> Result<i32, String> {
     ] {
         let src = my_games.join(f);
         if src.is_file() {
-            std::fs::copy(&src, run_my_games.join(f))
-                .map_err(|e| format!("{}: {e}", src.display()))?;
+            // By content, not `fs::copy`: a new file is writable even when the player's is
+            // read-only, so `set_ini` can change the copy.
+            let bytes = std::fs::read(&src).map_err(|e| format!("{}: {e}", src.display()))?;
+            let dst = run_my_games.join(f);
+            std::fs::write(&dst, bytes).map_err(|e| format!("{}: {e}", dst.display()))?;
         }
     }
     // The copies only (never the originals): bAlwaysActive=1 so the game keeps running
@@ -412,7 +422,9 @@ fn run() -> Result<i32, String> {
         let in_game = game.join("FalloutNV.exe");
         let steam = std::fs::canonicalize(STEAM_GAME).ok();
         if std::fs::canonicalize(&game).ok() == steam || !in_game.is_file() {
-            return Err("--exe-in-game needs a scratch game copy with its own FalloutNV.exe".into());
+            return Err(
+                "--exe-in-game needs a scratch game copy with its own FalloutNV.exe".into(),
+            );
         }
         in_game
     } else {
@@ -570,20 +582,15 @@ use std::ffi::c_void;
 
 /// Sets `key=value` in `[section]` of the INI file at `path` (a scratch copy; never an
 /// original): replaces the line if the key is there, else adds it after the section header,
-/// else adds the section. The file's read-only attribute (copied from the original) is
-/// cleared first.
+/// else adds the section.
+#[cfg(all(windows, target_arch = "x86"))]
 fn set_ini(path: &Path, section: &str, key: &str, value: &str) -> Result<(), String> {
-    let mut perms = std::fs::metadata(path)
-        .map_err(|e| format!("{}: {e}", path.display()))?
-        .permissions();
-    #[allow(clippy::permissions_set_readonly_false)]
-    perms.set_readonly(false);
-    std::fs::set_permissions(path, perms).map_err(|e| format!("{}: {e}", path.display()))?;
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let out = ini_with(&text, section, key, value);
     std::fs::write(path, out).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+#[cfg(any(test, all(windows, target_arch = "x86")))]
 fn ini_with(text: &str, section: &str, key: &str, value: &str) -> String {
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
     let header = format!("[{section}]");

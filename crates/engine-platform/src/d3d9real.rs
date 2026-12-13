@@ -85,10 +85,10 @@ pub use window_layer::{window_moved, window_titled};
 #[cfg(windows)]
 type WindowThread = fn() -> &'static std::sync::Mutex<std::sync::mpsc::Sender<Request>>;
 /// The real window following the game's title ([`window_titled`]).
-#[cfg_attr(not(windows), allow(dead_code))] // fork: the Win32 layer's only off Windows (fork_d3d9rec.rs)
+#[cfg(windows)]
 type WindowTitled = fn(&mut Engine, u32, &[u8]);
 /// The real window following the game's position and size ([`window_moved`]).
-#[cfg_attr(not(windows), allow(dead_code))] // fork: the Win32 layer's only off Windows (fork_d3d9rec.rs)
+#[cfg(windows)]
 type WindowMoved = fn(&mut Engine, u32, [i32; 4], u32);
 
 /// A real window as its window layer names it (never 0): on Windows its `HWND`, elsewhere the
@@ -123,7 +123,7 @@ const _: (WindowThread, WindowTitled, WindowMoved) = (window_thread, window_titl
 /// jobs main has already handed on: a save written in the frame still running on main when the
 /// window closes can be lost.
 // Fork: off Windows the fork's window layer (fork_d3d9rec.rs) ends the run on a close itself.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(windows)]
 fn window_closed() -> ! {
     // Tests: a thread that asked for it ([`TEST_CLOSE`]) says it got here and stops here instead
     // of ending the test run.
@@ -146,14 +146,14 @@ fn window_closed() -> ! {
     crate::end_process(0)
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 thread_local! {
     /// Tests: this thread's [`window_closed`] stops instead of ending the run.
     static TEST_CLOSE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Tests: a [`window_closed`] of a [`TEST_CLOSE`] thread was reached.
-#[cfg(test)]
+#[cfg(all(test, windows))]
 static TEST_CLOSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The real Direct3D 9 device a backend hands the layer's side channel (D3DX's texture loading,
@@ -163,11 +163,9 @@ type RealDevice = IDirect3DDevice9;
 #[cfg(not(windows))]
 type RealDevice = std::convert::Infallible;
 
-/// The real queries' board (`super::d3d9backend`): Windows only; elsewhere there is none.
+/// The real queries' board (`super::d3d9backend`): Windows only.
 #[cfg(windows)]
 type QueryBoard = super::d3d9backend::QueryBoard;
-#[cfg(not(windows))]
-enum QueryBoard {}
 
 /// The backends `NV_D3D9` names.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -342,7 +340,7 @@ pub struct Real {
     locks: engine_core::AddrMap<u32, Vec<(u32, u32, u32)>>,
     /// With the render thread: the real queries as the backend carried them out
     /// (`d3d9backend::QueryBoard`), and how many `D3DISSUE_END`s of each the game recorded.
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg(windows)]
     query_board: Option<std::sync::Arc<QueryBoard>>,
     query_ends: engine_core::AddrMap<u32, u64>,
     /// How many queries the game made at each address (the board's `made`: a query made again at
@@ -386,8 +384,7 @@ impl std::fmt::Debug for Real {
 impl Real {
     /// Tests: whether no answer of the real device has differed from the model's, once every
     /// command recorded is carried out.
-    #[cfg(test)]
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg(all(test, windows))]
     pub(crate) fn logged_is_empty(&mut self) -> bool {
         if let Some(s) = self.stream.as_mut() {
             s.finish();
@@ -411,7 +408,6 @@ fn real(e: &mut Engine) -> &mut Real {
 /// Tests: `stream` as the backend's for the modelled device `device`, as a made device has one, so its
 /// calls are recorded (the two-producer tests watch the order the backend sees).
 #[cfg(test)]
-#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn test_stream(e: &mut Engine, device: u32, stream: Stream) {
     let r = real(e);
     r.stream = Some(stream);
@@ -423,7 +419,6 @@ pub(crate) fn test_stream(e: &mut Engine, device: u32, stream: Stream) {
 /// Tests: the modelled object `object` as one the backend was asked for (its calls are recorded;
 /// a surface reads back through [`read_surface`]).
 #[cfg(test)]
-#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn test_forwarded(e: &mut Engine, object: u32) {
     real(e).forwarded.insert(object);
 }
@@ -623,7 +618,6 @@ pub(super) fn settle(e: &mut Engine) {
 /// is `D3DCREATE_MULTITHREADED`); `None` when the forwarding is off, the real `CreateDevice`
 /// failed, or the backend has no such device.
 // Off Windows the device is `Infallible`, which is Copy (clippy on the fork's Linux job).
-#[cfg_attr(not(windows), allow(clippy::clone_on_copy))]
 pub fn real_device(e: &Engine, this: u32) -> Option<RealDevice> {
     let _device = engine_core::real_threads::device_guard(e);
     device_ref!(e)
@@ -769,13 +763,13 @@ pub fn mouse_exclusive() -> bool {
 }
 
 /// Whether a hold is wanted for the mouse the game made exclusive again ([`HOLD_WANTED`]).
-#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+#[cfg(any(windows, test))]
 pub(crate) fn hold_wanted() -> bool {
     HOLD_WANTED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// The wanted hold was made ([`HOLD_WANTED`] cleared).
-#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+#[cfg(any(windows, test))]
 pub(crate) fn take_hold_wanted() {
     HOLD_WANTED.store(false, std::sync::atomic::Ordering::Relaxed);
 }
@@ -829,11 +823,10 @@ pub use fork_window::Input;
 /// handle goes (0 when it failed). The styles are the game's own (its `CreateWindowExA`
 /// arguments, the modelled window's), which the Win32 window hands Windows as they are; another
 /// window layer reads only what they ask for ([`Request::visible`]).
-#[cfg_attr(not(windows), allow(dead_code))] // fork: the Win32 layer's only off Windows (fork_d3d9rec.rs)
+#[cfg(windows)]
 struct Request {
     title: Vec<u8>,
     style: u32,
-    #[cfg_attr(not(windows), allow(dead_code))]
     ex_style: u32,
     rect: [i32; 4],
     parent: RealWindow,
@@ -842,13 +835,14 @@ struct Request {
 }
 
 /// `WS_VISIBLE`: the game asks for its window shown.
-#[cfg_attr(not(windows), allow(dead_code))] // fork: the Win32 layer's only off Windows (fork_d3d9rec.rs)
+// Fork: winit's only, which this build does not make (fork_d3d9rec.rs off Windows); the tests keep it.
+#[cfg(all(test, windows))]
 const WS_VISIBLE_STYLE: u32 = 0x1000_0000;
 
+// Fork: winit's only, which this build does not make (fork_d3d9rec.rs off Windows); the tests keep it.
+#[cfg(all(test, windows))]
 impl Request {
     /// Whether the game asks for the window shown (`WS_VISIBLE` in its style).
-    // Fork: winit's only, which this build does not make (fork_d3d9rec.rs off Windows).
-    #[allow(dead_code)]
     fn visible(&self) -> bool {
         self.style & WS_VISIBLE_STYLE != 0
     }
@@ -858,7 +852,7 @@ impl Request {
 /// scripted runs, so that one does not take the keyboard and the cursor from whoever works
 /// beside it), and at the bottom of the window stack, behind that person's windows. Off, it is
 /// shown as the game's `WS_VISIBLE` window is: activated.
-#[cfg_attr(not(windows), allow(dead_code))] // fork: the Win32 layer's only off Windows (fork_d3d9rec.rs)
+#[cfg(windows)]
 fn shown_in_background() -> bool {
     std::env::var_os("NV_D3D9_BACKGROUND").is_some()
 }
@@ -869,7 +863,7 @@ fn shown_in_background() -> bool {
 /// style with `WS_VISIBLE`, its rectangle, the active window), never from the real one, so the
 /// game sees the same window whichever this is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(not(windows), allow(dead_code))] // fork: the Win32 layer's only off Windows (fork_d3d9rec.rs)
+#[cfg(windows)]
 enum Showing {
     /// Shown and activated, as Windows shows the game's window.
     Activated,
@@ -882,7 +876,7 @@ enum Showing {
     Never,
 }
 
-#[cfg_attr(not(windows), allow(dead_code))] // fork: the Win32 layer's only off Windows (fork_d3d9rec.rs)
+#[cfg(windows)]
 impl Showing {
     /// The run's choice: `NV_D3D9_HIDDEN=1` before `NV_D3D9_BACKGROUND`.
     fn asked() -> Showing {
@@ -1256,7 +1250,7 @@ pub fn want_render_thread(e: &mut Engine, on: bool) {
 
 /// The backend `NV_D3D9` names ([`Backends`]), the real one with the queries' board when the
 /// game's side reads its queries without waiting (the render thread).
-#[cfg_attr(not(windows), allow(dead_code))] // fork: the Win32 layer's only off Windows (fork_d3d9rec.rs)
+#[cfg(windows)]
 fn backend_of(
     which: Backends,
     board: Option<std::sync::Arc<QueryBoard>>,
@@ -1272,7 +1266,6 @@ fn backend_of(
             None => b,
         }
     };
-    #[cfg(windows)]
     let real = || -> Box<dyn d3d9_stream::Backend> {
         Box::new(
             match board.clone() {
@@ -1281,11 +1274,6 @@ fn backend_of(
             }
             .with_warm(warm),
         )
-    };
-    #[cfg(not(windows))]
-    let real = || -> Box<dyn d3d9_stream::Backend> {
-        let _ = (&board, warm);
-        no_real_direct3d9()
     };
     let backend: Box<dyn d3d9_stream::Backend> = match which {
         Backends::Real => real(),
@@ -1311,20 +1299,6 @@ fn backend_of(
     }
 }
 
-/// The real Direct3D 9 asked for where there is none (`NV_D3D9=real` or `real,wgpu`, the Renderer
-/// setting's `d3d9`): refused, the run ends with a line saying so. wgpu's fallback to it (no
-/// graphics card, or the game's device refused) ends the run first, naming wgpu's reason
-/// ([`wgpu_cannot_draw`]).
-#[cfg(not(windows))]
-#[allow(dead_code)] // fork: the fork's window layer (fork_d3d9rec.rs) makes the stream off Windows
-fn no_real_direct3d9() -> ! {
-    eprintln!(
-        "NV_D3D9={}: the real Direct3D 9 is only on Windows (on this system only wgpu draws: Vulkan, or Metal on macOS): the run ends",
-        backends().map_or("real", Backends::name)
-    );
-    crate::end_process(1)
-}
-
 /// wgpu cannot draw (no graphics card it can draw with, or the game's device refused) where there
 /// is no real Direct3D 9 to draw instead (Windows' fallback): the run ends with a line saying why,
 /// not the real one's refusal, which would name a Direct3D 9 the player never asked for.
@@ -1339,13 +1313,14 @@ fn wgpu_cannot_draw(why: &str) -> ! {
 /// The wgpu backend on the game's window, with the F12 report (`shot::report_with`) at each
 /// `Present`, as the real backend makes it in its own: the back buffer read from wgpu before the
 /// frame is presented.
-#[cfg_attr(not(windows), allow(dead_code))] // fork: the Win32 layer's only off Windows (fork_d3d9rec.rs)
+#[cfg(windows)]
 struct WgpuWithReport {
     wgpu: d3d9_wgpu::WgpuBackend,
     /// The device's first back buffer (`CreateDevice`, `Reset`).
     back_buffer: u32,
 }
 
+#[cfg(windows)]
 impl d3d9_stream::Backend for WgpuWithReport {
     fn execute(&mut self, cmd: Cmd<Data<'_>>) -> Reply {
         match &cmd {
@@ -1400,8 +1375,7 @@ pub fn want_wgpu_cache(e: &mut Engine, dir: std::path::PathBuf) {
 /// (once), on the calling thread or on the render thread ([`want_render_thread`]), written to a
 /// file with `NV_D3D9_RECORD=FILE`.
 pub fn direct3d_created(e: &mut Engine) {
-    #[cfg_attr(not(windows), allow(unused_mut))]
-    let Some(mut which) = backends() else {
+    let Some(which) = backends() else {
         return;
     };
     if real(e).stream.is_some() {
@@ -1411,17 +1385,20 @@ pub fn direct3d_created(e: &mut Engine) {
     // software adapter): the real Direct3D 9 instead, so the player still gets a picture. Off
     // Windows wgpu draws on any adapter, lavapipe included (no real Direct3D 9 to fall back on).
     #[cfg(windows)]
-    if which == Backends::Wgpu {
+    let which = if which == Backends::Wgpu {
         match d3d9_wgpu::hardware_adapter() {
             Some(adapter) => {
-                fork_log::info!(target: "d3d9", "NV_D3D9=wgpu: drawing with {adapter}")
+                fork_log::info!(target: "d3d9", "NV_D3D9=wgpu: drawing with {adapter}");
+                which
             }
             None => {
                 fork_log::warn!(target: "d3d9", "NV_D3D9=wgpu: no graphics card wgpu can draw with (Vulkan or Direct3D 12): the real Direct3D 9 draws instead");
-                which = Backends::Real;
+                Backends::Real
             }
         }
-    }
+    } else {
+        which
+    };
     let stream = make_stream(e, which);
     real(e).stream = Some(stream);
 }
@@ -1457,7 +1434,10 @@ fn make_stream(e: &mut Engine, which: Backends) -> Stream {
         // (No real Direct3D 9 elsewhere: `backend_of` refuses it.)
         #[cfg(not(windows))]
         let board: Option<std::sync::Arc<QueryBoard>> = None;
-        real(e).query_board = board.clone();
+        #[cfg(windows)]
+        {
+            real(e).query_board = board.clone();
+        }
         // wgpu alone on the window: its occlusion counts, posted by the render thread.
         let answers = matches!(which, Backends::Wgpu)
             .then(|| std::sync::Arc::new(d3d9_wgpu::QueryAnswers::default()));
@@ -1566,14 +1546,13 @@ pub fn device_created(
             },
         )
     };
-    #[cfg_attr(not(windows), allow(unused_mut))]
-    let mut reply = create(e);
+    let reply = create(e);
     // wgpu could not make the game's device (a driver that refuses it, a window it cannot show
     // in): the real Direct3D 9 instead, as when wgpu finds no graphics card (`direct3d_created`),
     // so the player still gets a picture. The device is the backend's first object: nothing was
     // made on wgpu that the real one lacks.
     let failed = matches!(reply, Some(Reply::Device { created: false, .. }));
-    if failed
+    let reply = if failed
         && backends() == Some(Backends::Wgpu)
         && !DRAWING_REAL.load(std::sync::atomic::Ordering::Relaxed)
     {
@@ -1603,9 +1582,11 @@ pub fn device_created(
             real(e).stream = None;
             let stream = make_stream(e, Backends::Real);
             real(e).stream = Some(stream);
-            reply = create(e);
+            create(e)
         }
-    }
+    } else {
+        reply
+    };
     let Some(Reply::Device {
         created: true,
         native,
@@ -3234,30 +3215,39 @@ pub fn record_into_for_test(e: &mut Engine, device: u32, backend: Box<dyn d3d9_s
 
 pub(super) mod shot {
     // Off Windows only the tests read most of this: the capture reads the real Direct3D 9.
-    #![cfg_attr(not(windows), allow(dead_code))]
     #[cfg(windows)]
     use super::*;
+    #[cfg(any(windows, test))]
     use std::path::PathBuf;
-    use std::sync::{Mutex, OnceLock};
-    use std::time::{Duration, Instant};
+    use std::sync::Mutex;
+    #[cfg(windows)]
+    use std::sync::OnceLock;
+    #[cfg(any(windows, test))]
+    use std::time::Duration;
+    #[cfg(windows)]
+    use std::time::Instant;
     #[cfg(windows)]
     use std::time::{SystemTime, UNIX_EPOCH};
 
     /// The directory and the interval (`NV_SHOT=DIR[,every_ms]`), read once.
+    #[cfg(any(windows, test))]
     pub(crate) struct Shots {
         pub dir: PathBuf,
         pub every: Duration,
         /// `NV_SHOT_FRAMES=FROM-TO`: only these presents (both included).
+        #[cfg(windows)]
         pub frames: Option<(u64, u64)>,
     }
 
     /// `NV_SHOT_FRAMES=FROM-TO`: the first and last present to take.
+    #[cfg(any(windows, test))]
     pub(super) fn parse_frames(value: &str) -> Option<(u64, u64)> {
         let (from, to) = value.trim().split_once('-')?;
         Some((from.trim().parse().ok()?, to.trim().parse().ok()?))
     }
 
     /// `NV_SHOT=DIR[,every_ms]`: the directory and interval (5000 ms when not given).
+    #[cfg(any(windows, test))]
     pub(super) fn parse(value: &str) -> Option<Shots> {
         let value = value.trim();
         if value.is_empty() {
@@ -3273,10 +3263,12 @@ pub(super) mod shot {
         Some(Shots {
             dir: PathBuf::from(dir),
             every: Duration::from_millis(every.max(1)),
+            #[cfg(windows)]
             frames: None,
         })
     }
 
+    #[cfg(windows)]
     pub(crate) fn wanted() -> Option<&'static Shots> {
         static SHOTS: OnceLock<Option<Shots>> = OnceLock::new();
         SHOTS
@@ -3292,6 +3284,7 @@ pub(super) mod shot {
     }
 
     /// When the last shot was taken.
+    #[cfg(windows)]
     fn timing() -> std::sync::MutexGuard<'static, Option<Instant>> {
         static T: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
         T.get_or_init(Default::default)
@@ -3300,6 +3293,7 @@ pub(super) mod shot {
     }
 
     /// A top-down 32-bit BMP of `width` x `height` B, G, R, X pixels.
+    #[cfg(any(windows, test))]
     pub(super) fn bmp(width: u32, height: u32, bgrx: &[u8]) -> Vec<u8> {
         let image = width * height * 4;
         let mut out = Vec::with_capacity(54 + image as usize);
@@ -3353,6 +3347,7 @@ pub(super) mod shot {
     }
 
     /// `NV_REPORT_DIR=DIR`: where F12 puts a report for the player to send, read once.
+    #[cfg(windows)]
     fn report_dir() -> Option<&'static PathBuf> {
         static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
         DIR.get_or_init(|| std::env::var_os("NV_REPORT_DIR").map(PathBuf::from))
@@ -3362,6 +3357,7 @@ pub(super) mod shot {
     static REPORT_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
     /// F12 on the window's thread: the next `Present` makes the report.
+    #[cfg(windows)]
     pub(super) fn report_asked() {
         if report_dir().is_some() {
             ask_report();
@@ -3531,6 +3527,7 @@ pub(super) mod shot {
     }
 
     /// The first unused numbered folder under `dir`, made (`001`, `002`, ...).
+    #[cfg(windows)]
     pub(super) fn new_report_folder(dir: &std::path::Path) -> Option<PathBuf> {
         std::fs::create_dir_all(dir).ok()?;
         (1..10_000).find_map(|n| {
@@ -3540,6 +3537,7 @@ pub(super) mod shot {
     }
 
     /// The first `bytes` of the file at `path`, to the last whole line.
+    #[cfg(any(windows, test))]
     pub(super) fn head(path: &std::path::Path, bytes: u64) -> Option<Vec<u8>> {
         use std::io::Read;
         let mut text = Vec::new();
@@ -3559,6 +3557,7 @@ pub(super) mod shot {
     }
 
     /// The last `bytes` of the file at `path`, from a line's start.
+    #[cfg(windows)]
     pub(super) fn tail(path: &std::path::Path, bytes: u64) -> Option<Vec<u8>> {
         use std::io::{Read, Seek, SeekFrom};
         let mut file = std::fs::File::open(path).ok()?;
@@ -3586,6 +3585,7 @@ pub(super) mod shot {
     /// showed (the picture is the back buffer, which never has it, `d3d9_wgpu::ramp`) and the new
     /// lighting the picture was drawn with (`lighting`: the device's parts at this `Present`; none
     /// where the real Direct3D 9 draws), which the player may have switched since the run's start.
+    #[cfg(any(windows, test))]
     pub(super) fn place_text(
         place: &str,
         lighting: Option<d3d9_wgpu::scene_light::Parts>,
@@ -3600,6 +3600,7 @@ pub(super) mod shot {
     /// [`report_at_present`] for any backend: `picture` gives the frame's pixels (rows top
     /// first, B, G, R, X), called only when a report was asked for; `lighting` the new lighting's
     /// parts the frame was drawn with ([`place_text`]).
+    #[cfg(windows)]
     pub(crate) fn report_with(
         picture: impl FnOnce() -> Result<(u32, u32, Vec<u8>), String>,
         lighting: Option<d3d9_wgpu::scene_light::Parts>,
@@ -3765,27 +3766,35 @@ pub(super) mod shot {
 //   left from an earlier draw), and other meshes drawn with a pixel shader a face mesh used are
 //   reported too (`another mesh, same pixel shader as a face pass`: an NPC head to compare with).
 // ---------------------------------------------------------------------------------------------
+#[cfg(any(windows, test))]
 pub(super) mod face_check {
     // Off Windows only the tests read these: the real Direct3D 9 that looks is Windows only.
-    #![cfg_attr(not(windows), allow(dead_code))]
+    #[cfg(windows)]
     use std::collections::HashMap;
+    #[cfg(windows)]
     use std::sync::atomic::{AtomicU32, Ordering};
+    #[cfg(windows)]
     use std::sync::{Mutex, OnceLock};
 
+    #[cfg(windows)]
     pub(crate) fn enabled() -> bool {
         static ON: OnceLock<bool> = OnceLock::new();
         *ON.get_or_init(|| std::env::var_os("NV_FACE_CHECK").is_some())
     }
 
+    #[cfg(windows)]
     static LINES: AtomicU32 = AtomicU32::new(0);
+    #[cfg(windows)]
     const LIMIT: u32 = 3000;
 
+    #[cfg(windows)]
     pub(super) fn line(text: std::fmt::Arguments) {
         if LINES.fetch_add(1, Ordering::Relaxed) < LIMIT {
             println!("face check: {text}");
         }
     }
 
+    #[cfg(windows)]
     #[derive(Default)]
     pub(crate) struct State {
         /// Every texture created: (width, height, format, levels).
@@ -3821,6 +3830,7 @@ pub(super) mod face_check {
         pub projection_shown: bool,
     }
 
+    #[cfg(windows)]
     pub(crate) fn state() -> std::sync::MutexGuard<'static, State> {
         static STATE: OnceLock<Mutex<State>> = OnceLock::new();
         STATE
@@ -3868,7 +3878,7 @@ pub(super) mod face_check {
 }
 
 /// `NV_FACE_CHECK`: a texture was created (diagnostic only); the face texture is followed.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(windows)]
 pub(super) fn face_check_texture(
     texture: u32,
     levels: &[u32],
@@ -3977,7 +3987,7 @@ pub(super) fn face_check_upload(
 }
 
 /// `NV_FACE_CHECK`: a sampler took a texture.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(windows)]
 pub(super) fn face_check_bind(sampler: u32, texture: u32) {
     let mut s = face_check::state();
     let old = s.samplers.insert(sampler, texture).unwrap_or(0);
@@ -3998,7 +4008,7 @@ pub(super) fn face_check_bind(sampler: u32, texture: u32) {
 }
 
 /// `NV_FACE_CHECK`: a shader was set.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(windows)]
 pub(super) fn face_check_shader(shader: u32, pixel: bool) {
     let mut s = face_check::state();
     if pixel {
@@ -4010,7 +4020,7 @@ pub(super) fn face_check_shader(shader: u32, pixel: bool) {
 
 /// `NV_FACE_CHECK`: a frame ends: its indexed draw counts (the first 12 frames once the face texture
 /// exists) and, once, the projection transform as set.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(windows)]
 pub(super) fn face_check_present() {
     let mut s = face_check::state();
     if s.faces.is_empty() {
@@ -4047,7 +4057,7 @@ pub(super) fn face_check_present() {
 
 /// `NV_FACE_CHECK`: an indexed draw with the face texture bound, or one of the few after it.
 /// `NV_FACE_CHECK`: a render state was set.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(windows)]
 pub(super) fn face_check_render_state(state: u32, value: u32) {
     let mut s = face_check::state();
     s.render_states.insert(state, value);
@@ -4057,7 +4067,7 @@ pub(super) fn face_check_render_state(state: u32, value: u32) {
 /// `NV_FACE_CHECK`: float shader constants were set (`pixel` for the pixel shader's).
 /// `NV_FACE_CHECK`: float constants set (`words`: the registers, 4 words each, as the call gave
 /// them).
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(windows)]
 pub(super) fn face_check_constants(pixel: bool, start: u32, words: &[u32]) {
     let mut s = face_check::state();
     for (i, register) in words.chunks_exact(4).take(256).enumerate() {
@@ -4073,7 +4083,7 @@ pub(super) fn face_check_constants(pixel: bool, start: u32, words: &[u32]) {
 }
 
 /// The render states the face check prints, with their `D3DRENDERSTATETYPE` numbers.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(windows)]
 const FACE_CHECK_STATES: [(&str, u32); 14] = [
     ("ZENABLE", 7),
     ("FILLMODE", 8),
@@ -4093,7 +4103,7 @@ const FACE_CHECK_STATES: [(&str, u32); 14] = [
 
 /// The determinant of the upper-left 3x3 of three rows of four float words (a negative one
 /// mirrors, flipping the triangles' winding).
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(any(windows, test))]
 fn face_check_det3(rows: [&[u32]; 3]) -> f32 {
     let m = |r: usize, c: usize| f32::from_bits(rows[r][c]);
     m(0, 0) * (m(1, 1) * m(2, 2) - m(1, 2) * m(2, 1))
@@ -4103,7 +4113,7 @@ fn face_check_det3(rows: [&[u32]; 3]) -> f32 {
 
 /// The determinants the face check prints: view (2), projection (3), world (256) when set, and
 /// of vertex constants c0..c2 (rows) when set.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(windows)]
 pub(super) fn face_check_determinants(s: &face_check::State) -> String {
     let mut parts = Vec::new();
     for (name, state) in [("view", 2u32), ("projection", 3), ("world", 256)] {
@@ -4125,7 +4135,7 @@ pub(super) fn face_check_determinants(s: &face_check::State) -> String {
 }
 
 /// One line of float constants: `cN=(x,y,z,w)` for each register set so far, in order.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(any(windows, test))]
 pub(super) fn face_check_constant_list(map: &HashMap<u32, [u32; 4]>, below: u32) -> String {
     let mut registers: Vec<u32> = map.keys().copied().filter(|&r| r < below).collect();
     registers.sort();
@@ -4141,7 +4151,7 @@ pub(super) fn face_check_constant_list(map: &HashMap<u32, [u32; 4]>, below: u32)
 
 /// `NV_FACE_CHECK`: an indexed draw with the face texture bound, or one of the few after it.
 #[allow(clippy::too_many_arguments)]
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(windows)]
 pub(super) fn face_check_draw(
     kind: u32,
     base_vertex: u32,
@@ -4326,8 +4336,7 @@ pub(crate) fn test_window() -> Option<isize> {
 
 /// Test only: the 64 by 64 windowed `D3DPRESENT_PARAMETERS` words a test device is made with
 /// (one back buffer, `D3DSWAPEFFECT_DISCARD`).
-#[cfg(test)]
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(all(test, windows))]
 pub(crate) fn test_present() -> [u32; 14] {
     let mut p = [0u32; 14];
     p[0] = 64;
@@ -4408,8 +4417,7 @@ pub(crate) fn test_real_device_on(
 /// Test only: `backend` as the engine's forwarding (carried out at once, or on a render thread
 /// with `threaded`), with the modelled `devices` and `objects` given counterparts there (the
 /// stand-ins of `d3d9backend::stub`).
-#[cfg(test)]
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(all(test, windows))]
 pub(crate) fn test_forwarding(
     e: &mut Engine,
     backend: Box<dyn d3d9_stream::Backend>,
@@ -4428,8 +4436,7 @@ pub(crate) fn test_forwarding(
 }
 
 /// Test only: returns once every command recorded is carried out (the render thread's too).
-#[cfg(test)]
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(all(test, windows))]
 pub(crate) fn test_finish(e: &mut Engine) {
     if let Some(s) = real(e).stream.as_mut() {
         s.finish();
@@ -4467,6 +4474,7 @@ mod tests {
     /// A window layer other than Win32's reads from the game's styles only whether the window is
     /// to be shown: `WS_VISIBLE`, whatever else the style holds.
     #[test]
+    #[cfg(windows)]
     fn a_request_is_visible_when_the_game_asks_for_it() {
         let request = |style| Request {
             title: Vec::new(),
@@ -5111,6 +5119,7 @@ mod tests {
     /// `NV_D3D9_HIDDEN=1` keeps the window from being shown whatever `NV_D3D9_BACKGROUND` says;
     /// any other value of it leaves the window as `NV_D3D9_BACKGROUND` has it.
     #[test]
+    #[cfg(windows)]
     fn nv_d3d9_hidden_wins_over_the_background() {
         assert_eq!(Showing::of(None, false), Showing::Activated);
         assert_eq!(Showing::of(None, true), Showing::Background);

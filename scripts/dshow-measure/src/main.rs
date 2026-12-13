@@ -28,6 +28,7 @@
 //! (`0082fb70`, every frame), so rounds can come much faster than 100 ms.
 use std::ffi::c_void;
 use std::io::Write;
+use std::sync::{Mutex, MutexGuard};
 
 #[link(name = "ole32")]
 extern "system" {
@@ -700,7 +701,13 @@ unsafe fn name_probe(o: &mut impl Write) {
 }
 
 /// The bytes the decoder delivered, gathered by the sample grabber's callback.
-static mut GRABBED: Vec<u8> = Vec::new();
+static GRABBED: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+fn grabbed() -> MutexGuard<'static, Vec<u8>> {
+    GRABBED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 unsafe extern "system" fn cb_query(this: *mut Obj, _iid: *const u8, out: *mut *mut Obj) -> u32 {
     *out = this;
@@ -712,14 +719,13 @@ unsafe extern "system" fn cb_ref(_this: *mut Obj) -> u32 {
 unsafe extern "system" fn cb_sample(_this: *mut Obj, _time: f64, _sample: *mut Obj) -> u32 {
     0
 }
-#[allow(static_mut_refs)]
 unsafe extern "system" fn cb_buffer(
     _this: *mut Obj,
     _time: f64,
     buffer: *const u8,
     len: i32,
 ) -> u32 {
-    GRABBED.extend_from_slice(std::slice::from_raw_parts(buffer, len as usize));
+    grabbed().extend_from_slice(std::slice::from_raw_parts(buffer, len as usize));
     0
 }
 
@@ -777,9 +783,8 @@ unsafe fn find_filter(graph: *mut Obj, name: &str) -> *mut Obj {
 
 /// The rendered graph's decoder output through a sample grabber into a null renderer, run
 /// without a clock; the bytes written to `dir`/<file name>.pcm and their count reported.
-#[allow(static_mut_refs)]
 unsafe fn grab_pcm(o: &mut impl Write, gb: *mut Obj, dir: &str, path: &str) {
-    GRABBED.clear();
+    grabbed().clear();
     let renderer = find_filter(gb, "Default DirectSound Device");
     let decoder = find_filter(gb, "MP3 Decoder DMO");
     let r1 = slot::<Fn1>(gb, 0x10)(gb, renderer as usize);
@@ -857,13 +862,13 @@ unsafe fn grab_pcm(o: &mut impl Write, gb: *mut Obj, dir: &str, path: &str) {
         .into_owned();
     std::fs::write(
         std::path::Path::new(dir).join(format!("{file}.pcm")),
-        &GRABBED,
+        &*grabbed(),
     )
     .unwrap();
     writeln!(
         o,
         "grab\t{r1:x} {r2:x} {r3:x} {r4:x} {r5:x} {r6:x} {r7:x}\t{}\tformat {}",
-        GRABBED.len(),
+        grabbed().len(),
         fmt.iter().map(|b| format!("{b:02x}")).collect::<String>()
     )
     .unwrap();

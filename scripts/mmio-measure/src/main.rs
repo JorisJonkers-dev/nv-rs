@@ -17,6 +17,7 @@
 //! <function> <answer> <details>`; `end`.
 use std::ffi::c_void;
 use std::io::Write;
+use std::sync::{Mutex, MutexGuard};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -72,11 +73,13 @@ struct Served {
     log: Vec<String>,
 }
 
-static mut SERVED: Option<Served> = None;
+/// The running case's file. Locked by the I/O procedure and by `note`, never both at once.
+static SERVED: Mutex<Option<Served>> = Mutex::new(None);
 
-#[allow(static_mut_refs)]
-fn served() -> &'static mut Served {
-    unsafe { SERVED.as_mut().expect("a case is running") }
+fn served() -> MutexGuard<'static, Option<Served>> {
+    SERVED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn pointer(info: &MmioInfo, p: isize) -> String {
@@ -91,7 +94,8 @@ fn pointer(info: &MmioInfo, p: isize) -> String {
 }
 
 unsafe extern "system" fn io_proc(info: *mut MmioInfo, msg: u32, p1: isize, p2: isize) -> isize {
-    let s = served();
+    let mut served = served();
+    let s = served.as_mut().expect("a case is running");
     let i = &mut *info;
     let (shown1, answer) = match msg {
         // MMIOM_OPEN: p1 is the name.
@@ -226,7 +230,7 @@ fn cases() -> Vec<(&'static str, Vec<u8>)> {
         ),
         ("no_smpl", riff(b"WAVE", &[f.clone(), data(64)])),
         ("data_before_fmt", riff(b"WAVE", &[data(64), f.clone()])),
-        ("no_data", riff(b"WAVE", &[f.clone()])),
+        ("no_data", riff(b"WAVE", std::slice::from_ref(&f))),
         ("no_fmt", riff(b"WAVE", &[data(64)])),
         (
             "fmt_short",
@@ -313,7 +317,7 @@ fn info_fields(i: &MmioInfo) -> String {
 
 /// The game's sequence (`00aeb270`), with `smpl` read as for a looping sound.
 fn note(s: String) {
-    served().log.push(s);
+    served().as_mut().expect("a case is running").log.push(s);
 }
 
 unsafe fn game_sequence() {
@@ -439,20 +443,18 @@ fn main() {
     let mut out = std::io::stdout().lock();
     for (name, image) in cases() {
         let size = image.len();
-        unsafe {
-            SERVED = Some(Served {
-                image,
-                position: 0,
-                open: false,
-                fail_open: name == "open_fail",
-                log: Vec::new(),
-            });
-        }
+        *served() = Some(Served {
+            image,
+            position: 0,
+            open: false,
+            fail_open: name == "open_fail",
+            log: Vec::new(),
+        });
 
         unsafe { game_sequence() };
         writeln!(out, "case\t{name}\t{size}").unwrap();
-        let s = served();
-        for l in &s.log {
+        let log = served().take().expect("a case ran").log;
+        for l in &log {
             writeln!(out, "{l}").unwrap();
         }
         writeln!(out, "end").unwrap();

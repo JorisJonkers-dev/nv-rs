@@ -20,14 +20,8 @@
 //! `cargo run --release --target i686-pc-windows-msvc --manifest-path scripts/dsound-oracle/Cargo.toml [cases]`
 //!
 //! Prints the counts of exact cases and the first differences; exits 1 on any difference.
-#![allow(dead_code)]
 
-#[path = "../../../crates/ds-mix/src/ds3d.rs"]
-mod ds3d;
-#[path = "../../../crates/ds-mix/src/dsfx.rs"]
-mod dsfx;
-#[path = "../../../crates/ds-mix/src/mixer.rs"]
-mod mixer;
+use ds_mix::{ds3d, dsfx, speakers};
 
 use std::ffi::c_void;
 
@@ -69,7 +63,6 @@ type Fn0 = unsafe extern "system" fn(*mut Obj) -> u32;
 type Fn1 = unsafe extern "system" fn(*mut Obj, usize) -> u32;
 type Fn2 = unsafe extern "system" fn(*mut Obj, usize, usize) -> u32;
 type Fn3 = unsafe extern "system" fn(*mut Obj, usize, usize, usize) -> u32;
-type Fn4 = unsafe extern "system" fn(*mut Obj, usize, usize, usize, usize) -> u32;
 type Fn7 =
     unsafe extern "system" fn(*mut Obj, usize, usize, usize, usize, usize, usize, usize) -> u32;
 type FnF1 = unsafe extern "system" fn(*mut Obj, f32, u32) -> u32;
@@ -401,7 +394,7 @@ unsafe fn three_d(cases: usize) -> Vec<Report> {
             volume,
             frequency: 48000,
         };
-        let ours = ds3d::hear(&s, &l);
+        let ours = ds3d::hear(&s, &l, speakers::Layout::STEREO);
         let theirs = inside.gains();
         let our_local = ds3d::to_listener(pos, lpos, ds3d::Angles::of(front_set, top_set));
         let their_local = inside.local();
@@ -409,11 +402,11 @@ unsafe fn three_d(cases: usize) -> Vec<Report> {
             format!("case {case}: ours {our_local:?} the DLL's {their_local:?}")
         });
         gains.check(
-            (bits(ours.gains.0), bits(ours.gains.1)) == (bits(theirs.0), bits(theirs.1)),
+            (bits(ours.gains[0]), bits(ours.gains[1])) == (bits(theirs.0), bits(theirs.1)),
             || {
                 format!(
                     "case {case}: ours {:?} the DLL's {theirs:?}; pan ours {:?} the DLL's {:?}; local {their_local:?}",
-                    ours.gains,
+                    &ours.gains[..2],
                     ds3d::pan_millibels(our_local),
                     inside.pans()
                 )
@@ -445,11 +438,12 @@ unsafe fn three_d(cases: usize) -> Vec<Report> {
                     ..s
                 },
                 &l,
+                speakers::Layout::STEREO,
             );
             deferred.check(
                 (bits(before.0), bits(before.1)) == (bits(waiting.0), bits(waiting.1))
-                    && (bits(after.0), bits(after.1)) == (bits(ours.gains.0), bits(ours.gains.1)),
-                || format!("case {case}: before {before:?} waiting {waiting:?} after {after:?} ours {:?}", ours.gains),
+                    && (bits(after.0), bits(after.1)) == (bits(ours.gains[0]), bits(ours.gains[1])),
+                || format!("case {case}: before {before:?} waiting {waiting:?} after {after:?} ours {:?}", &ours.gains[..2]),
             );
         }
     }

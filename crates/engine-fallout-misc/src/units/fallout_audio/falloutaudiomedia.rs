@@ -742,7 +742,6 @@ pub fn fn_008300c0(
 /// out (a quick change of station), the song gets that song's length, and is cut short or
 /// followed by silence. The row's thread proc ([`fallout_audio_media_thread_proc_radio_row`])
 /// keeps the cleared word: that fading thread can no longer write its length back.
-#[allow(clippy::too_many_arguments)]
 pub fn fn_008300c0_clearing_duration(
     e: &mut Engine,
     kind: i32,

@@ -91,7 +91,10 @@ fn on_throw(entry_esp: u32, caller: u32, current: &mut Current) {
     if throw_info == 0 {
         line(&format!(
             "exception: throw; (rethrow of {}) from {caller:08x} on thread {thread}",
-            current.chain.first().map_or("?".to_string(), |n| ex::readable_type(n))
+            current
+                .chain
+                .first()
+                .map_or("?".to_string(), |n| ex::readable_type(n))
         ));
         return;
     }
@@ -135,7 +138,9 @@ fn on_handler(entry_esp: u32, current: &Current) {
     if let Some(catch) = ex::find_catch(func_info, state, &current.chain, &mut process) {
         let function = catch
             .function
-            .map_or("a function not in the table".to_string(), |f| format!("{f:08x}"));
+            .map_or("a function not in the table".to_string(), |f| {
+                format!("{f:08x}")
+            });
         line(&format!(
             "exception: catch by {function}: block {:08x}, {}, FuncInfo {func_info:08x}, state \
              {state}, on thread {}",

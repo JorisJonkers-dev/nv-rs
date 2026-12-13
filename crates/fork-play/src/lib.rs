@@ -47,9 +47,8 @@ use std::time::Duration;
 #[cfg(test)]
 mod drift;
 
-/// The viewer's code, run as the play mode. The standalone `nv-viewer` calls the same `run`
-/// from its own `main`, which is dead code here.
-#[allow(dead_code)]
+/// The viewer's code, run as the play mode: [`play_main`] calls its `main`, as the standalone
+/// `nv-viewer` does.
 #[path = "../../../viewer/src/main.rs"]
 mod viewer_main;
 
@@ -154,15 +153,9 @@ pub fn play_main() -> ! {
             fork_log::warn!(target: "host", "The stop file is not watched: {e}");
         }
     }
-    #[cfg(target_vendor = "apple")]
-    {
-        host::run_on_main_thread(Box::new(viewer_main::run))
-    }
-    #[cfg(not(target_vendor = "apple"))]
-    {
-        viewer_main::run();
-        host::end_process(0)
-    }
+    // On macOS the viewer's `main` gives the main thread to the window layer and does not return.
+    viewer_main::main();
+    host::end_process(0)
 }
 
 #[cfg(test)]

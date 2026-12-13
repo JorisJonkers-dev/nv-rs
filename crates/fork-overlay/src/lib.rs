@@ -14,5 +14,5 @@ pub mod panel;
 
 /// The toolkit, for the caller's input events and tests.
 pub use egui;
-pub use painter::{Painter, Stats};
+pub use painter::{Painter, Stats, Target};
 pub use panel::{Change, Panel, View};

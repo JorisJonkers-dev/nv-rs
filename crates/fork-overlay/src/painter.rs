@@ -18,6 +18,15 @@ pub struct Stats {
     pub indices: usize,
 }
 
+/// Where [`Painter::draw`] records the panel: the device and queue its buffers and textures go to,
+/// the encoder that takes the pass and the view the pass draws over.
+pub struct Target<'a> {
+    pub device: &'a wgpu::Device,
+    pub queue: &'a wgpu::Queue,
+    pub encoder: &'a mut wgpu::CommandEncoder,
+    pub view: &'a wgpu::TextureView,
+}
+
 pub struct Painter {
     ctx: egui::Context,
     renderer: egui_wgpu::Renderer,
@@ -93,18 +102,20 @@ impl Painter {
 
     /// Lays out the panel with `ui` over a `size` frame at `scale` pixels to a point (`events`:
     /// the input since the last frame) and records it into `view`, over what the frame holds.
-    #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        view: &wgpu::TextureView,
+        target: Target<'_>,
         size: (u32, u32),
         scale: f32,
         events: Vec<egui::Event>,
         ui: impl FnMut(&egui::Context),
     ) -> Stats {
+        let Target {
+            device,
+            queue,
+            encoder,
+            view,
+        } = target;
         let t = std::time::Instant::now();
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -247,10 +258,12 @@ mod tests {
         for _ in 0..2 {
             let mut e = device.create_command_encoder(&Default::default());
             stats = p.draw(
-                &device,
-                &queue,
-                &mut e,
-                &view,
+                super::Target {
+                    device: &device,
+                    queue: &queue,
+                    encoder: &mut e,
+                    view: &view,
+                },
                 (256, 128),
                 1.0,
                 Vec::new(),

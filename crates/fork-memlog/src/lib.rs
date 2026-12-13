@@ -125,31 +125,57 @@ impl MemLog {
         self.lines += 1;
         self.peak_used = self.peak_used.max(heap.used);
         format_line(
-            now.duration_since(self.start).as_secs_f64(),
-            self.lines,
-            frame,
-            heap,
-            self.peak_used,
-            host,
-            gpu,
-            card,
+            Stamp {
+                t: now.duration_since(self.start).as_secs_f64(),
+                n: self.lines,
+                frame,
+                heap_peak: self.peak_used,
+            },
+            Readings {
+                heap,
+                host,
+                gpu,
+                card,
+            },
         )
     }
 }
 
+/// The counters a line carries besides the readings: `t` (seconds since the log began), the line
+/// number `n`, the frame count and the highest `heap_used` seen so far.
+#[derive(Clone, Copy, Debug)]
+pub struct Stamp {
+    pub t: f64,
+    pub n: u64,
+    pub frame: u64,
+    pub heap_peak: u64,
+}
+
+/// What one line reports, read at one moment: the guest heap, the host process, the GPU layer and,
+/// where the platform gives it, the card.
+#[derive(Clone, Copy, Debug)]
+pub struct Readings<'a> {
+    pub heap: &'a Heap,
+    pub host: &'a Host,
+    pub gpu: &'a Gpu,
+    pub card: Option<&'a Card>,
+}
+
 /// One line: `NV_MEMLOG t=… n=… frame=… heap_used=… …`, every value an unsigned integer except `t`
 /// (seconds, three decimals). `heap_peak` is the highest `heap_used` the sampler has seen.
-#[allow(clippy::too_many_arguments)]
-pub fn format_line(
-    t: f64,
-    n: u64,
-    frame: u64,
-    heap: &Heap,
-    heap_peak: u64,
-    host: &Host,
-    gpu: &Gpu,
-    card: Option<&Card>,
-) -> String {
+pub fn format_line(stamp: Stamp, readings: Readings<'_>) -> String {
+    let Stamp {
+        t,
+        n,
+        frame,
+        heap_peak,
+    } = stamp;
+    let Readings {
+        heap,
+        host,
+        gpu,
+        card,
+    } = readings;
     let mut line = format!(
         "{TAG} t={t:.3} n={n} frame={frame} heap_used={} heap_peak={} heap_cap={} heap_free={} \
          heap_largest_free={} heap_top={} heap_peak_addr={} rss={} rss_peak={} gpu_kept_bytes={} \
@@ -390,8 +416,34 @@ mod tests {
             gtt_used: 3,
             gtt_total: 4,
         };
-        let base = format_line(0.0, 1, 1, &h, 1, &o, &g, None);
-        let with = format_line(0.0, 1, 1, &h, 1, &o, &g, Some(&c));
+        let base = format_line(
+            Stamp {
+                t: 0.0,
+                n: 1,
+                frame: 1,
+                heap_peak: 1,
+            },
+            Readings {
+                heap: &h,
+                host: &o,
+                gpu: &g,
+                card: None,
+            },
+        );
+        let with = format_line(
+            Stamp {
+                t: 0.0,
+                n: 1,
+                frame: 1,
+                heap_peak: 1,
+            },
+            Readings {
+                heap: &h,
+                host: &o,
+                gpu: &g,
+                card: Some(&c),
+            },
+        );
         assert_eq!(
             with,
             format!("{base} vram_used=1 vram_total=2 gtt_used=3 gtt_total=4")
@@ -403,11 +455,37 @@ mod tests {
     #[test]
     fn vm_keys_append_only_when_known() {
         let (h, mut o, g) = sample();
-        let base = format_line(0.0, 1, 1, &h, 1, &o, &g, None);
+        let base = format_line(
+            Stamp {
+                t: 0.0,
+                n: 1,
+                frame: 1,
+                heap_peak: 1,
+            },
+            Readings {
+                heap: &h,
+                host: &o,
+                gpu: &g,
+                card: None,
+            },
+        );
         assert!(!base.contains("vm_size"));
         o.vm_size = 7_000_000_000;
         o.rss_anon = 400;
-        let with = format_line(0.0, 1, 1, &h, 1, &o, &g, None);
+        let with = format_line(
+            Stamp {
+                t: 0.0,
+                n: 1,
+                frame: 1,
+                heap_peak: 1,
+            },
+            Readings {
+                heap: &h,
+                host: &o,
+                gpu: &g,
+                card: None,
+            },
+        );
         assert_eq!(with, format!("{base} vm_size=7000000000 rss_anon=400"));
     }
 
@@ -454,9 +532,35 @@ mod tests {
     #[test]
     fn parts_append_after_the_stable_keys() {
         let (h, o, mut g) = sample();
-        let base = format_line(0.0, 1, 1, &h, 1, &o, &g, None);
+        let base = format_line(
+            Stamp {
+                t: 0.0,
+                n: 1,
+                frame: 1,
+                heap_peak: 1,
+            },
+            Readings {
+                heap: &h,
+                host: &o,
+                gpu: &g,
+                card: None,
+            },
+        );
         g.parts = vec![("gpu_tex_bc", 5), ("proc_vram", 9)];
-        let with = format_line(0.0, 1, 1, &h, 1, &o, &g, None);
+        let with = format_line(
+            Stamp {
+                t: 0.0,
+                n: 1,
+                frame: 1,
+                heap_peak: 1,
+            },
+            Readings {
+                heap: &h,
+                host: &o,
+                gpu: &g,
+                card: None,
+            },
+        );
         assert_eq!(with, format!("{base} gpu_tex_bc=5 proc_vram=9"));
     }
 
@@ -500,7 +604,20 @@ mod tests {
     #[test]
     fn line_is_key_value_and_numbers_only() {
         let (h, o, g) = sample();
-        let l = format_line(1.5, 2, 99, &h, 120, &o, &g, None);
+        let l = format_line(
+            Stamp {
+                t: 1.5,
+                n: 2,
+                frame: 99,
+                heap_peak: 120,
+            },
+            Readings {
+                heap: &h,
+                host: &o,
+                gpu: &g,
+                card: None,
+            },
+        );
         assert!(l.starts_with("NV_MEMLOG t=1.500 n=2 frame=99 heap_used=100 heap_peak=120 "));
         assert!(!l.contains('\n'));
         for kv in l.split(' ').skip(1) {

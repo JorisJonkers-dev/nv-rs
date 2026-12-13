@@ -56,7 +56,7 @@ crates/engine-platform/src/dinput.rs  # `game` trace events for key and mouse ch
 crates/engine-platform/src/d3d9backend.rs  # the real runtime's messages go through fork_log with a level and the target d3d9 (warn, info; fatal for a refused Direct3DCreate9 or CreateDevice), so they follow the terminal policy (docs/fork/LOGGING.md)
 crates/engine-platform/src/d3dx.rs  # the D3DX texture source and not-translated messages go through fork_log (target d3d9, info and warn)
 # Discord Rich Presence (docs/fork/DISCORD.md, crates/fork-presence).
-viewer/src/main.rs  # `run` is `pub` and the frame loop polls fork_log::stop_requested (fork-play includes this file as a module for the play mode of a program that links the engine, docs/fork/DIVERGENCE.md); starts presence before main's frames and marks the first frame; the NV_MEMLOG line in main's loop; fork_log::init, the frame number and the status line (NV_STATUS_SECS)
+viewer/src/main.rs  # `main` and `run` are `pub` and the frame loop polls fork_log::stop_requested (fork-play includes this file as a module for the play mode of a program that links the engine, docs/fork/DIVERGENCE.md); starts presence before main's frames and marks the first frame; the NV_MEMLOG line in main's loop; fork_log::init, the frame number and the status line (NV_STATUS_SECS)
 viewer/Cargo.toml  # the fork-presence, fork-memlog, fork-log, d3d9-wgpu and engine-core dependencies
 # NV_MEMLOG memory timeline (docs/fork/MEMLOG.md, crates/fork-memlog): read-only counters and one hook.
 crates/engine-core/src/mem.rs  # Mem::heap_stats and HeapStats, read-only (no allocation path touched)

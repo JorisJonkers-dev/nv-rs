@@ -383,7 +383,6 @@ fn game_include(e: &mut Engine, include: u32, name: &[u8], local: bool) -> Optio
 
 /// Runs one request and writes the answers: the shader and error buffers (and the table when
 /// `constants` is given). Returns the HRESULT.
-#[allow(clippy::too_many_arguments)]
 fn run(
     e: &mut Engine,
     request: &Request<'_>,
@@ -438,7 +437,6 @@ fn optional_text(e: &Engine, at: Ptr) -> Option<Vec<u8>> {
 // Platform: replaces d3dx9_38.dll D3DXCompileShader (import, thunk 00ee6e0a)
 /// `D3DXCompileShader(source, length, defines, include, function, profile, flags, shader out,
 /// errors out, constant table out)`.
-#[allow(clippy::too_many_arguments)]
 pub fn compile_shader(
     e: &mut Engine,
     source: Ptr,
@@ -468,7 +466,6 @@ pub fn compile_shader(
 
 // Platform: replaces d3dx9_38.dll D3DXAssembleShader (import)
 /// `D3DXAssembleShader(source, length, defines, include, flags, shader out, errors out)`.
-#[allow(clippy::too_many_arguments)]
 pub fn assemble_shader(
     e: &mut Engine,
     source: Ptr,

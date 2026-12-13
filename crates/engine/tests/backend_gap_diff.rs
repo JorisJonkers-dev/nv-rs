@@ -11,7 +11,6 @@ use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 
-#[allow(dead_code)]
 mod gate {
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),

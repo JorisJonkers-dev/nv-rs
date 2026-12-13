@@ -278,7 +278,7 @@ extern "system" {
     fn SetProcessDpiAwarenessContext(context: isize) -> i32;
 }
 
-fn main() {
+pub fn main() {
     // macOS: winit's loop, and with it the game's window, must own the program's main thread, so
     // the program runs on a thread of its own and the main thread is the window layer's
     // (`host::run_on_main_thread`). Everywhere else the program runs here, as before.

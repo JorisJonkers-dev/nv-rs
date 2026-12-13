@@ -992,7 +992,6 @@ fn far_lights_cell_loaded(e: &mut Engine, shape: u32) -> bool {
         return false;
     }
     // source: cell-size-units
-    #[allow(clippy::cast_possible_truncation)] // a cell number of a world fits an i32
     let (cx, cy) = ((x / 4096.0).floor() as i32, (y / 4096.0).floor() as i32);
     let cell = e
         .call(TES_CELL_AT_00451900, &args![tes, cx as u32, cy as u32])

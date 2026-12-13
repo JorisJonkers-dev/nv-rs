@@ -168,10 +168,12 @@ fn draw(d: &wgpu::Device, q: &wgpu::Queue, size: (u32, u32), scale: f32, frames:
         let mut e = d.create_command_encoder(&Default::default());
         frame.clear(&mut e);
         painter.draw(
-            d,
-            q,
-            &mut e,
-            &frame.view,
+            fork_overlay::Target {
+                device: d,
+                queue: q,
+                encoder: &mut e,
+                view: &frame.view,
+            },
             size,
             scale,
             Vec::new(),
@@ -286,10 +288,12 @@ fn the_open_panel_costs() {
         }
         let t = std::time::Instant::now();
         let stats = painter.draw(
-            &d,
-            &q,
-            &mut e,
-            &frame.view,
+            fork_overlay::Target {
+                device: &d,
+                queue: &q,
+                encoder: &mut e,
+                view: &frame.view,
+            },
             size,
             2.0,
             Vec::new(),

@@ -47,7 +47,7 @@ use winit::window::{CursorGrabMode, WindowAttributes, WindowId};
 
 /// Whether `event` says the window is back or changed, so the present loop is woken
 /// (`changed`).
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub(crate) fn wakes(event: &WindowEvent) -> bool {
     matches!(
         event,

@@ -1700,26 +1700,49 @@ pub fn fn_00432810(e: &mut Engine, this: Ptr<ExtraPackage>) -> Ptr<ExtraPackage>
 /// `ExtraPackage`'s constructor from its six fields (the engine map has no
 /// name for it): extra-data type 0x19, storing the package, index, target and
 /// the low bytes of the three flag arguments. Returns `this`.
-#[allow(clippy::too_many_arguments)]
 pub fn fn_00432870(
     e: &mut Engine,
     this: Ptr<ExtraPackage>,
     package: Ptr,
     index: i32,
     target: Ptr,
-    action_complete: u8,
-    activated: u8,
-    done_once: u8,
+    flags: PackageFlags,
 ) -> Ptr<ExtraPackage> {
     let s = store(e);
     construct_base(e, this.cast(), TYPE_PACKAGE, EXTRA_PACKAGE_VTABLE);
     s.set(e, this, ExtraPackage::pPack, package);
     s.set(e, this, ExtraPackage::iindex, index);
     s.set(e, this, ExtraPackage::pTarg, target);
-    e.set(this, ExtraPackage::bActionComplete, action_complete);
-    e.set(this, ExtraPackage::bActivated, activated);
-    e.set(this, ExtraPackage::bDoneOnce, done_once);
+    e.set(this, ExtraPackage::bActionComplete, flags.action_complete);
+    e.set(this, ExtraPackage::bActivated, flags.activated);
+    e.set(this, ExtraPackage::bDoneOnce, flags.done_once);
     this
+}
+
+/// [`fn_00432870`]'s three flag arguments, one stack word each (the low byte of each is kept).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PackageFlags {
+    pub action_complete: u8,
+    pub activated: u8,
+    pub done_once: u8,
+}
+
+impl engine_core::abi::Arg for PackageFlags {
+    const WORDS: usize = 3;
+
+    fn take(words: &[u32], index: &mut usize) -> Self {
+        Self {
+            action_complete: u8::take(words, index),
+            activated: u8::take(words, index),
+            done_once: u8::take(words, index),
+        }
+    }
+
+    fn put(self, out: &mut Vec<u32>) {
+        self.action_complete.put(out);
+        self.activated.put(out);
+        self.done_once.put(out);
+    }
 }
 
 // Typed from 004328d0
@@ -3463,7 +3486,7 @@ pub fn entries() -> Vec<(u32, AbiFn)> {
             fn_00432810(Ptr<_>) -> Ptr<_>
         ),
         entry!(0x0043_2870,
-            fn_00432870(Ptr<_>, Ptr<_>, i32, Ptr<_>, u8, u8, u8) -> Ptr<_>
+            fn_00432870(Ptr<_>, Ptr<_>, i32, Ptr<_>, PackageFlags) -> Ptr<_>
         ),
         entry!(0x0043_28d0,
             fn_004328d0(Ptr<_>, Ptr<_>) -> Ptr<_>

@@ -61,7 +61,9 @@ unsafe fn patch(obj: Obj, offset: usize, f: usize) {
     let vt = *obj;
     let at = vt.add(offset / 4);
     let mut o = ORIG.lock().unwrap();
-    if o.iter().any(|(v, of, _)| *v == vt as usize && *of == offset) {
+    if o.iter()
+        .any(|(v, of, _)| *v == vt as usize && *of == offset)
+    {
         return;
     }
     o.push((vt as usize, offset, *at));
@@ -106,9 +108,13 @@ unsafe extern "system" fn create(guid: *const c_void, out: *mut Obj, outer: *mut
 }
 
 unsafe extern "system" fn d_qi(this: Obj, iid: *const [u8; 16], out: *mut usize) -> u32 {
-    let f: unsafe extern "system" fn(Obj, *const [u8; 16], *mut usize) -> u32 = std::mem::transmute(orig_of(this, 0x0));
+    let f: unsafe extern "system" fn(Obj, *const [u8; 16], *mut usize) -> u32 =
+        std::mem::transmute(orig_of(this, 0x0));
     let r = f(this, iid, out);
-    log(format!("IDirectSound::QueryInterface({:02x?}) = {r:#x}", *iid));
+    log(format!(
+        "IDirectSound::QueryInterface({:02x?}) = {r:#x}",
+        *iid
+    ));
     r
 }
 
@@ -120,20 +126,32 @@ unsafe extern "system" fn d_release(this: Obj) -> u32 {
 }
 
 unsafe extern "system" fn d_get_caps(this: Obj, caps: *mut u32) -> u32 {
-    let f: unsafe extern "system" fn(Obj, *mut u32) -> u32 = std::mem::transmute(orig_of(this, 0x10));
+    let f: unsafe extern "system" fn(Obj, *mut u32) -> u32 =
+        std::mem::transmute(orig_of(this, 0x10));
     let r = f(this, caps);
-    log(format!("IDirectSound::GetCaps = {r:#x} flags {:#x}", *caps.add(1)));
+    log(format!(
+        "IDirectSound::GetCaps = {r:#x} flags {:#x}",
+        *caps.add(1)
+    ));
     r
 }
 
 unsafe extern "system" fn cooperative(this: Obj, window: usize, level: u32) -> u32 {
-    let f: unsafe extern "system" fn(Obj, usize, u32) -> u32 = std::mem::transmute(orig_of(this, 0x18));
+    let f: unsafe extern "system" fn(Obj, usize, u32) -> u32 =
+        std::mem::transmute(orig_of(this, 0x18));
     let r = f(this, window, level);
-    log(format!("SetCooperativeLevel({window:#x}, {level}) = {r:#x}"));
+    log(format!(
+        "SetCooperativeLevel({window:#x}, {level}) = {r:#x}"
+    ));
     r
 }
 
-unsafe extern "system" fn create_buffer(this: Obj, desc: *const u32, out: *mut Obj, outer: usize) -> u32 {
+unsafe extern "system" fn create_buffer(
+    this: Obj,
+    desc: *const u32,
+    out: *mut Obj,
+    outer: usize,
+) -> u32 {
     let f: unsafe extern "system" fn(Obj, *const u32, *mut Obj, usize) -> u32 =
         std::mem::transmute(orig_of(this, 0xc));
     let r = f(this, desc, out, outer);
@@ -145,7 +163,10 @@ unsafe extern "system" fn create_buffer(this: Obj, desc: *const u32, out: *mut O
         "none".to_string()
     } else {
         let n = 18 + u16::from_le_bytes([*wf.add(16), *wf.add(17)]) as usize;
-        std::slice::from_raw_parts(wf, n.min(64)).iter().map(|b| format!("{b:02x}")).collect()
+        std::slice::from_raw_parts(wf, n.min(64))
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
     };
     log(format!(
         "CreateSoundBuffer(size {size:#x}, flags {flags:#x}, bytes {bytes}, format {format}) = {r:#x} -> {:?}",
@@ -183,53 +204,66 @@ macro_rules! simple {
     };
 }
 
-simple!(b_release, 0x8, "Release", );
+simple!(b_release, 0x8, "Release",);
 simple!(play, 0x30, "Play", reserved: u32, priority: u32, flags: u32);
 simple!(set_position, 0x34, "SetCurrentPosition", at: u32);
 simple!(set_volume, 0x3c, "SetVolume", v: u32);
 simple!(set_pan, 0x40, "SetPan", v: u32);
 simple!(set_frequency, 0x44, "SetFrequency", v: u32);
-simple!(stop, 0x48, "Stop", );
+simple!(stop, 0x48, "Stop",);
 simple!(set_format, 0x38, "SetFormat", format: u32);
 
 unsafe extern "system" fn b_qi(this: Obj, iid: *const [u8; 16], out: *mut usize) -> u32 {
-    let f: unsafe extern "system" fn(Obj, *const [u8; 16], *mut usize) -> u32 = std::mem::transmute(orig_of(this, 0x0));
+    let f: unsafe extern "system" fn(Obj, *const [u8; 16], *mut usize) -> u32 =
+        std::mem::transmute(orig_of(this, 0x0));
     let r = f(this, iid, out);
-    log(format!("Buffer::QueryInterface({this:?}, {:02x?}) = {r:#x}", *iid));
+    log(format!(
+        "Buffer::QueryInterface({this:?}, {:02x?}) = {r:#x}",
+        *iid
+    ));
     r
 }
 
 unsafe extern "system" fn b_get_caps(this: Obj, caps: *mut u32) -> u32 {
-    let f: unsafe extern "system" fn(Obj, *mut u32) -> u32 = std::mem::transmute(orig_of(this, 0xc));
+    let f: unsafe extern "system" fn(Obj, *mut u32) -> u32 =
+        std::mem::transmute(orig_of(this, 0xc));
     let r = f(this, caps);
-    log(format!("Buffer::GetCaps({this:?}) = {r:#x} flags {:#x} bytes {}", *caps.add(1), *caps.add(2)));
+    log(format!(
+        "Buffer::GetCaps({this:?}) = {r:#x} flags {:#x} bytes {}",
+        *caps.add(1),
+        *caps.add(2)
+    ));
     r
 }
 
 unsafe extern "system" fn get_format(this: Obj, wf: *mut u8, size: u32, written: *mut u32) -> u32 {
-    let f: unsafe extern "system" fn(Obj, *mut u8, u32, *mut u32) -> u32 = std::mem::transmute(orig_of(this, 0x14));
+    let f: unsafe extern "system" fn(Obj, *mut u8, u32, *mut u32) -> u32 =
+        std::mem::transmute(orig_of(this, 0x14));
     let r = f(this, wf, size, written);
     log(format!("GetFormat({this:?}, size {size}) = {r:#x}"));
     r
 }
 
 unsafe extern "system" fn get_status(this: Obj, out: *mut u32) -> u32 {
-    let f: unsafe extern "system" fn(Obj, *mut u32) -> u32 = std::mem::transmute(orig_of(this, 0x24));
+    let f: unsafe extern "system" fn(Obj, *mut u32) -> u32 =
+        std::mem::transmute(orig_of(this, 0x24));
     let r = f(this, out);
     log(format!("GetStatus({this:?}) = {r:#x} status {:#x}", *out));
     r
 }
 
 unsafe extern "system" fn get_position(this: Obj, play: *mut u32, write: *mut u32) -> u32 {
-    let f: unsafe extern "system" fn(Obj, *mut u32, *mut u32) -> u32 = std::mem::transmute(orig_of(this, 0x10));
+    let f: unsafe extern "system" fn(Obj, *mut u32, *mut u32) -> u32 =
+        std::mem::transmute(orig_of(this, 0x10));
     let r = f(this, play, write);
     let p = if play.is_null() { -1 } else { *play as i64 };
     let w = if write.is_null() { -1 } else { *write as i64 };
-    log(format!("GetCurrentPosition({this:?}) = {r:#x} play {p} write {w}"));
+    log(format!(
+        "GetCurrentPosition({this:?}) = {r:#x} play {p} write {w}"
+    ));
     r
 }
 
-#[allow(clippy::too_many_arguments)]
 unsafe extern "system" fn lock(
     this: Obj,
     offset: u32,
@@ -240,8 +274,16 @@ unsafe extern "system" fn lock(
     n2: *mut u32,
     flags: u32,
 ) -> u32 {
-    let f: unsafe extern "system" fn(Obj, u32, u32, *mut usize, *mut u32, *mut usize, *mut u32, u32) -> u32 =
-        std::mem::transmute(orig_of(this, 0x2c));
+    let f: unsafe extern "system" fn(
+        Obj,
+        u32,
+        u32,
+        *mut usize,
+        *mut u32,
+        *mut usize,
+        *mut u32,
+        u32,
+    ) -> u32 = std::mem::transmute(orig_of(this, 0x2c));
     let r = f(this, offset, bytes, p1, n1, p2, n2, flags);
     let second = if n2.is_null() { -1 } else { *n2 as i64 };
     log(format!("Lock({this:?}, offset {offset}, bytes {bytes}, flags {flags:#x}) = {r:#x} n1 {} n2 {second}", *n1));
@@ -249,16 +291,22 @@ unsafe extern "system" fn lock(
 }
 
 unsafe extern "system" fn unlock(this: Obj, p1: usize, n1: u32, p2: usize, n2: u32) -> u32 {
-    let f: unsafe extern "system" fn(Obj, usize, u32, usize, u32) -> u32 = std::mem::transmute(orig_of(this, 0x4c));
+    let f: unsafe extern "system" fn(Obj, usize, u32, usize, u32) -> u32 =
+        std::mem::transmute(orig_of(this, 0x4c));
     // A checksum of what was written, to tell silence from data.
     let sum = |p: usize, n: u32| -> u64 {
         if p == 0 {
             return 0;
         }
-        std::slice::from_raw_parts(p as *const u8, n as usize).iter().map(|&b| u64::from(b)).sum()
+        std::slice::from_raw_parts(p as *const u8, n as usize)
+            .iter()
+            .map(|&b| u64::from(b))
+            .sum()
     };
     let s = (sum(p1, n1), sum(p2, n2));
     let r = f(this, p1, n1, p2, n2);
-    log(format!("Unlock({this:?}, n1 {n1}, n2 {n2}) = {r:#x} sums {s:?}"));
+    log(format!(
+        "Unlock({this:?}, n1 {n1}, n2 {n2}) = {r:#x} sums {s:?}"
+    ));
     r
 }

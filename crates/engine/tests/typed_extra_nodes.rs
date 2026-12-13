@@ -213,18 +213,7 @@ enum A {
 
 /// One field of a shaped block.
 #[derive(Clone, Copy)]
-#[allow(
-    dead_code,
-    reason = "the fills the worlds of the functions in nodes::UNVERIFIED will use"
-)]
 enum Fill {
-    /// A word at this offset, taken from the list by the seed.
-    Small(u32, &'static [u32]),
-    /// A pointer at this offset to a block of this many bytes the seed draws.
-    Ptr(u32, u32),
-    /// A `BSSimpleArray` at this offset (`pBuffer` +4, `iSize` +8, `iReservedSize` +0xc) of pointers
-    /// to blocks of this many bytes: 0 to 3 of them by the seed, and room for 4.
-    Array(u32, u32),
     /// A `BSSimpleList` head node at this offset (item, next) whose item and chain are blocks of this
     /// many bytes: 0 to 3 further nodes by the seed.
     List(u32, u32),
@@ -234,24 +223,6 @@ fn fill(e: &mut Engine, block: u32, fills: &[Fill], seed: u32) {
     for (k, f) in fills.iter().enumerate() {
         let m = mix(seed, 0x1000 + k as u32);
         match *f {
-            Fill::Small(off, values) => e
-                .mem
-                .set_u32(block + off, values[m as usize % values.len()]),
-            Fill::Ptr(off, size) => {
-                let target = object(e, size, m);
-                e.mem.set_u32(block + off, target);
-            }
-            Fill::Array(off, elem) => {
-                let count = m % 4;
-                let buffer = e.mem.alloc(16);
-                for i in 0..4 {
-                    let item = object(e, elem, mix(m, i));
-                    e.mem.set_u32(buffer + i * 4, item);
-                }
-                e.mem.set_u32(block + off + 4, buffer);
-                e.mem.set_u32(block + off + 8, count);
-                e.mem.set_u32(block + off + 12, 4);
-            }
             Fill::List(off, size) => {
                 let mut tail = block + off;
                 let item = object(e, size, m);
@@ -1224,7 +1195,13 @@ fn n_00432810() {
 fn n_00432870() {
     Diff::new(entry!(
         0x0043_2870,
-        extra_data::nodes::objects::fn_00432870(Ptr<_>, Ptr<_>, i32, Ptr<_>, u8, u8, u8) -> Ptr<_>
+        extra_data::nodes::objects::fn_00432870(
+            Ptr<_>,
+            Ptr<_>,
+            i32,
+            Ptr<_>,
+            extra_data::nodes::objects::PackageFlags,
+        ) -> Ptr<_>
     ))
     .node(&[
         A::This(0x40),

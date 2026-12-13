@@ -39,7 +39,6 @@
 //! ```
 
 #![cfg(all(windows, target_arch = "x86"))]
-#![allow(non_snake_case, clippy::missing_safety_doc)]
 
 mod d3d;
 mod dinput;
@@ -424,6 +423,11 @@ fn start() {
     log("ready");
 }
 
+/// The loader's notification of the DLL's attach and detach.
+///
+/// # Safety
+///
+/// Called only by the Windows loader, with the arguments it documents for `DllMain`.
 #[no_mangle]
 pub unsafe extern "system" fn DllMain(
     module: *mut c_void,

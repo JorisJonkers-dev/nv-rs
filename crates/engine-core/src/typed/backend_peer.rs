@@ -258,8 +258,8 @@ impl<B: Backend> ReferencePeer for BackendPeer<B> {
     }
 }
 
-#[cfg_attr(not(any(test, feature = "test-support")), allow(dead_code))]
 /// The trap the last backend call left, for the harness to record on the report.
+#[cfg(any(test, feature = "test-support"))]
 pub fn last_trap() -> Option<String> {
     LAST_TRAP.with(|t| t.borrow().clone())
 }
@@ -538,7 +538,6 @@ impl Backend for LibBackend {
 }
 
 #[cfg(any(test, feature = "test-support"))]
-#[allow(dead_code)]
 pub(super) mod gate {
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),

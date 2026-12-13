@@ -72,11 +72,7 @@ pub fn message(object: u32, chain: &[String], read: &mut impl Reader) -> Option<
     }
     if chain.iter().any(|n| n == ".?AVexception@std@@") {
         let text = read.word(object.wrapping_add(4))?;
-        return if text == 0 {
-            None
-        } else {
-            read.c_string(text)
-        };
+        return if text == 0 { None } else { read.c_string(text) };
     }
     None
 }
@@ -358,7 +354,11 @@ mod tests {
         let mut m = Memory::default();
         throw_info(
             &mut m,
-            &[".?AVIdvFileError@@", ".?AVruntime_error@std@@", ".?AVexception@std@@"],
+            &[
+                ".?AVIdvFileError@@",
+                ".?AVruntime_error@std@@",
+                ".?AVexception@std@@",
+            ],
         );
         let chain = type_chain(0x1000, &mut m);
         assert_eq!(chain[0], ".?AVIdvFileError@@");
@@ -379,7 +379,10 @@ mod tests {
         let plain = vec![".?AVexception@std@@".to_string()];
         m.words.insert(0x104, 0x900);
         m.strings.insert(0x900, "reads short".into());
-        assert_eq!(message(0x100, &plain, &mut m).as_deref(), Some("reads short"));
+        assert_eq!(
+            message(0x100, &plain, &mut m).as_deref(),
+            Some("reads short")
+        );
         // A runtime_error: inline below a capacity of 0x10, through the pointer from there on.
         let derived = vec![".?AVruntime_error@std@@".to_string(), plain[0].clone()];
         m.words.insert(0x224, 0xf);
@@ -399,7 +402,10 @@ mod tests {
     fn the_catch_is_found_by_state_and_type() {
         let mut m = Memory::default();
         func_info(&mut m);
-        let std_chain = vec![".?AVbad_alloc@std@@".to_string(), ".?AVexception@std@@".to_string()];
+        let std_chain = vec![
+            ".?AVbad_alloc@std@@".to_string(),
+            ".?AVexception@std@@".to_string(),
+        ];
         let found = find_catch(0x5000, 1, &std_chain, &mut m).unwrap();
         assert_eq!(found.block, 0xaaaa);
         assert_eq!(found.type_name.as_deref(), Some(".?AVexception@std@@"));

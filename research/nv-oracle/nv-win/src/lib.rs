@@ -6,7 +6,6 @@
 //! loads, so no import libraries beyond the toolchain's own are needed.
 
 #![cfg(windows)]
-#![allow(non_snake_case, clippy::upper_case_acronyms)]
 
 use std::ffi::c_void;
 use std::mem::size_of;

@@ -9,7 +9,6 @@
 //!   must work and land in the run folder. It prints what happened to `fixture.txt` in that
 //!   folder, and ends with `ExitProcess`.
 
-#![cfg_attr(not(all(windows, target_arch = "x86")), allow(dead_code))]
 
 #[cfg(not(all(windows, target_arch = "x86")))]
 fn main() {}

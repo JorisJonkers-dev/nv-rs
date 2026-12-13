@@ -826,12 +826,11 @@ pub(crate) fn is_muted() -> bool {
 }
 
 /// Whether the window's minimised state silences the device (the sound's own test of the rule).
-#[cfg(test)]
+#[cfg(all(test, not(windows)))]
 mod minimised_tests {
     use super::*;
 
     #[test]
-    #[cfg(not(windows))]
     fn the_device_is_silent_while_the_window_is_minimised_and_only_then() {
         mute_while_minimised(true);
         assert!(is_muted());

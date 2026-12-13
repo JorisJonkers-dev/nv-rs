@@ -492,11 +492,12 @@ fn hook_read(e: &Engine, addr: u32, len: u32) -> u32 {
 }
 
 /// The core's leaves' write of the own state ([`engine_core::own_view::own_write`]).
-#[allow(clippy::cast_possible_truncation)]
 fn hook_write(e: &mut Engine, addr: u32, len: u32, value: u32) {
+    // The low byte or half-word of `value`, as a guest store of that width keeps.
+    let [low, high, ..] = value.to_le_bytes();
     match len {
-        1 => set_own_at(e, addr, value as u8),
-        2 => set_own_at(e, addr, value as u16),
+        1 => set_own_at(e, addr, low),
+        2 => set_own_at(e, addr, u16::from_le_bytes([low, high])),
         _ => set_own_at(e, addr, value),
     }
 }

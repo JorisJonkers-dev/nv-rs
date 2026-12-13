@@ -1,4 +1,3 @@
-#![cfg_attr(not(unix), allow(dead_code))]
 //! The handle registry: the window's id, its raw handles, its size and its input.
 
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
@@ -96,6 +95,7 @@ pub(crate) struct Shared {
 }
 
 impl Shared {
+    #[cfg(any(unix, test))]
     pub fn new() -> Arc<Shared> {
         Arc::new(Shared {
             handles: Mutex::new(None),
@@ -107,6 +107,7 @@ impl Shared {
         })
     }
 
+    #[cfg(any(unix, test))]
     pub fn set_size(&self, w: u32, h: u32) {
         self.size
             .store(((w as u64) << 32) | h as u64, Ordering::Relaxed);
@@ -119,6 +120,7 @@ fn table() -> &'static Mutex<HashMap<isize, Arc<Shared>>> {
 }
 
 /// Ids are never 0 (the device layer reads 0 as no window).
+#[cfg(any(unix, test))]
 pub(crate) fn register(shared: Arc<Shared>) -> isize {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let id = NEXT.fetch_add(1, Ordering::Relaxed) as isize;
@@ -128,6 +130,7 @@ pub(crate) fn register(shared: Arc<Shared>) -> isize {
     id
 }
 
+#[cfg(any(unix, test))]
 pub(crate) fn unregister(id: isize) {
     if let Ok(mut t) = table().lock() {
         t.remove(&id);
@@ -176,6 +179,7 @@ pub fn set_game_area(id: isize, width: u32, height: u32) {
 }
 
 /// The game's back buffer size of window `id` ((0, 0) until [`set_game_area`]).
+#[cfg(unix)]
 pub(crate) fn game_area(s: &Shared) -> (u32, u32) {
     let v = s.game.load(Ordering::Relaxed);
     ((v >> 32) as u32, v as u32)

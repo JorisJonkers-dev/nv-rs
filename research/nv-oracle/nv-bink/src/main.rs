@@ -128,7 +128,15 @@ mod run {
         };
         let mut i = 3;
         while i < args.len() {
-            if ["--game", "--sound-system", "--sound", "--window", "--hook-dsound"].contains(&args[i].as_str()) {
+            if [
+                "--game",
+                "--sound-system",
+                "--sound",
+                "--window",
+                "--hook-dsound",
+            ]
+            .contains(&args[i].as_str())
+            {
                 match args[i].as_str() {
                     "--game" => o.game = true,
                     "--sound-system" => o.sound_system = true,
@@ -280,7 +288,10 @@ mod run {
                     crate::make_window();
                 }
                 let r = set_system(open_ds, 0);
-                println!("BinkSetSoundSystem(BinkOpenDirectSound, 0) = {r} (window: {})", o.window);
+                println!(
+                    "BinkSetSoundSystem(BinkOpenDirectSound, 0) = {r} (window: {})",
+                    o.window
+                );
                 if !o.sound {
                     return Ok(());
                 }
@@ -451,9 +462,9 @@ mod run {
 }
 
 #[cfg(all(windows, target_arch = "x86"))]
-mod game;
-#[cfg(all(windows, target_arch = "x86"))]
 mod dshook;
+#[cfg(all(windows, target_arch = "x86"))]
+mod game;
 
 #[cfg(all(windows, target_arch = "x86"))]
 fn main() {

@@ -1559,7 +1559,6 @@ mod tests {
     #[cfg(not(windows))]
     #[test]
     // Fork: clippy -D warnings on Linux (the Ok arm's check is a constant there).
-    #[allow(clippy::assertions_on_constants)]
     fn the_expected_stop_off_windows_has_its_own_status() {
         let dir = scratch_installation("status");
         // The right exe (a version check that passes), as the start makes the stop: where a stop
@@ -1718,7 +1717,6 @@ mod tests {
 
 /// The gate for tests that need the player's game files (`scripts/fork/test_gate.rs`).
 #[cfg(test)]
-#[allow(dead_code)]
 pub(crate) mod test_gate {
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),

@@ -1,0 +1,6 @@
+crates/engine-platform/src/d3d9real.rs  # upstream's stream setup (backend_of, WgpuWithReport, the Request/Showing window thread, the face check, the F12 report's capture side) is gated #[cfg(windows)] or #[cfg(any(windows, test))], as the fork's make_stream replaces it off Windows; no_real_direct3d9 and the empty QueryBoard are gone; `which` and `reply` are rebound instead of mut
+crates/engine-platform/src/window.rs  # game_frame is #[cfg(any(not(windows), test))]: only the fork's window layer and the tests read it
+crates/d3d9-wgpu/src/window.rs  # registered is gated to the systems that read upstream's registry (not Windows, not Linux)
+crates/ds-mix/src/sound_out.rs  # the minimised-window test module is #[cfg(all(test, not(windows)))], as its one test is
+crates/engine-typed/src/draw/capture.rs  # hook_write keeps the low byte or half-word through to_le_bytes, not an `as` cast
+viewer/src/main.rs  # `main` is pub: fork-play's play mode calls it

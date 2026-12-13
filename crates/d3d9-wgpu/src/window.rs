@@ -721,8 +721,8 @@ pub fn register_window(id: isize, window: std::sync::Arc<dyn GameWindow>) {
 }
 
 /// The window made known as `id`.
-#[cfg(not(windows))]
-#[cfg_attr(all(unix, not(target_os = "macos")), allow(dead_code))]
+/// Not on Linux and the BSDs, where the fork's window layer answers for the window itself.
+#[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
 pub(crate) fn registered(id: isize) -> Option<std::sync::Arc<dyn GameWindow>> {
     registry().0.get(&id).cloned()
 }

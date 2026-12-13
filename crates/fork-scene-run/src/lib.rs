@@ -1134,7 +1134,6 @@ impl Runner {
     }
 
     /// Where the player stands when the place has been reached: on the play screen, in the place's cell.
-    #[allow(clippy::cast_possible_truncation)]
     fn arrived(&self, w: &mut dyn World) -> Option<Standing> {
         if w.screen() != Screen::Play {
             return None;

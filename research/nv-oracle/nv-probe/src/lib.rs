@@ -32,7 +32,6 @@
 //! load in the editor (`isEditor != 0`).
 
 #![cfg(all(windows, target_arch = "x86"))]
-#![allow(non_snake_case, clippy::missing_safety_doc)]
 
 mod log;
 mod memory;
@@ -74,6 +73,11 @@ pub struct NvseInterface {
 
 static PLUGIN_NAME: &[u8] = b"nv-probe\0";
 
+/// NVSE's query of the plugin: fills `info` unless `nvse` is the editor's.
+///
+/// # Safety
+///
+/// `nvse` and `info` are null or point at NVSE's live structures, as NVSE passes them.
 #[no_mangle]
 pub unsafe extern "C" fn NVSEPlugin_Query(
     nvse: *const NvseInterface,
@@ -89,6 +93,11 @@ pub unsafe extern "C" fn NVSEPlugin_Query(
     true
 }
 
+/// NVSE's load of the plugin: starts the probe unless `nvse` is the editor's.
+///
+/// # Safety
+///
+/// `nvse` is null or points at NVSE's live interface, as NVSE passes it.
 #[no_mangle]
 pub unsafe extern "C" fn NVSEPlugin_Load(nvse: *const NvseInterface) -> bool {
     NVSE_SEEN.store(true, SeqCst);
@@ -99,6 +108,11 @@ pub unsafe extern "C" fn NVSEPlugin_Load(nvse: *const NvseInterface) -> bool {
     true
 }
 
+/// The loader's notification of the DLL's attach and detach.
+///
+/// # Safety
+///
+/// Called only by the Windows loader, with the arguments it documents for `DllMain`.
 #[no_mangle]
 pub unsafe extern "system" fn DllMain(
     module: *mut c_void,

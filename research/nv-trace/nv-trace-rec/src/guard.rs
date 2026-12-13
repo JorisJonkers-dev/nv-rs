@@ -76,7 +76,7 @@ impl Depth {
             if !win::TlsGetValue(idx).is_null() {
                 return None;
             }
-            win::TlsSetValue(idx, 1 as *mut c_void);
+            win::TlsSetValue(idx, std::ptr::dangling_mut::<c_void>());
         }
         Some(Depth)
     }

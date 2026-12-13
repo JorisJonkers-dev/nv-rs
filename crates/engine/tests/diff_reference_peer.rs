@@ -9,7 +9,6 @@ use engine_core::typed::diff::{Branch, Case, Diff, Found, Input, ReferencePeer};
 
 engine_core::assemble!();
 
-#[allow(dead_code)]
 mod gate {
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),

@@ -258,10 +258,12 @@ pub fn draw(
     let session = guard.as_mut()?;
     let events = take_events();
     Some(painter.draw(
-        device,
-        queue,
-        encoder,
-        view,
+        fork_overlay::Target {
+            device,
+            queue,
+            encoder,
+            view,
+        },
         size,
         scale(size.1),
         events,

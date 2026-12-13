@@ -13,7 +13,6 @@
 //! with a disposition that needs one fails as Windows answers it (measured).
 
 // Off Windows the file times stop the run (write_find_data), so what follows the stop is never reached.
-#![cfg_attr(not(windows), allow(unreachable_code, unused_variables))]
 
 use super::{KernelObject, Opaque};
 use crate::{Engine, Ptr};

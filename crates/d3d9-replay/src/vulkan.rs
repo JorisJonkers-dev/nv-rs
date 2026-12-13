@@ -21,15 +21,6 @@
 //! is one (the register blocks, the sampler keys, the pipeline's state from `d3d9_wgpu::state`),
 //! so the two are given the same work.
 
-// A throwaway measurement tool: fields kept for the next change to it, and a few long signatures.
-#![allow(
-    dead_code,
-    unused_assignments,
-    clippy::type_complexity,
-    clippy::too_many_arguments,
-    clippy::clone_on_copy
-)]
-
 use crate::replay::Target;
 use ash::{khr, vk};
 use d3d9_stream::{Backend, Cmd, Data, Handle, Reply};
@@ -137,11 +128,7 @@ struct Image {
     aspect: vk::ImageAspectFlags,
     /// How sampling fills the format's missing components (the register header's `fix`).
     fix: u32,
-    /// Rendered to: kept in the general layout.
-    target: bool,
-    depth: bool,
     opaque: bool,
-    levels: u32,
 }
 
 struct Buf {
@@ -198,14 +185,30 @@ struct Bound {
     fix: u32,
 }
 
+/// A surface bound for drawing: the image and its level, or none.
+type Attachment = Option<(usize, u32)>;
+
+/// What [`VulkanTarget::create_texture`] makes: a 2D texture with these level handles and size, or
+/// a cube texture of this edge with this many surfaces.
+enum Shape<'a> {
+    Flat {
+        levels: &'a [Handle],
+        w: u32,
+        h: u32,
+    },
+    Cube {
+        edge: u32,
+        surfaces: usize,
+    },
+}
+
 struct Pipeline {
     pipeline: vk::Pipeline,
     ps_samplers: Vec<(u32, wgsl::Dim)>,
-    vs_samplers: Vec<(u32, wgsl::Dim)>,
 }
 
+/// One frame's command buffer, from a pool of its own that goes with the device ([`Drop`]).
 struct FrameSlot {
-    pool: vk::CommandPool,
     cb: vk::CommandBuffer,
     fence: vk::Fence,
     /// Whether a submit of this slot's command buffer may still run.
@@ -287,7 +290,7 @@ pub struct VulkanTarget {
     ps_modules: Map<(u32, Vec<wgsl::Semantic>), Option<vk::ShaderModule>>,
     links: Map<(u32, u32), std::sync::Arc<VertexLink>>,
     // Recording state.
-    pass: Option<([Option<(usize, u32)>; 4], Option<(usize, u32)>)>,
+    pass: Option<([Attachment; 4], Attachment)>,
     cur_pipeline: Option<PipeKey>,
     bound_pipeline: vk::Pipeline,
     pub counts: Counts,
@@ -326,7 +329,6 @@ struct State {
     fregs: [u32; 2],
     offsets: [u32; 4],
     centre: [f32; 2],
-    stencil_ref: Option<u32>,
     index_bound: Option<(Handle, bool)>,
     last_stencil: u32,
 }
@@ -362,7 +364,6 @@ impl State {
             fregs: [0; 2],
             offsets: [0; 4],
             centre: [0.0; 2],
-            stencil_ref: None,
             index_bound: None,
             last_stencil: u32::MAX,
         }
@@ -789,7 +790,6 @@ impl VulkanTarget {
                 ))[0];
                 let fence = vk_try!(d.create_fence(&vk::FenceCreateInfo::default(), None));
                 self.slots.push(FrameSlot {
-                    pool,
                     cb,
                     fence,
                     submitted: false,
@@ -934,7 +934,7 @@ impl VulkanTarget {
             }
         }
         let Some(type_index) = type_index else {
-            return Err(format!("no memory type with {want:?}"));
+            return Err(format!("no memory type with flags {:#x}", want.as_raw()));
         };
         let mapped = want.contains(vk::MemoryPropertyFlags::HOST_VISIBLE);
         for b in &mut self.blocks {
@@ -1009,7 +1009,6 @@ impl VulkanTarget {
         self.next_id
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn make_image(
         &mut self,
         width: u32,
@@ -1110,10 +1109,7 @@ impl VulkanTarget {
             height,
             aspect,
             fix: f.fix,
-            target,
-            depth: f.depth,
             opaque: f.opaque,
-            levels,
         });
         Ok(self.images.len() - 1)
     }
@@ -1147,7 +1143,7 @@ impl VulkanTarget {
     }
 
     /// The image and level a surface handle names.
-    fn surface(&self, h: Handle) -> Option<(usize, u32)> {
+    fn surface(&self, h: Handle) -> Attachment {
         match self.objects.get(&h)? {
             Obj::Image(i) => Some((*i, 0)),
             Obj::Level(i, l) => Some((*i, *l)),
@@ -1283,24 +1279,16 @@ impl VulkanTarget {
         true
     }
 
-    fn create_texture(
-        &mut self,
-        texture: Handle,
-        levels: &[Handle],
-        w: u32,
-        h: u32,
-        usage: u32,
-        fmt: u32,
-        cube_edge: Option<u32>,
-        surfaces: usize,
-    ) {
+    fn create_texture(&mut self, texture: Handle, shape: Shape<'_>, usage: u32, fmt: u32) {
         let Some(f) = format::format(fmt) else {
             return;
         };
         let target = usage & 0x3 != 0;
-        let (width, height, n, cube) = match cube_edge {
-            Some(e) => (e, e, (surfaces / 6).max(1) as u32, true),
-            None => (w, h, levels.len() as u32, false),
+        let (levels, width, height, n, cube) = match shape {
+            Shape::Cube { edge, surfaces } => {
+                (&[][..], edge, edge, (surfaces / 6).max(1) as u32, true)
+            }
+            Shape::Flat { levels, w, h } => (levels, w, h, levels.len() as u32, false),
         };
         match self.make_image(width, height, n, cube, f, target) {
             Ok(i) => {
@@ -1749,7 +1737,6 @@ impl VulkanTarget {
         Some(Pipeline {
             pipeline: p,
             ps_samplers: self.shaders[ps].sig.samplers.clone(),
-            vs_samplers: self.shaders[vs].sig.samplers.clone(),
         })
     }
 
@@ -1858,7 +1845,7 @@ impl VulkanTarget {
 
     /// The pass over the render targets now bound (begun when they changed).
     fn ensure_pass(&mut self) -> bool {
-        let rt: [Option<(usize, u32)>; 4] = std::array::from_fn(|i| self.surface(self.st.rt[i]));
+        let rt: [Attachment; 4] = std::array::from_fn(|i| self.surface(self.st.rt[i]));
         let ds = self.surface(self.st.ds);
         if self.pass.as_ref().is_some_and(|p| p.0 == rt && p.1 == ds) {
             return true;
@@ -2229,7 +2216,6 @@ impl VulkanTarget {
                 };
                 self.st.offsets[stage] = at as u32;
                 self.st.header_dirty[stage] = false;
-                changed = true;
             }
             let n = 16 * fregs[stage] as usize;
             let Some((at, dst)) = self.ring_alloc(n, 64) else {
@@ -2328,7 +2314,7 @@ impl VulkanTarget {
         if !self.ensure_pass() {
             return;
         }
-        let Some((rt, ds)) = self.pass.clone() else {
+        let Some((rt, ds)) = self.pass else {
             return;
         };
         let mut atts = Vec::new();
@@ -2625,7 +2611,12 @@ impl Backend for VulkanTarget {
                 ..
             } => {
                 let l = words(&levels);
-                self.create_texture(texture, &l, width, height, usage, format, None, 0);
+                let shape = Shape::Flat {
+                    levels: &l,
+                    w: width,
+                    h: height,
+                };
+                self.create_texture(texture, shape, usage, format);
             }
             Cmd::CreateCubeTexture {
                 texture,
@@ -2636,7 +2627,7 @@ impl Backend for VulkanTarget {
                 ..
             } => {
                 let n = words(&surfaces).len();
-                self.create_texture(texture, &[], 0, 0, usage, format, Some(edge), n);
+                self.create_texture(texture, Shape::Cube { edge, surfaces: n }, usage, format);
             }
             Cmd::CreateSurface {
                 surface,
