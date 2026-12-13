@@ -2,7 +2,7 @@ use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input, MAIN_THREAD, OTHER_THREADS};
 use engine_typed::forms::{region, FORMS};
-use engine_typed::{ai, crt, dispatch, draw_f, extra_data, magic, pathing, scene};
+use engine_typed::{crt, dispatch, draw_f, extra_data, magic, pathing, scene};
 
 #[allow(dead_code)]
 #[path = "speedtree/crt_fixture.rs"]
@@ -391,7 +391,7 @@ fn grass_chance_checks_every_water_mode_parent_slope_and_scaled_thread_rounding(
     Diff::new(entry!(0x004f_59f0, region::grass_generate_chance(Ptr, Ptr, u32, u8) -> f64))
         .record()
         .family(&engine_typed::game_update::GAME_UPDATE)
-        .family(&engine_typed::cell_refs::CELL_REFS)
+        .family(&FORK_CELL_REFS)
         .translation_calls_plainly(&[0x00ec_a228, 0x00ed_9b1e])
         .control_words(&ROUNDING_BY_THREAD)
         .max_cases(4000)
@@ -3452,6 +3452,57 @@ fn region_sound_construction_and_string_size_keep_member_offsets_and_overflow() 
         .assert_same();
 }
 
+/// Fork: the members of `ai`, `cell_refs` and `interface` these cases stand in (slaterain/nv-rs#1498 and #1501 type
+/// them, taken here before this suite's pull request). A stand-in over a member would run on one
+/// side only, so the cases name those families without them and reach them by address, as the
+/// translation does.
+const FORK_STOOD_IN: &[u32] = &[0x0096_a2d0, 0x0045_7910, 0x0074_0940];
+
+/// Fork: [`engine_typed::ai::AI`] without [`FORK_STOOD_IN`].
+static FORK_AI: engine_core::typed::Family = engine_core::typed::Family {
+    name: "ai",
+    id: engine_typed::ai::FAMILY,
+    past_gate: engine_typed::ai::AI.past_gate,
+    threads: engine_typed::ai::AI.threads,
+    stage2: engine_typed::ai::AI.stage2,
+    funcs: || {
+        (engine_typed::ai::AI.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`engine_typed::cell_refs::CELL_REFS`] without [`FORK_STOOD_IN`].
+static FORK_CELL_REFS: engine_core::typed::Family = engine_core::typed::Family {
+    name: "cell_refs",
+    id: engine_typed::cell_refs::FAMILY,
+    past_gate: engine_typed::cell_refs::CELL_REFS.past_gate,
+    threads: engine_typed::cell_refs::CELL_REFS.threads,
+    stage2: engine_typed::cell_refs::CELL_REFS.stage2,
+    funcs: || {
+        (engine_typed::cell_refs::CELL_REFS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`engine_typed::interface::INTERFACE`] without [`FORK_STOOD_IN`].
+static FORK_INTERFACE: engine_core::typed::Family = engine_core::typed::Family {
+    name: "interface",
+    id: engine_typed::interface::FAMILY,
+    past_gate: engine_typed::interface::INTERFACE.past_gate,
+    threads: engine_typed::interface::INTERFACE.threads,
+    stage2: engine_typed::interface::INTERFACE.stage2,
+    funcs: || {
+        (engine_typed::interface::INTERFACE.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 trait RegionDiff {
     fn record(self) -> Diff;
     fn with(self, configure: impl FnOnce(Diff) -> Diff) -> Diff;
@@ -3469,8 +3520,9 @@ impl RegionDiff for Diff {
             .family(&scene::SCENE)
             .family(&extra_data::EXTRA_DATA)
             .family(&magic::MAGIC)
-            .family(&ai::AI)
-            .family(&engine_typed::interface::INTERFACE)
+            .family(&FORK_AI)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_INTERFACE)
     }
 
     fn with(self, configure: impl FnOnce(Diff) -> Diff) -> Diff {

@@ -9,3 +9,5 @@ mod typed_ai_combat_threat_map;
 mod typed_ai_combat_utilities;
 #[path = "typed_game_sound.rs"]
 mod typed_game_sound;
+#[path = "typed_forms_region.rs"]
+mod typed_forms_region;
