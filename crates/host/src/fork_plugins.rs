@@ -81,9 +81,12 @@ pub const BUILT_IN_DLLS: &[BuiltInDll] = &[
     BuiltInDll {
         files: &["johnnyguitar.dll", johnnyguitar::FILE],
         name: "JohnnyGuitar NVSE",
-        switch: "row NV_JG_INSTALLED, or Tale of Two Wastelands' plugins (NV_TTW_PLUGINS)",
-        on: |e| listed(e, johnnyguitar::NAME),
-        off_note: "the built-in JohnnyGuitar NVSE is off (row NV_JG_INSTALLED)",
+        switch: "row NV_JG_EDITOR_IDS or NV_JG_INSTALLED, or Tale of Two Wastelands' plugins (NV_TTW_PLUGINS)",
+        // Any part of the built-in (the owner, 2026-12-13): its editor ids alone already
+        // patch what the DLL patches, so the DLL is refused then too, not only when the
+        // built-in answers "installed".
+        on: |e| johnnyguitar::on(e) || listed(e, johnnyguitar::NAME),
+        off_note: "the built-in JohnnyGuitar NVSE is off (rows NV_JG_EDITOR_IDS and NV_JG_INSTALLED)",
     },
     BuiltInDll {
         files: &[KNVSE_DLL],
@@ -532,8 +535,6 @@ mod tests {
             "{all:?}"
         );
         let mut e = Engine::new();
-        // JohnnyGuitar's record is in the list also while it is off (not listed).
-        list(&mut e, "unlisted.dll", johnnyguitar::NAME, 0x3101, false);
         let (load, lines) = plan(&all, &choice_for(&mut e));
         assert_eq!(load, all, "every built-in is off: each DLL is a plugin");
         assert!(lines.is_empty(), "{lines:?}");
@@ -566,6 +567,45 @@ mod tests {
             let upper = row.files[0].to_ascii_uppercase();
             assert!(plan(&[upper], &choice_for(&mut e)).0.is_empty());
         }
+    }
+
+    /// The owner's decision of 2026-12-13: JohnnyGuitar's DLL is refused while ANY part of the
+    /// built-in is on, so also with only its editor ids on (row NV_JG_EDITOR_IDS, the fixes
+    /// preset), when it does not answer "installed": the editor ids' record is in xNVSE's list,
+    /// not listed.
+    #[test]
+    fn johnnyguitars_dll_is_refused_with_only_its_editor_ids_on() {
+        let all = files(&["johnnyguitar.dll", "JohnnyGuitarNVSE.dll", "mystery.dll"]);
+        let mut e = Engine::new();
+        let (load, _) = plan(&all, &choice_for(&mut e));
+        assert_eq!(load, all, "every part off: the DLL is a plugin");
+        // As `johnnyguitar::install` leaves it with the editor ids' row on.
+        e.ext::<johnnyguitar::JohnnyGuitar>().installed = true;
+        list(
+            &mut e,
+            johnnyguitar::FILE,
+            johnnyguitar::NAME,
+            0x3100,
+            false,
+        );
+        assert!(
+            !listed(&e, johnnyguitar::NAME),
+            "it does not answer installed"
+        );
+        let row = built_in_dll("johnnyguitar.dll").unwrap();
+        assert!((row.on)(&mut e));
+        let (load, lines) = plan(&all, &choice_for(&mut e));
+        assert_eq!(load, files(&["mystery.dll"]));
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert_eq!(
+            lines[0],
+            "plugin DLLs: johnnyguitar.dll: not loaded, the engine has it built in: JohnnyGuitar NVSE is on (row NV_JG_EDITOR_IDS or NV_JG_INSTALLED, or Tale of Two Wastelands' plugins (NV_TTW_PLUGINS)); with the built-in off the DLL loads as any other plugin"
+        );
+        // jip_nvse.dll has no switch: refused in every run, as before.
+        let mut e = Engine::new();
+        assert!(plan(&files(&["jip_nvse.dll"]), &choice_for(&mut e))
+            .0
+            .is_empty());
     }
 
     /// nv-rs#788: the loader's table of switched built-ins and the verdict table's "built in"
