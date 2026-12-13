@@ -4,16 +4,16 @@
   "repo": "nv-rs",
   "results": true,
   "totals": {
-    "total": 72532,
-    "missing": 940,
-    "implemented": 71592,
-    "tagged": 2021,
-    "passing": 2021,
-    "covered": 1991,
+    "total": 72535,
+    "missing": 593,
+    "implemented": 71942,
+    "tagged": 2269,
+    "passing": 2269,
+    "covered": 2235,
     "gated": 0,
     "not_applicable": 29,
     "deferred": 0,
-    "works": 166
+    "works": 159
   },
   "headline": {
     "title": "All areas except Engine functions",
@@ -21,16 +21,16 @@
       "engine"
     ],
     "counts": {
-      "total": 3073,
-      "missing": 940,
-      "implemented": 2133,
-      "tagged": 1994,
-      "passing": 1994,
-      "covered": 1965,
+      "total": 3076,
+      "missing": 593,
+      "implemented": 2483,
+      "tagged": 2242,
+      "passing": 2242,
+      "covered": 2209,
       "gated": 0,
       "not_applicable": 0,
       "deferred": 0,
-      "works": 166
+      "works": 159
     }
   },
   "areas": [
@@ -121,11 +121,11 @@
       "title": "Script extender commands",
       "counts": {
         "total": 2523,
-        "missing": 563,
-        "implemented": 1960,
-        "tagged": 1960,
-        "passing": 1960,
-        "covered": 1960,
+        "missing": 226,
+        "implemented": 2297,
+        "tagged": 2203,
+        "passing": 2203,
+        "covered": 2203,
         "gated": 0,
         "not_applicable": 0,
         "deferred": 0
@@ -169,11 +169,11 @@
           "origin": "original",
           "counts": {
             "total": 412,
-            "missing": 345,
-            "implemented": 67,
-            "tagged": 67,
-            "passing": 67,
-            "covered": 67,
+            "missing": 37,
+            "implemented": 375,
+            "tagged": 281,
+            "passing": 281,
+            "covered": 281,
             "gated": 0,
             "not_applicable": 0,
             "deferred": 0
@@ -185,11 +185,11 @@
           "origin": "original",
           "counts": {
             "total": 59,
-            "missing": 30,
-            "implemented": 29,
-            "tagged": 29,
-            "passing": 29,
-            "covered": 29,
+            "missing": 1,
+            "implemented": 58,
+            "tagged": 58,
+            "passing": 58,
+            "covered": 58,
             "gated": 0,
             "not_applicable": 0,
             "deferred": 0
@@ -281,21 +281,21 @@
       "id": "features",
       "title": "Engine features",
       "counts": {
-        "total": 236,
-        "missing": 203,
-        "implemented": 33,
-        "tagged": 22,
-        "passing": 22,
-        "covered": 5,
+        "total": 239,
+        "missing": 196,
+        "implemented": 43,
+        "tagged": 25,
+        "passing": 25,
+        "covered": 6,
         "gated": 0,
         "not_applicable": 0,
         "deferred": 0,
-        "works": 166
+        "works": 159
       },
       "share": {
         "items": 172,
-        "done": 0.186751,
-        "works": 0.813249
+        "done": 0.287764,
+        "works": 0.712236
       },
       "groups": [
         {
@@ -316,8 +316,8 @@
           },
           "share": {
             "items": 19,
-            "done": 0.294507,
-            "works": 0.705493
+            "done": 0.382392,
+            "works": 0.617608
           }
         },
         {
@@ -338,8 +338,8 @@
           },
           "share": {
             "items": 6,
-            "done": 0.007758,
-            "works": 0.992242
+            "done": 0.089059,
+            "works": 0.910941
           }
         },
         {
@@ -392,8 +392,8 @@
           },
           "share": {
             "items": 8,
-            "done": 0.008014,
-            "works": 0.991986
+            "done": 0.012046,
+            "works": 0.987954
           }
         },
         {
@@ -414,8 +414,8 @@
           },
           "share": {
             "items": 7,
-            "done": 0.333706,
-            "works": 0.666294
+            "done": 0.366706,
+            "works": 0.633294
           }
         },
         {
@@ -452,8 +452,8 @@
           },
           "share": {
             "items": 15,
-            "done": 0.062055,
-            "works": 0.937945
+            "done": 0.231831,
+            "works": 0.768169
           }
         },
         {
@@ -496,8 +496,8 @@
           },
           "share": {
             "items": 6,
-            "done": 0.021605,
-            "works": 0.978395
+            "done": 0.100618,
+            "works": 0.899382
           }
         },
         {
@@ -518,8 +518,8 @@
           },
           "share": {
             "items": 10,
-            "done": 0.069119,
-            "works": 0.930882
+            "done": 0.077878,
+            "works": 0.922122
           }
         },
         {
@@ -527,12 +527,12 @@
           "title": "Plugin DLLs of mods (plugin host)",
           "origin": "ours",
           "counts": {
-            "total": 20,
+            "total": 23,
             "missing": 2,
-            "implemented": 18,
-            "tagged": 18,
-            "passing": 18,
-            "covered": 1,
+            "implemented": 21,
+            "tagged": 21,
+            "passing": 21,
+            "covered": 2,
             "gated": 0,
             "not_applicable": 0,
             "deferred": 0
@@ -544,20 +544,20 @@
           "origin": "original",
           "counts": {
             "total": 40,
-            "missing": 38,
-            "implemented": 2,
+            "missing": 35,
+            "implemented": 5,
             "tagged": 0,
             "passing": 0,
             "covered": 0,
             "gated": 0,
             "not_applicable": 0,
             "deferred": 0,
-            "works": 38
+            "works": 35
           },
           "share": {
             "items": 40,
-            "done": 0.22338,
-            "works": 0.77662
+            "done": 0.337008,
+            "works": 0.662992
           }
         },
         {
@@ -566,20 +566,20 @@
           "origin": "original",
           "counts": {
             "total": 6,
-            "missing": 6,
-            "implemented": 0,
+            "missing": 4,
+            "implemented": 2,
             "tagged": 0,
             "passing": 0,
             "covered": 0,
             "gated": 0,
             "not_applicable": 0,
             "deferred": 0,
-            "works": 6
+            "works": 4
           },
           "share": {
             "items": 6,
-            "done": 0.068969,
-            "works": 0.931031
+            "done": 0.412681,
+            "works": 0.587319
           }
         },
         {
@@ -604,20 +604,20 @@
           "origin": "original",
           "counts": {
             "total": 25,
-            "missing": 24,
-            "implemented": 1,
+            "missing": 23,
+            "implemented": 2,
             "tagged": 0,
             "passing": 0,
             "covered": 0,
             "gated": 0,
             "not_applicable": 0,
             "deferred": 0,
-            "works": 24
+            "works": 23
           },
           "share": {
             "items": 25,
-            "done": 0.121569,
-            "works": 0.878431
+            "done": 0.252432,
+            "works": 0.747568
           }
         },
         {
@@ -626,20 +626,20 @@
           "origin": "original",
           "counts": {
             "total": 21,
-            "missing": 21,
-            "implemented": 0,
+            "missing": 20,
+            "implemented": 1,
             "tagged": 0,
             "passing": 0,
             "covered": 0,
             "gated": 0,
             "not_applicable": 0,
             "deferred": 0,
-            "works": 21
+            "works": 20
           },
           "share": {
             "items": 21,
-            "done": 0.080973,
-            "works": 0.919027
+            "done": 0.174599,
+            "works": 0.825401
           }
         }
       ]
@@ -649,10 +649,10 @@
       "title": "Graphics features",
       "counts": {
         "total": 92,
-        "missing": 76,
-        "implemented": 16,
-        "tagged": 12,
-        "passing": 12,
+        "missing": 73,
+        "implemented": 19,
+        "tagged": 14,
+        "passing": 14,
         "covered": 0,
         "gated": 0,
         "not_applicable": 0,
@@ -665,10 +665,10 @@
           "origin": "ours",
           "counts": {
             "total": 92,
-            "missing": 76,
-            "implemented": 16,
-            "tagged": 12,
-            "passing": 12,
+            "missing": 73,
+            "implemented": 19,
+            "tagged": 14,
+            "passing": 14,
             "covered": 0,
             "gated": 0,
             "not_applicable": 0,
