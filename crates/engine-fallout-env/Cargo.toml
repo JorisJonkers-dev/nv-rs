@@ -5,7 +5,6 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 description = "FalloutNV.exe translated function by function: sky, distant terrain, regions, SpeedTree and Havok glue (fallout shared)"
-publish = false
 
 [dependencies]
 engine-core = { path = "../engine-core" }

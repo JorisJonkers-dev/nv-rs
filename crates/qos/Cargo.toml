@@ -5,6 +5,5 @@ description = "Telling Windows the game is not background work (on by default; b
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-publish = false
 
 [dependencies]
