@@ -74,7 +74,7 @@ pub const CURATED: &[(&str, Class, &str, u32, &str)] = &[
     ("vanillaplusao.dll", Class::FeatureMissing, "Vanilla Plus AO", 545, "ambient occlusion (#545)"),
     ("vanillaplusterrain.dll", Class::FeatureMissing, "Vanilla Plus Terrain", 546, "terrain shading (#546)"),
     ("viewmodel shading fix.dll", Class::FeatureMissing, "Viewmodel Shading Fix - NVSE", 547, "the first-person weapon's shading (#547)"),
-    ("anhnvse.dll", Class::Host, "AnhNVSE", 511, "script commands the engine does not have"),
+    ("anhnvse.dll", Class::BuiltIn, "AnhNVSE", 511, "its 46 script commands, native"),
     ("bettercaravan.dll", Class::Host, "Better Caravan", 513, "the Caravan game's additions and menu"),
     ("climatecontrol.dll", Class::Host, "Climate Control NVSE", 516, "the weather commands Climate Control and its rain mods call"),
     ("race_menu_presets.dll", Class::Host, "Character Preset Menu", 515, "the preset menu of character creation"),

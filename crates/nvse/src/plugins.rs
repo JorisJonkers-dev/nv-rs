@@ -195,20 +195,50 @@ pub fn ln_events(e: &Engine) -> Option<LnEvents> {
 }
 
 /// Registers a built-in, in xNVSE's order of plugins (`InstallPlugins` after `std::sort` of the
-/// DLL paths with `_stricmp`). A second registration of the same opcode base is refused.
+/// DLL paths with `_stricmp`). A second registration of the same opcode base or name is refused
+/// with a line on stderr ([`try_register`]); it never ends the process (nv-rs#1375).
 pub fn register(e: &mut Engine, plugin: BuiltIn) {
+    if let Err(why) = try_register(e, plugin) {
+        eprintln!("nvse: plugin not registered: {why}");
+    }
+}
+
+/// [`register`], with the refusal for the caller to report: a plugin whose opcode base a
+/// registered plugin holds, or whose name (compared as `_stricmp` does) one is registered under,
+/// is not put in the list, and the list stays as it was (nv-rs#1375: a plugin DLL whose built-in
+/// counterpart is installed).
+pub fn try_register(e: &mut Engine, plugin: BuiltIn) -> Result<(), String> {
     let list = &mut e.ext::<Nvse>().plugins.built_ins;
-    assert!(
-        list.iter().all(|p| p.opcode_base != plugin.opcode_base),
-        "{}: registered twice",
-        plugin.name
-    );
+    if let Some(held) = list.iter().find(|p| p.opcode_base == plugin.opcode_base) {
+        return Err(format!(
+            "{} ({}): its opcode base {:#06x} is held by {} ({})",
+            plugin.name, plugin.file, plugin.opcode_base, held.name, held.file
+        ));
+    }
+    if let Some(held) = list
+        .iter()
+        .find(|p| p.name.eq_ignore_ascii_case(plugin.name))
+    {
+        return Err(format!(
+            "{} ({}): a plugin is registered under that name already ({})",
+            plugin.name, plugin.file, held.file
+        ));
+    }
     let key = plugin.file.to_ascii_lowercase();
     let at = list
         .iter()
         .position(|p| p.file.to_ascii_lowercase() > key)
         .unwrap_or(list.len());
     list.insert(at, plugin);
+    Ok(())
+}
+
+/// The registered plugin named `name` (compared as `_stricmp` does), listed or not: what a
+/// plugin DLL of that name would collide with.
+pub fn registered(e: &Engine, name: &str) -> Option<BuiltIn> {
+    built_ins(e)
+        .into_iter()
+        .find(|p| p.name.eq_ignore_ascii_case(name))
 }
 
 /// The built-ins, in xNVSE's order (a copy: their callbacks take the engine).
@@ -321,6 +351,34 @@ mod tests {
         }
     }
 
+    /// nv-rs#1375: a second registration of an opcode base or of a name is refused and says
+    /// why; the list keeps the first, and nothing panics.
+    #[test]
+    fn a_second_registration_is_refused_and_the_first_stays() {
+        let mut e = Engine::new();
+        register(&mut e, plugin("AnhNVSE.dll", "AnhNVSE", 0x3600, true));
+        let base = try_register(&mut e, plugin("other.dll", "Other", 0x3600, true)).unwrap_err();
+        assert_eq!(
+            base,
+            "Other (other.dll): its opcode base 0x3600 is held by AnhNVSE (AnhNVSE.dll)"
+        );
+        let name = try_register(&mut e, plugin("copy.dll", "anhnvse", 0x3700, true)).unwrap_err();
+        assert_eq!(
+            name,
+            "anhnvse (copy.dll): a plugin is registered under that name already (AnhNVSE.dll)"
+        );
+        // The plain call does not panic either.
+        register(&mut e, plugin("other.dll", "Other", 0x3600, true));
+        let list = built_ins(&e);
+        assert_eq!(list.len(), 1);
+        assert_eq!((list[0].file, list[0].opcode_base), ("AnhNVSE.dll", 0x3600));
+        assert_eq!(
+            registered(&e, "ANHNVSE").map(|p| p.file),
+            Some("AnhNVSE.dll")
+        );
+        assert!(registered(&e, "Other").is_none());
+    }
+
     fn heard_a(e: &mut Engine, m: &Message) {
         let text = crate::table::guest_text(e, m.data);
         HEARD.with(|h| h.borrow_mut().push(("a", *m, text)));
@@ -373,10 +431,9 @@ mod tests {
         assert!(by_opcode_base(&e, 0x2600).is_none());
         assert_eq!(listed(&e, b"jg"), Some(("JG", 0x3100)));
         assert_eq!(listed(&e, b"JIP LN NVSE"), None, "not listed");
-        let twice = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            register(&mut e, plugin("x.dll", "X", 0x2200, true))
-        }));
-        assert!(twice.is_err());
+        // nv-rs#1375: refused, not a panic.
+        assert!(try_register(&mut e, plugin("x.dll", "X", 0x2200, true)).is_err());
+        assert_eq!(built_ins(&e).len(), 4);
     }
 
     /// A message goes to every listener in the built-ins' order, a host text through the guest

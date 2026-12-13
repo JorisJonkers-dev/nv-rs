@@ -709,10 +709,16 @@ pub(crate) fn module_by_name(e: &mut Engine, name: &[u8]) -> u32 {
     } else {
         format!("{leaf}.dll")
     };
-    SYSTEM_MODULES
+    let system = SYSTEM_MODULES
         .iter()
         .find(|m| m.0 == with_ext)
-        .map_or(0, |m| m.1)
+        .map_or(0, |m| m.1);
+    if system == 0 {
+        // A DLL of the plugin folder the loader left out: say so once (the plugin is told there
+        // is no such module, which is true).
+        crate::note_left_out(e, leaf);
+    }
+    system
 }
 fn get_module_handle(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     if a[0] == 0 {

@@ -434,8 +434,12 @@ pub fn refresh_locomotion(e: &mut Engine, this: Ptr, force: u8) {
             extra_data::records::plane_center(e, sequence)
         );
         let name = e.call(0x0043_b1b0, &args![holder]).u32();
-        let contains =
-            |e: &mut Engine, piece: u32| e.call(0x00ec_7750, &args![name, piece]).u32() != 0;
+        // The seam at the four searches (`0x8B79EC`, ADR-0016; nv-rs#1365): kNVSE searches
+        // without case. With no handler, the exe's `strstr`.
+        let contains = |e: &mut Engine, piece: u32| match e.site(0x008b_79ec, &[name, piece]) {
+            Some(found) => found != 0,
+            None => e.call(0x00ec_7750, &args![name, piece]).u32() != 0,
+        };
         has_hurt |= contains(e, HURT);
         has_toddler |= contains(e, TODDLER);
         has_child |= contains(e, CHILD);

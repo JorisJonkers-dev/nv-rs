@@ -65,14 +65,28 @@ fn listed(e: &Engine, name: &str) -> bool {
 /// File names: `johnnyguitar.dll` is what JohnnyGuitar NVSE's release ships (the owner's
 /// profile), `johnnyguitarnvse.dll` the name the built-in registers under (`johnnyguitar::FILE`);
 /// `ShowOffNVSE.dll`, `nvse_stewie_tweaks.dll`, `ttw_nvse.dll`, `ui_organizer.dll` and `kNVSE.dll`
-/// are the profile's files and their crates' names; `MCM.dll` is `mcm::FILE`.
+/// are the profile's files and their crates' names; `MCM.dll` is `mcm::FILE`; `AnhNVSE.dll` is
+/// `anh_nvse::FILE`.
 pub const BUILT_IN_DLLS: &[BuiltInDll] = &[
+    // The host installs AnhNVSE in every run (it has no row), so its DLL is refused in every
+    // start the host makes; the row asks xNVSE's list like the others, so a row for it later
+    // needs no change here (nv-rs#1375).
+    BuiltInDll {
+        files: &[anh_nvse::FILE],
+        name: "AnhNVSE",
+        switch: "installed in every run",
+        on: |e| listed(e, anh_nvse::NAME),
+        off_note: "the built-in AnhNVSE is not installed in this run",
+    },
     BuiltInDll {
         files: &["johnnyguitar.dll", johnnyguitar::FILE],
         name: "JohnnyGuitar NVSE",
-        switch: "row NV_JG_INSTALLED, or Tale of Two Wastelands' plugins (NV_TTW_PLUGINS)",
-        on: |e| listed(e, johnnyguitar::NAME),
-        off_note: "the built-in JohnnyGuitar NVSE is off (row NV_JG_INSTALLED)",
+        switch: "row NV_JG_EDITOR_IDS or NV_JG_INSTALLED, or Tale of Two Wastelands' plugins (NV_TTW_PLUGINS)",
+        // Any part of the built-in (the owner, 2026-12-13): its editor ids alone already
+        // patch what the DLL patches, so the DLL is refused then too, not only when the
+        // built-in answers "installed".
+        on: |e| johnnyguitar::on(e) || listed(e, johnnyguitar::NAME),
+        off_note: "the built-in JohnnyGuitar NVSE is off (rows NV_JG_EDITOR_IDS and NV_JG_INSTALLED)",
     },
     BuiltInDll {
         files: &[KNVSE_DLL],
@@ -250,6 +264,26 @@ pub fn plan(
     (load, lines)
 }
 
+/// The DLLs of `files` the loader leaves out, each with why in a few words: what a plugin that
+/// looks for one of them is told about (Depth Resolve, Vanilla Plus AO and Vanilla Plus Terrain
+/// look for `Fallout Shader Loader.dll` and give up without it).
+pub fn left_out(files: &[String], choice: &plugin_host::verdicts::Choice) -> Vec<(String, String)> {
+    use plugin_host::verdicts::{decide, Class, Decision};
+    files
+        .iter()
+        .filter_map(|file| {
+            let why = match decide(file, choice) {
+                Decision::Load | Decision::Picked(_) => return None,
+                Decision::Carried(Class::BuiltIn) => "the engine has it built in",
+                Decision::Carried(Class::EngineHasFix) => "the engine already has the fix",
+                Decision::Carried(_) => "the engine does not need it",
+                Decision::Skipped => "the player turned it off",
+            };
+            Some((file.clone(), why.to_string()))
+        })
+        .collect()
+}
+
 /// The folder's DLL names, by file name without case.
 fn dll_names(e: &Engine) -> Vec<String> {
     let mut files: Vec<String> = engine_core::mod_files::list(e, FOLDER)
@@ -360,6 +394,7 @@ pub fn load_files(
 ) -> Vec<String> {
     let choice = choice_for(e);
     let (wanted, mut lines) = plan(files, &choice);
+    plugin_host::set_left_out(e, &left_out(files, &choice));
     let mut todo: Vec<(String, Vec<u8>)> = Vec::new();
     for file in wanted {
         match read(e, &file) {
@@ -411,7 +446,7 @@ mod tests {
             "MCM.dll",
             "VATSLagFix.dll",
             "CrashLogger.dll",
-            "AnhNVSE.dll",
+            "supNVSE.dll",
             "HighResBloom.dll",
             "mystery.dll",
         ]);
@@ -420,7 +455,7 @@ mod tests {
         // lacks, and a file nobody has heard of
         assert_eq!(
             load,
-            files(&["AnhNVSE.dll", "HighResBloom.dll", "mystery.dll"])
+            files(&["supNVSE.dll", "HighResBloom.dll", "mystery.dll"])
         );
         assert_eq!(lines.len(), 7, "{lines:?}");
         assert!(lines[0].contains("JIP_NVSE.dll: not loaded, the engine has it built in"));
@@ -481,6 +516,13 @@ mod tests {
             ),
             "TTW NVSE" => list(e, ttw_nvse::FILE, ttw_nvse::NAME, 0x3800, true),
             "UI Organizer" => e.set_uio(true),
+            "AnhNVSE" => list(
+                e,
+                anh_nvse::FILE,
+                anh_nvse::NAME,
+                anh_nvse::OPCODE_BASE,
+                true,
+            ),
             other => panic!("{other}: a row of BUILT_IN_DLLS this test cannot switch on"),
         }
     }
@@ -506,15 +548,14 @@ mod tests {
                 "nvse_stewie_tweaks.dll",
                 "MCM.dll",
                 "ui_organizer.dll",
-                "kNVSE.dll"
+                "kNVSE.dll",
+                "AnhNVSE.dll"
             ]
             .iter()
             .all(|f| all.iter().any(|a| a.eq_ignore_ascii_case(f))),
             "{all:?}"
         );
         let mut e = Engine::new();
-        // JohnnyGuitar's record is in the list also while it is off (not listed).
-        list(&mut e, "unlisted.dll", johnnyguitar::NAME, 0x3101, false);
         let (load, lines) = plan(&all, &choice_for(&mut e));
         assert_eq!(load, all, "every built-in is off: each DLL is a plugin");
         assert!(lines.is_empty(), "{lines:?}");
@@ -547,6 +588,45 @@ mod tests {
             let upper = row.files[0].to_ascii_uppercase();
             assert!(plan(&[upper], &choice_for(&mut e)).0.is_empty());
         }
+    }
+
+    /// The owner's decision of 2026-12-13: JohnnyGuitar's DLL is refused while ANY part of the
+    /// built-in is on, so also with only its editor ids on (row NV_JG_EDITOR_IDS, the fixes
+    /// preset), when it does not answer "installed": the editor ids' record is in xNVSE's list,
+    /// not listed.
+    #[test]
+    fn johnnyguitars_dll_is_refused_with_only_its_editor_ids_on() {
+        let all = files(&["johnnyguitar.dll", "JohnnyGuitarNVSE.dll", "mystery.dll"]);
+        let mut e = Engine::new();
+        let (load, _) = plan(&all, &choice_for(&mut e));
+        assert_eq!(load, all, "every part off: the DLL is a plugin");
+        // As `johnnyguitar::install` leaves it with the editor ids' row on.
+        e.ext::<johnnyguitar::JohnnyGuitar>().installed = true;
+        list(
+            &mut e,
+            johnnyguitar::FILE,
+            johnnyguitar::NAME,
+            0x3100,
+            false,
+        );
+        assert!(
+            !listed(&e, johnnyguitar::NAME),
+            "it does not answer installed"
+        );
+        let row = built_in_dll("johnnyguitar.dll").unwrap();
+        assert!((row.on)(&mut e));
+        let (load, lines) = plan(&all, &choice_for(&mut e));
+        assert_eq!(load, files(&["mystery.dll"]));
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert_eq!(
+            lines[0],
+            "plugin DLLs: johnnyguitar.dll: not loaded, the engine has it built in: JohnnyGuitar NVSE is on (row NV_JG_EDITOR_IDS or NV_JG_INSTALLED, or Tale of Two Wastelands' plugins (NV_TTW_PLUGINS)); with the built-in off the DLL loads as any other plugin"
+        );
+        // jip_nvse.dll has no switch: refused in every run, as before.
+        let mut e = Engine::new();
+        assert!(plan(&files(&["jip_nvse.dll"]), &choice_for(&mut e))
+            .0
+            .is_empty());
     }
 
     /// nv-rs#788: the loader's table of switched built-ins and the verdict table's "built in"
@@ -669,6 +749,47 @@ mod tests {
         }
     }
 
+    /// nv-rs#1375: in a start as the host makes it (AnhNVSE installed in every run), AnhNVSE.dll
+    /// is refused as built in and never read.
+    #[test]
+    fn anhnvse_dll_is_refused_while_the_built_in_is_installed() {
+        let mut e = Engine::new();
+        plugin_host::set_enabled(&mut e, true);
+        switch_on(&mut e, "AnhNVSE");
+        let lines = load_files(&mut e, &files(&["AnhNVSE.dll"]), |_, file| {
+            panic!("{file} is read")
+        });
+        assert_eq!(
+            lines,
+            vec!["plugin DLLs: AnhNVSE.dll: not loaded, the engine has it built in: AnhNVSE is on (installed in every run); with the built-in off the DLL loads as any other plugin".to_string()]
+        );
+    }
+
+    /// What the loader tells the plugin host it left out, for the line a dependant gets.
+    #[test]
+    fn the_left_out_dlls_carry_their_reason() {
+        let all = files(&[
+            "DepthResolve.dll",
+            "Fallout Shader Loader.dll",
+            "jip_nvse.dll",
+            "CrashLogger.dll",
+            "yUI.dll",
+        ]);
+        let choice = Choice::parse(None, Some("yui.dll"));
+        let pairs = |v: Vec<(String, String)>| -> Vec<String> {
+            v.into_iter().map(|(f, w)| format!("{f}: {w}")).collect()
+        };
+        assert_eq!(
+            pairs(left_out(&all, &choice)),
+            vec![
+                "Fallout Shader Loader.dll: the engine already has the fix",
+                "jip_nvse.dll: the engine has it built in",
+                "CrashLogger.dll: the engine does not need it",
+                "yUI.dll: the player turned it off",
+            ]
+        );
+    }
+
     /// One start line says which kNVSE the player gets, in each case.
     #[test]
     fn the_start_line_names_the_knvse_the_player_gets() {
@@ -688,10 +809,10 @@ mod tests {
 
     #[test]
     fn the_players_pick_loads_a_carried_dll_and_skip_keeps_any_out() {
-        let all = files(&["johnnyguitar.dll", "AnhNVSE.dll", "ShowOffNVSE.dll"]);
+        let all = files(&["johnnyguitar.dll", "supNVSE.dll", "ShowOffNVSE.dll"]);
         let choice = Choice::parse(
             Some(" JohnnyGuitar.DLL ,showoffnvse.dll"),
-            Some("ShowOffNVSE.dll,anhnvse.dll"),
+            Some("ShowOffNVSE.dll,supnvse.dll"),
         );
         let (load, lines) = plan(&all, &choice);
         assert_eq!(load, files(&["johnnyguitar.dll"]));
@@ -700,7 +821,7 @@ mod tests {
             "{lines:?}"
         );
         assert!(
-            lines[1].contains("AnhNVSE.dll: not loaded, the player turned it off (NV_PLUGIN_SKIP)"),
+            lines[1].contains("supNVSE.dll: not loaded, the player turned it off (NV_PLUGIN_SKIP)"),
             "{lines:?}"
         );
         // skip wins over pick

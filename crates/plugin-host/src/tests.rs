@@ -104,6 +104,89 @@ fn the_plugin_is_in_xnvses_list_and_answers_a_message() {
     assert_eq!(plugins::listed(&e, b"TestPlugin"), Some(("TestPlugin", 7)));
 }
 
+/// A record in xNVSE's list as a built-in's install leaves it.
+fn built_in(e: &mut Engine, file: &'static str, name: &'static str, base: u32) {
+    plugins::register(
+        e,
+        BuiltIn {
+            file,
+            name,
+            version: 130,
+            opcode_base: base,
+            listed: true,
+            listener: None,
+            save: None,
+            load: None,
+            pre_load: None,
+            new_game: None,
+        },
+    );
+}
+
+/// nv-rs#1375: a DLL whose plugin the engine has built in (AnhNVSE.dll picked over the built-in,
+/// or missing from the loader's table) is refused with a line; the start does not panic, the
+/// built-in keeps its place and its `NVSEPlugin_Load` is never called.
+#[test]
+fn a_dll_under_a_registered_name_is_refused_with_a_line_before_its_load() {
+    let mut e = engine();
+    set_enabled(&mut e, true);
+    built_in(&mut e, "built-in.dll", "testplugin", 0x3600);
+    let r = load(&mut e, "test.dll", &build(None, false));
+    let Err(LoadError::Refused(why)) = r else {
+        panic!("{r:?}")
+    };
+    assert_eq!(
+        why,
+        "a plugin named \"testplugin\" is registered already (built-in.dll): NVSEPlugin_Load not called"
+    );
+    assert_eq!(
+        reports(&mut e),
+        vec![format!("test.dll: not loaded: {why}")]
+    );
+    // Load never ran: no opcode base taken, no command in the table.
+    let p = plugins_loaded(&mut e)[0].clone();
+    assert!(!p.loaded);
+    assert_eq!((p.opcode_base, p.commands.len()), (0, 0));
+    assert_eq!(nvse::table::record_of(&e, dll::OPCODE_BASE), 0);
+    assert_eq!(
+        plugins::listed(&e, b"TestPlugin"),
+        Some(("testplugin", 130))
+    );
+    assert_eq!(plugins::built_ins(&e).len(), 1);
+}
+
+/// nv-rs#1375: a DLL of another name that asks for an opcode base a registered plugin holds
+/// stops in its `NVSEPlugin_Load` at `SetOpcodeBase`, before it registers a command: a line, no
+/// panic, the holder's record untouched.
+#[test]
+fn a_dll_that_asks_for_a_held_opcode_base_is_refused_with_a_line() {
+    let mut e = engine();
+    set_enabled(&mut e, true);
+    built_in(&mut e, "holder.dll", "Holder", dll::OPCODE_BASE);
+    let r = load(&mut e, "test.dll", &build(None, false));
+    let Err(LoadError::Refused(why)) = r else {
+        panic!("{r:?}")
+    };
+    assert!(
+        why.contains("SetOpcodeBase(0x4100): the base is held by Holder (holder.dll)"),
+        "{why}"
+    );
+    assert!(
+        reports(&mut e)
+            .iter()
+            .any(|l| l.starts_with("test.dll: NVSEPlugin_Load: ")),
+        "{:?}",
+        reports(&mut e)
+    );
+    assert!(plugins_loaded(&mut e)[0].commands.is_empty());
+    assert_eq!(nvse::table::record_of(&e, dll::OPCODE_BASE), 0);
+    assert_eq!(
+        plugins::by_opcode_base(&e, dll::OPCODE_BASE).unwrap().name,
+        "Holder"
+    );
+    assert!(plugins::listed(&e, b"TestPlugin").is_none());
+}
+
 /// `kMessage_PostQueryPlugins` goes, between the query and the load passes, to the listeners
 /// registered so far: none for a plugin that registers in its `Load` (loading one sends nothing);
 /// a loaded plugin's listener gets it when plugins are queried again.
@@ -261,6 +344,74 @@ fn a_failing_entry_point_stops_only_its_plugin() {
         "{lines:?}"
     );
     assert_eq!(run_command(&mut e, dll::OPCODE_BASE), (1, 42.0));
+}
+
+/// A plugin cannot end the process: one whose `NVSEPlugin_Load` calls `ExitProcess` (as Depth
+/// Resolve, Vanilla Plus AO and Vanilla Plus Terrain do when they miss Fallout Shader Loader)
+/// is a logged skip, and the plugins after it load.
+#[test]
+fn a_plugin_that_asks_the_process_to_end_in_its_load_is_a_logged_skip() {
+    let mut e = engine();
+    set_enabled(&mut e, true);
+    let files = vec![
+        ("ends.dll".to_string(), build(Some("ExitProcess"), false)),
+        ("good.dll".to_string(), build(None, false)),
+    ];
+    let r = load_many(&mut e, &files);
+    assert_eq!(
+        r[0],
+        Err(LoadError::Refused(
+            "NVSEPlugin_Load: asked the process to end".into()
+        ))
+    );
+    let good = *r[1].as_ref().expect("the next plugin loads");
+    assert!(plugins_loaded(&mut e)[good].loaded);
+    assert!(
+        reports(&mut e)
+            .iter()
+            .any(|l| l == "ends.dll: NVSEPlugin_Load: asked the process to end"),
+        "{:?}",
+        reports(&mut e)
+    );
+    assert_eq!(run_command(&mut e, dll::OPCODE_BASE), (1, 42.0));
+}
+
+/// A plugin that asks for the module of a DLL the loader left out (Depth Resolve asks for
+/// `Fallout Shader Loader.dll`, which the engine has the fix for) gets no module, as before, and
+/// one line says which DLL it missed and why that one is not loaded.
+#[test]
+fn asking_for_the_module_of_a_dll_the_loader_left_out_says_why_it_is_not_there() {
+    let mut e = engine();
+    set_enabled(&mut e, true);
+    set_left_out(
+        &mut e,
+        &[(
+            "Fallout Shader Loader.dll".to_string(),
+            "the engine already has the fix".to_string(),
+        )],
+    );
+    let i = load(&mut e, "test.dll", &build(None, false)).expect("loads");
+    let ask = |e: &mut Engine| {
+        state(e).running.push(i);
+        let r = winapi::module_by_name(e, b"fallout shader loader.DLL");
+        state(e).running.pop();
+        r
+    };
+    assert_eq!(ask(&mut e), 0);
+    assert_eq!(ask(&mut e), 0);
+    let line = "test.dll: asked for the module of Fallout Shader Loader.dll, which is not loaded (the engine already has the fix); the engine does not stand in for that module";
+    assert_eq!(
+        reports(&mut e).iter().filter(|l| *l == line).count(),
+        1,
+        "{:?}",
+        reports(&mut e)
+    );
+    // A DLL nobody left out is only absent.
+    let before = reports(&mut e).len();
+    state(&mut e).running.push(i);
+    assert_eq!(winapi::module_by_name(&mut e, b"other.dll"), 0);
+    state(&mut e).running.pop();
+    assert_eq!(reports(&mut e).len(), before);
 }
 
 fn build_from_test(extra: (&str, &str)) -> Vec<u8> {
@@ -1173,11 +1324,11 @@ mod verdict_tests {
             commands,
             ..Observed::default()
         };
-        let serves = verdicts::verdict_for("ANHNVSE.dll", Some(loaded(3)));
+        let serves = verdicts::verdict_for("SUPNVSE.dll", Some(loaded(3)));
         assert_eq!(serves.verdict, "serves commands");
-        assert_eq!(serves.ticket, 511);
+        assert_eq!(serves.ticket, 543);
         assert_eq!(
-            verdicts::verdict_for("AnhNVSE.dll", Some(loaded(0))).verdict,
+            verdicts::verdict_for("supNVSE.dll", Some(loaded(0))).verdict,
             "loads"
         );
         let stopped = Observed {
@@ -1185,11 +1336,11 @@ mod verdict_tests {
             stopped: Some("instruction not built".into()),
             ..Observed::default()
         };
-        let v = verdicts::verdict_for("AnhNVSE.dll", Some(stopped));
+        let v = verdicts::verdict_for("supNVSE.dll", Some(stopped));
         assert_eq!(v.verdict, "not working");
         assert!(v.reason.contains("instruction not built"), "{}", v.reason);
         assert_eq!(
-            verdicts::verdict_for("AnhNVSE.dll", None).verdict,
+            verdicts::verdict_for("supNVSE.dll", None).verdict,
             "not working"
         );
         // a patch-only plugin is "feature missing" whatever the host saw, and says what it saw

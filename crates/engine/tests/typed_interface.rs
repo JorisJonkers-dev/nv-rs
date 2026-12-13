@@ -7084,6 +7084,9 @@ fn no_member_of_a_family_on_by_default_holds_a_seam() {
         (0x008a_152d, "ai"),
         (0x008a_19cf, "ai"),
         (0x008b_0fbf, "ai"),
+        // The locomotion check's four searches of the sequence's name: kNVSE's search
+        // without case (nv-rs#1365), kept with e.site in `refresh_locomotion`.
+        (0x008b_79ec, "ai"),
         (0x0088_c74e, "ai"),
         (0x0088_dcdc, "ai"),
         (0x0088_ebaa, "ai"),

@@ -298,6 +298,21 @@ pub const WRAPS: &[Entry] = &[
 /// calls [`Engine::site`] there once the step named on the row has made it. xNVSE's own patch
 /// sites (xNVSE) and JIP LN NVSE's (JIP LN NVSE) are added by the step that needs them.
 pub const SITES: &[Entry] = &[
+    // The KF model's finish 0043b7e0, its last call (the sequence named after the file): kNVSE's
+    // hook at 0043b99a names a sequence whose name ends ".kf" in lower case (`crates/knvse`,
+    // nv-rs#1365).
+    Entry {
+        addr: 0x0043_b99a,
+        owners: KNVSE,
+        step: "K-3",
+    },
+    // The controller manager's sequence by name 0047a520, its map lookup: kNVSE's hook at
+    // 0047a53c asks for a name that ends ".kf" in lower case (`crates/knvse`, nv-rs#1365).
+    Entry {
+        addr: 0x0047_a53c,
+        owners: KNVSE,
+        step: "K-3",
+    },
     // The item test 0047bb50, its second form-type call: JIP LN NVSE's CheckUniqueItem.
     Entry {
         addr: 0x0047_bbec,
@@ -1006,6 +1021,15 @@ pub const SITES: &[Entry] = &[
         addr: 0x008a_d471,
         owners: JIP,
         step: "3.5b",
+    },
+    // The actor's locomotion check 008b78c0, its four searches of the current sequence's name
+    // for "Hurt\", "Toddler\", "Child\" and "Female\" (008b79ec, 008b7a05, 008b7a1e,
+    // 008b7a37): kNVSE searches without case, since it names the sequences in lower case
+    // (`crates/knvse`, nv-rs#1365). One seam, keyed by the first.
+    Entry {
+        addr: 0x008b_79ec,
+        owners: KNVSE,
+        step: "K-3",
     },
     // The magic target's effect 008c48d0, around the caster's action flag: JIP LN NVSE's
     // OnHitEvent (no hit events for that call, its return address 0x8C49BC).
@@ -3259,10 +3283,19 @@ mod tests {
         ] {
             assert!(find(SITES, Owner::Nvse, a).is_some(), "{a:08x}");
         }
-        assert_eq!(SITES.len(), 136);
-        // kNVSE's animation-path overrides in Animation::StartGroup and its two manager seams
-        // (~Animation, the animation's set-up), its alone.
-        for a in [0x0049_48c0, 0x0048_fb50, 0x0048_ffd0] {
+        assert_eq!(SITES.len(), 139);
+        // kNVSE's animation-path overrides in Animation::StartGroup, its two manager seams
+        // (~Animation, the animation's set-up) and its three sequence-name seams (the KF
+        // model's finish, the manager's sequence by name, the locomotion check's searches), its
+        // alone.
+        for a in [
+            0x0049_48c0,
+            0x0048_fb50,
+            0x0048_ffd0,
+            0x0043_b99a,
+            0x0047_a53c,
+            0x008b_79ec,
+        ] {
             assert!(find(SITES, Owner::Knvse, a).is_some(), "{a:08x}");
             assert!(find(SITES, Owner::Jip, a).is_none(), "{a:08x}");
         }

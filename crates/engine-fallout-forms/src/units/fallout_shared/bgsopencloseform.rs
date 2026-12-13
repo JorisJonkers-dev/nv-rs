@@ -263,9 +263,15 @@ pub fn fn_0047a510(e: &mut Engine) -> u32 {
 pub fn fn_0047a520(e: &mut Engine, this: Ptr, name: u32) -> u32 {
     let key = e.call(NAME_STRING, &args![name]).u32();
     e.with_stack(4, |e, value| {
-        let found = e
-            .call(MAP_GET_AT, &args![this.addr() + 0x50, key, value])
-            .bool();
+        // The seam at this call (`0x47A53C`, ADR-0016; nv-rs#1365): kNVSE asks for a name
+        // that ends ".kf" in lower case. With no handler, or one that does not take it, the
+        // exe's call.
+        let found = match e.site(0x0047_a53c, &[this.addr() + 0x50, key, value.addr()]) {
+            Some(found) => found & 0xff != 0,
+            None => e
+                .call(MAP_GET_AT, &args![this.addr() + 0x50, key, value])
+                .bool(),
+        };
         if found {
             e.mem.u32(value.addr())
         } else {
@@ -1099,6 +1105,34 @@ mod open_close_tests {
         }
         assert!(!e.call(0x0047_a490, &args![0u32]).bool());
         assert_eq!(e.call(0x0047_a3a0, &args![0u32]).u32(), 0);
+    }
+
+    /// The seam at the sequence-by-name's map lookup (`0x47A53C`, nv-rs#1365): a handler that
+    /// takes it answers the lookup (the map, the key, where the value goes); one that does not
+    /// leaves the exe's lookup.
+    #[test]
+    fn the_sequence_by_name_asks_the_seam_before_the_map() {
+        use engine_core::extend::{Owner, SiteSlot};
+        let mut e = rig();
+        let manager = with_manager(&mut e);
+        e.on_site(SiteSlot::new(Owner::Knvse, 0x0047_a53c), |e, w| {
+            if w[1] != 0x1234 {
+                return None;
+            }
+            e.mem.set_u32(w[2], w[0]);
+            Some(1)
+        });
+        assert_eq!(
+            e.call(0x0047_a520, &args![manager, 0x1234u32]).u32(),
+            manager + 0x50,
+            "the handler's answer: it was given the map at +0x50"
+        );
+        assert_eq!(
+            e.call(0x0047_a520, &args![manager, 0x0c0cu32]).u32(),
+            0x50c0,
+            "not taken: the exe's lookup"
+        );
+        assert_eq!(e.call(0x0047_a520, &args![manager, 0x4321u32]).u32(), 0);
     }
 
     #[test]
