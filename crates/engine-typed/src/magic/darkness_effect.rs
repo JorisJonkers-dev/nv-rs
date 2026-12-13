@@ -190,6 +190,7 @@ pub fn darkness_effect_revert(e: &mut Engine, this: Ptr, actor: u32) {
 }
 
 /// This unit's native functions, by exe address.
+#[allow(dead_code)]
 pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
         entry!(0x0080_c460, fn_0080c460(Ptr, u32, u32, u32) -> u32),

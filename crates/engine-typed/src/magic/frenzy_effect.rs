@@ -239,6 +239,7 @@ pub fn frenzy_effect_load_game(e: &mut Engine, this: Ptr, argument: u32) {
 }
 
 /// This unit's native functions, by exe address.
+#[allow(dead_code)]
 pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
         entry!(0x0080_dbb0, fn_0080dbb0(Ptr, u32, u32, u32) -> u32),

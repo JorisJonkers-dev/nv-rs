@@ -923,6 +923,7 @@ pub fn fn_0084c5a0(e: &mut Engine, buffer: u32) {
 
 /// A print (unnamed in the engine map; variadic `cdecl`: a format and its values):
 /// `00ecbe60(format, the values' list)`, whose `EAX` it passes on.
+#[allow(clippy::cast_possible_truncation)]
 pub fn fn_0084cbd0(e: &mut Engine, format: u32, values: &[u32]) -> u32 {
     let size = (4 * values.len() as u32).max(4);
     e.with_stack(size, |e, list| {

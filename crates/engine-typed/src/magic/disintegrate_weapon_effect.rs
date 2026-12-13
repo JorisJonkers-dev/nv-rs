@@ -98,6 +98,7 @@ pub fn disintegrate_weapon_effect_start(e: &mut Engine, this: Ptr) {
 }
 
 /// This unit's native functions, by exe address.
+#[allow(dead_code)]
 pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
         entry!(0x0080_d710, disintegrate_weapon_effect_copy(Ptr) -> u32),

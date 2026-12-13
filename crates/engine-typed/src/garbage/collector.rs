@@ -19,70 +19,107 @@ const CRIT_SEC: u32 = 0x011d_e8e0;
 /// `0x20` navmeshes); see [`fn_008681c0`].
 const ACTIVE_KINDS: u32 = 0x011d_e804;
 /// Set while [`garbage_collector_clear_all`] runs.
+#[allow(dead_code)]
 const CLEARING_ALL: u32 = 0x011d_e958;
 /// Pointer to the `ModelLoader` (the `this` of `ModelLoader::CancelReference`,
 /// `00445570`, in [`garbage_collector_add`]).
+#[allow(dead_code)]
 const MODEL_LOADER: u32 = 0x011c_3b3c;
 /// A pointer to an object whose flag word at +0x244 bit 1 `0042ce10` tests
 /// (what that object is, is not known).
+#[allow(dead_code)]
 const FLAGGED_OBJECT: u32 = 0x011d_df38;
 /// Offset of the thread flag in the TLS block.
 const TLS_THREAD_FLAG: u32 = 0x298;
 const OBJECT_GARBAGE_FLAG_SET: u32 = 0x011d_e874;
 const OBJECT_GARBAGE_FLAG_CLEAR: u32 = 0x011d_e8bc;
+#[allow(dead_code)]
 const ACTOR_3D_GARBAGE_FLAG_SET: u32 = 0x011d_e888;
+#[allow(dead_code)]
 const ACTOR_3D_GARBAGE_FLAG_CLEAR: u32 = 0x011d_e848;
+#[allow(dead_code)]
 const BIPED_GARBAGE_FLAG_SET: u32 = 0x011d_e910;
+#[allow(dead_code)]
 const BIPED_GARBAGE_FLAG_CLEAR: u32 = 0x011d_e838;
 /// `AnimGarbageA` (Xbox PDB): the only animation array.
+#[allow(dead_code)]
 const ANIM_GARBAGE: u32 = 0x011d_e808;
+#[allow(dead_code)]
 const EFFECT_GARBAGE_FLAG_SET: u32 = 0x011d_e828;
+#[allow(dead_code)]
 const EFFECT_GARBAGE_FLAG_CLEAR: u32 = 0x011d_e858;
+#[allow(dead_code)]
 const NAVMESH_GARBAGE_FLAG_SET: u32 = 0x011d_e924;
+#[allow(dead_code)]
 const NAVMESH_GARBAGE_FLAG_CLEAR: u32 = 0x011d_e898;
+#[allow(dead_code)]
 const KIND_OBJECT: u32 = 1;
+#[allow(dead_code)]
 const KIND_ACTOR_3D: u32 = 2;
+#[allow(dead_code)]
 const KIND_BIPED: u32 = 4;
+#[allow(dead_code)]
 const KIND_ANIM: u32 = 8;
+#[allow(dead_code)]
 const KIND_EFFECT: u32 = 0x10;
+#[allow(dead_code)]
 const KIND_NAVMESH: u32 = 0x20;
+#[allow(dead_code)]
 const NAME_ADD_OBJECT: u32 = 0x0108_267c;
 const NAME_REMOVE_OBJECT: u32 = 0x0108_26a4;
+#[allow(dead_code)]
 const NAME_ADD_ANIM: u32 = 0x0108_26cc;
+#[allow(dead_code)]
 const NAME_ADD_EFFECT: u32 = 0x0108_26f0;
+#[allow(dead_code)]
 const NAME_ADD_BIPED: u32 = 0x0108_2714;
+#[allow(dead_code)]
 const NAME_ADD_ACTOR_3D: u32 = 0x0108_2738;
+#[allow(dead_code)]
 const NAME_ADD_NAVMESH: u32 = 0x0108_275c;
+#[allow(dead_code)]
 const NAME_UPDATE: u32 = 0x0108_2780;
+#[allow(dead_code)]
 const NAME_CLEAR_TEMP_EFFECTS: u32 = 0x0108_279c;
+#[allow(dead_code)]
 const NAME_CLEAR_ALL: u32 = 0x0108_27c4;
 /// `m_usSize` of an `NiTArray`.
 const ARRAY_SIZE: u32 = 0x0065_8930;
+#[allow(dead_code)]
 const ARRAY_ELEMENT: u32 = 0x0087_7a30;
+#[allow(dead_code)]
 const SIMPLE_ARRAY_SIZE: u32 = 0x0044_ddc0;
 /// Address of element `index` of a `BSSimpleArray` (calls `ARRAY_ELEMENT`).
+#[allow(dead_code)]
 const SIMPLE_ARRAY_ELEMENT: u32 = 0x006a_7ad0;
 /// Appends a pointer (passed by address) to an `NiTArray` of raw pointers.
 const ARRAY_ADD_POINTER: u32 = 0x0086_93c0;
 /// Appends an `NiPointer<BSTempEffect>` (passed by address).
+#[allow(dead_code)]
 const ARRAY_ADD_EFFECT: u32 = 0x0086_93f0;
 /// Appends an `NiPointer<NiAVObject>` (passed by address).
 const ARRAY_ADD_ACTOR_3D: u32 = 0x004a_fc50;
 /// Appends a navmesh pointer (passed by address) to a `BSSimpleArray`.
+#[allow(dead_code)]
 const SIMPLE_ARRAY_ADD: u32 = 0x007c_b2e0;
 /// Empties an `NiTArray` of raw pointers (sets its sizes to zero).
+#[allow(dead_code)]
 const ARRAY_CLEAR: u32 = 0x005e_03d0;
 /// Removes element `index` of an `NiTArray` of raw pointers by moving the
 /// last one into its place (`fn_008691d0` is the PC copy for references).
+#[allow(dead_code)]
 const ARRAY_REMOVE_AT: u32 = 0x009e_98d0;
 /// Empties a `BSSimpleArray` (`this`, `bFreeMemory`).
+#[allow(dead_code)]
 const SIMPLE_ARRAY_CLEAR: u32 = 0x0084_54f0;
 /// `BSSimpleArray<...>::Remove(index, count)`.
+#[allow(dead_code)]
 const SIMPLE_ARRAY_REMOVE: u32 = 0x006b_f8f0;
 const NI_POINTER_CONSTRUCT: u32 = 0x0063_3c90;
 const NI_POINTER_DESTRUCT: u32 = 0x0045_cec0;
 const NI_POINTER_COPY_CONSTRUCT: u32 = 0x0055_9a40;
 const NI_POINTER_ASSIGN: u32 = 0x006e_5cc0;
+#[allow(dead_code)]
 const NI_POINTER_GET: u32 = 0x0055_9450;
 /// `NiPointer::operator!=` (compares the two pointers).
 const NI_POINTER_NOT_EQUAL: u32 = 0x0063_1820;
@@ -338,11 +375,13 @@ fn thread_flag_address(e: &mut Engine) -> u32 {
     e.tls() + TLS_THREAD_FLAG
 }
 
+#[allow(dead_code)]
 fn thread_flag(e: &mut Engine) -> bool {
     let address = thread_flag_address(e);
     e.mem.u8(address) != 0
 }
 
+#[allow(dead_code)]
 fn may_destroy_in_place(e: &mut Engine) -> bool {
     if !thread_flag(e) {
         return true;
@@ -355,6 +394,7 @@ fn array_size(e: &mut Engine, array: u32) -> u32 {
     e.call(ARRAY_SIZE, &args![array]).u32()
 }
 
+#[allow(dead_code)]
 fn simple_array_size(e: &mut Engine, array: u32) -> u32 {
     typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, array))
 }
@@ -375,6 +415,7 @@ fn add_pointer(e: &mut Engine, array: u32, add: u32, value: u32) {
     e.mem.free(variable);
 }
 
+#[allow(dead_code)]
 fn add_ni_pointer(e: &mut Engine, array: u32, add: u32, object: u32) {
     let pointer = e.mem.alloc(4);
     e.call(NI_POINTER_CONSTRUCT, &args![pointer, object]);
@@ -383,6 +424,7 @@ fn add_ni_pointer(e: &mut Engine, array: u32, add: u32, object: u32) {
     e.mem.free(pointer);
 }
 
+#[allow(dead_code)]
 fn loader(e: &Engine) -> u32 {
     e.global(MODEL_LOADER)
 }

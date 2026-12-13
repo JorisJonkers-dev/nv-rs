@@ -893,6 +893,7 @@ pub fn fn_008106b0(e: &mut Engine, this: Ptr, value: f32) {
 ///   sequence, or it has run out (its `00508100` below its `00508120`, or `008041a0` zero),
 ///   deactivates the manager, disables the reference and runs slot +0xC4 with 1 (slot first,
 ///   then the disabling, without a manager); the light is updated.
+#[allow(clippy::neg_cmp_op_on_partial_ord)]
 pub fn fn_008106d0(e: &mut Engine, this: Ptr, time: f32) {
     let base = this.addr();
     let time_value = x87_load32(time.to_bits());
@@ -1449,6 +1450,7 @@ pub fn magic_ball_projectile_finish_init_load_game(
 }
 
 /// This unit's native functions, by exe address.
+#[allow(dead_code)]
 pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
         entry!(

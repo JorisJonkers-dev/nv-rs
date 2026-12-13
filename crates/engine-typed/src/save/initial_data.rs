@@ -800,6 +800,7 @@ fn save_moved_reference(e: &mut Engine, buffer: u32, reference: u32, frame: u32)
 // Typed from 0084f330
 /// `BGSSaveLoadInitialData::LoadInitialData` (Xbox PDB): reads `form`'s initial data of its kind
 /// from `buffer` and applies it; returns the kind.
+#[allow(clippy::cast_possible_truncation)]
 pub fn bgs_save_load_initial_data_load_initial_data(
     e: &mut Engine,
     buffer: Ptr,

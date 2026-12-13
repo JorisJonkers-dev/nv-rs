@@ -145,6 +145,7 @@ pub fn fn_00807b50(e: &mut Engine, this: u32) -> u32 {
 }
 
 /// This unit's native functions, by exe address.
+#[allow(dead_code)]
 pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
         entry!(

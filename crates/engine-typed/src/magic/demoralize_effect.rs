@@ -189,6 +189,7 @@ pub fn demoralize_effect_finish(e: &mut Engine, this: Ptr) {
 }
 
 /// This unit's native functions, by exe address.
+#[allow(dead_code)]
 pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
         entry!(0x0080_c8d0, demoralize_effect_copy(Ptr) -> u32),

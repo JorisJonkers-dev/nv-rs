@@ -165,18 +165,26 @@ const MANAGER_BUILD_SAVE_NAME: u32 = 0x0085_0b40;
 const MANAGER_START_LOAD: u32 = 0x0085_0c20;
 const REFERENCES_MAP_RESET: u32 = 0x0085_2b60;
 const IO_MANAGER_PAUSE: u32 = 0x00c3_e310;
+#[allow(dead_code)]
 const IO_MANAGER_RESUME: u32 = 0x00c3_e340;
+#[allow(dead_code)]
 const IO_MANAGER_LOAD_QUEUED_PRIORITY: u32 = 0x0045_6520;
 const AFTER_LOAD_FINISH: u32 = 0x00b6_0040;
+#[allow(dead_code)]
 const WORLD_PREPARE: u32 = 0x0045_9920;
+#[allow(dead_code)]
 const WORLD_FINISH: u32 = 0x0045_cda0;
 const REFERENCE_PARENT_CELL: u32 = 0x008d_6f30;
+#[allow(dead_code)]
 const CELL_PHYSICS_WORLD: u32 = 0x0045_43c0;
+#[allow(dead_code)]
 const PHYSICS_WORLD_DEACTIVATE_ALL_ISLANDS: u32 = 0x00c6_a870;
+#[allow(dead_code)]
 const QUEUED_SUB_BUFFERS_FLUSH: u32 = 0x0086_5360;
 const CHANGED_FORM_ID_MAP_FLUSH: u32 = 0x0043_8af0;
 const WORLD_IS_CELL_LOADED: u32 = 0x0045_11e0;
 const CELL_REMOVE_REFERENCE: u32 = 0x0054_ca90;
+#[allow(dead_code)]
 const GARBAGE_COLLECTOR_ADD: u32 = 0x0086_7f90;
 const DATA_HANDLER_GET_CLEARING_DATA: u32 = 0x0042_26e0;
 const CELL_FLAG_ZERO_TEST: u32 = 0x0042_5fd0;
@@ -231,6 +239,7 @@ const EXPIRY_QUEUE_DESTRUCT: u32 = 0x0084_b9c0;
 /// `BGSSaveLoadGame` functions of this file, reached across each other.
 const GAME_CHECK_INITIAL_DATA: u32 = 0x0084_9d00;
 const HANDLE_UNREVERTIBLE_CHANGES: u32 = 0x0084_a3a0;
+#[allow(dead_code)]
 const ADD_CHANGE: u32 = 0x0084_a690;
 const GAME_AFTER_LOAD_PASS: u32 = 0x0084_a5b0;
 const GAME_CAN_UNLOAD_FORM: u32 = 0x0084_9a90;
@@ -300,10 +309,13 @@ const HASH_MAP_COUNT: u32 = 0x00c;
 
 // Virtual slots (byte offsets) the code uses.
 const BUFFER_SLOT_GET_FORM: u32 = 0x04;
+#[allow(dead_code)]
 const BUFFER_SLOT_GET_REFERENCE: u32 = 0x08;
 const FORM_SLOT_SAVE: u32 = 0x54;
 const FORM_SLOT_LOAD: u32 = 0x5c;
+#[allow(dead_code)]
 const FORM_SLOT_INIT_LOAD_GAME: u32 = 0x64;
+#[allow(dead_code)]
 const FORM_SLOT_FINISH_LOAD_GAME: u32 = 0x84;
 const FORM_SLOT_REVERT: u32 = 0x70;
 const FORM_SLOT_CHECK_SAVE_GAME: u32 = 0x80;
@@ -313,6 +325,7 @@ const FORM_SLOT_NAME: u32 = 0x130;
 const FORM_SLOT_DELETE: u32 = 0x10;
 const FORM_SLOT_SET_NEW_ID: u32 = 0x128;
 const REFERENCE_SLOT_PLACE: u32 = 0x1f4;
+#[allow(dead_code)]
 const REFERENCE_SLOT_RELEASE: u32 = 0x244;
 const PLAYER_SLOT_RESET: u32 = 0x228;
 const REFERENCE_SLOT_LOCATION: u32 = 0x138;

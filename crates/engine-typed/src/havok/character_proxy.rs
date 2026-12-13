@@ -23,8 +23,10 @@ use super::FAMILY;
 const SCOPE_WORD: u32 = 0x2b4;
 /// `hkMemoryRouter` lookup (`00c85750`, a family member): its `+0x10` is the allocator whose
 /// slot `+4` allocates, `+8` frees `(pointer, size)` and `+0x10` frees `(pointer, bytes)`.
+#[allow(dead_code)]
 const MEMORY_ROUTER: u32 = 0x00c8_5750;
 /// `hkpCharacterProxy`'s `m_shapePhantom` getter (`00cac980`, a family member).
+#[allow(dead_code)]
 const GET_SHAPE_PHANTOM: u32 = 0x00ca_c980;
 /// `hkpCharacterProxy::getPosition` (`00cac910`) and `getLinearVelocity` (`00cac950`),
 /// both return a pointer to a vector.
@@ -68,7 +70,9 @@ const STRINGS_GROW: u32 = 0x0096_ad30;
 const STRINGS_SET_AT: u32 = 0x0096_ae90;
 /// `bhkCharacterProxy`'s constructor (`00c6ce80`) and the construction-info constructor
 /// (`00c6cde0`), both family members.
+#[allow(dead_code)]
 const CHARACTER_PROXY_CONSTRUCT: u32 = 0x00c6_ce80;
+#[allow(dead_code)]
 const CINFO_CONSTRUCT: u32 = 0x00c6_cde0;
 /// The `NiRTTI` global whose viewer string heads the proxy's list, the three name
 /// strings and the default vector used when there is no Havok proxy.
@@ -164,6 +168,7 @@ fn shape_phantom(e: &mut Engine, hk_object: u32) -> u32 {
 /// confirmed; the function has no PDB name): runs the `hkpCharacterProxy` base
 /// constructor with the cinfo, installs the three vtables, clears the owner at `+0xC0`
 /// and sets `m_up` to `(0, 0, 1, 0)` from the exe's `0.0` and `1.0`. Returns `this`.
+#[allow(clippy::cast_possible_truncation)]
 pub fn ahkp_character_proxy_construct(
     e: &mut Engine,
     this: Ptr<AhkpCharacterProxy>,
@@ -356,6 +361,7 @@ fn set_message_enabled(e: &mut Engine, enabled: bool) {
 /// constructs it from `cinfo`, hands it to the virtual slot `0x8C` (set the Havok object) of
 /// `this`, drops the construction reference (`removeReference`), then calls virtual slot
 /// `0xBC` with `cinfo`.
+#[allow(clippy::cast_possible_truncation)]
 pub fn bhk_character_proxy_init(e: &mut Engine, this: Ptr<BhkCharacterProxy>, cinfo: Ptr) {
     let (word, saved) = enter_scope(e);
     set_message_enabled(e, false);
@@ -398,6 +404,7 @@ pub fn fn_00cac410(e: &mut Engine, this: Ptr<BhkCharacterProxy>) {
 /// shape phantom's owner (`InterlockedIncrement` at `+4`), otherwise releases one
 /// (`00cac410`); then points the Havok proxy's `m_userData` (`+0xC0`) at `this` (linked) or
 /// null (unlinked) and runs `bhkRefObject::Link`.
+#[allow(clippy::cast_possible_truncation)]
 pub fn bhk_character_proxy_link(e: &mut Engine, this: Ptr<BhkCharacterProxy>, linked: u32) {
     let hk_object = if this.is_null() {
         0
@@ -463,6 +470,7 @@ pub fn bhk_character_proxy_create_cinfo(
 // Typed from 00cac5e0
 /// `bhkCharacterProxy::KillCinfo`: when the byte `destroy` is non-zero, frees the cinfo
 /// (0x80 bytes, allocator slot `8`) if there is one and clears `pInfo`.
+#[allow(clippy::cast_possible_truncation)]
 pub fn bhk_character_proxy_kill_cinfo(e: &mut Engine, this: Ptr<BhkCharacterProxy>, destroy: u32) {
     let (word, saved) = enter_scope(e);
     if destroy as u8 != 0 {

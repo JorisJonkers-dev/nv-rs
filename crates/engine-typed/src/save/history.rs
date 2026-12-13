@@ -61,6 +61,7 @@ const LOAD_BUFFER_SIZE: u32 = 0x10;
 
 /// Copies the variable-argument words into game memory as the `va_list`, runs `body` with its
 /// address and frees it.
+#[allow(clippy::cast_possible_truncation)]
 fn with_va_list<R>(e: &mut Engine, words: &[u32], body: impl FnOnce(&mut Engine, u32) -> R) -> R {
     let list = e.mem.alloc(4 * words.len().max(1) as u32);
     for (i, word) in words.iter().enumerate() {

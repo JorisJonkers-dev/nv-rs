@@ -46,6 +46,7 @@ fn lanes(e: &Engine, at: u32) -> [f32; 4] {
     [0, 1, 2, 3].map(|i| e.mem.f32(at + 4 * i))
 }
 
+#[allow(clippy::cast_possible_truncation)]
 fn set_lanes(e: &mut Engine, at: u32, value: [f32; 4]) {
     for (i, lane) in value.into_iter().enumerate() {
         e.mem.set_f32(at + 4 * i as u32, lane);
@@ -56,6 +57,7 @@ fn words(e: &Engine, at: u32) -> [u32; 4] {
     [0, 1, 2, 3].map(|i| e.mem.u32(at + 4 * i))
 }
 
+#[allow(clippy::cast_possible_truncation)]
 fn set_words(e: &mut Engine, at: u32, value: [u32; 4]) {
     for (i, word) in value.into_iter().enumerate() {
         e.mem.set_u32(at + 4 * i as u32, word);
@@ -111,6 +113,7 @@ const GET_FALL_DISTANCE: u32 = 0x00c7_0550;
 /// the controller and the flags and its answer's low byte is the test. With the word's `FIXES`
 /// bit clear: one load, the exe's test.
 #[inline]
+#[allow(clippy::cast_possible_truncation)]
 fn no_fall_test(e: &mut Engine, controller: Ptr, flags: u32) -> bool {
     if e.jip_patches() & engine_core::extend::jip_patches::FIXES != 0 {
         if let Some(answer) = e.site(0x00cd_3fdd, &[controller.addr(), flags]) {
@@ -132,6 +135,7 @@ fn no_fall_test(e: &mut Engine, controller: Ptr, flags: u32) -> bool {
 /// component it had before. Finally the vector at +0x10 of what the controller's virtual
 /// function at 0x94 returns times gravity times the step time is added to `OutVelocity`, and
 /// the fall time advances (`00c6e2e0`).
+#[allow(clippy::cast_possible_truncation)]
 pub fn bhk_character_state_in_air_update(e: &mut Engine, this: Ptr, controller: Ptr) {
     let c = controller.addr();
     let s = this.addr();
@@ -283,6 +287,7 @@ fn jump_height_seam(e: &mut Engine, controller: Ptr, height: u32) -> bool {
 /// linear velocity (z cleared) plus that launch velocity. It records the extracted height in
 /// `fFallStartHeight` (unless JIP's seam takes it), sets the wanted state to 2, updates the
 /// state, clears flags 0x20000 and 0x100, and calls the new state's virtual function at 0x20.
+#[allow(clippy::cast_possible_truncation)]
 pub fn bhk_character_state_jumping_update(e: &mut Engine, _this: Ptr, controller: Ptr) {
     let c = controller.addr();
     let wanted = e.mem.u32(c + WANT_STATE);
@@ -371,6 +376,7 @@ const FALL_START: u32 = 0x0081_2b00;
 /// times the speed percentage times the step time times the vector at +0x10 of virtual slot
 /// 0x94 is added to `OutVelocity`. Ends with `ApplyVelocityMod` and a state update unless the
 /// wanted state is 0xB, or is 1 with flag bit 10 clear.
+#[allow(clippy::cast_possible_truncation)]
 pub fn bhk_character_state_on_ground_update(e: &mut Engine, this: Ptr, controller: Ptr) {
     let c = controller.addr();
     let s = this.addr();
@@ -614,6 +620,7 @@ fn add_gravity(e: &mut Engine, c: u32, vector: [f32; 4], step: f32) {
 /// `gravity * vector * step time` to `OutVelocity` (the vector at +0x10 of virtual slot 0x94,
 /// second call; the last case uses a negated step). Ends with `ApplyVelocityMod` and a state
 /// update when the wanted state is 0.
+#[allow(clippy::cast_possible_truncation)]
 pub fn bhk_character_state_swimming_update(e: &mut Engine, _unused_0: Ptr, controller: Ptr) {
     let c = controller.addr();
     let flags = e.mem.u32(c + FLAGS);

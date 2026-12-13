@@ -19,6 +19,7 @@ use engine_core::{args, typed_call, Engine};
 use super::FAMILY;
 
 /// `bhkCollisionFilter::IsCollisionEnabled` (`00c84740`, a family member).
+#[allow(dead_code)]
 const IS_COLLISION_ENABLED: u32 = 0x00c8_4740;
 /// `sprintf_s` (`00406d00`) and the `NiGetViewerString` overloads for a text (`00a7d5e0`), a
 /// bool word (`00a7d370`) and an integer (`00a7d510`).
@@ -50,7 +51,9 @@ const MEMSET: u32 = 0x00ec_61c0;
 const SHIFT_LEFT_64: u32 = 0x00ec_7810;
 /// `00c827f0` (the layer pair setter) and `bhkCollisionFilter::SetMultiLayerCollision`
 /// (`00c82870`).
+#[allow(dead_code)]
 const LAYER_PAIR_COLLISION: u32 = 0x00c8_27f0;
+#[allow(dead_code)]
 const SET_MULTI_LAYER_COLLISION: u32 = 0x00c8_2870;
 /// The layer table (`01267f20`, 0x158 bytes), the part table (`01268078`, 0x80 bytes) and the
 /// layer group table (`01267e70`, 0xac bytes).
@@ -60,6 +63,7 @@ const LAYER_GROUPS: u32 = 0x0126_7e70;
 /// The size of the layer table in bytes (0x158, 43 layers of 8 bytes).
 const LAYER_FLAGS_SIZE: u32 = 0x158;
 /// The biped-part test (`00624070`, a family member).
+#[allow(dead_code)]
 const FILTER_HAS_BIPED_PARTS: u32 = 0x0062_4070;
 
 /// One component of a layer's debug color: the x87 constant 0 or 1, or the `float` at an
@@ -228,11 +232,13 @@ fn layer_entry(layer: u32) -> u32 {
 
 /// The 64-bit mask with the bit of `layer`, through `__allshl` (`1 << layer`, the shift count
 /// being the low byte of the layer).
+#[allow(clippy::cast_possible_truncation)]
 fn layer_bit(e: &mut Engine, layer: u32) -> u64 {
     e.call(SHIFT_LEFT_64, &args![1u64, layer as u8]).u64()
 }
 
 /// Sets (`enable`) or clears the bits `bits` in the mask of `layer` in the layer table.
+#[allow(clippy::cast_possible_truncation)]
 fn update_layer_mask(e: &mut Engine, layer: u32, bits: u64, enable: bool) {
     let entry = layer_entry(layer);
     let (low, high) = (bits as u32, (bits >> 32) as u32);
@@ -643,6 +649,7 @@ pub fn fn_00c827f0(e: &mut Engine, layer: u32, other_layer: u32, enable: u8) {
 /// each of the 43 table entries sets the bit of `layer` (made once at the start through
 /// `__allshl`) when the entry's own bit (1 << index) is in the mask and clears it when not.
 /// The entry of the layer itself is part of the loop, so it can change after the store.
+#[allow(clippy::cast_possible_truncation)]
 pub fn bhk_collision_filter_set_multi_layer_collision(
     e: &mut Engine,
     layer: u32,
@@ -715,6 +722,7 @@ pub fn bhk_collision_filter_init_flags(e: &mut Engine) {
 /// constant 0 or 1 or a `float` copied through `FLD`/`FSTP` (a signalling NaN comes out quiet),
 /// the cases chosen by the exe's tables. Any other layer copies the three words at
 /// `011a9b7c`. Answers `color`.
+#[allow(clippy::cast_possible_truncation)]
 pub fn bhk_collision_filter_get_debug_color(e: &mut Engine, filter: u32, color: Ptr) -> Ptr {
     let layer = filter & 0x7f;
     let case = layer_case(layer);
@@ -743,6 +751,7 @@ pub fn bhk_collision_filter_get_debug_color(e: &mut Engine, filter: u32, color: 
 /// A filter vtable entry (unconfirmed identity; the PDB's longest `isCollisionEnabled`
 /// overload has this shape), `(out, _, body_a, body_b, _, _, _, _)`: compares the filter
 /// infos of the roots of the two bodies and stores the answer at `out`. Answers `out`.
+#[allow(clippy::too_many_arguments)]
 pub fn fn_00c84960(
     e: &mut Engine,
     _this: Ptr,

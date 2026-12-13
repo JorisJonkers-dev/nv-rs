@@ -771,6 +771,7 @@ pub fn script_get_scale_condition_function(
 ///
 /// `frame` is the game's stack frame: the original keeps these locals at fixed `ebp` offsets,
 /// and this keeps them there so that the blocks are as far apart as the game lays them out.
+#[allow(clippy::cast_possible_truncation)]
 fn get_los_player_case(e: &mut Engine, player: Ptr, target: Ptr, result: Ptr) {
     let mut visible = false;
     let tes_singleton = e.call(0x0045_c670, &args![]).u32();
@@ -2387,6 +2388,7 @@ pub fn script_get_in_same_cell_condition_function(
 /// `Script::GetInCellConditionFunction`: 1.0 when the (second parameter or calling)
 /// reference's parent cell has a name starting with the given cell's. The last (reference,
 /// cell, answer) is cached in globals.
+#[allow(clippy::cast_possible_truncation)]
 pub fn script_get_in_cell_condition_function(
     e: &mut Engine,
     reference: Ptr,

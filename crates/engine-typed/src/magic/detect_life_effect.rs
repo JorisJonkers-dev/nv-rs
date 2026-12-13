@@ -94,6 +94,7 @@ pub fn detect_life_effect_finish(e: &mut Engine, this: Ptr) {
 }
 
 /// This unit's native functions, by exe address.
+#[allow(dead_code)]
 pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
         entry!(0x0080_cd90, fn_0080cd90(Ptr)),

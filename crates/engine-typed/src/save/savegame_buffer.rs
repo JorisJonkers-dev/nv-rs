@@ -159,6 +159,7 @@ pub fn save_bytes(e: &mut Engine, this: Ptr, source: Ptr, size: u32, _unused: u3
 /// `BGSSaveGameBuffer::SaveString` (Xbox PDB; `RET 8`, the second word unused): the string's
 /// length (`strlen`, 0 for null) as a 16-bit count, then, when that count is non-zero, that many
 /// bytes of the string, each through the append wrapper (`00865570`, flag 0).
+#[allow(clippy::cast_possible_truncation)]
 pub fn save_string(e: &mut Engine, this: Ptr, text: Ptr, _unused_2: u32) {
     let length = if text.is_null() {
         0
@@ -210,6 +211,7 @@ pub fn start_variable_value(e: &mut Engine, this: Ptr) -> u32 {
 /// `BGSSaveGameBuffer::SaveVariableSizedValue` (Xbox PDB): appends `value` tagged in its two low
 /// bits: one byte (`value << 2`) below 0x40, two bytes (`value << 2 | 1`) below 0x4000, four bytes
 /// (`value << 2 | 2`) below 0x40000000; larger values only give the save-game warning.
+#[allow(clippy::cast_possible_truncation)]
 pub fn save_variable_sized_value(e: &mut Engine, this: Ptr, value: u32) {
     if value < 0x40 {
         e.with_stack(4, |e, local| {
@@ -234,6 +236,7 @@ pub fn save_variable_sized_value(e: &mut Engine, this: Ptr, value: u32) {
 // Typed from 00865ff0
 /// `BGSSaveGameBuffer::SaveVariableSizedValue_ov2` (Xbox PDB): patches the placeholder using
 /// one, two or four tagged bytes followed by '|'.
+#[allow(clippy::cast_possible_truncation)]
 pub fn finish_variable_value(e: &mut Engine, this: Ptr, value: u32, start: u32) {
     e.with_stack(4, |e, encoded| {
         if value < 0x40 {

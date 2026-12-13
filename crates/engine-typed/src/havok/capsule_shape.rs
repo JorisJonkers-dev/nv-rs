@@ -121,10 +121,12 @@ layout! {
 
 type Vec4 = [f32; 4];
 
+#[allow(clippy::cast_possible_truncation)]
 fn load_vec(e: &Engine, address: u32) -> Vec4 {
     std::array::from_fn(|lane| e.mem.f32(address + 4 * lane as u32))
 }
 
+#[allow(clippy::cast_possible_truncation)]
 fn store_vec(e: &mut Engine, address: u32, lanes: Vec4) {
     for (lane, value) in lanes.into_iter().enumerate() {
         e.mem.set_f32(address + 4 * lane as u32, value);
@@ -297,6 +299,7 @@ pub fn bhk_capsule_shape_create_object(e: &mut Engine) -> Ptr {
 /// (`CreateCinfo`, virtual `+0xb4`) and, when the float at `process + 0x10` is not 1.0 (NaN
 /// included), multiplies the Cinfo's end points (`+0x10` .. `+0x2c`) and then its radius
 /// (`+4`) by it in place; then runs `bhkShape::CopyMembers` (`00c84df0`).
+#[allow(clippy::cast_possible_truncation)]
 pub fn bhk_capsule_shape_copy_members(
     e: &mut Engine,
     this: Ptr<BhkCapsuleShape>,
@@ -477,6 +480,7 @@ pub fn bhk_capsule_shape_build_display_geometry(
 /// `centre + normal * (radius - distance)` at `contact`, and the penetration
 /// `distance - radius sum` in the fourth lane of the normal. The square root is the CRT's
 /// `00ec6040`. The /GS check is not modeled; `RSQRTSS` is the host estimate.
+#[allow(clippy::cast_possible_truncation)]
 pub fn bhk_capsule_shape_get_closest_points(
     e: &mut Engine,
     this: Ptr<BhkCapsuleShape>,
@@ -565,6 +569,7 @@ pub fn bhk_capsule_shape_get_closest_points(
 /// scale (`01268328`; the points become vectors with a fourth lane of 0) and runs `Init`
 /// (`00cab0e0`) on them. Answers `this`. The exe's `FS:[0]` frame and /GS check are not
 /// modeled.
+#[allow(clippy::cast_possible_truncation)]
 pub fn bhk_capsule_shape_constructor_with_points(
     e: &mut Engine,
     this: Ptr<BhkCapsuleShape>,

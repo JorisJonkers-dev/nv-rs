@@ -265,6 +265,7 @@ pub fn chameleon_effect_revert_ov2(e: &mut Engine, this: Ptr, argument: u32) {
 }
 
 /// This unit's native functions, by exe address.
+#[allow(dead_code)]
 pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
         entry!(0x0080_acf0, fn_0080acf0(Ptr, u32, u32, u32) -> u32),

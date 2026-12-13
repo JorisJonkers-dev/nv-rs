@@ -68,6 +68,7 @@ const POINTER_EQUALS: u32 = 0x004b_0460;
 const POINTER_ASSIGN: u32 = 0x006e_5cc0;
 /// `009ad610` (`thiscall`, plain `RET`): the object
 /// `0086a050` asks for its float.
+#[allow(dead_code)]
 const OBJECT_OF: u32 = 0x009a_d610;
 /// The `Main` singleton (`011dea0c`, `Main*`; `0086a0a0` reads it at every
 /// use).
@@ -425,6 +426,7 @@ pub fn fn_00869600(e: &mut Engine, this: Ptr) -> u32 {
 }
 
 // Typed from 008696e0
+#[allow(clippy::cast_possible_truncation)]
 pub fn fn_008696e0(e: &mut Engine, this: Ptr<NiTArray>, new_max: u32) {
     if new_max == u32::from(e.get(this, NiTArray::m_usMaxSize)) {
         return;
@@ -498,6 +500,7 @@ pub fn fn_00869cc0(e: &mut Engine, this: Ptr) {
 }
 
 // Typed from 00869840
+#[allow(clippy::cast_possible_truncation)]
 pub fn fn_00869840(e: &mut Engine, count: u32) -> u32 {
     let bytes = u64::from(count) * 4;
     let size = if bytes > u64::from(u32::MAX) {
@@ -568,6 +571,7 @@ pub fn fn_0086a460(e: &mut Engine, this: Ptr) -> u8 {
 }
 
 // Typed from 00869870
+#[allow(clippy::cast_possible_truncation)]
 pub fn fn_00869870(e: &mut Engine, this: Ptr<NiTArray>, index: u32, element: Ptr) {
     if e.global::<u32>(EMPTY_ELEMENT_GUARD) & 1 == 0 {
         let guard = e.global::<u32>(EMPTY_ELEMENT_GUARD);
@@ -621,6 +625,7 @@ pub fn fn_00869ce0(e: &mut Engine, this: Ptr) {
     destruct_array(e, this, ARRAY_VTABLE_ANIMATIONS);
 }
 
+#[allow(clippy::cast_possible_truncation)]
 fn construct_array(
     e: &mut Engine,
     this: Ptr<NiTArray>,

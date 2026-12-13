@@ -70,6 +70,7 @@ const UNSET_POINT: u32 = 0x011f_426c;
 /// `hkpCharacterProxy::getLinearVelocity` (Xbox PDB): `this + 0x10`.
 const GET_LINEAR_VELOCITY: u32 = 0x00ca_c950;
 /// `hkpCharacterProxy`'s velocity setter (`00cac960`, `(hkVector4*)`, a family member).
+#[allow(dead_code)]
 const SET_LINEAR_VELOCITY: u32 = 0x00ca_c960;
 /// `bhkCharacterProxy::SetLinearVelocity` (Xbox PDB).
 const PROXY_SET_LINEAR_VELOCITY: u32 = 0x0092_6980;
@@ -83,6 +84,7 @@ fn lanes(e: &Engine, at: u32) -> [f32; 4] {
     [0, 1, 2, 3].map(|i| e.mem.f32(at + 4 * i))
 }
 
+#[allow(clippy::cast_possible_truncation)]
 fn set_lanes(e: &mut Engine, at: u32, value: [f32; 4]) {
     for (i, lane) in value.into_iter().enumerate() {
         e.mem.set_f32(at + 4 * i as u32, lane);
@@ -115,6 +117,7 @@ pub fn hkp_character_proxy_listener_scalar_deleting_destructor(
 /// `fMaxSlope` to `00ec9f70(slope)`, `fStepHeight` to `step_height`, `eSupportMaterial` to
 /// 0x24, the support heights to unset, clears the rest, and sets `fCastDepth` to
 /// `(step_height / 00eca0a0(slope)) * fMaxSlope`. Returns `this`.
+#[allow(clippy::cast_possible_truncation)]
 pub fn bhk_character_listener_ctor(
     e: &mut Engine,
     this: Ptr<BhkCharacterListener>,
@@ -196,6 +199,7 @@ pub fn bhk_character_listener_contact_point_removed_callback(
 /// `00c6c890`'s update of one support height: the new height `height` if the slot is unset
 /// (exactly the unset value), otherwise the mean of the two (`(height + slot)` stored as a
 /// `float`, times `0.5`).
+#[allow(clippy::cast_possible_truncation)]
 fn merge_support_height(e: &mut Engine, slot: u32, height: f32, unset: f32, half: f64) {
     let current = e.mem.f32(slot);
     // `FCOM`, `TEST AH,0x44` / `JP`: only an exact match (no NaN) is unset.

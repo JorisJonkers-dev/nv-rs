@@ -737,6 +737,7 @@ fn card_at(this: Ptr, index: u32) -> u32 {
 /// a bet in play with the idle labels and shows the bet tile (+0x40, trait `0xfa3` 1);
 /// with one with the play labels, the text of tiles 4 to 8 at full alpha
 /// (`SetTileTextAlpha` with 255), and hides the bet tile.
+#[allow(clippy::cast_possible_truncation)]
 pub fn black_jack_menu_set_bet_tiles(e: &mut Engine, playing: u8) {
     let labels = if playing == 0 {
         IDLE_BET_LABELS
@@ -1855,6 +1856,7 @@ fn texturing_property(e: &mut Engine, object: u32) -> u32 {
 /// without a camera makes one (`007c2180`); gives the deck's texturing property (slot
 /// +0xf0) the first card's back texture (+0x9c); attaches the model to the shadow scene
 /// node and adds its lights within three times its bound's radius.
+#[allow(clippy::cast_possible_truncation)]
 pub fn black_jack_menu_prepare_3d_elements(e: &mut Engine, this: Ptr) {
     let base = this.addr();
     for (offset, mesh) in [
@@ -2936,6 +2938,7 @@ pub fn black_jack_menu_do_idle(e: &mut Engine, this: Ptr) {
 }
 
 /// State 1 of `DoIdle`: the deal.
+#[allow(clippy::neg_cmp_op_on_partial_ord)]
 fn idle_deal(e: &mut Engine, this: Ptr, ebp: u32) {
     let base = this.addr();
     let dealer = e.mem.u32(base + 0x8c);
@@ -3139,6 +3142,7 @@ fn idle_deal(e: &mut Engine, this: Ptr, ebp: u32) {
 
 /// State 2 of `DoIdle`: the hit card's sequence on the player's or (flag 0x10) the
 /// split hand.
+#[allow(clippy::neg_cmp_op_on_partial_ord)]
 fn idle_hit(e: &mut Engine, this: Ptr, ebp: u32) {
     let base = this.addr();
     let split = typed_call!(super::FAMILY, 0x00734d30, fn_00734d30(e, this, 0x10));
@@ -3273,6 +3277,8 @@ fn idle_play(e: &mut Engine, this: Ptr) {
 
 /// State 7 of `DoIdle`: collects the cards (without the sequences +0xe0c, +0xe2c and
 /// +0xe4c, straight back to betting).
+#[allow(clippy::cast_possible_truncation)]
+#[allow(clippy::neg_cmp_op_on_partial_ord)]
 fn idle_collect(e: &mut Engine, this: Ptr, ebp: u32) {
     let base = this.addr();
     if e.mem.u32(base + 0xe0c) == 0 || e.mem.u32(base + 0xe2c) == 0 || e.mem.u32(base + 0xe4c) == 0

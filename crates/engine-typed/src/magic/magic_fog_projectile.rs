@@ -249,6 +249,7 @@ fn read_point(e: &mut Engine, point: u32) -> [u32; 3] {
     ]
 }
 
+#[allow(clippy::cast_possible_truncation)]
 fn write_point(e: &mut Engine, point: u32, words: [u32; 3]) {
     for (i, word) in words.iter().enumerate() {
         e.mem.set_u32(point.wrapping_add(4 * i as u32), *word);
@@ -822,6 +823,7 @@ fn build_fog_controller(e: &mut Engine, this: Ptr, info: Ptr, world: u32) -> u32
 /// lifetime, and each time the age crosses a multiple of the pulse setting (`011d17f4`,
 /// through `00406cc0` and `_ftol2`) the caster's `FindTargets_ov2` runs with the remaining
 /// share of the lifetime.
+#[allow(clippy::neg_cmp_op_on_partial_ord)]
 pub fn magic_fog_projectile_update(e: &mut Engine, this: Ptr, time: f32) {
     let base = this.addr();
     let time_value = x87_load32(time.to_bits());
@@ -1247,6 +1249,7 @@ pub fn magic_fog_projectile_finish_init_load_game(
 }
 
 /// This unit's native functions, by exe address.
+#[allow(dead_code)]
 pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
         entry!(0x0081_9360, magic_fog_projectile_constructor(

@@ -21,6 +21,7 @@ use super::FAMILY;
 /// The base constructor of the 0x10-byte serializable part (`00c87c30`).
 const OBJECT_CONSTRUCT: u32 = 0x00c8_7c30;
 /// The memory router (`00c85750`, a family member).
+#[allow(dead_code)]
 const MEMORY_ROUTER: u32 = 0x00c8_5750;
 /// Constructor of the Havok convex vertices shape (`00d59bd0`, thiscall on the new block, three
 /// stack words: the strided vertices record, the plane equations array, the radius).
@@ -130,6 +131,7 @@ pub fn bhk_char_controller_shape_get_r_t_t_i(_e: &mut Engine) -> u32 {
 /// and the radius (`+4`). The shape gets the vtable `010cb45c`, goes to `SethkObject` (virtual
 /// `+0x8c`), loses the construction's reference (`00c905b0`), and `PostInit` (virtual `+0xbc`)
 /// runs with the Cinfo.
+#[allow(clippy::cast_possible_truncation)]
 pub fn bhk_char_controller_shape_init(
     e: &mut Engine,
     this: Ptr<BhkCharControllerShape>,

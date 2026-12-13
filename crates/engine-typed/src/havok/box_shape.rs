@@ -247,6 +247,7 @@ pub fn bhk_box_shape_create_clone(e: &mut Engine, this: Ptr, process: u32) -> u3
 /// (1, 1, 1, 0). When the Havok shape (`+8`) exists, `bhkConvexShape::CopyCinfo`
 /// (`00c9fb70`) runs and the vector at `+0x10` is converted (`004b4db0`) from the shape's
 /// half extents. Answers the cinfo.
+#[allow(clippy::cast_possible_truncation)]
 pub fn bhk_box_shape_create_cinfo(e: &mut Engine, this: Ptr, created: Ptr) -> u32 {
     let (word, saved) = enter_scope(e);
     let missing = e.mem.u32(this.addr() + 0xc) == 0;

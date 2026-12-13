@@ -215,6 +215,7 @@ pub fn command_effect_cleanup_commanded_actor(
 }
 
 /// This unit's native functions, by exe address.
+#[allow(dead_code)]
 pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
         entry!(0x0080_b640, fn_0080b640(Ptr, u32) -> bool),
