@@ -856,6 +856,7 @@ pub fn lookup(dll: &str, name: &str) -> Option<(HostFn, u32)> {
         .iter()
         .chain(crate::crt_math::SHIMS)
         .chain(crate::crt_more::SHIMS)
+        .chain(crate::crt_rtti::SHIMS)
         .find(|s| dll.starts_with(s.0) && s.1 == name)
         .map(|s| (s.2, s.3))
 }

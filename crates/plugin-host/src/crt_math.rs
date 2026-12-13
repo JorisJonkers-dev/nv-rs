@@ -71,18 +71,29 @@ macro_rules! unary_fn {
             ret(e, r)
         }
     };
+    // With the value function by name, for the callers that take the argument elsewhere (the
+    // `xmm` helpers, [`crate::crt_rtti`]).
+    ($name:ident, $of:ident, $f:expr, $domain:expr) => {
+        pub(crate) fn $of(e: &mut Engine, x: f64) -> Result<f64, Stop> {
+            unary(e, x, $f, $domain)
+        }
+        fn $name(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+            let r = $of(e, arg(a, 0))?;
+            ret(e, r)
+        }
+    };
 }
 
-unary_fn!(sin, f64::sin, infinite);
-unary_fn!(cos, f64::cos, infinite);
-unary_fn!(tan, f64::tan, infinite);
-unary_fn!(asin, f64::asin, outside_unit);
-unary_fn!(acos, f64::acos, outside_unit);
-unary_fn!(atan, f64::atan, any);
+unary_fn!(sin, sin_of, f64::sin, infinite);
+unary_fn!(cos, cos_of, f64::cos, infinite);
+unary_fn!(tan, tan_of, f64::tan, infinite);
+unary_fn!(asin, asin_of, f64::asin, outside_unit);
+unary_fn!(acos, acos_of, f64::acos, outside_unit);
+unary_fn!(atan, atan_of, f64::atan, any);
 unary_fn!(exp, f64::exp, any);
-unary_fn!(log, f64::ln, negative);
+unary_fn!(log, log_of, f64::ln, negative);
 unary_fn!(log10, f64::log10, negative);
-unary_fn!(sqrt, f64::sqrt, |x| x < 0.0);
+unary_fn!(sqrt, sqrt_of, f64::sqrt, |x| x < 0.0);
 unary_fn!(floor, f64::floor, any);
 unary_fn!(ceil, f64::ceil, any);
 unary_fn!(fabs, f64::abs, any);
@@ -95,7 +106,7 @@ unary_fn!(tanh, f64::tanh, any);
 /// `pow` as C99 Annex F gives it: `pow(x, ±0)` is 1 and `pow(1, y)` is 1 even for a NaN; a
 /// negative finite base with a non-integer exponent is a domain error; zero to a negative power
 /// a pole.
-fn pow_of(e: &mut Engine, x: f64, y: f64) -> Result<f64, Stop> {
+pub(crate) fn pow_of(e: &mut Engine, x: f64, y: f64) -> Result<f64, Stop> {
     if y == 0.0 || x == 1.0 {
         return Ok(1.0);
     }

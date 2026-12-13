@@ -34,6 +34,7 @@ pub mod x86;
 mod crt;
 mod crt_math;
 mod crt_more;
+mod crt_rtti;
 mod cxx_eh;
 mod interfaces;
 mod msvcp;
@@ -897,6 +898,7 @@ fn bind_known(e: &mut Engine, dll: &str, name: &str) -> Option<u32> {
         || msvcp::lookup(dll, name).is_some()
         || cxx_eh::lookup(dll, name).is_some()
         || seh::lookup_cpu(dll, name).is_some()
+        || crt_rtti::lookup_cpu(dll, name).is_some()
         || seh::lookup_host(dll, name).is_some()
         || SHIMS.iter().any(|s| s.0 == dll && s.1 == name)
         || winapi::lookup(dll, name).is_some()
@@ -922,6 +924,9 @@ fn bind_import(e: &mut Engine, dll: &str, name: &str) -> (u32, bool) {
         return (thunk_cpu(e, &key, fc, argc, stdcall), true);
     }
     if let Some((fc, argc, stdcall)) = seh::lookup_cpu(dll, name) {
+        return (thunk_cpu(e, &key, fc, argc, stdcall), true);
+    }
+    if let Some((fc, argc, stdcall)) = crt_rtti::lookup_cpu(dll, name) {
         return (thunk_cpu(e, &key, fc, argc, stdcall), true);
     }
     if let Some((f, argc)) = seh::lookup_host(dll, name) {
