@@ -256,6 +256,16 @@ impl Cpu {
 
     fn wr(&self, e: &mut Engine, a: u32, size: u32, v: u32) -> R<()> {
         let bytes = &v.to_le_bytes()[..size as usize];
+        if size == 4 {
+            // A word of the game's tables pointed at plugin code (a vtable hook): what it held
+            // is kept, for a plugin that fails later (`crate::unhook`).
+            if let Some(s) = self.shadow.as_ref().filter(|s| s.borrow().may_hook(a, v)) {
+                let mut old = [0u8; 4];
+                if e.mem.try_read(a, &mut old).is_ok() {
+                    s.borrow_mut().note_word(a, u32::from_le_bytes(old), v);
+                }
+            }
+        }
         if e.mem.try_write(a, bytes).is_err() {
             match &self.shadow {
                 Some(s) if crate::patches::in_image(a, size) => s.borrow_mut().write(a, bytes),

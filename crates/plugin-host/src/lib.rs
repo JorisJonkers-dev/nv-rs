@@ -564,6 +564,36 @@ fn fail(e: &mut Engine, plugin: usize, doing: &str, stop: &Stop) {
         }
     }
     report(e, format!("{name}: {doing}: {stop}"));
+    unhook(e, plugin);
+}
+
+/// A failed plugin gives the game's tables back (#1385): each word of the game's image it had
+/// pointed at plugin code (a vtable slot written with `SafeWrite32`; [`patches::Shadow::note_word`])
+/// and that still holds what it wrote gets the word it held before. Calls into a failed plugin
+/// answer 0 without running anything, which is not what the game's function there did: kNVSE's
+/// replacement of the sequence's deactivation answered 0 for ever, the loading screen's model
+/// kept "animating" and the loading-menu thread (`0078d490`) never paused for main. With the
+/// word back the game runs its own function, as without the DLL. One report line says how many.
+fn unhook(e: &mut Engine, plugin: usize) {
+    let hooks = state(e).shadow.borrow_mut().take_hooks(plugin);
+    let mut back = 0;
+    for (slot, old, new) in hooks {
+        let mut now = [0u8; 4];
+        if e.mem.try_read(slot, &mut now).is_ok() && u32::from_le_bytes(now) == new {
+            e.mem.set_u32(slot, old);
+            back += 1;
+        }
+    }
+    if back > 0 {
+        let name = state(e).plugins[plugin].file.clone();
+        report(
+            e,
+            format!(
+                "{name}: {back} word(s) of the game's tables it had pointed at its own code \
+                 hold the game's again (the game goes on there as without the DLL)"
+            ),
+        );
+    }
 }
 
 /// The mapped images, for every thread's engine: with real threads a game thread's engine holds
@@ -582,6 +612,7 @@ struct Mapped {
 /// start).
 fn note_mapped(e: &mut Engine, base: u32, size: u32, file: &str) {
     engine_core::main_calls::install(e);
+    state(e).shadow.borrow_mut().mapped.push((base, size));
     e.ext_free::<Mapped>()
         .images
         .lock()
@@ -655,6 +686,8 @@ fn enter_on_main(e: &mut Engine, addr: u32, args: &[u32]) -> Option<Ret> {
         .iter()
         .position(|p| p.base != 0 && addr >= p.base && addr - p.base < p.size)?;
     if state(e).plugins[plugin].failed.is_some() {
+        // Failed some other way than in a call (its load): its hooks go back at the first call.
+        unhook(e, plugin);
         return Some(Ret::default());
     }
     let (this, rest) = match args.split_first() {

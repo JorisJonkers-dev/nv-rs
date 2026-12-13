@@ -2104,3 +2104,95 @@ fn a_game_virtual_call_into_a_plugin_function_runs_it() {
     let text = why.downcast_ref::<String>().cloned().unwrap_or_default();
     assert!(text.contains("not translated yet"), "{text}");
 }
+
+/// A plugin that fails gives the game's tables back (#1385). kNVSE.dll writes its own functions
+/// into game vtables; when it then fails (a game function its hook wants has no row), every call
+/// into it answers 0, also the slot the loading screen's thread calls to stop its model's
+/// sequence, which so never stops and the thread never pauses for main. So the words a plugin
+/// pointed at its own code are remembered with what they held, and when the plugin is marked
+/// failed they hold the game's function again: the game goes on as without the DLL there.
+#[test]
+fn a_failed_plugin_gives_the_games_table_words_back() {
+    /// A vtable slot in the game's data, and the game's function it holds.
+    const SLOT: u32 = 0x0118_f0a4;
+    const GAME_F: u32 = 0x0050_1230;
+    let mut e = engine();
+    set_enabled(&mut e, true);
+    e.register_double(GAME_F, |_, a| Ret {
+        eax: 70 + a[1],
+        ..Ret::default()
+    });
+    e.mem.set_u32(SLOT, GAME_F);
+    let mut code = vec![
+        0xb8, 1, 0, 0, 0, 0xc2, 12, 0, // DllMain: mov eax,1; ret 12
+        0x0f, 0x0b, // +8, the hook: ud2 (it fails when the game calls it)
+        // +10, the install: call next; pop eax; sub eax, 7 (the hook); mov [SLOT], eax; ret
+        0xe8, 0, 0, 0, 0, 0x58, 0x83, 0xe8, 7, 0x89, 0x05,
+    ];
+    code.extend_from_slice(&SLOT.to_le_bytes());
+    code.push(0xc3);
+    // +26, a quiet method: mov eax, 9; ret
+    code.extend_from_slice(&[0xb8, 9, 0, 0, 0, 0xc3]);
+    let i = load(&mut e, "knvse.dll", &dll::build_with_entry(&code)).expect("loads");
+    let entry = plugins_loaded(&mut e)[i].base + 0x1000 + dll::ENTRY;
+    let (hook, install, quiet) = (entry + 8, entry + 10, entry + 26);
+    // The plugin's own table (not the game's): the test calls its functions through it.
+    let own = e.mem.alloc(0x10);
+    e.mem.set_u32(own, install);
+    e.mem.set_u32(own + 4, quiet);
+    let helper = e.mem.alloc(0x10);
+    e.mem.set_u32(helper, own);
+    e.vcall(helper, 0, &[]);
+    assert_eq!(e.mem.u32(SLOT), hook, "the plugin hooked the slot");
+    let vtable = SLOT - 0xa4;
+    let object = e.mem.alloc(0x20);
+    e.mem.set_u32(object, vtable);
+    // The game's call reaches the hook, which fails: this call answers 0, the plugin is failed.
+    assert_eq!(e.vcall(object, 0xa4, &[5]).eax, 0);
+    assert!(plugins_loaded(&mut e)[i].failed.is_some());
+    assert_eq!(
+        e.mem.u32(SLOT),
+        GAME_F,
+        "the slot holds the game's function again"
+    );
+    assert_eq!(
+        e.vcall(object, 0xa4, &[5]).eax,
+        75,
+        "and the game's function runs"
+    );
+    let lines = reports(&mut e);
+    assert!(
+        lines.iter().any(|l| l
+            == "knvse.dll: 1 word(s) of the game's tables it had pointed at its own code hold \
+                the game's again (the game goes on there as without the DLL)"),
+        "{lines:?}"
+    );
+    // A word outside the game's image is not the host's to put back, and a failed plugin's
+    // other functions still answer 0.
+    assert_eq!(e.mem.u32(own + 4), quiet);
+    assert_eq!(e.vcall(helper, 4, &[]).eax, 0);
+}
+
+/// A slot the plugin (or another) changed again after its hook is left as it is, and a plugin
+/// that does not fail keeps its hooks.
+#[test]
+fn only_a_failed_plugins_own_live_hooks_are_put_back() {
+    let mut shadow = crate::patches::Shadow::default();
+    shadow.mapped.push((0x2000_0000, 0x1_0000));
+    shadow.who = 3;
+    // A write of a plugin address into the game's image is a hook; the first old value is kept.
+    shadow.note_word(0x0101_0000, 0x0050_0000, 0x2000_1000);
+    shadow.note_word(0x0101_0000, 0x2000_1000, 0x2000_2000);
+    // Not hooks: a plain value, and a word outside the game's image.
+    shadow.note_word(0x0101_0004, 0x0050_0000, 7);
+    shadow.note_word(0x0300_0000, 0x0050_0000, 0x2000_1000);
+    shadow.who = 4;
+    shadow.note_word(0x0101_0008, 0x0050_0010, 0x2000_3000);
+    assert_eq!(
+        shadow.take_hooks(3),
+        vec![(0x0101_0000, 0x0050_0000, 0x2000_2000)],
+        "(slot, the game's word, the plugin's last word)"
+    );
+    assert!(shadow.take_hooks(3).is_empty(), "taken once");
+    assert_eq!(shadow.take_hooks(4).len(), 1, "the other plugin's stay");
+}

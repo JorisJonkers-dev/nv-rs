@@ -69,6 +69,17 @@ pub(crate) fn wr(e: &mut Engine, a: u32, d: &[u8]) -> Result<(), Stop> {
     if d.is_empty() {
         return Ok(());
     }
+    if let Ok(word) = <[u8; 4]>::try_from(d) {
+        // A hook written with a copy function, as the interpreter's own word writes are kept.
+        let new = u32::from_le_bytes(word);
+        if state(e).shadow.borrow().may_hook(a, new) {
+            let mut old = [0u8; 4];
+            if e.mem.try_read(a, &mut old).is_ok() {
+                let old = u32::from_le_bytes(old);
+                state(e).shadow.borrow_mut().note_word(a, old, new);
+            }
+        }
+    }
     if e.mem.try_write(a, d).is_err() {
         if !crate::patches::in_image(a, d.len() as u32) {
             return Err(Stop::Fault {
