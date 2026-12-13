@@ -26,7 +26,8 @@ yanked = "warn"
 [licenses]
 version = 2
 allow = [
-    # The project's own licence, on the workspace crates (they are not publish = false, so not "private").
+    # The project's own licence, on fork-scene, the one workspace crate that is published (the rest are publish = false,
+    # so "private" below).
     "GPL-3.0-or-later",
     "MIT",
     "MIT-0",
@@ -41,8 +42,8 @@ allow = [
 confidence-threshold = 0.8
 exceptions = []
 
-# Workspace crates are all 0.1.0 and unpublished (several are publish = false),
-# so their own GPL-3.0-or-later licence must not be checked against `allow`.
+# Every workspace crate but fork-scene is publish = false, so the licences of the unpublished ones (vorbis is
+# GPL-3.0-or-later AND BSD-3-Clause) are not checked against `allow`.
 [licenses.private]
 ignore = true
 

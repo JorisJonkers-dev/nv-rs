@@ -5,6 +5,7 @@ description = "The texture loading D3DX9 does for the game (D3DXCreateTextureFro
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+publish = false
 
 [dependencies]
 # Fork: a large level's bands on the asset services pool (src/fork_bands.rs, docs/fork/ASSET-POOL.md).

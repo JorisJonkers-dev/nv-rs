@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 description = "The core of the engine crates: the game's memory model, Engine, the exe mapping, the static tables, the CRT units and the core of the platform layer (ADR-0006)"
+publish = false
 
 [dependencies]
 # The hitch flight recorder's counters (docs/fork/HITCHES.md): relaxed atomics, nothing else.

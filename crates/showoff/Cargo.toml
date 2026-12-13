@@ -5,6 +5,7 @@ description = "ShowOff xNVSE built in: its identity (name, DLL, version, opcode 
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+publish = false
 
 [dependencies]
 engine-core = { path = "../engine-core" }

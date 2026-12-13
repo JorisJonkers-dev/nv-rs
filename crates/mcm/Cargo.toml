@@ -5,6 +5,7 @@ description = "The Mod Configuration Menu's NVSE plugin (MCM.dll, \"MCM Extensio
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+publish = false
 
 [dependencies]
 engine-core = { path = "../engine-core" }

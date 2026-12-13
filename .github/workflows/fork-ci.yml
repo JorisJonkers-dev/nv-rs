@@ -193,6 +193,11 @@ jobs:
             echo "::warning title=cargo-deny advisories::an advisory names a dependency; this change does not touch Cargo.lock, a Cargo.toml or deny.toml, so it does not fail here (it does on the nightly and on the change that updates the dependency)"
           fi
           exit "$rc"
+      # fork-scene, the one crate published on crates.io: packaged and built from the package as the release does, and
+      # PACKAGES in release.yml checked against the packages that are not publish = false.
+      - name: Crates.io package (dry run)
+        if: ${{ !cancelled() }}
+        run: mise exec -- task publish:dry-run
       - name: Script self-tests
         if: ${{ !cancelled() }}
         run: mise exec -- task scripts

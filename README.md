@@ -101,6 +101,17 @@ The work is split into parts so each one can be built and tested on its own; rau
 **[Download raul](https://github.com/JorisJonkers-dev/rauls-trusty-toolbox/releases/latest)**: it has this engine
 built in, and sets up the game and your mods for you.
 
+## Use as a crate
+
+One nv-rs crate is published on crates.io from CI: [`fork-scene`](crates/fork-scene), the scene-capture library (place files, requests and the
+scene tool; pure, no engine). It has its own version. The engine's other crates are not published, because the part the
+Toolbox links needs 63 crates, 14 of whose names are taken, and a patched `wgpu-hal`. The decision:
+[docs/adr/0017-publish-fork-scene-on-crates-io.md](docs/adr/0017-publish-fork-scene-on-crates-io.md).
+
+```sh
+cargo add fork-scene
+```
+
 ## Learn more
 
 - [What the fork adds, in detail](docs/fork/FEATURES.md): graphics settings, Linux and macOS, downloads, contributing.

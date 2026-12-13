@@ -5,7 +5,13 @@ description = "Fork-owned scene capture: the place file (versioned TOML subset) 
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-publish = false
+repository = "https://github.com/JorisJonkers-dev/nv-rs"
+readme = "README.md"
+keywords = ["fallout", "scene", "capture", "benchmark", "png"]
+categories = ["game-development", "development-tools"]
+# Published on crates.io from CI (docs/adr/0017-publish-fork-scene-on-crates-io.md); every other crate of the
+# workspace is `publish = false`. The package holds the sources, the five built-in suite files and the licence.
+include = ["/src/**", "/scenes/**", "/Cargo.toml", "/README.md", "/LICENSE"]
 
 [dependencies]
 flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }

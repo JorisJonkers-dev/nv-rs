@@ -5,6 +5,7 @@ description = "lStewieAl's Tweaks (the NVSE plugin of engine fixes and tweaks) b
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+publish = false
 
 [dependencies]
 engine-core = { path = "../engine-core" }
