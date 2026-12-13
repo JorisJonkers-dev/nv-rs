@@ -9,6 +9,32 @@ use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[
+    0x0062_1a40,
+    0x0062_30f0,
+    0x00c8_5810,
+    0x00c8_5c10,
+    0x00c8_5c80,
+];
+
+/// Fork: [`HAVOK`] without [`FORK_STOOD_IN`].
+static FORK_HAVOK: engine_core::typed::Family = engine_core::typed::Family {
+    name: engine_typed::havok::HAVOK.name,
+    id: engine_typed::havok::HAVOK.id,
+    past_gate: engine_typed::havok::HAVOK.past_gate,
+    threads: engine_typed::havok::HAVOK.threads,
+    stage2: engine_typed::havok::HAVOK.stage2,
+    funcs: || {
+        (engine_typed::havok::HAVOK.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 fn answer(value: u32) -> Ret {
     Ret {
         eax: value,
@@ -51,7 +77,8 @@ mod collision_box {
             0x00cb_e880,
             cb::bhk_collision_box_destructor(Ptr<cb::BhkCollisionBox>)
         ))
-        .family(&engine_typed::havok::HAVOK)
+        .family(&super::FORK_HAVOK)
+        .goes_by_address(super::FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .setup(|e, _| {
             e.register(SIMPLE_SHAPE_PHANTOM_DESTRUCT, nothing);
@@ -67,7 +94,8 @@ mod collision_box {
             0x00cb_e890,
             cb::bhk_collision_box_add(Ptr<cb::BhkCollisionBox>, Ptr) -> u8
         ))
-        .family(&engine_typed::havok::HAVOK)
+        .family(&super::FORK_HAVOK)
+        .goes_by_address(super::FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0u32, 1, 2])])
         .setup(|e, c| {
             let scenario = c.word(0);
@@ -92,7 +120,8 @@ mod collision_box {
             0x00cb_e8d0,
             cb::bhk_collision_box_update(Ptr<cb::BhkCollisionBox>)
         ))
-        .family(&engine_typed::havok::HAVOK)
+        .family(&super::FORK_HAVOK)
+        .goes_by_address(super::FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0u32, 1, 2, 3, 4])])
         .local_at(SET_POSITION, 1, 16)
         .setup(|e, c| {
@@ -152,7 +181,8 @@ mod collision_box {
             0x00cb_e9f0,
             cb::bhk_collision_box_init(Ptr<cb::BhkCollisionBox>, Ptr, Ptr)
         ))
-        .family(&engine_typed::havok::HAVOK)
+        .family(&super::FORK_HAVOK)
+        .goes_by_address(super::FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0u32, 1, 2])])
         .setup(|e, c| {
             let scenario = c.word(0);
@@ -177,7 +207,8 @@ mod collision_box {
             0x00cb_ea40,
             cb::bhk_collision_box_get_viewer_strings(Ptr<cb::BhkCollisionBox>, Ptr)
         ))
-        .family(&engine_typed::havok::HAVOK)
+        .family(&super::FORK_HAVOK)
+        .goes_by_address(super::FORK_STOOD_IN)
         .inputs(&[Input::Word, Input::Word])
         .setup(|e, _| {
             let thread = e.tls();

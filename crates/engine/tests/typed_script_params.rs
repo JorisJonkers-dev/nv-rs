@@ -24,6 +24,71 @@ use engine_typed::scripts::{self, run};
 mod rtti_records;
 use rtti_records::Rtti;
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x005a_8bc0];
+
+/// Fork: [`CRT`] without [`FORK_STOOD_IN`].
+static FORK_CRT: engine_core::typed::Family = engine_core::typed::Family {
+    name: crt::CRT.name,
+    id: crt::CRT.id,
+    past_gate: crt::CRT.past_gate,
+    threads: crt::CRT.threads,
+    stage2: crt::CRT.stage2,
+    funcs: || {
+        (crt::CRT.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`SCRIPT_LINES`] without [`FORK_STOOD_IN`].
+static FORK_SCRIPT_LINES: engine_core::typed::Family = engine_core::typed::Family {
+    name: script_lines::SCRIPT_LINES.name,
+    id: script_lines::SCRIPT_LINES.id,
+    past_gate: script_lines::SCRIPT_LINES.past_gate,
+    threads: script_lines::SCRIPT_LINES.threads,
+    stage2: script_lines::SCRIPT_LINES.stage2,
+    funcs: || {
+        (script_lines::SCRIPT_LINES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`SCRIPTS`] without [`FORK_STOOD_IN`].
+static FORK_SCRIPTS: engine_core::typed::Family = engine_core::typed::Family {
+    name: scripts::SCRIPTS.name,
+    id: scripts::SCRIPTS.id,
+    past_gate: scripts::SCRIPTS.past_gate,
+    threads: scripts::SCRIPTS.threads,
+    stage2: scripts::SCRIPTS.stage2,
+    funcs: || {
+        (scripts::SCRIPTS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 const CONFIG: u32 = 0x0300_0000;
 const ANSWER_COMPILED: u32 = CONFIG;
 const ANSWER_LOCALS: u32 = CONFIG + 4;
@@ -206,10 +271,14 @@ trait Common {
 
 impl Common for Diff {
     fn common(self) -> Diff {
-        self.family(&script_lines::SCRIPT_LINES)
-            .family(&scripts::SCRIPTS)
-            .family(&crt::CRT)
-            .family(&leaf::LEAVES)
+        self.family(&FORK_SCRIPT_LINES)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_SCRIPTS)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_CRT)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_LEAVES)
+            .goes_by_address(FORK_STOOD_IN)
             .allow_nan_payloads()
             // The command record lookup is the game update family's (typed_game_update.rs).
             .goes_by_address(&[0x005b_1120])

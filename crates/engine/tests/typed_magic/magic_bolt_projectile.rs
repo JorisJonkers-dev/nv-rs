@@ -340,7 +340,7 @@ fn destructor_releases_everything() {
         0x0081_1e10,
         bolt::magic_bolt_projectile_destructor(Ptr)
     ))
-    .family(&magic::MAGIC)
+    .family(&crate::FORK_MAGIC_ALL)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Flag, Input::Flag])
     .setup(|e, case| {
@@ -365,7 +365,7 @@ fn destructor_releases_everything() {
 #[test]
 fn segment_deleting_destructor_frees_when_asked() {
     Diff::new(entry!(0x0081_2170, bolt::fn_00812170(Ptr, u32) -> Ptr))
-        .family(&magic::MAGIC)
+        .family(&crate::FORK_MAGIC_ALL)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
             e.register(POINTER_DESTRUCT, ok);
@@ -581,7 +581,7 @@ fn segment_update_follows_its_nodes() {
 #[test]
 fn post_process_needs_magic_node_controller_and_node() {
     Diff::new(entry!(0x0081_2890, bolt::magic_bolt_projectile_post_process(Ptr) -> bool))
-        .family(&magic::MAGIC)
+        .family(&crate::FORK_MAGIC_ALL)
         .family(&leaf::LEAVES)
         .inputs(&[Input::Flag, Input::Flag, Input::Flag, Input::Of(&[0, 1])])
         .max_cases(48)

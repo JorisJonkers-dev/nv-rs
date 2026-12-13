@@ -12,6 +12,41 @@ use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::leaf;
 use engine_typed::magic::{self, light_effect as effect};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0082_2b40];
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`MAGIC`] without [`FORK_STOOD_IN`].
+static FORK_MAGIC: engine_core::typed::Family = engine_core::typed::Family {
+    name: magic::MAGIC.name,
+    id: magic::MAGIC.id,
+    past_gate: magic::MAGIC.past_gate,
+    threads: magic::MAGIC.threads,
+    stage2: magic::MAGIC.stage2,
+    funcs: || {
+        (crate::FORK_MAGIC_ALL.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 fn ret(eax: u32) -> Ret {
     Ret {
         eax,
@@ -109,7 +144,8 @@ fn deleting_destructor_frees_the_block_when_asked() {
         0x0080_e6a0,
         effect::light_effect_scalar_deleting_destructor(Ptr, u32) -> Ptr
     ))
-    .family(&magic::MAGIC)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         e.register(POINTER_DESTRUCT, ok);
@@ -124,7 +160,8 @@ fn deleting_destructor_frees_the_block_when_asked() {
 #[test]
 fn copy_constructs_in_a_new_block() {
     Diff::new(entry!(0x0080_e730, effect::light_effect_copy(Ptr) -> u32))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag])
         .setup(|e, case| {
             let made = case.word(0) != 0;
@@ -188,7 +225,8 @@ fn start_hands_the_actors_magic_target_to_the_walk() {
 #[test]
 fn update_adds_the_light_only_when_missing() {
     Diff::new(entry!(0x0080_e8a0, effect::light_effect_update(Ptr, f32)))
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::Flag, Input::Flag])
         .setup(|e, case| {
             let has_light = case.word(0) != 0;
@@ -271,7 +309,8 @@ fn detach_rig(
 #[test]
 fn detach_light_removes_it_everywhere_and_counts_down() {
     Diff::new(entry!(0x0080_ed60, effect::light_effect_detach_light(Ptr)))
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[
             Input::Flag,
             Input::Flag,
@@ -350,7 +389,8 @@ fn attach_best_keeps_the_strictly_greatest_magnitude() {
         0x0080_ee50,
         effect::light_effect_attach_best_light_effect(u32)
     ))
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(&[0x0080_ed60, 0x0080_e970])
     .inputs(&[Input::Flag, Input::Flag, Input::Flag])
     .setup(|e, case| {
@@ -372,7 +412,8 @@ fn attach_best_keeps_the_strictly_greatest_magnitude() {
 #[test]
 fn create_constructs_or_answers_null() {
     Diff::new(entry!(0x0080_ef50, effect::fn_0080ef50(u32, u32, u32) -> u32))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::Word, Input::Word, Input::Word])
         .max_cases(16)
         .setup(|e, case| {
@@ -539,8 +580,10 @@ fn attach_rig(e: &mut Engine, scenario: u32, is_player: bool) -> u32 {
 #[test]
 fn attach_light_builds_places_and_attaches_the_light() {
     Diff::new(entry!(0x0080_e970, effect::light_effect_attach_light(Ptr)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[
             Input::Of(&[0, 1, 2, 3, 4]),
             Input::Of(&[0, jip_patches::FIXES | jip_patches::INSTALLED]),

@@ -33,6 +33,113 @@ use engine_typed::havok::{
 };
 use std::cell::Cell;
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[
+    0x00c8_2870,
+    0x00c8_4470,
+    0x00c8_49b0,
+    0x00c8_7970,
+    0x00c8_79e0,
+    0x00c8_7be0,
+    0x00c8_9640,
+    0x00c8_9720,
+    0x00c8_9730,
+    0x00c8_9c80,
+    0x00c8_a1b0,
+    0x00c8_a230,
+    0x00c8_a280,
+    0x00c9_fb00,
+    0x00c9_fb70,
+    0x00c9_fbc0,
+    0x00c9_fc00,
+    0x00c9_fc50,
+    0x00ca_4da0,
+    0x00ca_4e10,
+    0x00ca_4e50,
+    0x00ca_4ec0,
+    0x00ca_4f80,
+    0x00ca_5190,
+    0x00ca_94c0,
+    0x00ca_9520,
+];
+
+/// Fork: [`DISPATCH`] without [`FORK_STOOD_IN`].
+static FORK_DISPATCH: engine_core::typed::Family = engine_core::typed::Family {
+    name: dispatch::DISPATCH.name,
+    id: dispatch::DISPATCH.id,
+    past_gate: dispatch::DISPATCH.past_gate,
+    threads: dispatch::DISPATCH.threads,
+    stage2: dispatch::DISPATCH.stage2,
+    funcs: || {
+        (dispatch::DISPATCH.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: engine_core::typed::leaf::LEAVES.name,
+    id: engine_core::typed::leaf::LEAVES.id,
+    past_gate: engine_core::typed::leaf::LEAVES.past_gate,
+    threads: engine_core::typed::leaf::LEAVES.threads,
+    stage2: engine_core::typed::leaf::LEAVES.stage2,
+    funcs: || {
+        (engine_core::typed::leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`CRT`] without [`FORK_STOOD_IN`].
+static FORK_CRT: engine_core::typed::Family = engine_core::typed::Family {
+    name: engine_typed::crt::CRT.name,
+    id: engine_typed::crt::CRT.id,
+    past_gate: engine_typed::crt::CRT.past_gate,
+    threads: engine_typed::crt::CRT.threads,
+    stage2: engine_typed::crt::CRT.stage2,
+    funcs: || {
+        (engine_typed::crt::CRT.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`HAVOK`] without [`FORK_STOOD_IN`].
+static FORK_HAVOK: engine_core::typed::Family = engine_core::typed::Family {
+    name: havok::HAVOK.name,
+    id: havok::HAVOK.id,
+    past_gate: havok::HAVOK.past_gate,
+    threads: havok::HAVOK.threads,
+    stage2: havok::HAVOK.stage2,
+    funcs: || {
+        (havok::HAVOK.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 const VT_FN: u32 = 0x00ff_2000;
 
 const VT_SLOTS: u32 = 0x100;
@@ -234,7 +341,8 @@ trait Hk {
 
 impl Hk for Diff {
     fn hk(self) -> Diff {
-        self.family(&havok::HAVOK)
+        self.family(&FORK_HAVOK)
+            .goes_by_address(FORK_STOOD_IN)
             .allow_nan_payloads()
             .max_calls(MAX_CALLS)
             .float_sweep(FLOAT_SWEEP)
@@ -22100,7 +22208,8 @@ fn havok_env_target_entry_construct() {
         run_0061fba0::target_entry_construct(Ptr, u32, u32) -> Ptr
     ))
     .hk()
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word, Input::Word])
     .max_cases(40)
     .setup(|e, c| {
@@ -22150,7 +22259,8 @@ fn havok_env_zone_entry_destroy() {
 fn havok_env_remove_target() {
     Diff::new(entry!(0x0062_0130, zone_target::remove_target(Ptr, Ptr)))
         .hk()
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .max_cases(20)
         .setup(|e, c| {
@@ -22222,7 +22332,8 @@ fn havok_env_zone_entry_add_target() {
         zone_target::zone_entry_add_target(Ptr, u32, u32, u32) -> u32
     ))
     .hk()
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word, Input::Word, Input::Word])
     .max_cases(40)
     .setup(|e, c| {
@@ -22255,7 +22366,8 @@ fn havok_env_zone_entry_add_target_derived() {
         zone_target::zone_entry_add_target_derived(Ptr, u32, u32, u32) -> u32
     ))
     .hk()
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word, Input::Word, Input::Word])
     .max_cases(40)
     .setup(|e, c| {
@@ -22287,7 +22399,8 @@ fn havok_env_zone_entry_derived_construct() {
         zone_target::zone_entry_derived_construct(Ptr, u32, u32) -> Ptr
     ))
     .hk()
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word, Input::Word])
     .max_cases(40)
     .setup(|e, c| {
@@ -22304,7 +22417,8 @@ fn havok_env_zone_entry_derived_construct() {
 fn havok_env_release_entries() {
     Diff::new(entry!(0x0061_fea0, zone_target::release_entries(Ptr)))
         .hk()
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .max_cases(1)
         .setup(|e, _| {
             let this = block(e, 0x20, &[0x5555_5555; 8]);
@@ -22325,7 +22439,8 @@ fn havok_env_release_entries() {
 fn havok_env_next_entry() {
     Diff::new(entry!(0x0061_fef0, zone_target::next_entry(Ptr) -> u32))
         .hk()
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .max_cases(20)
         .setup(|e, c| {
@@ -22384,7 +22499,8 @@ fn havok_env_create_target_entry() {
         zone_target::create_target_entry(Ptr, u32, u32) -> u32
     ))
     .hk()
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .max_cases(20)
     .setup(|e, c| {
@@ -22449,7 +22565,8 @@ fn havok_env_clear_targets() {
 fn havok_env_hit_caster_add() {
     Diff::new(entry!(0x0062_6d20, hit_caster::hit_caster_add(Ptr, u32)))
         .hk()
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .max_cases(20)
         .setup(|e, c| {
@@ -22577,7 +22694,8 @@ fn havok_env_acoustic_entity_removed_callback() {
         acoustic_space::entity_removed_callback(Ptr, Ptr)
     ))
     .hk()
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x0061_f6c0])
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1])])
     .max_cases(20)
@@ -22602,7 +22720,8 @@ fn havok_env_acoustic_entity_removed_callback() {
 fn havok_env_acoustic_holder_getter() {
     Diff::new(entry!(0x0061_f6c0, acoustic_space::holder_getter(Ptr) -> u32))
         .hk()
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .max_cases(1)
         .setup(|e, _| {
             let this = block(e, 0x1000, &[0x5555_5555; 0x400]);
@@ -22646,7 +22765,8 @@ fn havok_env_acoustic_contact_added() {
         acoustic_space::contact_point_added_callback(Ptr, Ptr) -> bool
     ))
     .hk()
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x0061_f6c0, 0x0061_f890])
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1])])
     .max_cases(20)
@@ -22662,7 +22782,8 @@ fn havok_env_acoustic_contact_removed() {
         acoustic_space::contact_point_removed_callback(Ptr, Ptr) -> bool
     ))
     .hk()
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x0061_f6c0, 0x0061_f870])
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1])])
     .max_cases(20)
@@ -22693,7 +22814,8 @@ fn havok_env_acoustic_cancel_removal() {
         acoustic_space::cancel_removal(Ptr, Ptr, bool) -> u8
     ))
     .hk()
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1]), Input::Flag])
     .max_cases(20)
     .setup(|e, c| {
@@ -22715,7 +22837,8 @@ fn havok_env_acoustic_flush_removals() {
         acoustic_space::flush_removals(Ptr, u32)
     ))
     .hk()
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .max_cases(1)
     .setup(|e, _| {
         let this = block(e, 0x28, &[0x5555_5555; 10]);
@@ -22734,7 +22857,8 @@ fn havok_env_acoustic_flush_removals() {
 fn havok_env_acoustic_update() {
     Diff::new(entry!(0x0061_f940, acoustic_space::update(Ptr, u32)))
         .hk()
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .max_cases(1)
         .setup(|e, _| {
             let this = block(e, 0x28, &[0x5555_5555; 10]);
@@ -22893,7 +23017,8 @@ fn havok_env_camera_caster_construct() {
         camera_caster::camera_caster_construct(Ptr, f32, u32) -> Ptr
     ))
     .hk()
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x0062_0930])
     .inputs(&[Input::F32, Input::Word])
     .max_cases(60)
@@ -22943,7 +23068,8 @@ fn havok_env_camera_make_phantoms() {
         camera_caster::make_camera_phantoms(Ptr, f32, u32)
     ))
     .hk()
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::F32, Input::Word])
     .max_cases(60)
     .setup(|e, c| {
@@ -22974,7 +23100,8 @@ fn havok_env_camera_world_object_value() {
         camera_caster::world_object_value(u32, u32)
     ))
     .hk()
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word])
     .max_cases(20)
     .setup(|e, c| {
@@ -23284,7 +23411,8 @@ fn havok_env_camera_all_collector_destructor() {
 fn havok_env_camera_has_hits() {
     Diff::new(entry!(0x0062_1210, camera_caster::has_hits(u32, u32) -> u32))
         .hk()
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .max_cases(30)
         .setup(|e, c| {
@@ -23320,7 +23448,8 @@ fn havok_env_camera_linear_cast_input_init() {
         camera_caster::linear_cast_input_init(u32) -> u32
     ))
     .hk()
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .max_cases(1)
     .setup(|e, _| {
         camera_constants(e);
@@ -23355,8 +23484,10 @@ fn havok_env_camera_character_proxy_position() {
         camera_caster::character_proxy_hk_position(u32) -> u32
     ))
     .hk()
-    .family(&dispatch::DISPATCH)
-    .family(&leaf::LEAVES)
+    .family(&FORK_DISPATCH)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x0062_0b80])
     .inputs(&[Input::Of(&[0, 1])])
     .max_cases(10)
@@ -23548,7 +23679,8 @@ fn mopp_body_list(e: &mut Engine, this: u32) -> Vec<u32> {
 fn havok_env_cell_mopp_remove_bodies() {
     Diff::new(entry!(0x0062_1e80, cell_mopp::remove_bodies(Ptr)))
         .hk()
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .translation_calls_plainly(&[0x0062_1ef0])
         .max_cases(1)
         .setup(|e, _| {
@@ -23568,7 +23700,8 @@ fn havok_env_cell_mopp_remove_bodies() {
 fn havok_env_cell_mopp_owner_of_bodies() {
     Diff::new(entry!(0x0062_1ef0, cell_mopp::owner_of_bodies(Ptr) -> u32))
         .hk()
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .max_cases(10)
         .setup(|e, c| {
@@ -23631,7 +23764,8 @@ fn havok_env_cell_mopp_create() {
         cell_mopp::cell_mopp_create(Ptr, u32, u32, f32) -> bool
     ))
     .hk()
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(&[0x0062_0b80])
     .translation_calls_plainly(&[
         0x0062_2290,
@@ -23867,7 +24001,8 @@ fn havok_env_decal_caster_init() {
         decal_caster::decal_caster_init(Ptr, f32, u32)
     ))
     .hk()
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x0062_2f20])
     .inputs(&[Input::F32, Input::Word])
     .max_cases(20)
@@ -23910,7 +24045,8 @@ fn havok_env_decal_caster_init() {
 fn havok_env_decal_name_phantom() {
     Diff::new(entry!(0x0062_2f20, decal_caster::name_phantom(Ptr, u32)))
         .hk()
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .translation_calls_plainly(&[0x0062_2f60])
         .inputs(&[Input::Of(&[0, 1]), Input::Word])
         .max_cases(20)
@@ -23948,7 +24084,8 @@ fn havok_env_decal_assign_phantom_name() {
 fn havok_env_decal_list_link() {
     Diff::new(entry!(0x0062_3070, decal_caster::list_link(Ptr) -> u32))
         .hk()
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .max_cases(1)
         .setup(|e, _| {
             let this = block(e, 0x20, &[0x5555_5555; 8]);
@@ -23966,7 +24103,8 @@ fn havok_env_decal_cast_target() {
         decal_caster::cast_target(Ptr, u32, u32, f32) -> u32
     ))
     .hk()
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x0062_3310, 0x0062_3070])
     .inputs(&[Input::Word, Input::Word, Input::F32])
     .max_cases(20)
@@ -24004,7 +24142,8 @@ fn havok_env_decal_pair_records() {
         decal_caster::pair_records(Ptr, u32, Ptr)
     ))
     .hk()
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x0062_30f0, 0x0062_3150])
     .inputs(&[Input::Word])
     .max_cases(20)
@@ -24033,7 +24172,8 @@ fn havok_env_decal_pair_records() {
 fn havok_env_decal_consume_record() {
     Diff::new(entry!(0x0062_30f0, decal_caster::consume_record(Ptr, u32)))
         .hk()
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .max_cases(20)
         .setup(|e, c| {
@@ -24053,7 +24193,8 @@ fn havok_env_decal_target_pointer_slot() {
         decal_caster::target_pointer_slot(Ptr, u32)
     ))
     .hk()
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1]), Input::Word])
     .max_cases(20)
     .setup(|e, c| {
@@ -24077,7 +24218,8 @@ fn havok_env_decal_caster_add() {
         decal_caster::decal_caster_add(Ptr, u32)
     ))
     .hk()
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x0062_3230])
     .inputs(&[Input::Word])
     .max_cases(20)
@@ -24100,7 +24242,8 @@ fn havok_env_decal_caster_add() {
 fn havok_env_decal_current_target() {
     Diff::new(entry!(0x0062_3230, decal_caster::current_target(Ptr) -> u32))
         .hk()
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .max_cases(20)
         .setup(|e, c| {
@@ -24120,7 +24263,8 @@ fn havok_env_decal_current_target() {
 fn havok_env_decal_owner_set_value() {
     Diff::new(entry!(0x0062_3310, decal_caster::owner_set_value(Ptr, f32)))
         .hk()
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1]), Input::F32])
         .max_cases(20)
         .setup(|e, c| {
@@ -24223,7 +24367,8 @@ fn havok_env_fo_collision_listener_scalar_deleting_destructor() {
         collision_listener::fo_collision_listener_scalar_deleting_destructor(Ptr, u32) -> Ptr
     ))
     .hk()
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x0062_35c0, 0x0062_3c50])
     .inputs(&[Input::Word])
     .max_cases(20)
@@ -24246,7 +24391,8 @@ fn havok_env_fo_collision_listener_destructor() {
         collision_listener::fo_collision_listener_destructor(Ptr)
     ))
     .hk()
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x0062_3c50])
     .max_cases(1)
     .setup(|e, _| {
@@ -24268,7 +24414,8 @@ fn havok_env_process_damage_queue() {
         collision_listener::process_damage_queue(Ptr)
     ))
     .hk()
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x0062_3850])
     .inputs(&[Input::Of(&[0, 1, 2])])
     .max_cases(10)
@@ -24368,7 +24515,8 @@ fn havok_env_contact_damage() {
         collision_listener::contact_damage(Ptr, f32, u32, u32, u32, u32)
     ))
     .hk()
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::F32, Input::Of(&[0, 1]), Input::Of(&[0, 1])])
     .max_cases(20)
     .setup(|e, c| {
@@ -24436,7 +24584,8 @@ fn havok_env_damage_record_construct() {
 fn havok_env_clear_records() {
     Diff::new(entry!(0x0062_3c50, collision_listener::clear_records(Ptr)))
         .hk()
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .translation_calls_plainly(&[0x0062_3820, 0x0062_3850])
         .max_cases(1)
         .setup(|e, _| {
@@ -24532,7 +24681,8 @@ fn havok_env_contact_point_added() {
         collision_listener::contact_point_added(Ptr, Ptr)
     ))
     .hk()
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x0062_4050, 0x0062_38b0, 0x0062_40f0])
     .ignore_calls(&[0x0043_b4d0])
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -25406,8 +25556,10 @@ fn havok_ragdoll_twist_limit() {
     .hk()
     // No float sweep: a swept NaN angle reaches an open CRT function.
     .float_sweep(0)
-    .family(&engine_typed::crt::CRT)
-    .family(&engine_core::typed::leaf::LEAVES)
+    .family(&FORK_CRT)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&SWEPT8)
     .setup(|e, c| {
         ragdoll_world(e);

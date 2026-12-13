@@ -19,6 +19,41 @@ use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::MAIN_THREAD;
 use engine_typed::ai::actor_p2_equip;
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0096_27f0];
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`AI_STOOD_IN`] without [`FORK_STOOD_IN`].
+static FORK_AI_STOOD_IN: engine_core::typed::Family = engine_core::typed::Family {
+    name: super::AI_STOOD_IN.name,
+    id: super::AI_STOOD_IN.id,
+    past_gate: super::AI_STOOD_IN.past_gate,
+    threads: super::AI_STOOD_IN.threads,
+    stage2: super::AI_STOOD_IN.stage2,
+    funcs: || {
+        (super::AI_STOOD_IN.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 const VT_FN: u32 = 0x00ff_4000;
 const VT_SLOTS: u32 = 0x800;
 /// The stand-ins' answers (one word a tag) and the seams' answer.
@@ -622,7 +657,8 @@ impl OnWorld for Diff {
         words: fn(&World, u32) -> Vec<u32>,
     ) -> Diff {
         let d = self
-            .family(&leaf::LEAVES)
+            .family(&FORK_LEAVES)
+            .goes_by_address(FORK_STOOD_IN)
             .goes_by_address(AI_BY_ADDRESS)
             .goes_by_address(BY_ADDRESS)
             .inputs(&[Input::Of(cases)])
@@ -639,9 +675,11 @@ impl OnWorld for Diff {
     }
 
     fn queued(self, cases: &'static [u32]) -> Diff {
-        self.family(&super::AI_STOOD_IN)
+        self.family(&FORK_AI_STOOD_IN)
+            .goes_by_address(FORK_STOOD_IN)
             .goes_by_address(super::AI_STOOD_IN_ADDRS)
-            .family(&leaf::LEAVES)
+            .family(&FORK_LEAVES)
+            .goes_by_address(FORK_STOOD_IN)
             .goes_by_address(BY_ADDRESS)
             .control_words(&[MAIN_THREAD])
             .inputs(&[Input::Of(cases)])
@@ -662,7 +700,8 @@ fn actor_p2_equip_reads_the_training_byte_and_a_biped_slot() {
         0x0088_d2d0,
         actor_p2_equip::power_armor_training(Ptr) -> u8
     ))
-    .family(&super::AI_STOOD_IN)
+    .family(&FORK_AI_STOOD_IN)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(super::AI_STOOD_IN_ADDRS)
     .control_words(&[MAIN_THREAD])
     .inputs(&[Input::Of(&SMALL)])
@@ -677,7 +716,8 @@ fn actor_p2_equip_reads_the_training_byte_and_a_biped_slot() {
         0x0088_e0f0,
         actor_p2_equip::biped_slot_entry(Ptr, u32) -> u32
     ))
-    .family(&super::AI_STOOD_IN)
+    .family(&FORK_AI_STOOD_IN)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(super::AI_STOOD_IN_ADDRS)
     .control_words(&[MAIN_THREAD])
     .inputs(&[Input::Of(&SLOTS)])

@@ -17,6 +17,71 @@ use engine_typed::ai::mobile_object_dialogue as dialogue;
 use engine_typed::ai_queries::AI_QUERIES;
 use engine_typed::game_update::GAME_UPDATE;
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0096_7730, 0x0096_d470];
+
+/// Fork: [`AI_QUERIES`] without [`FORK_STOOD_IN`].
+static FORK_AI_QUERIES: engine_core::typed::Family = engine_core::typed::Family {
+    name: AI_QUERIES.name,
+    id: AI_QUERIES.id,
+    past_gate: AI_QUERIES.past_gate,
+    threads: AI_QUERIES.threads,
+    stage2: AI_QUERIES.stage2,
+    funcs: || {
+        (AI_QUERIES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`GAME_UPDATE`] without [`FORK_STOOD_IN`].
+static FORK_GAME_UPDATE: engine_core::typed::Family = engine_core::typed::Family {
+    name: GAME_UPDATE.name,
+    id: GAME_UPDATE.id,
+    past_gate: GAME_UPDATE.past_gate,
+    threads: GAME_UPDATE.threads,
+    stage2: GAME_UPDATE.stage2,
+    funcs: || {
+        (GAME_UPDATE.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: LEAVES.name,
+    id: LEAVES.id,
+    past_gate: LEAVES.past_gate,
+    threads: LEAVES.threads,
+    stage2: LEAVES.stage2,
+    funcs: || {
+        (LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`AI_STOOD_IN`] without [`FORK_STOOD_IN`].
+static FORK_AI_STOOD_IN: engine_core::typed::Family = engine_core::typed::Family {
+    name: super::AI_STOOD_IN.name,
+    id: super::AI_STOOD_IN.id,
+    past_gate: super::AI_STOOD_IN.past_gate,
+    threads: super::AI_STOOD_IN.threads,
+    stage2: super::AI_STOOD_IN.stage2,
+    funcs: || {
+        (super::AI_STOOD_IN.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 const VT_FN: u32 = 0x00ff_4000;
 const VT_SLOTS: u32 = 0x800;
 /// The stand-ins' answers: a count, then address and word pairs.
@@ -328,11 +393,15 @@ trait Common {
 
 impl Common for Diff {
     fn common(self) -> Diff {
-        self.family(&super::AI_STOOD_IN)
+        self.family(&FORK_AI_STOOD_IN)
+            .goes_by_address(FORK_STOOD_IN)
             .goes_by_address(super::AI_STOOD_IN_ADDRS)
-            .family(&LEAVES)
-            .family(&AI_QUERIES)
-            .family(&GAME_UPDATE)
+            .family(&FORK_LEAVES)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_AI_QUERIES)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_GAME_UPDATE)
+            .goes_by_address(FORK_STOOD_IN)
             .goes_by_address(BY_ADDRESS)
     }
 }

@@ -18,6 +18,26 @@ use engine_core::typed::diff::{Diff, Input};
 use engine_typed::interface;
 use engine_typed::interface::companion_wheel_menu::CompanionWheelMenu;
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x007b_78a0];
+
+/// Fork: [`INTERFACE`] without [`FORK_STOOD_IN`].
+static FORK_INTERFACE: engine_core::typed::Family = engine_core::typed::Family {
+    name: interface::INTERFACE.name,
+    id: interface::INTERFACE.id,
+    past_gate: interface::INTERFACE.past_gate,
+    threads: interface::INTERFACE.threads,
+    stage2: interface::INTERFACE.stage2,
+    funcs: || {
+        (interface::INTERFACE.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 #[path = "typed_interface/arena.rs"]
 mod arena;
 
@@ -410,7 +430,8 @@ fn wheel_diff(
     // The function under test is the one call the entry makes; the translation's plain calls of
     // the rest of the batch are what the typed version logs.
     let plain: Vec<u32> = PLAIN.iter().copied().filter(|a| *a != addr).collect();
-    diff.family(&interface::INTERFACE)
+    diff.family(&FORK_INTERFACE)
+        .goes_by_address(FORK_STOOD_IN)
         .translation_calls_plainly(&plain)
         .goes_by_address(OTHER_FAMILIES)
         .ignore_calls(INTERFACE_CPP_IN_PLACE_IN_PLACE)

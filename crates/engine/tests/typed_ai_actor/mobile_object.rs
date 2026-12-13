@@ -34,6 +34,122 @@ use engine_typed::animation::ANIMATION;
 use engine_typed::draw::DRAW;
 use engine_typed::process::PROCESS;
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[
+    0x0049_02f0,
+    0x0096_d450,
+    0x0096_d470,
+    0x0096_f400,
+    0x009c_4c80,
+];
+
+/// Fork: [`AI_QUERIES`] without [`FORK_STOOD_IN`].
+static FORK_AI_QUERIES: engine_core::typed::Family = engine_core::typed::Family {
+    name: AI_QUERIES.name,
+    id: AI_QUERIES.id,
+    past_gate: AI_QUERIES.past_gate,
+    threads: AI_QUERIES.threads,
+    stage2: AI_QUERIES.stage2,
+    funcs: || {
+        (AI_QUERIES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`ANIMATION`] without [`FORK_STOOD_IN`].
+static FORK_ANIMATION: engine_core::typed::Family = engine_core::typed::Family {
+    name: ANIMATION.name,
+    id: ANIMATION.id,
+    past_gate: ANIMATION.past_gate,
+    threads: ANIMATION.threads,
+    stage2: ANIMATION.stage2,
+    funcs: || {
+        (ANIMATION.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`DRAW`] without [`FORK_STOOD_IN`].
+static FORK_DRAW: engine_core::typed::Family = engine_core::typed::Family {
+    name: DRAW.name,
+    id: DRAW.id,
+    past_gate: DRAW.past_gate,
+    threads: DRAW.threads,
+    stage2: DRAW.stage2,
+    funcs: || {
+        (DRAW.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`PROCESS`] without [`FORK_STOOD_IN`].
+static FORK_PROCESS: engine_core::typed::Family = engine_core::typed::Family {
+    name: PROCESS.name,
+    id: PROCESS.id,
+    past_gate: PROCESS.past_gate,
+    threads: PROCESS.threads,
+    stage2: PROCESS.stage2,
+    funcs: || {
+        (PROCESS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`AI_STOOD_IN`] without [`FORK_STOOD_IN`].
+static FORK_AI_STOOD_IN: engine_core::typed::Family = engine_core::typed::Family {
+    name: super::AI_STOOD_IN.name,
+    id: super::AI_STOOD_IN.id,
+    past_gate: super::AI_STOOD_IN.past_gate,
+    threads: super::AI_STOOD_IN.threads,
+    stage2: super::AI_STOOD_IN.stage2,
+    funcs: || {
+        (super::AI_STOOD_IN.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`FORMS_STOOD_IN`] without [`FORK_STOOD_IN`].
+static FORK_FORMS_STOOD_IN: engine_core::typed::Family = engine_core::typed::Family {
+    name: super::FORMS_STOOD_IN.name,
+    id: super::FORMS_STOOD_IN.id,
+    past_gate: super::FORMS_STOOD_IN.past_gate,
+    threads: super::FORMS_STOOD_IN.threads,
+    stage2: super::FORMS_STOOD_IN.stage2,
+    funcs: || {
+        (super::FORMS_STOOD_IN.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 /// Where the stand-in slots are registered (`VT_FN + slot`), and how far past its vtable an
 /// object's answers sit.
 const VT_FN: u32 = 0x00ff_4000;
@@ -748,15 +864,22 @@ impl InWorld for Diff {
     fn in_world(self, variants: &'static [u32], extra: &[Input], words: Words) -> Diff {
         let mut inputs = vec![Input::Of(variants)];
         inputs.extend_from_slice(extra);
-        self.family(&super::AI_STOOD_IN)
+        self.family(&FORK_AI_STOOD_IN)
+            .goes_by_address(FORK_STOOD_IN)
             .goes_by_address(super::AI_STOOD_IN_ADDRS)
-            .family(&leaf::LEAVES)
-            .family(&PROCESS)
-            .family(&DRAW)
-            .family(&AI_QUERIES)
-            .family(&super::FORMS_STOOD_IN)
+            .family(&FORK_LEAVES)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_PROCESS)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_DRAW)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_AI_QUERIES)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_FORMS_STOOD_IN)
+            .goes_by_address(FORK_STOOD_IN)
             .goes_by_address(super::FORMS_STOOD_IN_ADDRS)
-            .family(&ANIMATION)
+            .family(&FORK_ANIMATION)
+            .goes_by_address(FORK_STOOD_IN)
             .goes_by_address(&BY_ADDRESS)
             .goes_by_address(&BY_ADDRESS_BELOW)
             .inputs(&inputs)

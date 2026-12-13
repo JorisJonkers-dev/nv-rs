@@ -1904,6 +1904,10 @@ fn game_00849b10() {
         e.mem.set_u32(cell + 0xc, c.word(0));
         vec![this, cell]
     })
+    // Fork: `LoadForm` (008495d0) stays on the fork's translation, which this translation calls
+    // plainly and the typed body by address.
+    .translation_calls_plainly(&[0x0084_95d0])
+    .goes_by_address(&[0x0084_95d0])
     .run()
     .assert_same();
 }

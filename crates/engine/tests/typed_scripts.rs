@@ -26,6 +26,51 @@ use engine_typed::scripts::{
     race, run_manager, script_args, value, vats,
 };
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[
+    0x0059_e400,
+    0x005a_9460,
+    0x005a_a0f0,
+    0x005a_a1a0,
+    0x005a_ae70,
+    0x005a_b400,
+    0x005a_bf60,
+    0x005a_c740,
+    0x005d_43e0,
+];
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`SCRIPTS`] without [`FORK_STOOD_IN`].
+static FORK_SCRIPTS: engine_core::typed::Family = engine_core::typed::Family {
+    name: scripts::SCRIPTS.name,
+    id: scripts::SCRIPTS.id,
+    past_gate: scripts::SCRIPTS.past_gate,
+    threads: scripts::SCRIPTS.threads,
+    stage2: scripts::SCRIPTS.stage2,
+    funcs: || {
+        (scripts::SCRIPTS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 /// The exe's data the code reads: the operator table and error names (`0118c000` page) and the
 /// CRT's SSE2 switch.
 const TABLE_PAGE: u32 = 0x0118_c000;
@@ -436,9 +481,11 @@ trait Common {
 
 impl Common for Diff {
     fn common(self) -> Diff {
-        self.family(&scripts::SCRIPTS)
+        self.family(&FORK_SCRIPTS)
+            .goes_by_address(FORK_STOOD_IN)
             .goes_by_address(&crt_members())
-            .family(&leaf::LEAVES)
+            .family(&FORK_LEAVES)
+            .goes_by_address(FORK_STOOD_IN)
             .allow_nan_payloads()
             // The command record lookup is the game update family's (typed_game_update.rs).
             .goes_by_address(&[0x005b_1120])
@@ -765,9 +812,11 @@ fn scripts_next_token() {
         0x0059_3870,
         expression::next_token(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, bool, Ptr<_>) -> u32
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(&crt_members())
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(sources), Input::Flag, Input::Flag])
     .setup(|e, case| {
         world(e);
@@ -815,9 +864,11 @@ fn scripts_to_postfix() {
         0x0059_3500,
         expression::to_postfix(Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(&crt_members())
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(sources), Input::Flag])
     .setup(|e, case| {
         world(e);
@@ -846,8 +897,10 @@ fn scripts_to_postfix() {
 #[test]
 fn scripts_construct_and_error() {
     Diff::new(entry!(0x0059_3490, expression::construct(Ptr<_>) -> Ptr<_>))
-        .family(&scripts::SCRIPTS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .setup(|e, case| {
             world(e);
@@ -860,8 +913,10 @@ fn scripts_construct_and_error() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0059_34d0, expression::set_error(Ptr<_>, u32)))
-        .family(&scripts::SCRIPTS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
         .setup(|e, case| {
             world(e);
@@ -874,7 +929,8 @@ fn scripts_construct_and_error() {
         0x0059_4b60,
         expression::operator_stack_construct(Ptr<_>) -> Ptr<_>
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         let this = e.mem.alloc(0x210);
@@ -888,7 +944,8 @@ fn scripts_construct_and_error() {
         0x0059_4c60,
         expression::operand_stack_construct(Ptr<_>) -> Ptr<_>
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         let this = e.mem.alloc(0x210);
@@ -916,13 +973,15 @@ const INDICES: &[u32] = &[u32::MAX, 0, 1, 0x1e, 0x3e, 0x3f];
 #[test]
 fn scripts_operator_stack() {
     Diff::new(entry!(0x0059_4b80, expression::operator_push(Ptr<_>, u32)))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(INDICES), Input::Word])
         .setup(|e, case| vec![stack(e, case.word(0)), case.word(1)])
         .run()
         .assert_same();
     Diff::new(entry!(0x0059_4bc0, expression::operator_pop(Ptr<_>) -> u32))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 0x1e, 0x3f])])
         .setup(|e, case| vec![stack(e, case.word(0))])
         .run()
@@ -931,7 +990,8 @@ fn scripts_operator_stack() {
         0x0059_4c00,
         expression::operator_is_empty(Ptr<_>) -> bool
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(INDICES)])
     .setup(|e, case| vec![stack(e, case.word(0))])
     .run()
@@ -940,7 +1000,8 @@ fn scripts_operator_stack() {
         0x0059_4c20,
         expression::operator_is_full(Ptr<_>) -> bool
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(INDICES)])
     .setup(|e, case| vec![stack(e, case.word(0))])
     .run()
@@ -949,19 +1010,22 @@ fn scripts_operator_stack() {
         0x0059_4d20,
         expression::operand_is_empty(Ptr<_>) -> bool
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(INDICES)])
     .setup(|e, case| vec![stack(e, case.word(0))])
     .run()
     .assert_same();
     Diff::new(entry!(0x0059_4c40, expression::operator_clear(Ptr<_>)))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(INDICES)])
         .setup(|e, case| vec![stack(e, case.word(0))])
         .run()
         .assert_same();
     Diff::new(entry!(0x0059_4d40, expression::operand_clear(Ptr<_>)))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(INDICES)])
         .setup(|e, case| vec![stack(e, case.word(0))])
         .run()
@@ -984,7 +1048,8 @@ fn scripts_operand_stack() {
         0x0059_4c80,
         expression::operand_push(Ptr<_>, u32, u32, u32, u32)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[u32::MAX, 0, 0x1e]),
         Input::Word,
@@ -1008,7 +1073,8 @@ fn scripts_operand_stack() {
         0x0059_4cd0,
         expression::operand_pop(Ptr<_>, Ptr<_>) -> Ptr<_>
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 0x1e])])
     .setup(|e, case| {
         let stack = operand_stack(e, case.word(0));
@@ -1028,7 +1094,8 @@ fn scripts_number_tests() {
     let texts: Vec<u32> = (0..TEXTS.len() as u32).collect();
     let texts: &'static [u32] = texts.leak();
     Diff::new(entry!(0x004b_1230, numbers::is_an_integer(Ptr<_>) -> bool))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(texts)])
         .setup(|e, case| {
             let text = TEXTS[case.word(0) as usize];
@@ -1039,7 +1106,8 @@ fn scripts_number_tests() {
         .run()
         .assert_same();
     Diff::new(entry!(0x004b_12d0, numbers::is_a_float(Ptr<_>) -> bool))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(texts)])
         .setup(|e, case| {
             let text = TEXTS[case.word(0) as usize];
@@ -1084,9 +1152,11 @@ fn scripts_read_operand() {
         0x005a_c7a0,
         value::read_operand(u32, u32, u32, u32, u32, u32, u32, u8) -> bool
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(&crt_members())
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(&[0x005b_1120])
     // A reference's script variables, the cell references' (typed_cell_refs.rs).
     .goes_by_address(&[0x0056_73e0])
@@ -1148,9 +1218,11 @@ fn scripts_referenced_object() {
         0x005a_c4f0,
         value::referenced_object(Ptr<_>, u32, u32) -> u32
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(&crt_members())
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 1, 2, 3, 4, 5, 6]),
         Input::Flag,
@@ -1193,8 +1265,10 @@ fn scripts_get_variable() {
         0x005a_9140,
         value::get_variable(Ptr<_>, u32, Ptr<_>) -> f64
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 1, 2, 3, 4]),
         Input::Of(&[0, 1, 2, 3]),
@@ -1688,7 +1762,8 @@ fn c4_hdr_world(e: &mut Engine) -> (u32, u32) {
 fn script_commands_p4_hdr_accessors() {
     // The manager accessors reach the direct index readers through the family.
     Diff::new(entry!(0x005c_9b30, commands::a::fn_005c9b30(Ptr<_>) -> f32))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             let (manager, _) = c4_hdr_world(e);
             vec![manager]
@@ -1696,7 +1771,8 @@ fn script_commands_p4_hdr_accessors() {
         .run()
         .assert_same();
     Diff::new(entry!(0x005c_9b70, commands::a::fn_005c9b70(Ptr<_>) -> f32))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             let (manager, _) = c4_hdr_world(e);
             vec![manager]
@@ -1704,7 +1780,8 @@ fn script_commands_p4_hdr_accessors() {
         .run()
         .assert_same();
     Diff::new(entry!(0x005c_9bb0, commands::a::fn_005c9bb0(Ptr<_>) -> f32))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             let (manager, _) = c4_hdr_world(e);
             vec![manager]
@@ -1712,7 +1789,8 @@ fn script_commands_p4_hdr_accessors() {
         .run()
         .assert_same();
     Diff::new(entry!(0x005c_9bf0, commands::a::fn_005c9bf0(Ptr<_>) -> f32))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             let (manager, _) = c4_hdr_world(e);
             vec![manager]
@@ -1720,7 +1798,8 @@ fn script_commands_p4_hdr_accessors() {
         .run()
         .assert_same();
     Diff::new(entry!(0x005c_9c30, commands::a::fn_005c9c30(Ptr<_>) -> f32))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             let (manager, _) = c4_hdr_world(e);
             vec![manager]
@@ -1728,7 +1807,8 @@ fn script_commands_p4_hdr_accessors() {
         .run()
         .assert_same();
     Diff::new(entry!(0x005c_9c70, commands::a::fn_005c9c70(Ptr<_>) -> f32))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             let (manager, _) = c4_hdr_world(e);
             vec![manager]
@@ -1736,7 +1816,8 @@ fn script_commands_p4_hdr_accessors() {
         .run()
         .assert_same();
     Diff::new(entry!(0x005c_9cb0, commands::a::fn_005c9cb0(Ptr<_>) -> f32))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             let (manager, _) = c4_hdr_world(e);
             vec![manager]
@@ -1801,7 +1882,8 @@ fn script_commands_p4_print_hdr_params() {
         0x005c_9a00,
         commands::a::script_print_hdr_param_function() -> bool
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         for page in [0x011f_9000, 0x011a_d000] {
             e.map(page, 0x1000);
@@ -1823,7 +1905,8 @@ fn script_commands_p4_debug_axes() {
     // The bound radius tried: 100, 8, 20 (exactly the default), NaN, and 0 (no bound read).
     const RADII: &[u32] = &[0x42c8_0000, 0x4100_0000, 0x41a0_0000, 0x7fc0_0000, 0];
     Diff::new(entry!(0x005c_9cf0, commands::a::fn_005c9cf0(commands::ScriptArgs) -> bool))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(&[0x0043_d450, 0x0041_6870])
         .inputs(&[Input::Of(RADII), Input::Flag, Input::Flag])
         .setup(|e, case| {
@@ -2159,7 +2242,8 @@ fn script_commands_p4_pick_idle() {
     Diff::new(
         entry!(0x005c_b0c0, commands::b::script_pick_idle_function(commands::ScriptArgs) -> bool),
     )
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(&[
         0x008d_8520,
         0x0055_9450,
@@ -2234,7 +2318,8 @@ fn script_commands_p4_play_idle_and_vats() {
     Diff::new(
         entry!(0x005c_b2d0, commands::b::script_play_idle_function(commands::ScriptArgs) -> bool),
     )
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(&[0x008d_8520, 0x0055_9450, 0x0084_e3a0, 0x0068_15c0])
     .inputs(&[Input::Flag, Input::Flag, Input::Flag])
     .setup(|e, case| {
@@ -2297,7 +2382,8 @@ fn script_commands_p4_show_quest_targets() {
         0x005c_b8e0,
         commands::b::script_show_quest_targets_function(commands::ScriptArgs) -> bool
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(&[
         0x0068_15c0,
         0x0072_6070,
@@ -2887,7 +2973,8 @@ fn c4_package_world(e: &mut Engine) -> (u32, u32, u32) {
 #[test]
 fn script_commands_p4_replace_package() {
     Diff::new(entry!(0x005c_c4f0, commands::c::fn_005cc4f0(commands::ScriptArgs) -> bool))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(&[0x008d_8520, 0x0045_cd60])
         .inputs(&[
             Input::Flag,
@@ -2917,7 +3004,8 @@ fn script_commands_p4_replace_package() {
 #[test]
 fn script_commands_p4_stop_package() {
     Diff::new(entry!(0x005c_c7c0, commands::c::fn_005cc7c0(commands::ScriptArgs) -> bool))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(&[0x008d_8520])
         .inputs(&[Input::Flag, Input::Flag, Input::Flag])
         .setup(|e, case| {
@@ -3124,7 +3212,8 @@ fn script_commands_p4_move_base() {
         0x005c_cb20,
         commands::c::script_move_to_function_base(Ptr<_>, Ptr<_>, f32, f32, f32) -> ()
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(&[0x008d_8520])
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7])])
     .setup(|e, case| {
@@ -3178,7 +3267,8 @@ fn script_commands_p4_move_to_commands() {
     Diff::new(
         entry!(0x005c_cf50, commands::c::script_move_to_function(commands::ScriptArgs) -> bool),
     )
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(&[0x008d_8520, 0x0084_e3a0])
     .inputs(&[
         Input::Of(&[0, 2, 1]),
@@ -3243,7 +3333,8 @@ fn script_commands_p4_move_to_commands() {
 #[test]
 fn script_commands_p4_move_to_fade() {
     Diff::new(entry!(0x005c_d0e0, commands::c::fn_005cd0e0(commands::ScriptArgs) -> bool))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(&[0x008d_8520, 0x0084_e3a0])
         .inputs(&[
             Input::Flag,
@@ -3306,7 +3397,8 @@ fn script_commands_p4_move_to_quest_target() {
         0x005c_d330,
         commands::c::script_move_to_quest_target_function(commands::ScriptArgs) -> bool
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(&[0x008d_8520, 0x0068_15c0, 0x0072_6070, 0x0044_0d80])
     .inputs(&[Input::Flag, Input::Of(&[0, 1, 5])])
     .setup(|e, case| {
@@ -3460,7 +3552,8 @@ fn script_commands_p4_remaining_commands() {
     .assert_same();
     // The two flag-setting commands.
     Diff::new(entry!(0x005c_d870, commands::c::fn_005cd870(commands::ScriptArgs) -> bool))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::Of(&[0, 3, 0xffff_fffe])])
         .setup(|e, case| {
             c4_accept(e, &[0x0047_dd50]);
@@ -3589,7 +3682,8 @@ fn scripts_profiler_timer_adds_seconds() {
         0x005e_1140,
         run_manager::profiler_add_seconds(Ptr<_>, f32)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word, Input::F32])
     .setup(|e, case| {
         let this = e.mem.alloc(0x40);
@@ -3603,7 +3697,8 @@ fn scripts_profiler_timer_adds_seconds() {
 #[test]
 fn scripts_console_echo_reads_the_thread_byte() {
     Diff::new(entry!(0x005e_23f0, run_manager::console_echo() -> u8))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .setup(|e, case| {
             let tls = e.tls();
@@ -3620,7 +3715,8 @@ fn scripts_runner_reports_an_error() {
         0x005e_2410,
         run_manager::report_error(Ptr<_>, Ptr<_>, u32, run_manager::VarArgs)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     // The native report reads the console-echo byte in its own body; the translation calls it.
     .ignore_calls(&[0x005e_23f0])
     .inputs(&[Input::Of(&[0, 1]), Input::Word, Input::Of(&[0, 1, 2])])
@@ -3657,7 +3753,8 @@ fn scripts_runner_stores_an_error_code() {
         0x005e_24b0,
         run_manager::set_error_code(Ptr<_>, u32, u32)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word, Input::Word])
     .setup(|e, case| {
         let this = e.mem.alloc(0x20);
@@ -3671,7 +3768,8 @@ fn scripts_runner_stores_an_error_code() {
 #[test]
 fn scripts_manager_clear_frees_the_runner() {
     Diff::new(entry!(0x005e_2550, run_manager::manager_clear(Ptr<_>)))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
             let this = e.mem.alloc(8);
@@ -3693,7 +3791,8 @@ fn scripts_script_variable_swaps_its_words() {
         0x005e_2870,
         run_manager::swap_script_variable(Ptr<_>)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         swap_doubles(e);
@@ -3713,7 +3812,8 @@ fn scripts_script_variable_load_reads_slsd() {
         0x005e_2a20,
         run_manager::script_variable_load(Ptr<_>, Ptr<_>)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         swap_doubles(e);
@@ -3808,7 +3908,8 @@ fn scripts_stage_data_construct_zeroes_two_bytes() {
         0x0060f240,
         quest_records::stage_data_construct(Ptr<_>) -> Ptr<_>
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         let this = e.mem.alloc(4);
@@ -3822,8 +3923,10 @@ fn scripts_stage_data_construct_zeroes_two_bytes() {
 #[test]
 fn scripts_stage_cleanup_clears_the_list_and_the_member() {
     Diff::new(entry!(0x0060f260, quest_records::stage_cleanup(Ptr<_>)))
-        .family(&scripts::SCRIPTS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             destructor_doubles(e);
@@ -3847,8 +3950,10 @@ fn scripts_stage_finds_the_first_item_with_the_byte() {
         0x0060f2c0,
         quest_records::stage_find_item(Ptr<_>, u8) -> u32
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[1, 2, 3]), Input::Word])
     .setup(|e, case| {
         list_doubles(e);
@@ -3873,8 +3978,10 @@ fn scripts_stage_clear_item_list_deletes_every_item() {
         0x0060f3a0,
         quest_records::stage_clear_item_list(Ptr<_>)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         destructor_doubles(e);
@@ -3895,7 +4002,8 @@ fn scripts_stage_item_deleting_destructor_frees_on_bit_0() {
         0x0060f410,
         quest_records::stage_item_deleting_destructor(Ptr<_>, u32) -> Ptr<_>
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1]), Input::Word])
     .setup(|e, case| {
         destructor_doubles(e);
@@ -3912,7 +4020,8 @@ fn scripts_stage_item_destructor_destroys_its_parts() {
         0x0060f5f0,
         quest_records::stage_item_destructor(Ptr<_>)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         destructor_doubles(e);
@@ -3929,7 +4038,8 @@ fn scripts_quest_target_constructs_and_destroys() {
         0x0060ff70,
         quest_records::quest_target_construct(Ptr<_>) -> Ptr<_>
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         e.register(0x0068_0890, |_, _| Ret::default());
@@ -3945,7 +4055,8 @@ fn scripts_quest_target_constructs_and_destroys() {
         0x0060ffe0,
         quest_records::quest_target_destructor(Ptr<_>)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word])
     .setup(|e, _| {
         e.register(0x006f_4930, |_, _| Ret::default());
@@ -3989,7 +4100,8 @@ fn scripts_condition_set_up_covers_the_number_cases() {
         0x0068_1220,
         condition::condition_set_up(Ptr<_>, i32)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(NUMBERS), Input::Of(&[0, 4, 0xff])])
     .setup(|e, case| {
         e.map(0x0101_6000, 0x1000);
@@ -4014,7 +4126,8 @@ fn scripts_condition_function_data_is_cleared_and_numbered() {
         0x0068_1460,
         condition::condition_set_function(Ptr<_>, u32)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         e.register(0x0040_3d30, |e, a| {
@@ -4039,7 +4152,8 @@ fn scripts_condition_value_is_the_float_or_the_global() {
         0x0068_1490,
         condition::condition_value(Ptr<_>) -> f32
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 4]), Input::Word])
     .setup(|e, case| {
         e.register(0x0052_6ac0, |_, _| Ret {
@@ -4059,7 +4173,8 @@ fn scripts_condition_global_flag_is_bit_2() {
         0x0068_14e0,
         condition::condition_uses_global(Ptr<_>) -> bool
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         let item = e.mem.alloc(0x1c);
@@ -4076,7 +4191,8 @@ fn scripts_condition_value_setter_keeps_a_global() {
         0x0068_1500,
         condition::condition_set_value(Ptr<_>, f32)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 4]), Input::F32])
     .setup(|e, case| {
         let item = condition_item(e, case.word(0) as u8, 0x1234_5678, 0);
@@ -4092,7 +4208,8 @@ fn scripts_condition_operator_goes_to_the_top_three_bits() {
         0x0068_1530,
         condition::condition_set_operator(Ptr<_>, i32)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[(-1i32) as u32, 0, 1, 5, 6, 7, 0x20])])
     .setup(|e, case| {
         let item = e.mem.alloc(0x1c);
@@ -4106,7 +4223,8 @@ fn scripts_condition_operator_goes_to_the_top_three_bits() {
 #[test]
 fn scripts_condition_swap_swaps_three_words_and_the_function_data() {
     Diff::new(entry!(0x0068_1170, condition::condition_swap(Ptr<_>)))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .setup(|e, case| {
             e.register(0x0040_1080, |e, a| {
@@ -4137,7 +4255,8 @@ fn scripts_condition_evaluate_runs_the_item() {
         0x0068_1600,
         condition::condition_evaluate(Ptr<_>, u32, u32, Ptr<_>) -> u8
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 1, 2, 3, 4, 5]),
         Input::Flag,
@@ -4213,8 +4332,10 @@ fn scripts_quest_target_init_item_resolves_the_reference() {
         0x00610040,
         quest_records::quest_target_init_item(Ptr<_>, Ptr<_>)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 0x42]), Input::Flag, Input::Flag])
     .setup(|e, case| {
         let target = e.mem.alloc(0x48);
@@ -4253,7 +4374,8 @@ fn scripts_quest_target_loads_a_qsta_chunk() {
         0x00610120,
         quest_records::quest_target_load(Ptr<_>, Ptr<_>)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         let target = e.mem.alloc(0x48);
@@ -4297,7 +4419,8 @@ fn scripts_quest_target_flag_bit_0() {
         0x00610190,
         quest_records::quest_target_flag_bit_0(Ptr<_>) -> bool
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         let target = e.mem.alloc(0x48);
@@ -4314,8 +4437,10 @@ fn scripts_quest_target_reference_follows_extra_data() {
         0x006101b0,
         quest_records::quest_target_get_reference(Ptr<_>, u8) -> Ptr<_>
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Flag,
         Input::Of(&[0, 0x700]),
@@ -4383,8 +4508,10 @@ fn condition_nodes(e: &mut Engine, items: &[u32]) -> u32 {
 #[test]
 fn scripts_condition_saves_every_item() {
     Diff::new(entry!(0x00680910, condition::condition_save(Ptr<_>)))
-        .family(&scripts::SCRIPTS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 3])])
         .setup(|e, case| {
             e.register(0x0041_3f40, |_, a| (a[0] + 8).into_ret());
@@ -4405,8 +4532,10 @@ fn scripts_condition_item_at_an_index() {
         0x00680f70,
         condition::condition_get_condition_item(Ptr<_>, i32) -> u32
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 1, 2]),
         Input::Of(&[0, 1, 2, 3, (-1i32) as u32]),
@@ -4426,8 +4555,10 @@ fn scripts_condition_item_copies_its_bytes() {
         0x00681590,
         condition::condition_item_copy(Ptr<_>, u32, u32)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[1, 2]), Input::Word])
     .setup(|e, case| {
         e.register(0x0040_1460, real_copy);
@@ -4453,8 +4584,10 @@ fn scripts_condition_items_differ_by_memcmp() {
         0x006815d0,
         condition::condition_items_differ(Ptr<_>, u32) -> bool
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         e.register(0x00ec_4835, real_memcmp);
@@ -4492,7 +4625,8 @@ fn scripts_condition_item_construction_clears_and_sets_up() {
         0x006811e0,
         condition::condition_item_construct(Ptr<_>) -> Ptr<_>
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 4])])
     .setup(|e, case| {
         e.register(0x0040_3d30, real_memset);
@@ -4513,8 +4647,10 @@ fn scripts_condition_load_reads_one_ctda_chunk() {
         0x00680960,
         condition::condition_load(Ptr<_>, Ptr<_>)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         e.register(0x0040_3d30, real_memset);
@@ -4545,8 +4681,10 @@ fn scripts_condition_initializes_every_item() {
         0x00680a20,
         condition::condition_init_item(Ptr<_>, u32)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 0x5000])])
     .setup(|e, case| {
         e.map(0x0119_0910, 0x1000);
@@ -4576,8 +4714,10 @@ fn scripts_condition_list_copy_makes_new_items() {
         0x00680a70,
         condition::condition_list_copy(Ptr<_>, u32, u32)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Word])
     .setup(|e, case| {
         e.register(0x0040_3d30, real_memset);
@@ -4650,8 +4790,10 @@ fn scripts_condition_lists_differ_in_step() {
         0x00680b70,
         condition::condition_lists_differ(Ptr<_>, u32) -> bool
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 1, 2]), Input::Flag])
     .setup(|e, case| {
         e.register(0x00ec_4835, real_memcmp);
@@ -4683,8 +4825,10 @@ fn scripts_condition_is_true_is_the_unfiltered_evaluation() {
         0x00680c30,
         condition::condition_is_true(Ptr<_>, u32, u32) -> bool
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1]), Input::Word, Input::Of(&[0, 0x300])])
     .setup(|e, case| {
         e.map(0x0119_0910, 0x1000);
@@ -4737,8 +4881,10 @@ fn scripts_condition_is_true_ov2_groups_and_filters() {
         0x00680c60,
         condition::condition_is_true_ov2(Ptr<_>, u32, u32, Ptr<_>, u8) -> bool
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(shapes), Input::Of(&[0, 0x400]), Input::Flag])
     .setup(|e, case| {
         // The whole function table, every entry an item uses with the condition function.
@@ -4801,8 +4947,10 @@ fn scripts_condition_is_true_ov2_groups_and_filters() {
 #[test]
 fn scripts_condition_item_saves_a_swapped_copy() {
     Diff::new(entry!(0x00681840, condition::condition_item_save(Ptr<_>)))
-        .family(&scripts::SCRIPTS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 4]), Input::Of(&[0, 1, 3]), Input::Flag])
         .setup(|e, case| {
             e.register(0x0040_1460, real_copy);
@@ -4844,7 +4992,8 @@ fn scripts_condition_item_loads_a_ctda_chunk() {
         0x00681950,
         condition::condition_item_load(Ptr<_>, Ptr<_>)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 1, 2, 3]),
         Input::Of(&[0, 2, 8, 0xa]),
@@ -4890,8 +5039,10 @@ fn scripts_condition_item_resolves_its_reference_and_global() {
         0x006819e0,
         condition::condition_item_init_item(Ptr<_>, u32)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 0x8000]),
         Input::Of(&[0, 0x55]),
@@ -5065,7 +5216,8 @@ fn scripts_stage_item_load_reads_each_chunk_kind() {
         0x0060f6a0,
         quest_stages::stage_item_load(Ptr<_>, Ptr<_>) -> bool
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]), Input::Flag])
     .setup(|e, case| {
         let kind = case.word(0);
@@ -5104,8 +5256,10 @@ fn scripts_stage_item_init_item_resolves_after_the_script() {
         0x0060fa10,
         quest_stages::stage_item_init_item(Ptr<_>, Ptr<_>, Ptr<_>)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 2, 3])])
     .setup(|e, case| {
         let item = e.mem.alloc(0x74);
@@ -5154,8 +5308,10 @@ fn scripts_stage_item_set_done_logs_and_runs() {
         0x0060fb60,
         quest_stages::stage_item_set_done(Ptr<_>, u8)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 5]), Input::Flag])
     .setup(|e, case| {
         e.map(0x011d_e000, 0x1000);
@@ -5213,7 +5369,8 @@ fn scripts_stage_item_flag_bits() {
         0x0060fd70,
         quest_stages::stage_item_completes(Ptr<_>) -> bool
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         let item = e.mem.alloc(0x74);
@@ -5226,7 +5383,8 @@ fn scripts_stage_item_flag_bits() {
         0x0060fd90,
         quest_stages::stage_item_fails(Ptr<_>) -> bool
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         let item = e.mem.alloc(0x74);
@@ -5243,8 +5401,10 @@ fn scripts_stage_item_log_entry_walks_the_record() {
         0x0060fdb0,
         quest_stages::stage_item_get_log_entry(Ptr<_>, u32) -> u32
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5]), Input::Flag])
     .setup(|e, case| {
         e.map(0x011c_b000, 0x2000);
@@ -5306,7 +5466,8 @@ fn quest_world(e: &mut Engine, add_change: u32) -> u32 {
 #[test]
 fn scripts_quest_set_failed_sets_and_clears_the_bit() {
     Diff::new(entry!(0x0060caf0, quest::tes_quest_set_failed(Ptr<_>, u8)))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::Of(&[0, 2, 0x40, 0x42])])
         .setup(|e, case| {
             let quest = quest_world(e, 0x7400_0048);
@@ -5324,8 +5485,10 @@ fn scripts_quest_set_failed_sets_and_clears_the_bit() {
 #[test]
 fn scripts_quest_init_item_runs_the_components() {
     Diff::new(entry!(0x0060cba0, quest::quest_init_item(Ptr<_>)))
-        .family(&scripts::SCRIPTS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
             let quest = quest_world(e, 0x7400_0048);
@@ -5360,7 +5523,8 @@ fn scripts_quest_init_item_runs_the_components() {
 #[test]
 fn scripts_quest_data_bit_4() {
     Diff::new(entry!(0x0060cd00, quest::quest_set_data_bit_4(Ptr<_>, u8)))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 0x10, 0xff]), Input::Flag])
         .setup(|e, case| {
             let quest = quest_world(e, 0x7400_0048);
@@ -5374,8 +5538,10 @@ fn scripts_quest_data_bit_4() {
 #[test]
 fn scripts_quest_saves_its_components_and_lists() {
     Diff::new(entry!(0x0060cd60, quest::tes_quest_save(Ptr<_>)))
-        .family(&scripts::SCRIPTS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             let quest = quest_world(e, 0x7400_0048);
@@ -5412,7 +5578,8 @@ fn scripts_quest_saves_its_components_and_lists() {
 #[test]
 fn scripts_quest_swap_delay_swaps_the_float() {
     Diff::new(entry!(0x0060ce80, quest::quest_swap_delay(Ptr<_>)))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .setup(|e, case| {
             e.register(0x0040_1080, |e, a| {
@@ -5434,8 +5601,10 @@ fn scripts_quest_load_reads_each_chunk_kind() {
         0x0060ceb0,
         quest::quest_load(Ptr<_>, Ptr<_>) -> bool
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
         Input::Flag,
@@ -5517,7 +5686,8 @@ fn scripts_quest_stage_item_setters() {
         0x0060d490,
         quest::stage_item_set_log_entry(Ptr<_>, u8)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         let item = e.mem.alloc(0x74);
@@ -5526,7 +5696,8 @@ fn scripts_quest_stage_item_setters() {
     .run()
     .assert_same();
     Diff::new(entry!(0x0060d4b0, quest::stage_item_set_index(Ptr<_>, u8)))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .setup(|e, case| {
             let item = e.mem.alloc(0x74);
@@ -5551,7 +5722,8 @@ fn staged(e: &mut Engine, words: u32) -> Vec<u32> {
 #[test]
 fn scripts_quest_stage_queries() {
     Diff::new(entry!(0x0060d5e0, quest::quest_data_bit_3(Ptr<_>) -> bool))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 8, 0xff])])
         .setup(|e, case| {
             let quest = quest_world(e, 0x7400_0048);
@@ -5564,7 +5736,8 @@ fn scripts_quest_stage_queries() {
         0x0060d700,
         quest::tes_quest_current_stage(Ptr<_>) -> u8
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         let quest = quest_world(e, 0x7400_0048);
@@ -5577,8 +5750,10 @@ fn scripts_quest_stage_queries() {
         0x0060d600,
         quest::tes_quest_stage_done_byte(Ptr<_>, u8) -> u8
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[10, 20, 30, 40, 50]), Input::Word])
     .setup(|e, case| {
         let quest = quest_world(e, 0x7400_0048);
@@ -5593,8 +5768,10 @@ fn scripts_quest_stage_queries() {
         0x0060d670,
         quest::tes_quest_raise_current_stage(Ptr<_>)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 5, 25])])
     .setup(|e, case| {
         let quest = quest_world(e, 0x7400_0048);
@@ -5614,8 +5791,10 @@ fn scripts_quest_set_stage_done_marks_the_stage() {
         0x0060d510,
         quest::tes_quest_set_stage_done(Ptr<_>, u8) -> bool
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[10, 20, 99]), Input::Of(&[0, 2, 0x0a])])
     .setup(|e, case| {
         let quest = quest_world(e, 0x7400_0048);
@@ -5649,7 +5828,8 @@ fn scripts_quest_stage_constructs() {
         0x0060f210,
         quest::quest_stage_construct(Ptr<_>) -> Ptr<_>
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         e.register(0x0096_a2d0, |_, _| Ret::default());
@@ -5663,8 +5843,10 @@ fn scripts_quest_stage_constructs() {
         0x0060f440,
         quest::quest_stage_load_data(Ptr<_>, Ptr<_>)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         let chunks: Vec<(u32, Vec<u8>)> = match case.word(0) {
@@ -5691,8 +5873,10 @@ fn scripts_quest_stage_item_constructs() {
         0x0060f520,
         quest::quest_stage_item_construct(Ptr<_>) -> Ptr<_>
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         e.register(0x0040_3d30, real_memset);
@@ -5714,8 +5898,10 @@ fn scripts_quest_stage_item_constructs() {
 #[test]
 fn scripts_stage_init_items_runs_each_item() {
     Diff::new(entry!(0x0060f320, quest::stage_init_items(Ptr<_>, Ptr<_>)))
-        .family(&scripts::SCRIPTS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             let stage = e.mem.alloc(0xc);
@@ -5747,8 +5933,10 @@ fn scripts_quest_stage_mark_done_sets_every_item() {
         0x0060f4a0,
         quest::quest_stage_mark_done(Ptr<_>, Ptr<_>, u8)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Flag, Input::Flag])
     .setup(|e, case| {
         let stage = e.mem.alloc(0x0c);
@@ -5833,8 +6021,10 @@ fn scripts_vats_value_condition_covers_the_values() {
         0x00594e40,
         vats::get_vats_value_condition_function(u32, i32, u32, Ptr<_>) -> bool
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[
             0,
@@ -5884,8 +6074,10 @@ fn scripts_get_vats_value_parses_then_asks_the_condition() {
         0x00594dc0,
         vats::get_vats_value_function(script_args::ScriptArgs) -> bool
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Flag,
         Input::Of(&[0, 1, 0x11]),
@@ -6065,7 +6257,8 @@ fn message_args(
 #[test]
 fn scripts_reset_message_answer_clears_both() {
     Diff::new(entry!(0x005b4940, messages::reset_message_answer()))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 4, 0xff])])
         .setup(|e, case| {
             message_world(e);
@@ -6080,7 +6273,8 @@ fn scripts_reset_message_answer_clears_both() {
 #[test]
 fn scripts_message_answer_callback_stores_the_button() {
     Diff::new(entry!(0x005b4a70, messages::message_answer_callback()))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 3, 0xff])])
         .setup(|e, case| {
             message_world(e);
@@ -6099,7 +6293,8 @@ fn scripts_format_message_text_reads_the_values() {
         0x005b4960,
         messages::format_message_text(u32, u32, u32, u32, u32, u32, u32, Ptr<_>, u32, u32) -> bool
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 10, 12, 0xffff]), Input::Flag])
     .setup(|e, case| {
         message_world(e);
@@ -6129,8 +6324,10 @@ fn scripts_show_message_builds_the_text_and_shows_it() {
         0x005b4630,
         messages::show_message(script_args::ScriptArgs) -> bool
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Flag,
         Input::Flag,
@@ -6188,7 +6385,8 @@ fn scripts_show_text_box_parses_and_shows() {
         0x005b4550,
         messages::show_text_box(script_args::ScriptArgs) -> bool
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag, Input::Flag])
     .setup(|e, case| {
         e.map(0x011d_e000, 0x1000);
@@ -6211,8 +6409,10 @@ fn scripts_message_answer_gives_it_once() {
         0x005b4a80,
         messages::message_answer(script_args::ScriptArgs) -> bool
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Flag,
         Input::Flag,
@@ -6317,7 +6517,8 @@ fn scripts_race_body_model_and_text() {
         0x0061_04a0,
         race::body_model_construct(Ptr<_>) -> Ptr<_>
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         e.register(0x0048_8f50, |_, _| Ret::default());
         let model = e.mem.alloc(0x20);
@@ -6326,8 +6527,10 @@ fn scripts_race_body_model_and_text() {
     .run()
     .assert_same();
     Diff::new(entry!(0x0061_0430, race::race_text(Ptr<_>) -> u32))
-        .family(&scripts::SCRIPTS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
             let race = e.mem.alloc(0x524);
@@ -6342,7 +6545,8 @@ fn scripts_race_body_model_and_text() {
 #[test]
 fn scripts_race_clear_data_clears_every_element() {
     Diff::new(entry!(0x0061_0ac0, race::race_clear_data(Ptr<_>)))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             let race = race_world(e);
             vec![race]
@@ -6354,7 +6558,8 @@ fn scripts_race_clear_data_clears_every_element() {
 #[test]
 fn scripts_race_initialize_data_sets_the_defaults() {
     Diff::new(entry!(0x0061_06a0, race::race_initialize_data(Ptr<_>)))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             let race = race_world(e);
             e.mem.set_u32(race + 0x504, 0xffff_ffff);
@@ -6371,7 +6576,8 @@ fn scripts_race_initialize_data_sets_the_defaults() {
 #[test]
 fn scripts_race_construct_builds_the_object() {
     Diff::new(entry!(0x0061_0210, race::race_construct(Ptr<_>) -> Ptr<_>))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             let race = race_world(e);
             for addr in [
@@ -6403,7 +6609,8 @@ fn scripts_race_construct_builds_the_object() {
 #[test]
 fn scripts_race_destructor_tears_down_in_order() {
     Diff::new(entry!(0x0061_04c0, race::race_destructor(Ptr<_>)))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             let race = race_world(e);
             for addr in [
@@ -6431,7 +6638,8 @@ fn scripts_race_deleting_destructor_frees_on_flag_one() {
         0x0061_0470,
         race::race_deleting_destructor(Ptr<_>, u32) -> Ptr<_>
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         let race = race_world(e);
@@ -6561,8 +6769,10 @@ fn scripts_say_to_says_or_runs_the_line() {
         0x005c9100,
         dialogue::say_to(script_args::ScriptArgs) -> bool
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])])
     .setup(|e, case| {
         let mode = case.word(0);
@@ -6625,8 +6835,10 @@ fn scripts_say_handler_runs_or_says() {
         0x005c8a50,
         dialogue::fn_005c8a50(script_args::ScriptArgs) -> bool
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])])
     .setup(|e, case| {
         let mode = case.word(0);
@@ -6687,8 +6899,10 @@ fn scripts_evp_and_reset_ai_pass_their_flag() {
         0x005c9530,
         dialogue::reset_ai(script_args::ScriptArgs) -> bool
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1]),
@@ -6717,8 +6931,10 @@ fn scripts_evp_and_reset_ai_pass_their_flag() {
         0x005c95a0,
         dialogue::evaluate_package(script_args::ScriptArgs) -> bool
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1]),
@@ -6751,7 +6967,8 @@ fn scripts_player_command_hands_the_word_to_the_player() {
         0x005c9610,
         dialogue::player_command(script_args::ScriptArgs) -> bool
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag, Input::Of(&[0, 0x77])])
     .setup(|e, case| {
         e.map(D_PLAYER, 4);
@@ -6777,7 +6994,8 @@ fn scripts_dialogue_item_deleting_destructor_frees_on_bit_0() {
         0x005c90d0,
         dialogue::dialogue_item_scalar_deleting_destructor(Ptr<_>, u32) -> Ptr<_>
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         e.register(D_ITEM_DTOR, |_, _| Ret::default());

@@ -20,6 +20,56 @@ use engine_core::typed::leaf;
 use engine_typed::ai::{actor_core_values as values, AI};
 use engine_typed::crt::CRT;
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0097_0a20];
+
+/// Fork: [`AI`] without [`FORK_STOOD_IN`].
+static FORK_AI: engine_core::typed::Family = engine_core::typed::Family {
+    name: AI.name,
+    id: AI.id,
+    past_gate: AI.past_gate,
+    threads: AI.threads,
+    stage2: AI.stage2,
+    funcs: || {
+        (AI.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`CRT`] without [`FORK_STOOD_IN`].
+static FORK_CRT: engine_core::typed::Family = engine_core::typed::Family {
+    name: CRT.name,
+    id: CRT.id,
+    past_gate: CRT.past_gate,
+    threads: CRT.threads,
+    stage2: CRT.stage2,
+    funcs: || {
+        (CRT.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 const VT_FN: u32 = 0x00ff_4000;
 const VT_SLOTS: u32 = 0x800;
 /// The stand-ins' answers (one word a tag).
@@ -478,12 +528,13 @@ fn common(diff: Diff, extra: &[Input], words: Words, crt: bool, ai: bool) -> Dif
     let mut inputs = vec![Input::Of(&SEEDS)];
     inputs.extend_from_slice(extra);
     let diff = if ai {
-        diff.family(&AI)
+        diff.family(&FORK_AI).goes_by_address(FORK_STOOD_IN)
     } else {
         diff.goes_by_address(RELATION_STAND_INS)
     };
     let diff = diff
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(BY_ADDRESS)
         .max_calls(2000)
         .inputs(&inputs)
@@ -496,7 +547,7 @@ fn common(diff: Diff, extra: &[Input], words: Words, crt: bool, ai: bool) -> Dif
             words(&w, case)
         });
     if crt {
-        diff.family(&CRT)
+        diff.family(&FORK_CRT).goes_by_address(FORK_STOOD_IN)
     } else {
         diff.goes_by_address(CRT_BY_ADDRESS)
     }

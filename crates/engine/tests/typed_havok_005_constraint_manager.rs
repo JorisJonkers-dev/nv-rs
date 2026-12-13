@@ -11,6 +11,26 @@ use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x00cc_51c0];
+
+/// Fork: [`HAVOK`] without [`FORK_STOOD_IN`].
+static FORK_HAVOK: engine_core::typed::Family = engine_core::typed::Family {
+    name: engine_typed::havok::HAVOK.name,
+    id: engine_typed::havok::HAVOK.id,
+    past_gate: engine_typed::havok::HAVOK.past_gate,
+    threads: engine_typed::havok::HAVOK.threads,
+    stage2: engine_typed::havok::HAVOK.stage2,
+    funcs: || {
+        (engine_typed::havok::HAVOK.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 fn answer(value: u32) -> Ret {
     Ret {
         eax: value,
@@ -62,7 +82,8 @@ mod constraint_manager {
             0x00cf_4790,
             cm::bhk_constraint_manager_get_type_name(u32) -> u32
         ))
-        .family(&engine_typed::havok::HAVOK)
+        .family(&super::FORK_HAVOK)
+        .goes_by_address(super::FORK_STOOD_IN)
         .inputs(&[Input::Of(&[
             0u32,
             1,
@@ -89,7 +110,8 @@ mod constraint_manager {
     #[test]
     fn fn_00cf4820_initialises_the_type_3_cinfo() {
         Diff::new(entry!(0x00cf_4820, cm::fn_00cf4820(Ptr) -> Ptr))
-            .family(&engine_typed::havok::HAVOK)
+            .family(&super::FORK_HAVOK)
+            .goes_by_address(super::FORK_STOOD_IN)
             .inputs(&[Input::Word])
             .setup(|e, _| {
                 let object = e.mem.alloc(0x14);
@@ -108,7 +130,8 @@ mod constraint_manager {
             0x00cf_4840,
             cm::bhk_constraint_manager_get_info(u32) -> Ptr
         ))
-        .family(&engine_typed::havok::HAVOK)
+        .family(&super::FORK_HAVOK)
+        .goes_by_address(super::FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0u32, 3, 4, 5, 11, 14, 0xffff_ffff])])
         .setup(|e, c| {
             let thread = e.tls();
@@ -140,7 +163,8 @@ mod constraint_manager {
             0x00cf_4a30,
             cm::bhk_constraint_manager_clone(Ptr, Ptr) -> Ptr
         ))
-        .family(&engine_typed::havok::HAVOK)
+        .family(&super::FORK_HAVOK)
+        .goes_by_address(super::FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0u32, 4])])
         .setup(|e, c| {
             let thread = e.tls();
@@ -171,7 +195,8 @@ mod constraint_manager {
             0x00cf_4af0,
             cm::bhk_constraint_manager_load_binary(Ptr) -> Ptr
         ))
-        .family(&engine_typed::havok::HAVOK)
+        .family(&super::FORK_HAVOK)
+        .goes_by_address(super::FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0u32, 5])])
         .setup(|e, c| {
             let thread = e.tls();

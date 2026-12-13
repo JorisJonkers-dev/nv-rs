@@ -14,6 +14,56 @@ use engine_typed::ai::{
     run_008d05c0, run_008d10e0, run_008d1b30, run_008d40e0, AI,
 };
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x008d_0600, 0x0096_d450, 0x0096_d470];
+
+/// Fork: [`AI`] without [`FORK_STOOD_IN`].
+static FORK_AI: engine_core::typed::Family = engine_core::typed::Family {
+    name: AI.name,
+    id: AI.id,
+    past_gate: AI.past_gate,
+    threads: AI.threads,
+    stage2: AI.stage2,
+    funcs: || {
+        (AI.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`AI_STOOD_IN`] without [`FORK_STOOD_IN`].
+static FORK_AI_STOOD_IN: engine_core::typed::Family = engine_core::typed::Family {
+    name: AI_STOOD_IN.name,
+    id: AI_STOOD_IN.id,
+    past_gate: AI_STOOD_IN.past_gate,
+    threads: AI_STOOD_IN.threads,
+    stage2: AI_STOOD_IN.stage2,
+    funcs: || {
+        (AI_STOOD_IN.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 /// Fork: the ai members slaterain/nv-rs#1498 types that these cases (from slaterain/nv-rs#1517,
 /// written before it) stand in for. Both pull requests are open upstream and were stacked here: with
 /// #1498's bodies the family holds them, and a stand-in over a member would run on one side only.
@@ -83,7 +133,8 @@ const FLOATS: [u32; 5] = [
 #[test]
 fn table_reset_clears_every_entry() {
     Diff::new(entry!(0x008c_6eb0, run_008c6e90::reset(Ptr)))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 8, 0x10])])
         .setup(|e, case| {
             let this = table(e, 0x20);
@@ -96,7 +147,8 @@ fn table_reset_clears_every_entry() {
 #[test]
 fn table_constructor_resets_and_returns_this() {
     Diff::new(entry!(0x008c_6e90, run_008c6e90::construct(Ptr) -> Ptr))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 8, 0x10])])
         .setup(|e, case| {
             let this = table(e, 0x20);
@@ -109,7 +161,8 @@ fn table_constructor_resets_and_returns_this() {
 #[test]
 fn table_setter_stores_in_range_only() {
     Diff::new(entry!(0x008c_6f00, run_008c6e90::set_entry(Ptr, i32, f32)))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[
             Input::Of(&[0, 8]),
             Input::Of(&[0, 1, 0x4c, 0x4d, 0xffff_ffff]),
@@ -129,7 +182,8 @@ fn empty_vtable_method_does_nothing() {
         0x008d_05e0,
         run_008d05c0::empty_3(Ptr, u32, u32, u32)
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word, Input::Word, Input::Word, Input::Word])
     .setup(|_, case| vec![case.word(0), case.word(1), case.word(2), case.word(3)])
     .run()
@@ -142,7 +196,8 @@ fn destroying_a_by_value_object_lays_it_on_the_stack() {
         0x008d_05c0,
         run_008d05c0::destroy_by_value(Ptr, u32, u32, u32, u32)
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Word,
         Input::Word,
@@ -176,7 +231,8 @@ fn zero_float_ignores_its_words() {
         0x008d_05f0,
         run_008d05c0::zero_float(Ptr, u32) -> f32
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word, Input::Word])
     .setup(|_, case| vec![case.word(0), case.word(1)])
     .run()
@@ -212,7 +268,8 @@ fn timed_rotation_updates_the_rotation_and_scales_the_value() {
         0x008d_1b30,
         run_008d1b30::timed_rotation(f32, Ptr) -> f32
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::F32, Input::Of(&TIMED_VARIANTS)])
     .max_cases(64)
     .setup(|e, case| {
@@ -286,7 +343,8 @@ fn timed_rotation_updates_the_rotation_and_scales_the_value() {
 #[test]
 fn timed_rotation_globals_read_and_write() {
     Diff::new(entry!(0x008d_1cf0, run_008d1b30::value() -> f32))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&FLOATS)])
         .setup(|e, case| {
             e.map(0x011d_f000, 0x1000);
@@ -296,7 +354,8 @@ fn timed_rotation_globals_read_and_write() {
         .run()
         .assert_same();
     Diff::new(entry!(0x008d_1d00, run_008d1b30::time_left() -> f32))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&FLOATS)])
         .setup(|e, case| {
             e.map(0x011d_f000, 0x1000);
@@ -306,7 +365,8 @@ fn timed_rotation_globals_read_and_write() {
         .run()
         .assert_same();
     Diff::new(entry!(0x008d_1d10, run_008d1b30::set_values(f32, f32)))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&FLOATS), Input::Of(&FLOATS)])
         .setup(|e, case| {
             e.map(0x011d_f000, 0x1000);
@@ -332,9 +392,11 @@ const CHILD_VARIANTS: [u32; 16] = [
 #[test]
 fn child_test_reads_the_flag_the_part_names_and_the_height() {
     Diff::new(entry!(0x008d_40e0, run_008d40e0::is_child(Ptr, u8) -> bool))
-        .family(&AI_STOOD_IN)
+        .family(&FORK_AI_STOOD_IN)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(STOOD_IN)
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&CHILD_VARIANTS)])
         .setup(|e, case| {
             let variant = case.word(0);
@@ -414,7 +476,8 @@ fn child_test_reads_the_flag_the_part_names_and_the_height() {
 #[test]
 fn flag_4_at_70_is_the_bit_test() {
     Diff::new(entry!(0x008d_41f0, run_008d40e0::flag_4_at_70(Ptr) -> bool))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .setup(|e, case| {
             let this = e.mem.alloc(0x74);
@@ -440,7 +503,8 @@ const FILL_VARIANTS: [u32; 32] = {
 #[test]
 fn node_fill_sets_only_the_missing_slots() {
     Diff::new(entry!(0x008d_4210, run_008d40e0::fill_missing_nodes(Ptr)))
-        .family(&AI_STOOD_IN)
+        .family(&FORK_AI_STOOD_IN)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(STOOD_IN)
         .inputs(&[Input::Of(&FILL_VARIANTS)])
         .setup(|e, case| {
@@ -506,7 +570,8 @@ fn node_fill_sets_only_the_missing_slots() {
 #[test]
 fn object_construct_and_forward_hand_this_on() {
     Diff::new(entry!(0x008d_4360, run_008d40e0::construct(Ptr) -> Ptr))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0x1000, 0x2000])])
         .setup(|e, case| {
             e.register(0x008d_5020, |_, _| Ret::default());
@@ -515,7 +580,8 @@ fn object_construct_and_forward_hand_this_on() {
         .run()
         .assert_same();
     Diff::new(entry!(0x008d_4380, run_008d40e0::forward(Ptr)))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0x1000, 0x2000])])
         .setup(|e, case| {
             e.register(0x008d_50a0, |_, _| Ret::default());
@@ -532,7 +598,8 @@ const PACKAGE_START_GLOBAL: u32 = 0x0101_2054;
 #[test]
 fn record_start_values_write_the_words() {
     Diff::new(entry!(0x008c_5e20, run_008c51f0::start_values(Ptr) -> Ptr))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&FLOATS)])
         .setup(|e, case| {
             e.map(0x0101_2000, 0x1000);
@@ -547,7 +614,8 @@ fn record_start_values_write_the_words() {
 #[test]
 fn record_clear_zeroes_the_word_at_4c() {
     Diff::new(entry!(0x008c_5330, run_008c51f0::clear_4c(Ptr)))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0])])
         .setup(|e, _| {
             let this = e.mem.alloc(0x50);
@@ -565,7 +633,8 @@ fn object_forwarder_hands_the_value_on() {
         0x008c_5df0,
         run_008c51f0::forward_to_object(Ptr, u32)
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word, Input::Of(&[0, 1])])
     .setup(|e, case| {
         let object = e.mem.alloc(4);
@@ -584,8 +653,10 @@ fn vector_local_builder_forwards_the_result() {
         0x008c_5d90,
         run_008c51f0::build_and_forward(Ptr, u32)
     ))
-    .family(&AI)
-    .family(&leaf::LEAVES)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word, Input::Word])
     .setup(|e, case| {
         e.register(0x004a_3e00, |_, a| Ret {
@@ -613,8 +684,10 @@ fn summon_dispel_walks_the_effect_list() {
         0x008c_51f0,
         run_008c51f0::dispel_summon_effects(Ptr) -> bool
     ))
-    .family(&AI)
-    .family(&leaf::LEAVES)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&SUMMON_VARIANTS)])
     .setup(|e, case| {
         let variant = case.word(0);
@@ -742,7 +815,8 @@ fn stage_change_1_swaps_the_effect_and_messages_the_player() {
         0x008c_5610,
         run_008c51f0::stage_change_1(u32, u32, f32, f32)
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&STAGE_OLD),
         Input::Of(&STAGE_DELTA),
@@ -769,7 +843,8 @@ fn stage_change_2_swaps_the_effect_and_messages_the_player() {
         0x008c_5890,
         run_008c51f0::stage_change_2(u32, u32, f32, f32)
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&STAGE_OLD),
         Input::Of(&STAGE_DELTA),
@@ -796,7 +871,8 @@ fn stage_change_3_swaps_the_effect_and_messages_the_player() {
         0x008c_5b10,
         run_008c51f0::stage_change_3(u32, u32, f32, f32)
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&STAGE_OLD),
         Input::Of(&STAGE_DELTA),
@@ -823,8 +899,10 @@ fn radiation_stage_change_calls_the_player_step_and_messages() {
         0x008c_5350,
         run_008c51f0::radiation_stage_change(u32, u32, f32, f32)
     ))
-    .family(&AI)
-    .family(&leaf::LEAVES)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&STAGE_OLD),
         Input::Of(&STAGE_DELTA),
@@ -900,7 +978,8 @@ fn event_object(e: &mut Engine) -> u32 {
 #[test]
 fn deleting_destructors_close_members_and_delete_on_bit_zero() {
     Diff::new(entry!(0x008c_7790, run_008c7790::delete_this(u32, u32) -> u32))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
             for address in [0x0055_a2d0, 0x00aa_63c0, 0x0040_1030] {
@@ -911,7 +990,8 @@ fn deleting_destructors_close_members_and_delete_on_bit_zero() {
         .run()
         .assert_same();
     Diff::new(entry!(0x008c_77c0, run_008c7790::destroy(u32)))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .setup(|e, case| {
             for address in [0x0055_a2d0, 0x00aa_63c0] {
@@ -922,7 +1002,8 @@ fn deleting_destructors_close_members_and_delete_on_bit_zero() {
         .run()
         .assert_same();
     Diff::new(entry!(0x008c_7830, run_008c7790::delete_second(u32, u32) -> u32))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
             for address in [0x0055_a2d0, 0x00aa_63c0, 0x0052_d240, 0x0040_1030] {
@@ -933,7 +1014,8 @@ fn deleting_destructors_close_members_and_delete_on_bit_zero() {
         .run()
         .assert_same();
     Diff::new(entry!(0x008c_7860, run_008c7790::destroy_second(u32)))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .setup(|e, case| {
             for address in [0x0055_a2d0, 0x00aa_63c0, 0x0052_d240] {
@@ -948,7 +1030,8 @@ fn deleting_destructors_close_members_and_delete_on_bit_zero() {
 #[test]
 fn event_table_reset_and_stop_talk_to_the_workers() {
     Diff::new(entry!(0x008c_78c0, run_008c7790::reset(u32)))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
             let this = event_object(e);
@@ -964,7 +1047,8 @@ fn event_table_reset_and_stop_talk_to_the_workers() {
         .run()
         .assert_same();
     Diff::new(entry!(0x008c_7990, run_008c7790::stop(u32)))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
             let this = event_object(e);
@@ -985,7 +1069,8 @@ fn stage_events_are_signalled_waited_and_recorded() {
         0x008c_79e0,
         run_008c7790::signal_stage(u32, i32, i32)
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 1]),
         Input::Of(&[0u32, 1, 2]),
@@ -999,7 +1084,8 @@ fn stage_events_are_signalled_waited_and_recorded() {
     .run()
     .assert_same();
     Diff::new(entry!(0x008c_7a70, run_008c7790::wait_stage(u32, i32, i32)))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[
             Input::Of(&[0, 1]),
             Input::Of(&[0u32, 1, 2]),
@@ -1018,7 +1104,8 @@ fn stage_events_are_signalled_waited_and_recorded() {
         0x008c_7d80,
         run_008c7790::set_stage_word(u32, i32, i32)
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 1]),
         Input::Of(&[0u32, 1, 2]),
@@ -1035,7 +1122,8 @@ fn stage_events_are_signalled_waited_and_recorded() {
 #[test]
 fn semaphore_wrappers_and_the_second_flag() {
     Diff::new(entry!(0x008c_80b0, run_008c7790::semaphore_wait()))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0])])
         .setup(|e, _| {
             e.register(0x0044_24e0, |_, _| Ret::default());
@@ -1044,7 +1132,8 @@ fn semaphore_wrappers_and_the_second_flag() {
         .run()
         .assert_same();
     Diff::new(entry!(0x008c_80c0, run_008c7790::semaphore_release()))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0])])
         .setup(|e, _| {
             e.register(0x0044_2550, |_, _| Ret::default());
@@ -1053,7 +1142,8 @@ fn semaphore_wrappers_and_the_second_flag() {
         .run()
         .assert_same();
     Diff::new(entry!(0x008c_80d0, run_008c7790::wait_semaphore()))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0])])
         .setup(|e, _| {
             e.register(0x0044_24e0, |_, _| Ret::default());
@@ -1062,7 +1152,8 @@ fn semaphore_wrappers_and_the_second_flag() {
         .run()
         .assert_same();
     Diff::new(entry!(0x008c_80e0, run_008c7790::set_second_flag(u8)))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 4, 5])])
         .setup(|e, case| {
             e.map(0x011d_e000, 0x3000);
@@ -1078,7 +1169,8 @@ fn semaphore_wrappers_and_the_second_flag() {
 #[test]
 fn members_are_destroyed_as_an_array() {
     Diff::new(entry!(0x008c_8110, run_008c7790::destroy_members(u32)))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .setup(|e, case| {
             e.register(0x00ec_5fce, |_, _| Ret::default());
@@ -1199,7 +1291,8 @@ fn listener_constructor_destructor_and_thunk() {
         0x008d_10e0,
         run_008d10e0::construct_listener(Ptr, u32, u32) -> Ptr
     ))
-    .family(&AI_STOOD_IN)
+    .family(&FORK_AI_STOOD_IN)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(STOOD_IN)
     .inputs(&[Input::Word, Input::Word])
     .setup(|e, case| {
@@ -1213,7 +1306,8 @@ fn listener_constructor_destructor_and_thunk() {
         0x008d_1130,
         run_008d10e0::delete_listener(Ptr, u32) -> Ptr
     ))
-    .family(&AI_STOOD_IN)
+    .family(&FORK_AI_STOOD_IN)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
@@ -1225,7 +1319,8 @@ fn listener_constructor_destructor_and_thunk() {
     .run()
     .assert_same();
     Diff::new(entry!(0x008d_1160, run_008d10e0::destroy_listener(Ptr)))
-        .family(&AI_STOOD_IN)
+        .family(&FORK_AI_STOOD_IN)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(STOOD_IN)
         .inputs(&[Input::Word])
         .setup(|e, case| {
@@ -1238,7 +1333,8 @@ fn listener_constructor_destructor_and_thunk() {
         0x008d_1550,
         run_008d10e0::move_this_thunk(Ptr, u32) -> u32
     ))
-    .family(&AI_STOOD_IN)
+    .family(&FORK_AI_STOOD_IN)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(STOOD_IN)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
@@ -1253,7 +1349,8 @@ fn listener_constructor_destructor_and_thunk() {
 #[test]
 fn process_list_add_and_distance_controller() {
     Diff::new(entry!(0x008d_15b0, run_008d10e0::add_to_process_list(u32)))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 0x1234])])
         .setup(|e, case| {
             e.register(0x0090_5330, |_, _| Ret::default());
@@ -1265,7 +1362,8 @@ fn process_list_add_and_distance_controller() {
         0x008d_15d0,
         run_008d10e0::construct_distance_controller(Ptr) -> Ptr
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 8])])
     .setup(|e, case| {
         e.register(0x00a6_d220, |_, _| Ret::default());
@@ -1284,7 +1382,8 @@ fn contact_reset_walks_the_entry_list() {
         0x008d_1180,
         run_008d10e0::reset_contacts(Ptr, u32, u32)
     ))
-    .family(&AI_STOOD_IN)
+    .family(&FORK_AI_STOOD_IN)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
@@ -1474,9 +1573,11 @@ fn contact_hit_checks_the_owner_and_dispatches() {
         0x008d_12e0,
         run_008d10e0::contact_hit(u32, u32, u32, u32)
     ))
-    .family(&AI_STOOD_IN)
+    .family(&FORK_AI_STOOD_IN)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(STOOD_IN)
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9])])
     .setup(|e, case| contact_world(e, case.word(0)))
     .max_cases(16)
@@ -1487,9 +1588,11 @@ fn contact_hit_checks_the_owner_and_dispatches() {
 #[test]
 fn arrow_contact_passes_a_flying_arrows_contact() {
     Diff::new(entry!(0x008d_14e0, run_008d10e0::arrow_contact(Ptr, u32)))
-        .family(&AI_STOOD_IN)
+        .family(&FORK_AI_STOOD_IN)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(STOOD_IN)
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[
             Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]),
             Input::Of(&[0, 1, 2]),
@@ -1536,7 +1639,8 @@ fn node_object(e: &mut Engine, size: u32, base: u32) -> u32 {
 #[test]
 fn base_constructor_sets_the_vtable_and_starts_the_member() {
     Diff::new(entry!(0x008d_0270, run_008cfbc0::construct_base(Ptr) -> Ptr))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0])])
         .setup(|e, _| {
             e.map(0x0101_2000, 0x1000);
@@ -1551,7 +1655,8 @@ fn base_constructor_sets_the_vtable_and_starts_the_member() {
 #[test]
 fn flag_filler_passes_whether_the_word_is_set() {
     Diff::new(entry!(0x008c_fff0, run_008cfbc0::fill_flag(Ptr, Ptr) -> Ptr))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 0x55]), Input::Word])
         .setup(|e, case| {
             e.register(0x0062_2570, |_, _| Ret::default());
@@ -1566,7 +1671,8 @@ fn flag_filler_passes_whether_the_word_is_set() {
 #[test]
 fn object_byte_reads_the_objects_byte_between_two_empty_calls() {
     Diff::new(entry!(0x008c_ffa0, run_008cfbc0::object_byte(Ptr) -> u8))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             let object = e.mem.alloc(0xc);
@@ -1594,7 +1700,8 @@ fn object_byte_reads_the_objects_byte_between_two_empty_calls() {
 #[test]
 fn speed_reads_the_float_at_0x98() {
     Diff::new(entry!(0x008d_01e0, run_008cfbc0::speed(Ptr) -> f32))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&FLOATS)])
         .setup(|e, case| {
             let this = e.mem.alloc(0x9c);
@@ -1611,8 +1718,10 @@ fn ray_walks_the_node_tree_and_scales_the_distance() {
         0x008c_fbc0,
         run_008cfbc0::ray(Ptr, u32, u32, u32, u32, u32, u32, Ptr, bool) -> Ptr
     ))
-    .family(&AI)
-    .family(&leaf::LEAVES)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7])])
     .max_cases(16)
     .setup(|e, case| {
@@ -1756,8 +1865,10 @@ fn push_scales_the_speed_and_marks_the_arrow() {
         0x008d_0020,
         run_008cfbc0::push(Ptr, u32, u32, u32, u32, u32, u32, Ptr)
     ))
-    .family(&AI)
-    .family(&leaf::LEAVES)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7])])
     .max_cases(16)
     .setup(|e, case| {
@@ -1837,7 +1948,8 @@ fn push_scales_the_speed_and_marks_the_arrow() {
 #[test]
 fn post_force_byte_collidee_and_zero_vector() {
     Diff::new(entry!(0x008d_0200, run_008cfbc0::post_force(Ptr) -> u8))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 0xff, 0x100])])
         .setup(|e, case| {
             let this = e.mem.alloc(0xc8);
@@ -1847,7 +1959,8 @@ fn post_force_byte_collidee_and_zero_vector() {
         .run()
         .assert_same();
     Diff::new(entry!(0x008d_0220, run_008cfbc0::set_post_force(Ptr, u8)))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 0xff, 0x1ff])])
         .setup(|e, case| {
             let this = e.mem.alloc(0xc8);
@@ -1856,7 +1969,8 @@ fn post_force_byte_collidee_and_zero_vector() {
         .run()
         .assert_same();
     Diff::new(entry!(0x008d_0240, run_008cfbc0::clear_collidee(Ptr)))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
             let this = e.mem.alloc(0xc8);
@@ -1873,7 +1987,8 @@ fn post_force_byte_collidee_and_zero_vector() {
         0x008d_02a0,
         run_008cfbc0::zero_vector(Ptr, Ptr, u32) -> Ptr
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word, Input::Word])
     .setup(|e, case| {
         e.map(ZERO_POINT, 12);
@@ -1898,7 +2013,8 @@ fn copy_three_words_copies_the_source() {
         0x008c_aa70,
         run_008caa70::copy_three_words(Ptr, Ptr) -> Ptr
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 4, 8]), Input::Of(&[0, 4, 8])])
     .setup(|e, case| {
         let this = e.mem.alloc(0x10);
@@ -1916,7 +2032,8 @@ fn copy_three_words_copies_the_source() {
 #[test]
 fn construct_base_runs_the_base_then_clears_two_words() {
     Diff::new(entry!(0x008c_aab0, run_008caa70::construct_base(Ptr) -> Ptr))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 4, 8])])
         .setup(|e, case| {
             let this = e.mem.alloc(0x50);
@@ -1936,7 +2053,8 @@ fn construct_base_runs_the_base_then_clears_two_words() {
 #[test]
 fn clear_word_c_clears_only_that_word() {
     Diff::new(entry!(0x008c_aae0, run_008caa70::clear_word_c(Ptr) -> Ptr))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 4])])
         .setup(|e, case| {
             let this = e.mem.alloc(0x20);
@@ -1954,7 +2072,8 @@ fn delete_critical_section_forwards_this() {
         0x008c_ab00,
         run_008caa70::delete_critical_section(Ptr)
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         e.register(0x0044_fb00, |_, _| Ret::default());
@@ -1967,7 +2086,8 @@ fn delete_critical_section_forwards_this() {
 #[test]
 fn set_word_8c_stores_the_value() {
     Diff::new(entry!(0x008c_c6d0, run_008caa70::set_word_8c(Ptr, u32)))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 4]), Input::Word])
         .setup(|e, case| {
             let this = e.mem.alloc(0x90);
@@ -1983,7 +2103,8 @@ fn the_empty_four_word_method_does_nothing() {
         0x008c_c730,
         run_008caa70::nothing(Ptr, u32, u32, u32, u32)
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Word,
         Input::Word,
@@ -2007,7 +2128,8 @@ fn the_empty_four_word_method_does_nothing() {
 #[test]
 fn word_at_a8_reads_the_enchantment() {
     Diff::new(entry!(0x008c_dd90, run_008caa70::word_at_a8(Ptr) -> u32))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 4])])
         .setup(|e, case| {
             let this = e.mem.alloc(0xb0);
@@ -2024,8 +2146,10 @@ fn collision_record_constructs_its_four_members() {
         0x008c_c6f0,
         run_008caa70::construct_collision_record(Ptr) -> Ptr
     ))
-    .family(&AI)
-    .family(&leaf::LEAVES)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 4])])
     .setup(|e, case| {
         let this = e.mem.alloc(0x54);
@@ -2041,7 +2165,8 @@ fn forward_two_words_hands_each_to_its_callee() {
         0x008c_d6a0,
         run_008caa70::forward_two_words(Ptr, u32, u32)
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 4]), Input::Word, Input::Word])
     .setup(|e, case| {
         let this = e.mem.alloc(0x40);
@@ -2056,7 +2181,8 @@ fn forward_two_words_hands_each_to_its_callee() {
 #[test]
 fn cached_layer_asks_once() {
     Diff::new(entry!(0x008c_ddb0, run_008caa70::cached_layer() -> u32))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 7, 0x42])])
         .setup(|e, case| {
             e.map(0x011d_f000, 0x1000);
@@ -2075,7 +2201,8 @@ fn cached_layer_asks_once() {
 #[test]
 fn arrow_word_and_byte_readers() {
     Diff::new(entry!(0x008c_e390, run_008ce180::word_at_8c(Ptr) -> u32))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 4])])
         .setup(|e, case| {
             let this = e.mem.alloc(0x90);
@@ -2088,7 +2215,8 @@ fn arrow_word_and_byte_readers() {
         0x008c_e370,
         run_008ce180::added_to_inventory(Ptr) -> u8
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 4])])
     .setup(|e, case| {
         let this = e.mem.alloc(0xc8);
@@ -2131,9 +2259,11 @@ const OTHER_SLOTS: u32 = 0x7400_0000;
 #[test]
 fn arrow_constructor_builds_its_process_and_counts() {
     Diff::new(entry!(0x008c_ab20, run_008caa70::construct(Ptr) -> Ptr))
-        .family(&AI_STOOD_IN)
+        .family(&FORK_AI_STOOD_IN)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(STOOD_IN)
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 4])])
         .setup(|e, case| {
             e.map(0x011a_0000, 0x60000);
@@ -2163,9 +2293,11 @@ const DESTRUCTOR_VARIANTS: [u32; 8] = [0, 1, 3, 0xb, 0x1b, 0x13, 0x23, 0x33];
 #[test]
 fn arrow_destructor_releases_the_list_force_and_record() {
     Diff::new(entry!(0x008c_ac60, run_008caa70::destroy(Ptr)))
-        .family(&AI_STOOD_IN)
+        .family(&FORK_AI_STOOD_IN)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(STOOD_IN)
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&DESTRUCTOR_VARIANTS)])
         .setup(|e, case| {
             let variant = case.word(0);
@@ -2232,9 +2364,11 @@ fn arrow_deleting_destructor_frees_only_with_bit_0() {
         0x008c_ac30,
         run_008caa70::delete_this(Ptr, u32) -> Ptr
     ))
-    .family(&AI_STOOD_IN)
+    .family(&FORK_AI_STOOD_IN)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(STOOD_IN)
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         e.map(0x011a_0000, 0x60000);
@@ -2289,7 +2423,8 @@ fn map_arrow_data(e: &mut Engine) {
 #[test]
 fn frame_time_step_passes_the_frame_time() {
     Diff::new(entry!(0x008c_b380, run_008caa70::frame_time_step(Ptr, u32)))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .setup(|e, case| {
             e.map(0x011f_6000, 0x1000);
@@ -2308,8 +2443,10 @@ fn frame_time_step_passes_the_frame_time() {
 #[test]
 fn fall_reuses_or_builds_a_falling_record() {
     Diff::new(entry!(0x008c_cfb0, run_008caa70::fall(Ptr, Ptr)))
-        .family(&AI)
-        .family(&leaf::LEAVES)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0x7a00, 0x7b00])])
         .setup(|e, case| {
             map_arrow_data(e);
@@ -2333,8 +2470,10 @@ fn fall_reuses_or_builds_a_falling_record() {
 fn bounce_builds_or_updates_a_bounce_record() {
     const VARIANTS: [u32; 4] = [0, 1, 2, 3];
     Diff::new(entry!(0x008c_cce0, run_008caa70::bounce(Ptr, Ptr, Ptr)))
-        .family(&AI)
-        .family(&leaf::LEAVES)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&VARIANTS)])
         .setup(|e, case| {
             let variant = case.word(0);
@@ -2375,8 +2514,10 @@ const BONE_SLOTS: u32 = 0x7500_0000;
 #[test]
 fn hit_actor_attaches_the_arrow_to_the_bone() {
     Diff::new(entry!(0x008c_d390, run_008caa70::hit_actor(Ptr, Ptr) -> bool))
-        .family(&AI)
-        .family(&leaf::LEAVES)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             map_arrow_data(e);
@@ -2433,8 +2574,10 @@ fn hit_reference_sticks_into_a_reference() {
         0x008c_d520,
         run_008caa70::hit_reference(Ptr, Ptr) -> bool
     ))
-    .family(&AI)
-    .family(&leaf::LEAVES)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         map_arrow_data(e);
@@ -2509,8 +2652,10 @@ fn hit_ground_sets_the_filter() {
         0x008c_d6d0,
         run_008caa70::hit_ground(Ptr, Ptr) -> bool
     ))
-    .family(&AI)
-    .family(&leaf::LEAVES)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0])])
     .setup(|e, _| {
         map_arrow_data(e);
@@ -2552,8 +2697,10 @@ fn apply_collision_dispatches_by_type() {
         0x008c_d210,
         run_008caa70::apply_collision(Ptr) -> bool
     ))
-    .family(&AI)
-    .family(&leaf::LEAVES)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 7])])
     .setup(|e, case| {
         map_arrow_data(e);
@@ -2608,8 +2755,10 @@ fn hit_bounce_sends_the_bounce_off() {
         0x008c_d780,
         run_008caa70::hit_bounce(Ptr, Ptr) -> bool
     ))
-    .family(&AI)
-    .family(&leaf::LEAVES)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         map_arrow_data(e);
@@ -2707,8 +2856,10 @@ fn hit_fall_takes_the_actor_controller_group() {
         0x008c_daf0,
         run_008caa70::hit_fall(Ptr, Ptr) -> bool
     ))
-    .family(&AI)
-    .family(&leaf::LEAVES)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         map_arrow_data(e);
@@ -2776,8 +2927,10 @@ fn process_level_move_follows_the_cell() {
         0x008c_dbf0,
         run_008caa70::process_level_move(Ptr) -> bool
     ))
-    .family(&AI)
-    .family(&leaf::LEAVES)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&LEVEL_VARIANTS)])
     .setup(|e, case| {
         let variant = case.word(0);
@@ -2843,9 +2996,11 @@ fn place_controller_builds_or_places_the_controller() {
         0x008c_aea0,
         run_008caa70::place_controller(Ptr, Ptr, f32)
     ))
-    .family(&AI_STOOD_IN)
+    .family(&FORK_AI_STOOD_IN)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(STOOD_IN)
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1]), Input::F32])
     .setup(|e, case| {
         map_controller_data(e);
@@ -3002,8 +3157,10 @@ const UPDATE_VARIANTS: [u32; 12] = [
 #[test]
 fn update_ages_fades_and_follows_the_state() {
     Diff::new(entry!(0x008c_b3c0, run_008caa70::update(Ptr, f32)))
-        .family(&AI)
-        .family(&leaf::LEAVES)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&UPDATE_VARIANTS), Input::F32])
         .max_cases(32)
         .setup(|e, case| {
@@ -3137,9 +3294,11 @@ fn hit_ground_record_records_and_casts() {
         0x008c_c740,
         run_008caa70::hit_ground_record(Ptr, Ptr, Ptr)
     ))
-    .family(&AI_STOOD_IN)
+    .family(&FORK_AI_STOOD_IN)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(STOOD_IN)
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&KINDS), Input::Of(&[0, 1])])
     .setup(|e, case| {
         map_arrow_data(e);
@@ -3228,9 +3387,11 @@ fn hit_target_records_lodges_or_drops_the_arrow() {
         0x008c_ba30,
         run_008caa70::hit_target(Ptr, Ptr, Ptr, Ptr)
     ))
-    .family(&AI_STOOD_IN)
+    .family(&FORK_AI_STOOD_IN)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(STOOD_IN)
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     // The native looking getter (00931d70) does in its body what the
     // translation calls 00430830 for.
     .ignore_calls(&[0x0043_0830])
@@ -3486,8 +3647,10 @@ fn remove_arrows_drops_or_deletes_matching_arrows() {
         0x008c_e180,
         run_008ce180::remove_arrows(u32, i32, u32, bool, bool)
     ))
-    .family(&AI)
-    .family(&leaf::LEAVES)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0x1a00]),
         Input::Of(&[2, 1]),
@@ -3556,7 +3719,8 @@ fn remove_arrows_drops_or_deletes_matching_arrows() {
 #[test]
 fn revert_frees_the_record_on_the_test() {
     Diff::new(entry!(0x008c_f740, run_008ce180::revert(Ptr, u32)))
-        .family(&AI_STOOD_IN)
+        .family(&FORK_AI_STOOD_IN)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(STOOD_IN)
         .inputs(&[Input::Of(&[0, 1]), Input::Word])
         .setup(|e, case| {
@@ -3608,8 +3772,10 @@ fn process_world(e: &mut Engine, level: u32) -> u32 {
 #[test]
 fn move_to_high_replaces_the_process() {
     Diff::new(entry!(0x008c_f7a0, run_008ce180::move_to_high(Ptr) -> bool))
-        .family(&AI)
-        .family(&leaf::LEAVES)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
             let this = process_world(e, case.word(0));
@@ -3633,8 +3799,10 @@ fn move_to_middle_high_replaces_the_process() {
         0x008c_f8f0,
         run_008ce180::move_to_middle_high(Ptr) -> bool
     ))
-    .family(&AI)
-    .family(&leaf::LEAVES)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         let this = process_world(e, case.word(0));
@@ -3656,7 +3824,8 @@ fn move_to_middle_high_replaces_the_process() {
 #[test]
 fn load_3d_names_the_loaded_node() {
     Diff::new(entry!(0x008c_fa40, run_008ce180::load_3d(Ptr, u32) -> u32))
-        .family(&AI_STOOD_IN)
+        .family(&FORK_AI_STOOD_IN)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(STOOD_IN)
         .inputs(&[Input::Of(&[0, 1]), Input::Word])
         .setup(|e, case| {
@@ -3687,9 +3856,11 @@ fn init_load_game_resolves_the_saved_ids() {
         0x008c_f2c0,
         run_008ce180::init_load_game(Ptr, u32, u32)
     ))
-    .family(&AI_STOOD_IN)
+    .family(&FORK_AI_STOOD_IN)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(STOOD_IN)
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Word, Input::Word])
     .max_cases(16)
     .setup(|e, case| {
@@ -3727,9 +3898,11 @@ fn finish_init_load_game_defers_finishes_or_drops() {
         0x008c_f440,
         run_008ce180::finish_init_load_game(Ptr, u32, u32)
     ))
-    .family(&AI_STOOD_IN)
+    .family(&FORK_AI_STOOD_IN)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(STOOD_IN)
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[
         0, 1, 2, 3, 4, 5, 6, // A record with both form flags and no 3D: the drop path.
         0x09,
@@ -3820,9 +3993,11 @@ fn get_save_size_counts_the_saved_bytes() {
         0x008c_e3b0,
         run_008ce180::get_save_size(Ptr, u32) -> u16
     ))
-    .family(&AI_STOOD_IN)
+    .family(&FORK_AI_STOOD_IN)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(STOOD_IN)
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&VARIANTS), Input::Word])
     .setup(|e, case| {
         let variant = case.word(0);
@@ -3856,9 +4031,11 @@ fn get_save_size_counts_the_saved_bytes() {
 fn save_game_writes_the_arrow() {
     const VARIANTS: [u32; 4] = [0, 1, 2, 3];
     Diff::new(entry!(0x008c_e610, run_008ce180::save_game(Ptr, u32)))
-        .family(&AI_STOOD_IN)
+        .family(&FORK_AI_STOOD_IN)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(STOOD_IN)
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&VARIANTS), Input::Word])
         .setup(|e, case| {
             let variant = case.word(0);
@@ -3939,9 +4116,11 @@ fn save_game_writes_the_arrow() {
 fn load_game_reads_the_arrow_back() {
     const VARIANTS: [u32; 6] = [0, 1, 2, 3, 4, 5];
     Diff::new(entry!(0x008c_eb50, run_008ce180::load_game(Ptr, u32, u32)))
-        .family(&AI_STOOD_IN)
+        .family(&FORK_AI_STOOD_IN)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(STOOD_IN)
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&VARIANTS), Input::Word, Input::Word])
         .setup(|e, case| {
             let variant = case.word(0);

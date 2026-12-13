@@ -9,6 +9,41 @@ use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::leaf;
 use engine_typed::magic::{self, turn_undead_effect as turn};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0080_4210, 0x0080_50d0, 0x0080_5330, 0x0080_6200];
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`MAGIC`] without [`FORK_STOOD_IN`].
+static FORK_MAGIC: engine_core::typed::Family = engine_core::typed::Family {
+    name: magic::MAGIC.name,
+    id: magic::MAGIC.id,
+    past_gate: magic::MAGIC.past_gate,
+    threads: magic::MAGIC.threads,
+    stage2: magic::MAGIC.stage2,
+    funcs: || {
+        (magic::MAGIC.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 /// The actor's vtable slots the code calls.
 const SLOT_22C: u32 = 0x22c;
 const SLOT_2E8: u32 = 0x2e8;
@@ -135,7 +170,8 @@ fn check_deleted_caster_dispels() {
         0x0080_ba50,
         turn::turn_undead_check_deleted(Ptr, u32) -> bool
     ))
-    .family(&magic::MAGIC)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[7, 8])])
     .setup(|e, c| {
         quiet(e, &[0x0080_6200, 0x0080_4210]);
@@ -152,7 +188,8 @@ fn constructor_and_factory() {
         0x0082_b370,
         turn::turn_undead_construct(Ptr, u32, u32, u32) -> Ptr
     ))
-    .family(&magic::MAGIC)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(&[0x0068_15c0, 0x0082_56d0])
     .inputs(&[
         Input::Word,
@@ -168,7 +205,8 @@ fn constructor_and_factory() {
     .run()
     .assert_same();
     Diff::new(entry!(0x0082_b6d0, turn::turn_undead_make(u32, u32, u32) -> u32))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(&[0x0068_15c0, 0x0082_56d0])
         .inputs(&[
             Input::Word,
@@ -183,7 +221,8 @@ fn constructor_and_factory() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0082_b6d0, turn::turn_undead_make(u32, u32, u32) -> u32))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(&[0x0068_15c0, 0x0082_56d0])
         .inputs(&[
             Input::Word,
@@ -202,7 +241,8 @@ fn constructor_and_factory() {
 #[test]
 fn copy_carries_turned_and_fills_the_copy() {
     Diff::new(entry!(0x0082_b3b0, turn::turn_undead_copy(Ptr) -> u32))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(&[0x0068_15c0, 0x0082_56d0])
         .inputs(&[])
         .setup(|e, _| {
@@ -229,8 +269,10 @@ fn check_target_needs_a_turnable_actor() {
         0x0082_b460,
         turn::turn_undead_check_target(Ptr, u32) -> bool
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[
         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19,
         0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x30, 0x31, 0x32, 0x33, 0x34,
@@ -249,8 +291,10 @@ fn check_target_needs_a_turnable_actor() {
 fn start_turns_with_target_and_caster() {
     let scenarios: &'static [u32] = &[0x8, 0x0, 0x8 | 0x1];
     Diff::new(entry!(0x0082_b530, turn::turn_undead_start(Ptr)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(scenarios)])
         .setup(|e, c| {
             let (this, _, _) = world(e, c.word(0));
@@ -264,8 +308,10 @@ fn start_turns_with_target_and_caster() {
 fn finish_releases_a_turned_target() {
     let scenarios: &'static [u32] = &[0x8 | 0x4, 0x0, 0x8];
     Diff::new(entry!(0x0082_b5e0, turn::turn_undead_finish(Ptr)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(scenarios)])
         .setup(|e, c| {
             let (this, _, _) = world(e, c.word(0));
@@ -292,13 +338,15 @@ fn save_and_load_the_turned_byte() {
         vec![e.mem.alloc(0x50), 9]
     };
     Diff::new(entry!(0x0082_b750, turn::turn_undead_save_game(Ptr, u32)))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[])
         .setup(setup)
         .run()
         .assert_same();
     Diff::new(entry!(0x0082_b780, turn::turn_undead_load_game(Ptr, u32)))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[])
         .setup(setup)
         .run()

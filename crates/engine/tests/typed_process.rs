@@ -15,6 +15,86 @@ use engine_typed::ai::AI;
 use engine_typed::process::{self, array, forget, levels, update};
 use engine_typed::{dispatch, multibound};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x009c_4c80];
+
+/// Fork: [`AI`] without [`FORK_STOOD_IN`].
+static FORK_AI: engine_core::typed::Family = engine_core::typed::Family {
+    name: AI.name,
+    id: AI.id,
+    past_gate: AI.past_gate,
+    threads: AI.threads,
+    stage2: AI.stage2,
+    funcs: || {
+        (AI.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`DISPATCH`] without [`FORK_STOOD_IN`].
+static FORK_DISPATCH: engine_core::typed::Family = engine_core::typed::Family {
+    name: dispatch::DISPATCH.name,
+    id: dispatch::DISPATCH.id,
+    past_gate: dispatch::DISPATCH.past_gate,
+    threads: dispatch::DISPATCH.threads,
+    stage2: dispatch::DISPATCH.stage2,
+    funcs: || {
+        (dispatch::DISPATCH.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`MULTIBOUND`] without [`FORK_STOOD_IN`].
+static FORK_MULTIBOUND: engine_core::typed::Family = engine_core::typed::Family {
+    name: multibound::MULTIBOUND.name,
+    id: multibound::MULTIBOUND.id,
+    past_gate: multibound::MULTIBOUND.past_gate,
+    threads: multibound::MULTIBOUND.threads,
+    stage2: multibound::MULTIBOUND.stage2,
+    funcs: || {
+        (multibound::MULTIBOUND.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`PROCESS`] without [`FORK_STOOD_IN`].
+static FORK_PROCESS: engine_core::typed::Family = engine_core::typed::Family {
+    name: process::PROCESS.name,
+    id: process::PROCESS.id,
+    past_gate: process::PROCESS.past_gate,
+    threads: process::PROCESS.threads,
+    stage2: process::PROCESS.stage2,
+    funcs: || {
+        (process::PROCESS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 /// The scene family's functions these tests reach through `typed_call!`: their own tests run them,
 /// so here they go by address.
 const NATIVES_BY_ADDRESS: &[u32] = &[0x0047_02f0, 0x0047_0470];
@@ -203,10 +283,14 @@ trait Common {
 
 impl Common for Diff {
     fn common(self) -> Diff {
-        self.family(&process::PROCESS)
-            .family(&dispatch::DISPATCH)
-            .family(&multibound::MULTIBOUND)
-            .family(&leaf::LEAVES)
+        self.family(&FORK_PROCESS)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_DISPATCH)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_MULTIBOUND)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_LEAVES)
+            .goes_by_address(FORK_STOOD_IN)
             // The AI queries family's functions the clean-up and the passes call: by address here,
             // to the stand-ins these worlds give them; their own differential tests are in
             // `typed_ai_queries.rs`.
@@ -1032,7 +1116,8 @@ fn process_null_out_target_ref() {
     ))
     .common()
     // The acquire list clear of a process whose slot 0x47c holds it (pattern bit 32).
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     // The extra data cache's memset wrapper, a C runtime family member, and the forms family's
     // interrupt package test the AI family's package getters ask: translated on both sides.
     .goes_by_address(&[0x0040_3d30, 0x0067_8610])
@@ -1054,7 +1139,8 @@ fn process_reference_destructed() {
         forget::reference_destructed(Ptr<_>, u32)
     ))
     .common()
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(&[0x0040_3d30, 0x0067_8610])
     .ignore_calls(FORGET_IN_PLACE)
     // The actors close to the player, which the translation calls as a Rust function.

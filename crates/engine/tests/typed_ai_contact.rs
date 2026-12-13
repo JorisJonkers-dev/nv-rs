@@ -11,6 +11,41 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_typed::ai::{run_009c6490, AI};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0096_a2d0];
+
+/// Fork: [`AI`] without [`FORK_STOOD_IN`].
+static FORK_AI: engine_core::typed::Family = engine_core::typed::Family {
+    name: AI.name,
+    id: AI.id,
+    past_gate: AI.past_gate,
+    threads: AI.threads,
+    stage2: AI.stage2,
+    funcs: || {
+        (AI.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`AI_STOOD_IN`] without [`FORK_STOOD_IN`].
+static FORK_AI_STOOD_IN: engine_core::typed::Family = engine_core::typed::Family {
+    name: AI_STOOD_IN.name,
+    id: AI_STOOD_IN.id,
+    past_gate: AI_STOOD_IN.past_gate,
+    threads: AI_STOOD_IN.threads,
+    stage2: AI_STOOD_IN.stage2,
+    funcs: || {
+        (AI_STOOD_IN.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 fn ret(eax: u32) -> Ret {
     Ret {
         eax,
@@ -50,7 +85,8 @@ static AI_STOOD_IN: engine_core::typed::Family = engine_core::typed::Family {
 fn thunk() {
     const TARGET: u32 = STOOD_IN[0];
     Diff::new(entry!(0x009c_6a20, run_009c6490::forward_deleting_destructor(Ptr, u32) -> u32))
-        .family(&AI_STOOD_IN)
+        .family(&FORK_AI_STOOD_IN)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(STOOD_IN)
         .setup(|e, _| {
             e.register(TARGET, |_, a| ret(a[0]));
@@ -67,7 +103,8 @@ fn vats_object_construct() {
     const MEMBER_CONSTRUCTOR_B: u32 = 0x0066_b0d0;
     const CLEARED_GLOBAL: u32 = 0x011f_21b8;
     Diff::new(entry!(0x009c_6a30, run_009c6490::construct(Ptr) -> Ptr))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             e.map(CLEARED_GLOBAL & !0xfff, 0x1000);
             e.mem.set_u32(CLEARED_GLOBAL, 0x55);
@@ -91,7 +128,8 @@ fn vats_object_destruct() {
     const MEMBER_DESTRUCTOR: u32 = 0x0045_cec0;
     const BASE_DESTRUCTOR: u32 = 0x0046_ffb0;
     Diff::new(entry!(0x009c_6b30, run_009c6490::destruct(Ptr)))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             stub(e, &[CLEAR_DATA, MEMBER_DESTRUCTOR, BASE_DESTRUCTOR]);
             vec![e.mem.alloc(0x40)]
@@ -105,7 +143,8 @@ fn reference_of_collidable() {
     const GET_NI_AV_OBJECT: u32 = 0x00c7_fa90;
     const FIND_REFERENCE_FOR_3D: u32 = 0x0056_f930;
     Diff::new(entry!(0x009c_69e0, run_009c6490::reference_of_collidable(u32) -> u32))
-        .family(&AI)
+        .family(&FORK_AI)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
             e.register(GET_NI_AV_OBJECT, |e, a| ret(e.mem.u32(a[0])));

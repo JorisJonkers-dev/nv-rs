@@ -11,6 +11,41 @@ use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::leaf;
 use engine_typed::magic::{self, telekinesis, telekinesis_effect as tk};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0080_4210];
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`MAGIC`] without [`FORK_STOOD_IN`].
+static FORK_MAGIC: engine_core::typed::Family = engine_core::typed::Family {
+    name: magic::MAGIC.name,
+    id: magic::MAGIC.id,
+    past_gate: magic::MAGIC.past_gate,
+    threads: magic::MAGIC.threads,
+    stage2: magic::MAGIC.stage2,
+    funcs: || {
+        (magic::MAGIC.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 const BLOCK: u32 = 0x0340_0000;
 const SEEN: u32 = 0x0340_1000;
 const VTABLE: u32 = 0x0340_2000;
@@ -103,7 +138,8 @@ fn telekinesis_listener_constructs() {
         0x0080_7790,
         telekinesis::telekinesis_listener_construct(Ptr, u32, u32, u32) -> Ptr
     ))
-    .family(&magic::MAGIC)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Flag,
         Input::Word,
@@ -142,7 +178,8 @@ fn listener_delete() {
         0x0080_78e0,
         telekinesis::listener_delete(Ptr, u32) -> Ptr
     ))
-    .family(&magic::MAGIC)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag, Input::Flag])
     .setup(|e, c| {
         listener_world(e, false);
@@ -232,7 +269,8 @@ fn two_array_headers_init() {
         0x0080_7c50,
         telekinesis::two_array_headers_init(Ptr) -> Ptr
     ))
-    .family(&magic::MAGIC)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag])
     .setup(|e, c| {
         e.mem.map(BLOCK, 0x1000);
@@ -303,7 +341,8 @@ fn array_capacity() {
 #[test]
 fn array_header_release() {
     Diff::new(entry!(0x0080_7d60, telekinesis::array_header_release(Ptr)))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::Word])
         .setup(|e, c| {
             heap_world(e);
@@ -414,8 +453,10 @@ fn contact() {
         0xffff_ffff,
     ];
     Diff::new(entry!(0x0080_70d0, telekinesis::contact(Ptr, u32)))
-        .family(&leaf::LEAVES)
-        .family(&magic::MAGIC)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag, Input::Of(MASKS)])
         .setup(|e, c| {
             let bits = c.word(1);
@@ -695,7 +736,8 @@ fn effect(e: &mut Engine) -> u32 {
 #[test]
 fn copy_data_forwards() {
     Diff::new(entry!(0x0082_a650, tk::tk_copy_data(Ptr, Ptr)))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[])
         .setup(|e, _| {
             world(e);
@@ -708,7 +750,8 @@ fn copy_data_forwards() {
 #[test]
 fn object_word_getters() {
     Diff::new(entry!(0x0082_aee0, tk::tk_object_word_18(Ptr) -> u32))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag])
         .setup(|e, c| {
             world(e);
@@ -722,7 +765,8 @@ fn object_word_getters() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0082_aeb0, tk::tk_object_word_18_passed(Ptr) -> u32))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[])
         .setup(|e, _| {
             world(e);
@@ -738,7 +782,8 @@ fn constructor_destructors_and_factory() {
         0x0082_a460,
         tk::tk_construct(Ptr, u32, u32, u32) -> Ptr
     ))
-    .family(&magic::MAGIC)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
     .goes_by_address(&[0x0068_15c0, 0x0082_56d0])
     .inputs(&[
         Input::Word,
@@ -757,7 +802,8 @@ fn constructor_destructors_and_factory() {
     .run()
     .assert_same();
     Diff::new(entry!(0x0082_a540, tk::tk_destroy(Ptr)))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[])
         .setup(|e, _| {
             world(e);
@@ -767,7 +813,8 @@ fn constructor_destructors_and_factory() {
         .assert_same();
     for words in [&[0u32][..], &[1], &[3]] {
         Diff::new(entry!(0x0082_a510, tk::tk_deleting_destructor(Ptr, u32) -> Ptr))
-            .family(&magic::MAGIC)
+            .family(&FORK_MAGIC)
+            .goes_by_address(FORK_STOOD_IN)
             .inputs(&[Input::Of(words)])
             .setup(|e, c| {
                 world(e);
@@ -777,7 +824,8 @@ fn constructor_destructors_and_factory() {
             .assert_same();
     }
     Diff::new(entry!(0x0082_b110, tk::tk_make(u32, u32, u32) -> u32))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(&[0x0068_15c0, 0x0082_56d0])
         .inputs(&[
             Input::Word,
@@ -796,7 +844,8 @@ fn constructor_destructors_and_factory() {
 #[test]
 fn copy_makes_a_new_effect_and_fills_it() {
     Diff::new(entry!(0x0082_a5a0, tk::tk_copy(Ptr) -> u32))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(&[0x0068_15c0, 0x0082_56d0])
         .inputs(&[])
         .setup(|e, _| {
@@ -819,8 +868,10 @@ fn copy_makes_a_new_effect_and_fills_it() {
 fn start_takes_the_interface_reference() {
     for reference in [true, false] {
         Diff::new(entry!(0x0082_a670, tk::tk_start(Ptr)))
-            .family(&magic::MAGIC)
-            .family(&leaf::LEAVES)
+            .family(&FORK_MAGIC)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_LEAVES)
+            .goes_by_address(FORK_STOOD_IN)
             .inputs(&[])
             .setup(move |e, _| {
                 world(e);
@@ -850,8 +901,10 @@ fn create_spring_with_and_without_an_object() {
     // 256 a hit shader (its slot +0xc4 false: deleted), 512 that slot true (added).
     let words: &'static [u32] = &[0, 1, 2, 4, 8, 16, 32, 64, 128, 256, 768, 896, 928];
     Diff::new(entry!(0x0082_a6a0, tk::tk_create_spring(Ptr)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(words)])
         .setup(|e, c| {
             world(e);
@@ -903,8 +956,10 @@ fn create_spring_with_and_without_an_object() {
 #[test]
 fn small_helpers() {
     Diff::new(entry!(0x0082_aa90, tk::tk_player_slot_634(Ptr) -> u32))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[])
         .setup(|e, _| {
             world(e);
@@ -914,7 +969,8 @@ fn small_helpers() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0082_aa50, tk::tk_offset_to_object(Ptr, u32)))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[])
         .setup(|e, _| {
             world(e);
@@ -923,7 +979,8 @@ fn small_helpers() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0082_aab0, tk::tk_store_player_float(Ptr, f32)))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word, Input::F32])
         .setup(|e, c| {
             world(e);
@@ -933,7 +990,8 @@ fn small_helpers() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0082_af20, tk::tk_word_63c(Ptr) -> u32))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .setup(|e, c| {
             let object = e.mem.alloc(0x700);
@@ -943,7 +1001,8 @@ fn small_helpers() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0082_af40, tk::tk_float_644(Ptr) -> f32))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word])
         .setup(|e, c| {
             let object = e.mem.alloc(0x700);
@@ -960,8 +1019,10 @@ fn update_follows_the_controls_and_the_countdown() {
     // 0x1234), 4 control 4 is down, 8 control 6 is down, 16 the velocity starts at 10.
     let words: &'static [u32] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 23, 31];
     Diff::new(entry!(0x0082_aad0, tk::tk_update(Ptr, f32)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(words), Input::F32])
         .setup(|e, c| {
             world(e);
@@ -1011,8 +1072,10 @@ fn update_follows_the_controls_and_the_countdown() {
 fn finish_lets_go_and_ends_the_hit_effect() {
     let words: &'static [u32] = &[0, 1, 2, 3];
     Diff::new(entry!(0x0082_af60, tk::tk_finish(Ptr)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(words)])
         .setup(|e, c| {
             world(e);
@@ -1026,8 +1089,10 @@ fn finish_lets_go_and_ends_the_hit_effect() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0082_afa0, tk::tk_let_go(Ptr)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(words)])
         .setup(|e, c| {
             world(e);
@@ -1051,29 +1116,36 @@ fn save_load_and_finish_init() {
         vec![this, 9]
     };
     Diff::new(entry!(0x0082_b190, tk::tk_get_save_size(Ptr, u32) -> u16))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[])
         .setup(setup)
         .run()
         .assert_same();
     Diff::new(entry!(0x0082_b200, tk::tk_save_game(Ptr, u32)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[])
         .setup(setup)
         .run()
         .assert_same();
     Diff::new(entry!(0x0082_b290, tk::tk_load_game(Ptr, u32)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[])
         .setup(setup)
         .run()
         .assert_same();
     for id in [0u32, 1] {
         Diff::new(entry!(0x0082_b300, tk::tk_finish_init_load_game(Ptr, u32)))
-            .family(&magic::MAGIC)
+            .family(&FORK_MAGIC)
+            .goes_by_address(FORK_STOOD_IN)
             .inputs(&[])
             .setup(move |e, _| {
                 world(e);

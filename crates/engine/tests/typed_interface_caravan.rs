@@ -17,6 +17,26 @@ use engine_core::typed::diff::{Diff, Input};
 use engine_typed::interface;
 use engine_typed::interface::caravan_menu::CaravanMenu;
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0073_ac90];
+
+/// Fork: [`INTERFACE`] without [`FORK_STOOD_IN`].
+static FORK_INTERFACE: engine_core::typed::Family = engine_core::typed::Family {
+    name: interface::INTERFACE.name,
+    id: interface::INTERFACE.id,
+    past_gate: interface::INTERFACE.past_gate,
+    threads: interface::INTERFACE.threads,
+    stage2: interface::INTERFACE.stage2,
+    funcs: || {
+        (interface::INTERFACE.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 #[path = "typed_interface/arena.rs"]
 mod arena;
 
@@ -286,6 +306,8 @@ const PLAIN: &[u32] = &[
 /// The other families' typed functions this unit's code reaches through `typed_call!`: they go
 /// by address in these tests (their stand-ins answer), and their own families' tests run them.
 const OTHER_FAMILIES: &[u32] = &[
+    // Fork: this file's member kept on the fork's translation (`engine_typed::kept`).
+    0x0074_cc70,
     0x0040_36b0,
     0x0040_fbe0,
     0x0043_d410,
@@ -565,7 +587,8 @@ impl InCaravanArena for Diff {
         inputs.extend(args.iter().map(|a| Input::Of(&INDEX[..values(*a).len()])));
         inputs.push(Input::Of(extra));
         let plain: Vec<u32> = PLAIN.iter().copied().filter(|a| *a != addr).collect();
-        self.family(&interface::INTERFACE)
+        self.family(&FORK_INTERFACE)
+            .goes_by_address(FORK_STOOD_IN)
             .ignore_calls(IGNORED_IN_PLACE)
             .translation_calls_plainly(&plain)
             .goes_by_address(OTHER_FAMILIES)
@@ -1520,7 +1543,8 @@ fn caravan_update_betting_ui() {
         &[Arg::Ptr, Arg::Int, Arg::Int],
         &[0, 1, 2, 3],
         put_caravan,
-        400,
+        // Fork: 4000 where slaterain/nv-rs#1501 has 400; on the fork's base the case makes more calls.
+        4000,
     )
     .run()
     .assert_same();
@@ -1620,6 +1644,7 @@ fn caravan_prepare_ante_menu() {
 fn caravan_create() {
     Diff::new(entry!(0x00741060, interface::caravan_menu::caravan_menu_create(u32, u32, u32, u32, u32) -> u32))
         .in_caravan(0x00741060, &[Arg::Ptr, Arg::Word, Arg::Int, Arg::Int, Arg::Word], &[0, 1, 2, 3], put_caravan, 400)
+        .goes_by_address(&[0x0040_4eb0, 0x0082_56d0, 0x0040_4ee0])
         .run()
         .assert_same();
 }

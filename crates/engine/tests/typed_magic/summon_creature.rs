@@ -9,6 +9,41 @@ use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::leaf;
 use engine_typed::magic::{self, summon_creature_effect as summon};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0080_4210];
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`MAGIC`] without [`FORK_STOOD_IN`].
+static FORK_MAGIC: engine_core::typed::Family = engine_core::typed::Family {
+    name: magic::MAGIC.name,
+    id: magic::MAGIC.id,
+    past_gate: magic::MAGIC.past_gate,
+    threads: magic::MAGIC.threads,
+    stage2: magic::MAGIC.stage2,
+    funcs: || {
+        (magic::MAGIC.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 const SUMMONED_CREATURE: u32 = 0x4c;
 const TARGET_SET: u32 = 0x50;
 const APPEAR_TIME: u32 = 0x54;
@@ -242,7 +277,8 @@ fn world(e: &mut Engine) -> (u32, u32) {
 #[test]
 fn check_target_needs_an_actor() {
     Diff::new(entry!(0x0080_d4b0, summon::summon_check_target(Ptr, u32) -> bool))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, c| {
             world(e);
@@ -264,8 +300,10 @@ fn constructor_and_factory() {
         0x0082_8470,
         summon::summon_construct(Ptr, u32, u32, u32) -> Ptr
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Word,
         Input::Of(&[super::BASE_SPELL]),
@@ -282,7 +320,8 @@ fn constructor_and_factory() {
     .run()
     .assert_same();
     Diff::new(entry!(0x0082_8760, summon::summon_make(u32, u32, u32) -> u32))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Word, Input::Word, Input::Word])
         .setup(|e, c| {
             world(e);
@@ -297,8 +336,10 @@ fn constructor_and_factory() {
 fn destructors_unload_when_cached() {
     for (cached, words) in [(true, &[1u32][..]), (false, &[1]), (true, &[0])] {
         Diff::new(entry!(0x0082_8560, summon::summon_deleting_destructor(Ptr, u32) -> Ptr))
-            .family(&magic::MAGIC)
-            .family(&leaf::LEAVES)
+            .family(&FORK_MAGIC)
+            .goes_by_address(FORK_STOOD_IN)
+            .family(&FORK_LEAVES)
+            .goes_by_address(FORK_STOOD_IN)
             .inputs(&[Input::Of(words)])
             .setup(move |e, c| {
                 world(e);
@@ -310,8 +351,10 @@ fn destructors_unload_when_cached() {
             .assert_same();
     }
     Diff::new(entry!(0x0082_8590, summon::summon_destroy(Ptr)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[])
         .setup(|e, _| {
             world(e);
@@ -326,8 +369,10 @@ fn destructors_unload_when_cached() {
 #[test]
 fn copy_and_factory() {
     Diff::new(entry!(0x0082_8610, summon::summon_copy(Ptr) -> u32))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[])
         .setup(|e, _| {
             world(e);
@@ -352,8 +397,10 @@ fn start_places_the_summon_effect() {
     // Bits: 1 the target is set (the body runs), 2 the summoned creature is set, 4 cached.
     let words: &'static [u32] = &[0, 1, 2, 3, 4, 5, 6, 7];
     Diff::new(entry!(0x0082_87e0, summon::summon_start(Ptr)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(words)])
         .setup(|e, c| {
             let (_, target) = world(e);
@@ -388,8 +435,10 @@ fn finish_kills_or_cleans_up_the_creature() {
     // 4 its slot +0x22C answers true (no kill).
     let words: &'static [u32] = &[0, 1, 2, 3, 4, 5, 6, 7];
     Diff::new(entry!(0x0082_89e0, summon::summon_finish(Ptr)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(words)])
         .setup(|e, c| {
             let (_, target) = world(e);
@@ -422,8 +471,10 @@ fn finish_kills_or_cleans_up_the_creature() {
 fn update_dispels_or_summons() {
     let words: &'static [u32] = &[0, 1, 2, 3];
     Diff::new(entry!(0x0082_8ba0, summon::summon_update(Ptr, u32)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(words)])
         .setup(|e, c| {
             world(e);
@@ -450,7 +501,8 @@ fn spots_and_scoring() {
         0x0082_8da0,
         summon::summon_candidate_spots(Ptr, u32, u32, u32) -> i32
     ))
-    .family(&magic::MAGIC)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[])
     .setup(|e, _| {
         world(e);
@@ -514,8 +566,10 @@ fn score_and_comparison() {
         vec![reference, spot]
     };
     Diff::new(entry!(0x0082_8dc0, summon::summon_score_spot(u32, u32) -> f32))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(words)])
         .setup(setup)
         .run()
@@ -525,8 +579,10 @@ fn score_and_comparison() {
     // spot's first word into the score's out point and 00457990 answers it as the distance,
     // so each score's distance factor follows its spot: 10 is below near, 90 beyond far.
     Diff::new(entry!(0x0082_8b20, summon::summon_compare_spots(u32, u32) -> i32))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, c| {
             world(e);
@@ -567,8 +623,10 @@ fn score_and_comparison() {
 fn fits_when_nothing_is_in_the_way() {
     let words: &'static [u32] = &[0, 1, 2, 3];
     Diff::new(entry!(0x0082_8f00, summon::summon_fits(Ptr, u32, u32) -> bool))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(words)])
         .setup(|e, c| {
             let (this, target) = world(e);
@@ -593,8 +651,10 @@ fn fits_when_nothing_is_in_the_way() {
 fn do_summon_places_or_reports() {
     let words: &'static [u32] = &[0, 1, 2];
     Diff::new(entry!(0x0082_94e0, summon::summon_do_summon(Ptr, u32)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(words)])
         .setup(|e, c| {
             let (this, target) = world(e);
@@ -619,29 +679,37 @@ fn save_size_save_load_and_init() {
         vec![this, 9]
     };
     Diff::new(entry!(0x0082_9720, summon::summon_get_save_size(Ptr, u32) -> u16))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[])
         .setup(setup)
         .run()
         .assert_same();
     Diff::new(entry!(0x0082_97a0, summon::summon_save_game(Ptr, u32)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[])
         .setup(setup)
         .run()
         .assert_same();
     Diff::new(entry!(0x0082_9850, summon::summon_load_game(Ptr, u32)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[])
         .setup(setup)
         .run()
         .assert_same();
     Diff::new(entry!(0x0082_9900, summon::summon_init_load_game(Ptr, u32)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[])
         .setup(setup)
         .run()
@@ -654,8 +722,10 @@ fn limit_dispels_the_oldest_over_the_limit() {
         0x0082_9970,
         summon::summon_limit_player_creatures(Ptr)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[])
     .setup(|e, _| {
         world(e);

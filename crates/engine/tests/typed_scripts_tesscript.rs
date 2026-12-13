@@ -13,6 +13,41 @@ use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::leaf;
 use engine_typed::scripts::{self, tesscript};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x005e_2a20];
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`SCRIPTS`] without [`FORK_STOOD_IN`].
+static FORK_SCRIPTS: engine_core::typed::Family = engine_core::typed::Family {
+    name: scripts::SCRIPTS.name,
+    id: scripts::SCRIPTS.id,
+    past_gate: scripts::SCRIPTS.past_gate,
+    threads: scripts::SCRIPTS.threads,
+    stage2: scripts::SCRIPTS.stage2,
+    funcs: || {
+        (scripts::SCRIPTS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 fn ret(eax: u32) -> Ret {
     Ret {
         eax,
@@ -197,7 +232,8 @@ fn scripts_locals_construct() {
             Ptr<tesscript::ScriptLocals>,
         ) -> Ptr<tesscript::ScriptLocals>
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[])
     .setup(|e, _| {
         let this = e.mem.alloc(0x14);
@@ -229,8 +265,10 @@ fn scripts_locals_destructor() {
         0x005a_8bc0,
         tesscript::fn_005a8bc0(Ptr<tesscript::ScriptLocals>)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x005a_8c00, 0x005a_8c90])
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Flag])
     .setup(|e, case| {
@@ -250,8 +288,10 @@ fn scripts_locals_free_lists() {
         0x005a_8c00,
         tesscript::fn_005a8c00(Ptr<tesscript::ScriptLocals>)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         locals_world(e);
@@ -264,8 +304,10 @@ fn scripts_locals_free_lists() {
         0x005a_8c90,
         tesscript::fn_005a8c90(Ptr<tesscript::ScriptLocals>)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         locals_world(e);
@@ -282,8 +324,10 @@ fn scripts_locals_copy_action_list() {
         0x005a_8f40,
         tesscript::fn_005a8f40(Ptr<tesscript::ScriptLocals>, u32)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x005a_8c00])
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
     .setup(|e, case| {
@@ -326,7 +370,8 @@ fn scripts_save_file_name_word() {
         0x005a_9460,
         tesscript::fn_005a9460(Ptr) -> u32
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 0x1234_5678])])
     .setup(|e, case| {
         let this = e.mem.alloc(0x200);
@@ -343,8 +388,10 @@ fn scripts_variable_is_referenced() {
         0x005a_9480,
         tesscript::fn_005a9480(Ptr<tesscript::ScriptLocals>, u32) -> bool
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, case| {
         locals_world(e);
@@ -387,8 +434,10 @@ fn scripts_locals_size() {
         0x005a_94f0,
         tesscript::fn_005a94f0(Ptr<tesscript::ScriptLocals>) -> u16
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x005a_9480])
     .inputs(&[Input::Flag, Input::Flag, Input::Flag, Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
@@ -471,7 +520,8 @@ fn scripts_numeric_id_words() {
         0x005a_cc70,
         tesscript::script_put_numeric_id_in_double(u32, u32)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 0x1234_5678, 0xffff_ffff])])
     .setup(|e, case| {
         let id = e.mem.alloc(8);
@@ -485,7 +535,8 @@ fn scripts_numeric_id_words() {
     .run()
     .assert_same();
     Diff::new(entry!(0x005a_cc90, tesscript::fn_005acc90(u32, u32)))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 0x8765_4321, 0xffff_ffff])])
         .setup(|e, case| {
             let id = e.mem.alloc(8);
@@ -506,7 +557,8 @@ fn scripts_process_scripts_byte() {
         0x005a_c730,
         tesscript::script_set_process_scripts(u8)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 0x7f])])
     .setup(|e, case| {
         e.map(PROCESS_PAGE, 0x1000);
@@ -519,7 +571,8 @@ fn scripts_process_scripts_byte() {
         0x005a_c740,
         tesscript::script_get_process_scripts() -> u8
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[])
     .setup(|e, _| {
         e.map(PROCESS_PAGE, 0x1000);
@@ -536,7 +589,8 @@ fn scripts_script_construct() {
         0x005a_a0f0,
         tesscript::script_script(Ptr<tesscript::Script>) -> Ptr<tesscript::Script>
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x005a_a220])
     .inputs(&[])
     .setup(|e, _| {
@@ -566,7 +620,8 @@ fn scripts_script_fields_init() {
         0x005a_a220,
         tesscript::fn_005aa220(Ptr<tesscript::Script>)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[])
     .setup(|e, _| {
         locals_world(e);
@@ -610,8 +665,10 @@ fn scripts_script_destructor_body() {
         0x005a_a1a0,
         tesscript::fn_005aa1a0(Ptr<tesscript::Script>)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x005a_a2a0, 0x005a_a2e0, 0x005a_a350, 0x005a_a3f0])
     .inputs(&[])
     .setup(|e, _| {
@@ -632,8 +689,10 @@ fn scripts_script_deleting_destructor() {
         0x005a_a170,
         tesscript::fn_005aa170(Ptr<tesscript::Script>, u32) -> Ptr<tesscript::Script>
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[
         0x005a_a1a0,
         0x005a_a2a0,
@@ -660,8 +719,10 @@ fn scripts_free_variable_list() {
         0x005a_a2e0,
         tesscript::fn_005aa2e0(Ptr<tesscript::Script>)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         locals_world(e);
@@ -681,8 +742,10 @@ fn scripts_free_reference_list() {
         0x005a_a350,
         tesscript::fn_005aa350(Ptr<tesscript::Script>)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x005a_a3f0])
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Flag])
     .setup(|e, case| {
@@ -708,7 +771,8 @@ fn scripts_referenced_object_destructor() {
         0x005a_a3f0,
         tesscript::fn_005aa3f0(Ptr<tesscript::ScriptReferencedObject>, u32) -> Ptr
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag])
     .setup(|e, case| {
         locals_world(e);
@@ -725,7 +789,8 @@ fn scripts_set_compile_data() {
         0x005a_ae70,
         tesscript::script_set_compile_data(Ptr<tesscript::Script>, u32, u32)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x005a_aee0])
     .inputs(&[Input::Of(&[0, 1, 4])])
     .setup(|e, case| {
@@ -750,7 +815,8 @@ fn scripts_set_compile_data() {
 #[test]
 fn scripts_calloc() {
     Diff::new(entry!(0x005a_aee0, tesscript::fn_005aaee0(u32, u32) -> u32))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 3]), Input::Of(&[0, 1, 7])])
         .setup(|e, case| {
             locals_world(e);
@@ -769,7 +835,8 @@ fn scripts_set_text() {
         0x005a_be50,
         tesscript::script_set_text(Ptr<tesscript::Script>, u32)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x005a_aee0])
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
@@ -811,8 +878,10 @@ fn scripts_variable_name() {
         0x005a_bed0,
         tesscript::script_get_variable_name(Ptr<tesscript::Script>, u32) -> u32
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         locals_world(e);
@@ -867,7 +936,8 @@ fn scripts_pending_disabled_reference() {
         0x005a_a500,
         tesscript::script_add_pending_disabled_reference(u32, u8)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x005a_a630, 0x005a_a6d0])
     .inputs(&[Input::Of(&[0, 0x100, 0x200]), Input::Flag])
     .setup(|e, case| {
@@ -888,7 +958,8 @@ fn scripts_pending_enabled_reference() {
         0x005a_a580,
         tesscript::script_add_pending_enabled_reference(u32)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x005a_a680])
     .inputs(&[Input::Of(&[0, 0x100, 0x200])])
     .setup(|e, case| {
@@ -908,7 +979,8 @@ fn scripts_remove_delayed_reference() {
         0x005a_a5d0,
         tesscript::script_remove_delayed_script_action_reference(u32)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 0x100, 0x300])])
     .setup(|e, case| {
         second_half_world(e);
@@ -929,7 +1001,8 @@ fn scripts_is_pending_reference() {
         0x005a_a630,
         tesscript::script_is_pending_disabled_reference(u32) -> bool
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 0x100, 0x200])])
     .setup(|e, case| {
         second_half_world(e);
@@ -942,7 +1015,8 @@ fn scripts_is_pending_reference() {
         0x005a_a680,
         tesscript::script_is_pending_enabled_reference(u32) -> bool
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 0x100, 0x200])])
     .setup(|e, case| {
         second_half_world(e);
@@ -955,7 +1029,8 @@ fn scripts_is_pending_reference() {
         0x005a_a6d0,
         tesscript::script_is_pending_fade_disabled_reference(u32) -> bool
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 0x100, 0x200])])
     .setup(|e, case| {
         second_half_world(e);
@@ -983,8 +1058,10 @@ fn scripts_run_delayed_actions() {
         0x005a_a720,
         tesscript::script_run_delayed_script_actions_on_references()
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x005a_a8c0, 0x005a_a910])
     .inputs(&[Input::Flag, Input::Flag])
     .setup(|e, case| {
@@ -1030,8 +1107,10 @@ fn scripts_save_pending_references() {
         0x005a_a930,
         tesscript::script_save_pending_references(Ptr)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 0x100])])
     .setup(|e, case| {
         second_half_world(e);
@@ -1067,8 +1146,10 @@ fn scripts_load_pending_references() {
         0x005a_aaf0,
         tesscript::script_load_pending_references(Ptr)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 0x40])])
     .setup(|e, case| {
         second_half_world(e);
@@ -1111,7 +1192,8 @@ fn scripts_load_pending_references() {
 #[test]
 fn scripts_clear_pending_references() {
     Diff::new(entry!(0x005a_ae20, tesscript::fn_005aae20()))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[])
         .setup(|e, _| {
             second_half_world(e);
@@ -1163,8 +1245,10 @@ fn scripts_buffer_differs() {
         0x005a_b040,
         tesscript::fn_005ab040(Ptr<tesscript::Script>, Ptr<tesscript::ScriptCompileData>) -> bool
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9])])
     .setup(|e, case| {
         second_half_world(e);
@@ -1234,8 +1318,10 @@ fn scripts_compare_result_scripts() {
             Ptr<tesscript::Script>,
         ) -> bool
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9])])
     .setup(|e, case| {
         second_half_world(e);
@@ -1317,7 +1403,8 @@ fn scripts_init_item_entry() {
         0x005a_b7d0,
         tesscript::fn_005ab7d0(Ptr<tesscript::Script>)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x005a_b400])
     .inputs(&[Input::Of(&[0, 0x100])])
     .setup(|e, _| {
@@ -1332,8 +1419,10 @@ fn scripts_init_item_entry() {
 #[test]
 fn scripts_copy_reference_objects() {
     Diff::new(entry!(0x005a_b7f0, tesscript::fn_005ab7f0(u32, u32, u32)))
-        .family(&scripts::SCRIPTS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .translation_calls_plainly(&[0x005a_b8b0])
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
@@ -1362,7 +1451,8 @@ fn scripts_reference_object_copy() {
             Ptr<tesscript::ScriptReferencedObject>,
         ) -> Ptr<tesscript::ScriptReferencedObject>
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         e.register(0x0040_37b0, |_, _| ret(0));
@@ -1380,8 +1470,10 @@ fn scripts_reference_object_copy() {
 #[test]
 fn scripts_copy_variables() {
     Diff::new(entry!(0x005a_b930, tesscript::fn_005ab930(u32, u32, u32)))
-        .family(&scripts::SCRIPTS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
             second_half_world(e);
@@ -1405,7 +1497,8 @@ fn scripts_form_save_and_header_chunk() {
         0x005a_bd70,
         tesscript::fn_005abd70(Ptr<tesscript::Script>, u32) -> bool
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 0x100, 0x1ff])])
     .setup(|e, case| {
         e.register(0x0048_3d20, |_, a| ret(a[1] & 0xff));
@@ -1417,7 +1510,8 @@ fn scripts_form_save_and_header_chunk() {
         0x005a_bd90,
         tesscript::fn_005abd90(Ptr<tesscript::Script>)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag])
     .setup(|e, case| {
         e.map(CONFIG, 0x1000);
@@ -1436,7 +1530,8 @@ fn scripts_form_save_and_header_chunk() {
         0x005a_be00,
         tesscript::script_save_result_script(Ptr<tesscript::Script>)
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag])
     .setup(|e, case| {
         e.map(CONFIG, 0x1000);
@@ -1459,7 +1554,8 @@ fn scripts_local_copy() {
             Ptr<tesscript::ScriptLocal>,
         ) -> Ptr<tesscript::ScriptLocal>
     ))
-    .family(&scripts::SCRIPTS)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         let this = e.mem.alloc(0x18);
@@ -1487,8 +1583,10 @@ fn scripts_build_locals() {
         0x005a_c020,
         tesscript::fn_005ac020(Ptr<tesscript::Script>) -> u32
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x005a_c150])
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
@@ -1511,8 +1609,10 @@ fn scripts_make_locals_of_script() {
         0x005a_bf60,
         tesscript::fn_005abf60(Ptr<tesscript::Script>) -> Ptr<tesscript::ScriptLocals>
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x005a_c020, 0x005a_c150])
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
@@ -1535,8 +1635,10 @@ fn scripts_find_variable() {
         0x005a_c6a0,
         tesscript::script_find_variable(Ptr<tesscript::Script>, u32, Ptr) -> u8
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         locals_world(e);
@@ -1656,8 +1758,10 @@ fn scripts_script_load() {
         0x005a_b9f0,
         tesscript::script_load(Ptr<tesscript::Script>, Ptr) -> bool
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x005a_aee0])
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8])])
     .setup(|e, case| {
@@ -1740,8 +1844,10 @@ fn scripts_copy_result_script() {
         0x005a_a420,
         tesscript::script_copy_result_script(Ptr<tesscript::Script>, Ptr<tesscript::Script>)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[
         0x005a_a350,
         0x005a_a2e0,
@@ -1806,8 +1912,10 @@ fn scripts_script_init() {
         0x005a_af20,
         tesscript::script_init(Ptr<tesscript::Script>, Ptr<tesscript::ScriptCompileData>)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[
         0x005a_b040,
         0x005a_ae70,
@@ -1947,8 +2055,10 @@ fn scripts_init_item_references() {
         0x005a_b400,
         tesscript::script_init_item(Ptr<tesscript::Script>, Ptr)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
     .setup(|e, case| {
         init_item_world(e);
@@ -2006,8 +2116,10 @@ fn scripts_init_item_quest_delay() {
         0x005a_b400,
         tesscript::script_init_item(Ptr<tesscript::Script>, Ptr)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
     .setup(|e, case| {
         init_item_world(e);
@@ -2063,7 +2175,8 @@ fn scripts_compile_and_run() {
     // (`ScriptCompiler::CompilePartialScript`, a member) with a double, and a Diff may not
     // double a member of a family it names. The run it starts is the kept translation on
     // both sides.
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         second_half_world(e);
@@ -2107,8 +2220,10 @@ fn scripts_script_release_members() {
         0x005a_a2a0,
         tesscript::fn_005aa2a0(Ptr<tesscript::Script>)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x005a_a2e0, 0x005a_a350, 0x005a_a3f0])
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
@@ -2136,8 +2251,10 @@ fn scripts_script_release_members() {
 #[test]
 fn scripts_fade_reference_state() {
     Diff::new(entry!(0x005a_a8c0, tesscript::fn_005aa8c0(Ptr) -> bool))
-        .family(&scripts::SCRIPTS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .translation_calls_plainly(&[0x005a_a910])
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
         .setup(|e, case| {
@@ -2169,8 +2286,10 @@ fn scripts_fade_reference_state() {
 #[test]
 fn scripts_reference_flags() {
     Diff::new(entry!(0x005a_a910, tesscript::fn_005aa910(Ptr) -> bool))
-        .family(&scripts::SCRIPTS)
-        .family(&leaf::LEAVES)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 0x8000, 0xffff])])
         .setup(|e, case| {
             let this = e.mem.alloc(0x40);
@@ -2250,8 +2369,10 @@ fn scripts_old_save_format() {
         0x005a_9670,
         tesscript::fn_005a9670(Ptr<tesscript::ScriptLocals>)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x005a_9480])
     .inputs(&[Input::Flag, Input::Flag, Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
@@ -2291,8 +2412,10 @@ fn scripts_old_load_format() {
         0x005a_9950,
         tesscript::fn_005a9950(Ptr<tesscript::ScriptLocals>)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
     .setup(|e, case| {
         let variant = case.word(0);
@@ -2358,8 +2481,10 @@ fn scripts_reset_locals() {
         0x005a_9d00,
         tesscript::fn_005a9d00(Ptr<tesscript::ScriptLocals>)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x005a_8c90, 0x005a_c150])
     .inputs(&[Input::Flag, Input::Flag])
     .setup(|e, case| {
@@ -2397,7 +2522,8 @@ fn scripts_reset_locals() {
 #[test]
 fn scripts_clear_variable_cache() {
     Diff::new(entry!(0x005a_9d60, tesscript::fn_005a9d60()))
-        .family(&scripts::SCRIPTS)
+        .family(&FORK_SCRIPTS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[])
         .setup(|e, _| {
             let tls = e.tls();
@@ -2416,8 +2542,10 @@ fn scripts_reset_locals_with_word() {
         0x005a_a090,
         tesscript::fn_005aa090(Ptr<tesscript::ScriptLocals>, u32)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x005a_9d00, 0x005a_8c90, 0x005a_c150])
     .inputs(&[Input::Flag, Input::Flag, Input::Word])
     .setup(|e, case| {
@@ -2523,8 +2651,10 @@ fn scripts_locals_save_game() {
         0x005a_9db0,
         tesscript::script_locals_save_game(Ptr<tesscript::ScriptLocals>, Ptr)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .translation_calls_plainly(&[0x005a_9480])
     .inputs(&[Input::Flag, Input::Flag, Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
@@ -2569,8 +2699,10 @@ fn scripts_locals_load_game() {
         0x005a_9f20,
         tesscript::script_locals_load_game(Ptr<tesscript::ScriptLocals>, Ptr)
     ))
-    .family(&scripts::SCRIPTS)
-    .family(&leaf::LEAVES)
+    .family(&FORK_SCRIPTS)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag, Input::Flag, Input::Flag, Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         second_half_world(e);

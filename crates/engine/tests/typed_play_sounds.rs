@@ -13,6 +13,26 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_typed::animation;
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0049_5f30];
+
+/// Fork: [`ANIMATION`] without [`FORK_STOOD_IN`].
+static FORK_ANIMATION: engine_core::typed::Family = engine_core::typed::Family {
+    name: animation::ANIMATION.name,
+    id: animation::ANIMATION.id,
+    past_gate: animation::ANIMATION.past_gate,
+    threads: animation::ANIMATION.threads,
+    stage2: animation::ANIMATION.stage2,
+    funcs: || {
+        (animation::ANIMATION.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 const VTABLE: u32 = 0x7000_0000;
 const SLOT_1D0: u32 = 0x7100_01d0;
 const SLOT_9C: u32 = 0x7100_009c;
@@ -214,7 +234,8 @@ fn play_sounds() {
             e.register(0x0050_8100, |_, _| st0(5.0));
             vec![sequence, if case.word(0) & 1 != 0 { actor } else { 0 }]
         })
-        .family(&animation::ANIMATION)
+        .family(&FORK_ANIMATION)
+        .goes_by_address(FORK_STOOD_IN)
         .goes_by_address(BY_ADDRESS)
         .run()
         .assert_same();

@@ -12,6 +12,44 @@ use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[
+    0x0062_11b0,
+    0x0062_1a40,
+    0x00c8_5c10,
+    0x00c8_5c80,
+    0x00c8_5ce0,
+    0x00c9_2c70,
+    0x00c9_36a0,
+    0x00c9_eba0,
+    0x00ca_c680,
+    0x00cb_e880,
+    0x00cb_e8d0,
+    0x00cb_e9f0,
+    0x00cd_32b0,
+    0x00cd_3410,
+    0x00cd_3490,
+    0x00cd_3c90,
+    0x00d4_ce10,
+];
+
+/// Fork: [`HAVOK`] without [`FORK_STOOD_IN`].
+static FORK_HAVOK: engine_core::typed::Family = engine_core::typed::Family {
+    name: engine_typed::havok::HAVOK.name,
+    id: engine_typed::havok::HAVOK.id,
+    past_gate: engine_typed::havok::HAVOK.past_gate,
+    threads: engine_typed::havok::HAVOK.threads,
+    stage2: engine_typed::havok::HAVOK.stage2,
+    funcs: || {
+        (engine_typed::havok::HAVOK.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 const MAX_CALLS: usize = 2_000;
 
 fn answer(value: u32) -> Ret {
@@ -32,7 +70,8 @@ trait Hk {
 
 impl Hk for Diff {
     fn hk(self) -> Diff {
-        self.family(&engine_typed::havok::HAVOK)
+        self.family(&FORK_HAVOK)
+            .goes_by_address(FORK_STOOD_IN)
             .max_calls(MAX_CALLS)
     }
 }

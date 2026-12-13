@@ -486,6 +486,7 @@ fn av_0066ef50_clamped_actor_float_value() {
         e.mem.set_u32(owner, 0x0207_0000);
         vec![owner, 3]
     })
+    .goes_by_address(&[0x0066_f190])
     .run()
     .assert_same();
 }
@@ -520,6 +521,7 @@ fn av_0066efd0_unregister_all() {
             }
             vec![0]
         })
+        .goes_by_address(&[0x0066_f110])
         .run()
         .assert_same();
 }
@@ -658,6 +660,7 @@ fn av_0066fd20_section_of() {
             });
             vec![case.word(0)]
         })
+        .goes_by_address(&[0x0066_fd90, 0x0066_fdc0])
         .run()
         .assert_same();
 }
@@ -691,6 +694,7 @@ fn av_0066fdf0_form_id() {
             });
             vec![case.word(0)]
         })
+        .goes_by_address(&[0x0066_fd20, 0x0066_ec80])
         .run()
         .assert_same();
 }

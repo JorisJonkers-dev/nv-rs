@@ -11,6 +11,41 @@ use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::leaf;
 use engine_typed::magic::{self, absorb_effect as effect};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x0080_d930, 0x0082_2b40, 0x0082_ba60];
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`MAGIC`] without [`FORK_STOOD_IN`].
+static FORK_MAGIC: engine_core::typed::Family = engine_core::typed::Family {
+    name: magic::MAGIC.name,
+    id: magic::MAGIC.id,
+    past_gate: magic::MAGIC.past_gate,
+    threads: magic::MAGIC.threads,
+    stage2: magic::MAGIC.stage2,
+    funcs: || {
+        (crate::FORK_MAGIC_ALL.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 fn ret(eax: u32) -> Ret {
     Ret {
         eax,
@@ -175,8 +210,10 @@ fn scalar_deleting_destructor_deletes_with_flag_one() {
         0x0080_2df0,
         effect::absorb_effect_scalar_deleting_destructor(Ptr, u32) -> Ptr
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag])
     .setup(|e, case| {
         destructor_doubles(e);
@@ -190,7 +227,8 @@ fn scalar_deleting_destructor_deletes_with_flag_one() {
 #[test]
 fn destructor_stops_the_bolt_and_gives_the_node_back() {
     Diff::new(entry!(0x0080_2e20, effect::absorb_effect_destructor(Ptr)))
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             destructor_doubles(e);
             let owner = object(e, &[(0xe8, 0x0900_00e8)]);
@@ -208,7 +246,8 @@ fn destructor_stops_the_bolt_and_gives_the_node_back() {
 #[test]
 fn copy_builds_a_new_effect_from_three_words() {
     Diff::new(entry!(0x0080_2f40, effect::absorb_effect_copy(Ptr) -> u32))
-        .family(&magic::MAGIC)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             pointers(e);
             e.register(0x0082_ba60, ok);
@@ -229,7 +268,8 @@ fn create_allocates_and_constructs() {
         0x0080_2ff0,
         effect::fn_00802ff0(u32, u32, u32) -> u32
     ))
-    .family(&magic::MAGIC)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word, Input::Word, Input::Word])
     .max_cases(64)
     .setup(|e, case| {
@@ -256,8 +296,10 @@ fn quiet_start3d(e: &mut Engine) {
 #[test]
 fn start_gives_the_caster_the_negated_magnitude_when_detrimental_or_zero() {
     Diff::new(entry!(0x0080_3070, effect::absorb_effect_start(Ptr)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::F32, Input::Flag])
         .max_cases(64)
         .setup(|e, case| {
@@ -306,8 +348,10 @@ fn update_doubles(e: &mut Engine, _caster: u32, target: u32) {
 #[test]
 fn update_drains_and_dispels_out_of_reach() {
     Diff::new(entry!(0x0080_3120, effect::absorb_effect_update(Ptr, f32)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::F32, Input::Flag])
         .max_cases(64)
         .setup(|e, case| {
@@ -332,8 +376,10 @@ fn update_drains_and_dispels_out_of_reach() {
 #[test]
 fn update_dispels_without_live_actors_and_skips_the_drain_when_detrimental() {
     Diff::new(entry!(0x0080_3120, effect::absorb_effect_update(Ptr, f32)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::F32, Input::Flag])
         .max_cases(64)
         .setup(|e, case| {
@@ -351,7 +397,8 @@ fn update_dispels_without_live_actors_and_skips_the_drain_when_detrimental() {
 #[test]
 fn finish_takes_back_the_adjusted_magnitude_and_stops_the_bolt() {
     Diff::new(entry!(0x0080_33b0, effect::absorb_effect_finish(Ptr)))
-        .family(&leaf::LEAVES)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag])
         .setup(|e, case| {
             pointers(e);
@@ -376,8 +423,10 @@ fn finish_takes_back_the_adjusted_magnitude_and_stops_the_bolt() {
 #[test]
 fn start3d_builds_the_bolt_between_the_spines() {
     Diff::new(entry!(0x0080_34c0, effect::absorb_effect_start3_d(Ptr)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             globals(e);
             pointers(e);
@@ -459,8 +508,10 @@ fn start3d_builds_the_bolt_between_the_spines() {
 #[test]
 fn start3d_without_a_caster_stops_after_the_flags() {
     Diff::new(entry!(0x0080_34c0, effect::absorb_effect_start3_d(Ptr)))
-        .family(&magic::MAGIC)
-        .family(&leaf::LEAVES)
+        .family(&FORK_MAGIC)
+        .goes_by_address(FORK_STOOD_IN)
+        .family(&FORK_LEAVES)
+        .goes_by_address(FORK_STOOD_IN)
         .setup(|e, _| {
             pointers(e);
             quiet_start3d(e);
@@ -571,7 +622,8 @@ fn update3d_aims_the_node_and_updates_the_bolt() {
         0x0080_3b70,
         effect::absorb_effect_update3_d(Ptr, f32)
     ))
-    .family(&leaf::LEAVES)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::F32, Input::Flag])
     .max_cases(32)
     .setup(|e, case| {
@@ -619,8 +671,10 @@ fn finish_init_load_game_passes_the_word_then_starts_the_3d() {
         0x0080_3d00,
         effect::absorb_effect_finish_init_load_game(Ptr, u32)
     ))
-    .family(&magic::MAGIC)
-    .family(&leaf::LEAVES)
+    .family(&FORK_MAGIC)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Word])
     .max_cases(16)
     .setup(|e, case| {

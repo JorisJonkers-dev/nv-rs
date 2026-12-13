@@ -14,6 +14,41 @@ use engine_core::typed::leaf;
 use engine_typed::ai::run_009ba550::{HkConstraintCinfo, MissileProjectile, MuzzleFlash};
 use engine_typed::ai::{run_009ba550, AI};
 
+/// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
+/// stacked here, and each types callees the others' cases double. The cases name their families
+/// without them, and the `typed_call!`s into them go by address.
+const FORK_STOOD_IN: &[u32] = &[0x009c_4ff0, 0x009c_5740, 0x009c_5870, 0x009c_58e0];
+
+/// Fork: [`AI`] without [`FORK_STOOD_IN`].
+static FORK_AI: engine_core::typed::Family = engine_core::typed::Family {
+    name: AI.name,
+    id: AI.id,
+    past_gate: AI.past_gate,
+    threads: AI.threads,
+    stage2: AI.stage2,
+    funcs: || {
+        (AI.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`LEAVES`] without [`FORK_STOOD_IN`].
+static FORK_LEAVES: engine_core::typed::Family = engine_core::typed::Family {
+    name: leaf::LEAVES.name,
+    id: leaf::LEAVES.id,
+    past_gate: leaf::LEAVES.past_gate,
+    threads: leaf::LEAVES.threads,
+    stage2: leaf::LEAVES.stage2,
+    funcs: || {
+        (leaf::LEAVES.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 fn ret(eax: u32) -> Ret {
     Ret {
         eax,
@@ -52,8 +87,10 @@ fn constraint_cinfo_construct() {
             Ptr<HkConstraintCinfo>,
         ) -> Ptr<HkConstraintCinfo>
     ))
-    .family(&AI)
-    .family(&leaf::LEAVES)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| vec![cinfo(e).addr()])
     .run()
     .assert_same();
@@ -67,8 +104,10 @@ fn hinge_constraint_cinfo_construct() {
             Ptr<HkConstraintCinfo>,
         ) -> Ptr<HkConstraintCinfo>
     ))
-    .family(&AI)
-    .family(&leaf::LEAVES)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| vec![cinfo(e).addr()])
     .run()
     .assert_same();
@@ -81,7 +120,8 @@ fn constraint_cinfo_destruct() {
         0x009b_a5f0,
         run_009ba550::hk_constraint_cinfo_destruct(Ptr<HkConstraintCinfo>)
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         e.register(CONSTRAINT_SET_DATA, |_, _| Ret::default());
         vec![cinfo(e).addr()]
@@ -97,7 +137,8 @@ fn hinge_constraint_cinfo_destruct() {
         0x009b_a610,
         run_009ba550::hk_hinge_constraint_cinfo_destruct(Ptr<HkConstraintCinfo>)
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         e.register(CONSTRAINT_SET_DATA, |_, _| Ret::default());
         vec![cinfo(e).addr()]
@@ -118,7 +159,8 @@ fn constraint_cinfo_scalar_deleting_destructor() {
         )
             -> Ptr<HkConstraintCinfo>
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         stub(e, &[CONSTRAINT_SET_DATA, FREE]);
@@ -141,7 +183,8 @@ fn hinge_constraint_cinfo_scalar_deleting_destructor() {
             HkConstraintCinfo,
         >
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         stub(e, &[CONSTRAINT_SET_DATA, FREE]);
@@ -157,7 +200,8 @@ fn missile_save() {
         0x009b_aaa0,
         run_009ba550::missile_projectile_save_game(Ptr<MissileProjectile>, Ptr)
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         stub(e, &[0x009c_4ff0, 0x0086_5e50]);
         vec![e.new_object::<MissileProjectile>().addr(), 0x4000]
@@ -172,7 +216,8 @@ fn missile_load() {
         0x009b_aad0,
         run_009ba550::missile_projectile_load_game(Ptr<MissileProjectile>, Ptr)
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         stub(e, &[0x009c_52f0, 0x0086_4980]);
         vec![e.new_object::<MissileProjectile>().addr(), 0x4000]
@@ -188,7 +233,8 @@ fn missile_init_load_game() {
         0x009b_ab00,
         run_009ba550::missile_projectile_init_load_game(Ptr<MissileProjectile>, u32)
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         e.register(BASE, |_, _| Ret::default());
         vec![e.new_object::<MissileProjectile>().addr(), 0x77]
@@ -204,7 +250,8 @@ fn missile_finish_load_game() {
         0x009b_ab20,
         run_009ba550::missile_projectile_finish_load_game(Ptr<MissileProjectile>, u32)
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         e.register(BASE, |_, _| Ret::default());
@@ -227,7 +274,8 @@ fn missile_revert() {
         0x009b_ab70,
         run_009ba550::missile_projectile_revert(Ptr<MissileProjectile>, u32)
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         e.register(BASE, |_, _| Ret::default());
         let this = e.new_object::<MissileProjectile>();
@@ -245,7 +293,8 @@ fn missile_predicate() {
         0x009b_aba0,
         run_009ba550::missile_predicate(Ptr<MissileProjectile>) -> bool
     ))
-    .family(&AI)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 3, 4])])
     .setup(|e, case| {
         let answer = case.word(0);
@@ -340,8 +389,10 @@ fn muzzle_flash_construct() {
         0x009b_acb0,
         run_009ba550::muzzle_flash_construct(Ptr<MuzzleFlash>, u32, u32) -> Ptr<MuzzleFlash>
     ))
-    .family(&AI)
-    .family(&leaf::LEAVES)
+    .family(&FORK_AI)
+    .goes_by_address(FORK_STOOD_IN)
+    .family(&FORK_LEAVES)
+    .goes_by_address(FORK_STOOD_IN)
     .setup(|e, _| {
         let source = 0;
         e.register(SOURCE_OBJECT, |_, a| ret(a[0] + 1));
