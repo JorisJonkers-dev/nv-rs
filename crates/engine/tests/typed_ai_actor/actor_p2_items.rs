@@ -17,7 +17,7 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::OTHER_THREADS;
 use engine_typed::ai::{actor_p2_items, AI};
-use engine_typed::{ai_queries, crt, dispatch, draw, game_update};
+use engine_typed::{ai_queries, crt, draw, game_update};
 
 /// The stand-in slots' code addresses (`VT_FN + slot`) and where an object's answers sit after
 /// its vtable.
@@ -256,7 +256,8 @@ impl Families for Diff {
     fn families(self) -> Diff {
         self.family(&AI)
             .family(&leaf::LEAVES)
-            .family(&dispatch::DISPATCH)
+            .family(&FORK_DISPATCH)
+            .goes_by_address(FORK_STOOD_IN)
             .family(&ai_queries::AI_QUERIES)
             .family(&game_update::GAME_UPDATE)
             .family(&draw::DRAW)
@@ -288,7 +289,8 @@ fn actor_p2_items_trap_vectors_and_flags() {
     .family(&AI)
     .control_words(&[OTHER_THREADS])
     .family(&leaf::LEAVES)
-    .family(&dispatch::DISPATCH)
+    .family(&FORK_DISPATCH)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         let i = case.word(0) as usize;
@@ -611,3 +613,22 @@ fn actor_p2_items_item_weight() {
     .run()
     .assert_same();
 }
+
+/// Fork: functions the cases of this file stand in that are members of a family on the fork. The
+/// cases name the family without them and reach them by address, as the translation does.
+const FORK_STOOD_IN: &[u32] = &[0x0040_1170];
+
+/// Fork: [`engine_typed::dispatch::DISPATCH`] without [`FORK_STOOD_IN`].
+static FORK_DISPATCH: engine_core::typed::Family = engine_core::typed::Family {
+    name: "dispatch",
+    id: engine_typed::dispatch::FAMILY,
+    past_gate: engine_typed::dispatch::DISPATCH.past_gate,
+    threads: engine_typed::dispatch::DISPATCH.threads,
+    stage2: engine_typed::dispatch::DISPATCH.stage2,
+    funcs: || {
+        (engine_typed::dispatch::DISPATCH.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};

@@ -6298,6 +6298,9 @@ fn scripts_format_message_text_reads_the_values() {
     ))
     .family(&FORK_SCRIPTS)
     .goes_by_address(FORK_STOOD_IN)
+    // Fork: the form type getter (`004013e0`), which slaterain/nv-rs#1500 types in `dispatch`;
+    // its own case runs it.
+    .goes_by_address(&[0x0040_13e0])
     .inputs(&[Input::Of(&[0, 1, 2, 3, 10, 12, 0xffff]), Input::Flag])
     .setup(|e, case| {
         message_world(e);

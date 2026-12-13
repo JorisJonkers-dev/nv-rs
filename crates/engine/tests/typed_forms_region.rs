@@ -2,7 +2,7 @@ use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input, MAIN_THREAD, OTHER_THREADS};
 use engine_typed::forms::{region, FORMS};
-use engine_typed::{crt, dispatch, draw_f, extra_data, magic, pathing, scene};
+use engine_typed::{draw_f, extra_data, magic, pathing, scene};
 
 #[allow(dead_code)]
 #[path = "speedtree/crt_fixture.rs"]
@@ -3463,6 +3463,10 @@ const FORK_STOOD_IN: &[u32] = &[
     0x0048_e270,
     0x0048_cee0,
     0x0048_e2e0,
+    0x0040_1080,
+    0x0040_6cc0,
+    0x0040_1170,
+    0x0040_13e0,
 ];
 
 /// Fork: [`engine_typed::ai::AI`] without [`FORK_STOOD_IN`].
@@ -3520,10 +3524,12 @@ impl RegionDiff for Diff {
         self.family(&FORK_FORMS)
             .goes_by_address(FORK_STOOD_IN)
             .family(&engine_typed::facegen::FACEGEN)
-            .family(&dispatch::DISPATCH)
+            .family(&FORK_DISPATCH)
+            .goes_by_address(FORK_STOOD_IN)
             .family(&pathing::PATHING)
             .family(&leaf::LEAVES)
-            .family(&crt::CRT)
+            .family(&FORK_CRT)
+            .goes_by_address(FORK_STOOD_IN)
             .family(&draw_f::DRAW_F)
             .family(&scene::SCENE)
             .family(&extra_data::EXTRA_DATA)
@@ -4056,7 +4062,8 @@ fn construct_grass_data_handles_allocation_failure_and_dirty_list() {
     Diff::new(entry!(0x004f_15f0, region::construct_grass_data(Ptr) -> Ptr))
         .family(&FORK_FORMS)
         .goes_by_address(FORK_STOOD_IN)
-        .family(&crt::CRT)
+        .family(&FORK_CRT)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
             install_lists(e);
@@ -4338,6 +4345,36 @@ static FORK_FORMS: engine_core::typed::Family = engine_core::typed::Family {
     stage2: FORMS.stage2,
     funcs: || {
         (FORMS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`engine_typed::crt::CRT`] without [`FORK_STOOD_IN`].
+static FORK_CRT: engine_core::typed::Family = engine_core::typed::Family {
+    name: "crt",
+    id: engine_typed::crt::FAMILY,
+    past_gate: engine_typed::crt::CRT.past_gate,
+    threads: engine_typed::crt::CRT.threads,
+    stage2: engine_typed::crt::CRT.stage2,
+    funcs: || {
+        (engine_typed::crt::CRT.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
+/// Fork: [`engine_typed::dispatch::DISPATCH`] without [`FORK_STOOD_IN`].
+static FORK_DISPATCH: engine_core::typed::Family = engine_core::typed::Family {
+    name: "dispatch",
+    id: engine_typed::dispatch::FAMILY,
+    past_gate: engine_typed::dispatch::DISPATCH.past_gate,
+    threads: engine_typed::dispatch::DISPATCH.threads,
+    stage2: engine_typed::dispatch::DISPATCH.stage2,
+    funcs: || {
+        (engine_typed::dispatch::DISPATCH.funcs)()
             .into_iter()
             .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
             .collect()

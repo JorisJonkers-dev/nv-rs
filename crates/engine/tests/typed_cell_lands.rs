@@ -17,7 +17,14 @@ use engine_typed::cell_refs::CELL_REFS;
 /// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
 /// stacked here, and each types callees the others' cases double. The cases name their families
 /// without them, and the `typed_call!`s into them go by address.
-const FORK_STOOD_IN: &[u32] = &[0x0054_ddd0, 0x0055_1680, 0x0056_53d0, 0x0056_d280];
+const FORK_STOOD_IN: &[u32] = &[
+    0x0054_ddd0,
+    0x0055_1680,
+    0x0056_53d0,
+    0x0056_d280,
+    0x0044_10d0,
+    0x0044_10f0,
+];
 
 /// Fork: [`CELL_REFS`] without [`FORK_STOOD_IN`].
 static FORK_CELL_REFS: engine_core::typed::Family = engine_core::typed::Family {

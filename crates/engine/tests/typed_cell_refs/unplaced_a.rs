@@ -366,7 +366,8 @@ fn ua_init_loaded() {
         extra_data::save_game::init_loaded(u32, u32, u32, u32, u32)
     ))
     .extra_data_case()
-    .family(&engine_typed::save::SAVE)
+    .family(&FORK_SAVE)
+    .goes_by_address(FORK_STOOD_IN)
     .family(&engine_typed::interface::INTERFACE)
     .goes_by_address(&[0x0067_77b0])
     .max_cases(3 * 2 * 2 * 5 * 3 * 3)
@@ -437,3 +438,22 @@ impl Semaphore for Diff {
         })
     }
 }
+
+/// Fork: functions the cases of this file stand in that are members of a family on the fork. The
+/// cases name the family without them and reach them by address, as the translation does.
+const FORK_STOOD_IN: &[u32] = &[0x0084_d310, 0x0086_4b00, 0x0086_4d80];
+
+/// Fork: [`engine_typed::save::SAVE`] without [`FORK_STOOD_IN`].
+static FORK_SAVE: engine_core::typed::Family = engine_core::typed::Family {
+    name: "save",
+    id: engine_typed::save::FAMILY,
+    past_gate: engine_typed::save::SAVE.past_gate,
+    threads: engine_typed::save::SAVE.threads,
+    stage2: engine_typed::save::SAVE.stage2,
+    funcs: || {
+        (engine_typed::save::SAVE.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
