@@ -84,9 +84,9 @@
     "features.declared": 19,
     "features.done": 19,
     "features.reference": 92,
-    "native.families": 54,
+    "native.families": 58,
     "native.stage2_families": 3,
-    "native.typed": 14698
+    "native.typed": 18315
   },
   "engine_port": {
     "game_functions": 69459,
@@ -99,7 +99,7 @@
     "library": 16
   },
   "native_64bit": {
-    "typed": 14698,
+    "typed": 18315,
     "translated_by_hand": 47733,
     "families": [
       "ai",
@@ -107,6 +107,7 @@
       "anim_keys",
       "animation",
       "archives",
+      "audio",
       "cell_refs",
       "collision",
       "crt",
@@ -116,6 +117,7 @@
       "door_lock",
       "draw",
       "draw_f",
+      "env",
       "extra_data",
       "f004a4020",
       "f0086a830",
@@ -132,6 +134,7 @@
       "lights",
       "lockfree",
       "magic",
+      "main",
       "misc",
       "multibound",
       "navmesh_edges",
@@ -154,6 +157,7 @@
       "shader",
       "sky",
       "speedtree",
+      "task_queue",
       "topic_order",
       "topic_search"
     ],

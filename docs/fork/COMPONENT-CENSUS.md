@@ -44,10 +44,10 @@ file. Runtime access counts from `NV_TOUCH` are a separate, private measurement.
 | ai | scene | NiControllerManager::m_kSequenceArray | 3 | 0 | `ni_controller_manager_get_accum_root` at crates/engine-fallout-cell/src/units/fallout_shared/animation.rs:2257; `fn_00495d00` at crates/engine-fallout-cell/src/units/fallout_shared/animation.rs:4849 |
 | forms | havok | BhkRigidBodyCinfo::m_collisionFilterInfo | 2 | 0 | `tes_object_refr_init_havok_for_placeable_water` at crates/engine-fallout-cell/src/units/fallout_shared/tesobjectrefr_p3.rs:1526 |
 | forms | havok | BhkRigidBodyCinfo::m_shape | 2 | 0 | `tes_object_refr_init_havok_for_placeable_water` at crates/engine-fallout-cell/src/units/fallout_shared/tesobjectrefr_p3.rs:1491 |
-| forms | havok | HavokError::m_disabledAssertIds | 5 | 0 | `havok_error_havok_error` at crates/engine-fallout-env/src/units/fallout_shared_havok/havokstream.rs:410; `havok_error_set_enabled` at crates/engine-fallout-env/src/units/fallout_shared_havok/havokstream.rs:427 |
-| forms | havok | HavokError::m_disabledReports | 4 | 0 | `fn_00625b40` at crates/engine-fallout-env/src/units/fallout_shared_havok/havokstream.rs:658; `havok_error_is_report_enabled` at crates/engine-fallout-env/src/units/fallout_shared_havok/havokstream.rs:701 |
-| forms | havok | HkFileLine::m_file | 4 | 0 | `fn_00625bf0` at crates/engine-fallout-env/src/units/fallout_shared_havok/havokstream.rs:684; `havok_error_is_report_enabled` at crates/engine-fallout-env/src/units/fallout_shared_havok/havokstream.rs:717 |
-| forms | havok | HkFileLine::m_line | 3 | 0 | `havok_error_is_report_enabled` at crates/engine-fallout-env/src/units/fallout_shared_havok/havokstream.rs:718; `havok_error_enable_report` at crates/engine-fallout-env/src/units/fallout_shared_havok/havokstream.rs:748 |
+| forms | havok | HavokError::m_disabledAssertIds | 5 | 0 | `havok_error_havok_error` at crates/engine-fallout-env/src/units/fallout_shared_havok/havokstream.rs:412; `havok_error_set_enabled` at crates/engine-fallout-env/src/units/fallout_shared_havok/havokstream.rs:430 |
+| forms | havok | HavokError::m_disabledReports | 4 | 0 | `fn_00625b40` at crates/engine-fallout-env/src/units/fallout_shared_havok/havokstream.rs:664; `havok_error_is_report_enabled` at crates/engine-fallout-env/src/units/fallout_shared_havok/havokstream.rs:710 |
+| forms | havok | HkFileLine::m_file | 4 | 0 | `fn_00625bf0` at crates/engine-fallout-env/src/units/fallout_shared_havok/havokstream.rs:693; `havok_error_is_report_enabled` at crates/engine-fallout-env/src/units/fallout_shared_havok/havokstream.rs:726 |
+| forms | havok | HkFileLine::m_line | 3 | 0 | `havok_error_is_report_enabled` at crates/engine-fallout-env/src/units/fallout_shared_havok/havokstream.rs:727; `havok_error_enable_report` at crates/engine-fallout-env/src/units/fallout_shared_havok/havokstream.rs:757 |
 | forms | havok | HkpShapeRayCastCollectorOutput::m_extraInfo | 2 | 0 | `fn_004a3d60` at crates/engine-fallout-cell/src/units/fallout_shared/run_004a3c20.rs:187; `collector_output_scalars_start_at_one_and_minus_one` at crates/engine-fallout-cell/src/units/fallout_shared/run_004a3c20.rs:740 |
 | forms | havok | HkpShapeRayCastCollectorOutput::m_hitFraction | 4 | 0 | `fn_004a3d60` at crates/engine-fallout-cell/src/units/fallout_shared/run_004a3c20.rs:186; `collector_output_scalars_start_at_one_and_minus_one` at crates/engine-fallout-cell/src/units/fallout_shared/run_004a3c20.rs:736 |
 | forms | havok | HkpShapeRayCastOutput::m_shapeKeyIndex | 5 | 0 | `fn_004a3d80` at crates/engine-fallout-cell/src/units/fallout_shared/run_004a3c20.rs:206; `shape_output_initializer_sets_key_and_index` at crates/engine-fallout-cell/src/units/fallout_shared/run_004a3c20.rs:767 |
@@ -80,7 +80,7 @@ file. Runtime access counts from `NV_TOUCH` are a separate, private measurement.
 | havok | scene | Ctl::m_surfaceVelocity | 1 | 0 | `move_controller` at crates/engine-havok/src/units/bshavok/bhkcharactercontroller.rs:5156 |
 | havok | scene | NiTLargeArray::m_pBase | 14 | 3 | `blend_key_array_remove_all` at crates/engine-havok/src/units/bshavok/bhkblendcontroller.rs:212; `set_at_in_frame` at crates/engine-havok/src/units/bshavok/bhkblendcontroller.rs:254 |
 | havok | scene | NiTLargeArray::m_uiESize | 12 | 6 | `blend_key_array_remove_all` at crates/engine-havok/src/units/bshavok/bhkblendcontroller.rs:220; `set_at_in_frame` at crates/engine-havok/src/units/bshavok/bhkblendcontroller.rs:249 |
-| havok | scene | NiTLargeArray::m_uiGrowBy | 1 | 1 | `fn_00c9b1a0` at crates/engine-havok/src/units/bshavok/bhkblendcontroller.rs:793; `fill_array` at crates/engine-havok/src/units/bshavok/bhkblendcontroller.rs:1666 |
+| havok | scene | NiTLargeArray::m_uiGrowBy | 1 | 1 | `fn_00c9b1a0` at crates/engine-havok/src/units/bshavok/bhkblendcontroller.rs:793; `fill_array` at crates/engine-havok/src/units/bshavok/bhkblendcontroller.rs:1672 |
 | havok | scene | NiTLargeArray::m_uiMaxSize | 8 | 2 | `blend_key_array_set_size` at crates/engine-havok/src/units/bshavok/bhkblendcontroller.rs:494; `fn_00c9b1a0` at crates/engine-havok/src/units/bshavok/bhkblendcontroller.rs:792 |
 | havok | scene | NiTLargeArray::m_uiSize | 14 | 5 | `blend_key_array_remove_all` at crates/engine-havok/src/units/bshavok/bhkblendcontroller.rs:207; `set_at_in_frame` at crates/engine-havok/src/units/bshavok/bhkblendcontroller.rs:246 |
 | havok | scene | TriStripsShape::m_entries | 2 | 1 | `fn_00ca4780` at crates/engine-havok/src/units/bshavok/run_00ca45b0.rs:44; `fn_00ca45b0` at crates/engine-havok/src/units/bshavok/run_00ca45b0.rs:64 |
@@ -99,7 +99,46 @@ file. Runtime access counts from `NV_TOUCH` are a separate, private measurement.
 | interface | forms | TESQuestStageItem::m_pNextQuest | 5 | 3 | `fn_0060f520` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:806; `tes_quest_stage_item_load` at crates/engine-fallout-script/src/units/fallout_shared/tesqueststage.rs:262 |
 | interface | forms | TESQuestStageItem::m_pOwner | 7 | 3 | `fn_0060f520` at crates/engine-fallout-script/src/units/fallout_shared/tesquest.rs:813; `fn_0060fa10` at crates/engine-fallout-script/src/units/fallout_shared/tesqueststage.rs:310 |
 | interface | forms | TESQuestTarget::m_pTargetRef | 8 | 5 | `fn_0060ff70` at crates/engine-fallout-script/src/units/fallout_shared/run_0060ff70.rs:23; `target_constructor_builds_members_and_clears_fields` at crates/engine-fallout-script/src/units/fallout_shared/run_0060ff70.rs:75 |
+| renderer | ai | Animation::m_fLooking | 1 | 0 | `animation_construct` at crates/engine-typed/src/animation/anim_object.rs:2793 |
+| renderer | ai | Animation::m_f_attack_speed | 3 | 0 | `movement` at crates/engine-typed/src/animation/anim_object.rs:2522; `animation_construct` at crates/engine-typed/src/animation/anim_object.rs:2819 |
+| renderer | ai | Animation::m_f_equip_modifier | 2 | 0 | `animation_construct` at crates/engine-typed/src/animation/anim_object.rs:2823; `update` at crates/engine-typed/src/animation/anim_object.rs:3804 |
+| renderer | ai | Animation::m_f_global_time_multiplier | 4 | 0 | `movement` at crates/engine-typed/src/animation/anim_object.rs:2480; `animation_construct` at crates/engine-typed/src/animation/anim_object.rs:2821 |
+| renderer | ai | Animation::m_f_move_speed | 4 | 0 | `movement` at crates/engine-typed/src/animation/anim_object.rs:2512; `animation_construct` at crates/engine-typed/src/animation/anim_object.rs:2818 |
+| renderer | ai | Animation::m_f_reload_modifier | 2 | 0 | `animation_construct` at crates/engine-typed/src/animation/anim_object.rs:2822; `update` at crates/engine-typed/src/animation/anim_object.rs:3808 |
+| renderer | forms | ScriptLocals::m_pActionList | 5 | 1 | `fn_005a8c00` at crates/engine-typed/src/scripts/tesscript.rs:366; `fn_005a8f40` at crates/engine-typed/src/scripts/tesscript.rs:380 |
+| renderer | forms | ScriptLocals::m_pLocalList | 4 | 2 | `fn_005a8c90` at crates/engine-typed/src/scripts/tesscript.rs:372; `fn_005a94f0` at crates/engine-typed/src/scripts/tesscript.rs:468 |
+| renderer | forms | ScriptLocals::m_pMasterScript | 3 | 2 | `script_locals_construct` at crates/engine-typed/src/scripts/tesscript.rs:346; `fn_005a9480` at crates/engine-typed/src/scripts/tesscript.rs:426 |
+| renderer | forms | ScriptLocals::m_pScriptEffectData | 6 | 4 | `script_locals_construct` at crates/engine-typed/src/scripts/tesscript.rs:347; `fn_005a8bc0` at crates/engine-typed/src/scripts/tesscript.rs:357 |
 | renderer | forms | TESFile::m_currentform | 1 | 0 | `form_version` at crates/engine-typed/src/magic/alchemy_item.rs:474 |
+| renderer | havok | AhkpBreakableConstraintData::m_referenceCount | 0 | 1 | `ahkp_breakable_constraint_data_constructor` at crates/engine-typed/src/havok/breakable_constraint.rs:602 |
+| renderer | havok | AhkpBreakableConstraintData::m_userData | 0 | 1 | `ahkp_breakable_constraint_data_constructor` at crates/engine-typed/src/havok/breakable_constraint.rs:603 |
+| renderer | havok | AhkpCharacterProxy::m_bodies | 1 | 0 | `fn_00cac150` at crates/engine-typed/src/havok/character_proxy.rs:302 |
+| renderer | havok | AhkpCharacterProxy::m_bodiesSize | 1 | 1 | `fn_00cac150` at crates/engine-typed/src/havok/character_proxy.rs:301 |
+| renderer | havok | AhkpCharacterProxy::m_memSizeAndFlags | 1 | 0 | `ahkp_character_proxy_scalar_deleting_destructor` at crates/engine-typed/src/havok/character_proxy.rs:287 |
+| renderer | havok | AhkpCharacterProxy::m_phantoms | 1 | 0 | `fn_00cac150` at crates/engine-typed/src/havok/character_proxy.rs:310 |
+| renderer | havok | AhkpCharacterProxy::m_phantomsSize | 1 | 1 | `fn_00cac150` at crates/engine-typed/src/havok/character_proxy.rs:309 |
+| renderer | havok | AhkpCharacterProxy::m_up | 1 | 0 | `ahkp_character_proxy_construct` at crates/engine-typed/src/havok/character_proxy.rs:194 |
+| renderer | havok | AhkpCharacterProxy::m_userData | 0 | 1 | `ahkp_character_proxy_construct` at crates/engine-typed/src/havok/character_proxy.rs:191 |
+| renderer | havok | BhkBlendController::m_fHiKeyTime | 0 | 1 | `fn_00c9ab10` at crates/engine-typed/src/havok/blend_controller.rs:446 |
+| renderer | havok | BhkBlendController::m_fLoKeyTime | 0 | 1 | `fn_00c9ab10` at crates/engine-typed/src/havok/blend_controller.rs:445 |
+| renderer | havok | BhkCharacterPointCollector::m_earlyOutDistance | 0 | 2 | `bhk_character_point_collector_reset` at crates/engine-typed/src/havok/character_point_collector.rs:232; `bhk_character_point_collector_ctor` at crates/engine-typed/src/havok/character_point_collector.rs:316 |
+| renderer | havok | BhkCharacterPointCollector::m_hitsSize | 0 | 2 | `bhk_character_point_collector_reset` at crates/engine-typed/src/havok/character_point_collector.rs:229; `bhk_character_point_collector_ctor` at crates/engine-typed/src/havok/character_point_collector.rs:329 |
+| renderer | havok | BhkCollisionObject::m_pkSceneObject | 1 | 0 | `bhk_collision_object_hk_to_ni_transform` at crates/engine-typed/src/havok/collision_object.rs:324 |
+| renderer | havok | BhkCollisionObject::m_uFlags | 2 | 1 | `bhk_collision_object_set_motion_type` at crates/engine-typed/src/havok/collision_object.rs:428; `bhk_collision_object_add_viewer_strings` at crates/engine-typed/src/havok/collision_object.rs:472 |
+| renderer | havok | HavokError::m_disabledAssertIds | 5 | 0 | `havok_error_havok_error` at crates/engine-typed/src/env/havokstream.rs:396; `havok_error_set_enabled` at crates/engine-typed/src/env/havokstream.rs:422 |
+| renderer | havok | HavokError::m_disabledReports | 4 | 0 | `fn_00625b40` at crates/engine-typed/src/env/havokstream.rs:655; `havok_error_is_report_enabled` at crates/engine-typed/src/env/havokstream.rs:704 |
+| renderer | havok | HkBvTreeShapeCinfo::m_shapeCollection | 1 | 4 | `bhk_bv_tree_shape_copy_cinfo` at crates/engine-typed/src/havok/bv_tree_shape.rs:159; `bhk_bv_tree_shape_copy_members` at crates/engine-typed/src/havok/bv_tree_shape.rs:178 |
+| renderer | havok | HkConvexVerticesShapeCinfo::m_numVertices | 1 | 0 | `bhk_char_controller_shape_init` at crates/engine-typed/src/havok/char_controller_shape.rs:142 |
+| renderer | havok | HkConvexVerticesShapeCinfo::m_vertices | 1 | 0 | `bhk_char_controller_shape_init` at crates/engine-typed/src/havok/char_controller_shape.rs:141 |
+| renderer | havok | HkFileLine::m_file | 4 | 0 | `fn_00625bf0` at crates/engine-typed/src/env/havokstream.rs:688; `havok_error_is_report_enabled` at crates/engine-typed/src/env/havokstream.rs:720 |
+| renderer | havok | HkFileLine::m_line | 3 | 0 | `havok_error_is_report_enabled` at crates/engine-typed/src/env/havokstream.rs:721; `havok_error_enable_report` at crates/engine-typed/src/env/havokstream.rs:750 |
+| renderer | havok | HkpCachingShapePhantom::m_world | 1 | 0 | `hkp_caching_shape_phantom_ray_cast_ray` at crates/engine-typed/src/havok/caching_shape_phantom.rs:363 |
+| renderer | havok | HkpCollidable::m_collisionFilterInfo | 1 | 0 | `hkp_caching_shape_phantom_ray_cast_ray` at crates/engine-typed/src/havok/caching_shape_phantom.rs:388 |
+| renderer | havok | HkpCollidable::m_motion | 2 | 0 | `hkp_caching_shape_phantom_ray_cast_ray` at crates/engine-typed/src/havok/caching_shape_phantom.rs:393 |
+| renderer | havok | HkpWorld::m_collisionFilter | 1 | 0 | `hkp_caching_shape_phantom_ray_cast_ray` at crates/engine-typed/src/havok/caching_shape_phantom.rs:365 |
+| renderer | havok | HkpWorldRayCastInput::m_enableShapeCollectionFilter | 1 | 0 | `hkp_caching_shape_phantom_ray_cast_ray` at crates/engine-typed/src/havok/caching_shape_phantom.rs:362 |
+| renderer | havok | HkpWorldRayCastInput::m_filterInfo | 1 | 0 | `hkp_caching_shape_phantom_ray_cast_ray` at crates/engine-typed/src/havok/caching_shape_phantom.rs:360 |
+| renderer | havok | HkpWorldRayCastOutput::m_rootCollidable | 1 | 1 | `hkp_caching_shape_phantom_ray_cast_ray` at crates/engine-typed/src/havok/caching_shape_phantom.rs:425 |
 | renderer | scene | BSFadeNode::m_kChildren_pBase | 1 | 1 | `fn_00b4ea20` at crates/engine-bs/src/units/bsshader/bsfadenode.rs:726; `update_selected_pass_records_the_time_without_fading` at crates/engine-bs/src/units/bsshader/bsfadenode.rs:1609 |
 | renderer | scene | BSFadeNode::m_kChildren_usSize | 1 | 1 | `fn_00b4ea20` at crates/engine-bs/src/units/bsshader/bsfadenode.rs:724; `update_selected_pass_records_the_time_without_fading` at crates/engine-bs/src/units/bsshader/bsfadenode.rs:1610 |
 | renderer | scene | BSFadeNode::m_kWorldBound | 3 | 1 | `bs_fade_node_on_visible` at crates/engine-bs/src/units/bsshader/bsfadenode.rs:669; `bs_fade_node_check_fade_radius` at crates/engine-bs/src/units/bsshader/bsfadenode.rs:808 |
@@ -203,6 +242,7 @@ file. Runtime access counts from `NV_TOUCH` are a separate, private measurement.
 | renderer | scene | CVec::m_afData3 | 0 | 2 | `cvec_from_two` at crates/engine-typed/src/speedtree/spline.rs:1101; `cvec_from_five` at crates/engine-typed/src/speedtree/spline.rs:1123 |
 | renderer | scene | CVec::m_afData4 | 0 | 2 | `cvec_from_two` at crates/engine-typed/src/speedtree/spline.rs:1100; `cvec_from_five` at crates/engine-typed/src/speedtree/spline.rs:1124 |
 | renderer | scene | CVec::m_nSize | 7 | 2 | `cvec_from_two` at crates/engine-typed/src/speedtree/spline.rs:1103; `cvec_from_five` at crates/engine-typed/src/speedtree/spline.rs:1125 |
+| renderer | scene | Ctl::m_currentState | 0 | 1 | `bhk_character_controller_update_state` at crates/engine-typed/src/havok/character_controller.rs:114 |
 | renderer | scene | GeometryData::m_bSaveVertexData | 2 | 0 | `reads_bytes` at crates/engine-typed/src/geometry/lifecycle.rs:160; `save_binary` at crates/engine-typed/src/geometry/lifecycle.rs:353 |
 | renderer | scene | GeometryData::m_pkBuffData | 1 | 0 | `pack_untransformed` at crates/engine-typed/src/geometry/pack.rs:767 |
 | renderer | scene | GeometryData::m_pkColor | 8 | 4 | `replace` at crates/engine-typed/src/geometry/data.rs:68; `set_data` at crates/engine-typed/src/geometry/data.rs:153 |
@@ -368,6 +408,11 @@ file. Runtime access counts from `NV_TOUCH` are a separate, private measurement.
 | renderer | scene | NiStringPalette::m_uiAllocatedSize | 5 | 1 | `is_equal` at crates/engine-typed/src/animation/string_palette.rs:125; `create` at crates/engine-typed/src/animation/string_palette.rs:171 |
 | renderer | scene | NiStringPalette::m_uiEndOfBuffer | 5 | 1 | `is_equal` at crates/engine-typed/src/animation/string_palette.rs:127; `create` at crates/engine-typed/src/animation/string_palette.rs:172 |
 | renderer | scene | NiStringPalette::m_vtable | 0 | 2 | `create` at crates/engine-typed/src/animation/string_palette.rs:169; `scalar_deleting_destructor` at crates/engine-typed/src/animation/string_palette.rs:186 |
+| renderer | scene | NiTLargeArray::m_pBase | 7 | 2 | `blend_key_array_remove_all` at crates/engine-typed/src/havok/blend_controller.rs:205; `set_at_in_frame` at crates/engine-typed/src/havok/blend_controller.rs:247 |
+| renderer | scene | NiTLargeArray::m_uiESize | 3 | 5 | `blend_key_array_remove_all` at crates/engine-typed/src/havok/blend_controller.rs:213; `set_at_in_frame` at crates/engine-typed/src/havok/blend_controller.rs:242 |
+| renderer | scene | NiTLargeArray::m_uiGrowBy | 1 | 0 | `fn_00c9b1a0` at crates/engine-typed/src/havok/blend_controller.rs:715 |
+| renderer | scene | NiTLargeArray::m_uiMaxSize | 4 | 1 | `blend_key_array_set_size` at crates/engine-typed/src/havok/blend_controller.rs:490; `fn_00c9b1a0` at crates/engine-typed/src/havok/blend_controller.rs:714 |
+| renderer | scene | NiTLargeArray::m_uiSize | 8 | 3 | `blend_key_array_remove_all` at crates/engine-typed/src/havok/blend_controller.rs:200; `set_at_in_frame` at crates/engine-typed/src/havok/blend_controller.rs:239 |
 | renderer | scene | NiTextKeyExtraData::m_pKeys | 11 | 4 | `register_streamables` at crates/engine-typed/src/animation/text_key_extra.rs:203; `create` at crates/engine-typed/src/animation/text_key_extra.rs:237 |
 | renderer | scene | NiTextKeyExtraData::m_uiNumKeys | 11 | 3 | `register_streamables` at crates/engine-typed/src/animation/text_key_extra.rs:202; `create` at crates/engine-typed/src/animation/text_key_extra.rs:236 |
 | renderer | scene | NiTimeController::m_fHiKeyTime | 1 | 4 | `update_keyed` at crates/engine-typed/src/particles/emitter_ctlr.rs:846; `update_ctlr` at crates/engine-typed/src/particles/system.rs:67 |
@@ -453,8 +498,8 @@ file. Runtime access counts from `NV_TOUCH` are a separate, private measurement.
 | scene | renderer | TextureTransform::m_bMatrixDirty | 0 | 3 | `fn_00a88cd0` at crates/engine-gamebryo/src/units/nimain/run_00a88c60.rs:156; `fn_00a88f00` at crates/engine-gamebryo/src/units/nimain/run_00a88c60.rs:225 |
 | scene | renderer | TextureTransform::m_eMethod | 3 | 2 | `fn_00a88cd0` at crates/engine-gamebryo/src/units/nimain/run_00a88c60.rs:86; `fn_00a88eb0` at crates/engine-gamebryo/src/units/nimain/run_00a88c60.rs:192 |
 
-14362 accesses skipped: not cross-component, or their type has no owner.
+14462 accesses skipped: not cross-component, or their type has no owner.
 
-Scanned 6890 Rust source files under `crates/` (2456 with no declared reader).
+Scanned 7105 Rust source files under `crates/` (2532 with no declared reader).
 
-Skipped accesses by reader: ai: 263, audio: 154, forms: 960, havok: 1916, interface: 465, renderer: 685, scene: 9919.
+Skipped accesses by reader: ai: 263, audio: 154, forms: 960, havok: 1916, interface: 465, renderer: 785, scene: 9919.
