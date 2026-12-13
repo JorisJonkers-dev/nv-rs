@@ -35,6 +35,7 @@ mod crt_math;
 mod crt_more;
 mod cxx_eh;
 mod interfaces;
+mod msvcp;
 mod printf;
 mod profile;
 mod seh;
@@ -742,8 +743,11 @@ fn k32_one(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
 fn k32_feature(_: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     Ok(u32::from(matches!(a[0], 2 | 3 | 6 | 8 | 10 | 13)))
 }
+/// The id of the one thread that runs plugin code (what `GetCurrentThreadId` answers, and the
+/// owner a held mutex records: [`msvcp`]).
+pub(crate) const MAIN_THREAD_ID: u32 = 1;
 fn k32_pid(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
-    Ok(1)
+    Ok(MAIN_THREAD_ID)
 }
 fn k32_pseudo_handle(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
     Ok(u32::MAX)
@@ -842,6 +846,7 @@ fn bind_known(e: &mut Engine, dll: &str, name: &str) -> Option<u32> {
     let known = state(e)
         .runtime_exports
         .contains_key(&(dll.to_ascii_lowercase(), name.to_string()))
+        || msvcp::lookup(dll, name).is_some()
         || cxx_eh::lookup(dll, name).is_some()
         || seh::lookup_cpu(dll, name).is_some()
         || seh::lookup_host(dll, name).is_some()
@@ -858,6 +863,12 @@ fn bind_import(e: &mut Engine, dll: &str, name: &str) -> (u32, bool) {
         .get(&(dll.to_ascii_lowercase(), name.to_string()))
     {
         return (addr, true);
+    }
+    // The C++ library: the host's own function, unless the user's file answered above.
+    match msvcp::lookup(dll, name) {
+        Some(msvcp::Entry::Cdecl(f, argc)) => return (thunk(e, &key, Some(f), argc, false), true),
+        Some(msvcp::Entry::This(fc, argc)) => return (thunk_cpu(e, &key, fc, argc, true), true),
+        None => {}
     }
     if let Some((fc, argc, stdcall)) = cxx_eh::lookup(dll, name) {
         return (thunk_cpu(e, &key, fc, argc, stdcall), true);

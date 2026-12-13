@@ -120,8 +120,8 @@ const ANSWERED: &[&str] = &[
     "vcruntime140.dll!memchr",
 ];
 
-/// Their imports that stay unbound: gdiplus, wininet, msvcp140 (the user's own file, when
-/// supplied) and oleaut32 (reached only through a COM object): `winapi_ui` says why.
+/// Their imports that stay unbound: gdiplus, wininet, msvcp140 (what `msvcp.rs` does not have yet; the user's own
+/// file, when supplied) and oleaut32 (reached only through a COM object): `winapi_ui` says why.
 const NOT_BUILT: &[&str] = &[
     "gdiplus.dll!GdipAlloc",
     "gdiplus.dll!GdipCloneBrush",
@@ -153,10 +153,8 @@ const NOT_BUILT: &[&str] = &[
     "gdiplus.dll!GdiplusShutdown",
     "gdiplus.dll!GdiplusStartup",
     "msvcp140.dll!??0_Locinfo@std@@QAE@PBD@Z",
-    "msvcp140.dll!??0_Lockit@std@@QAE@H@Z",
     "msvcp140.dll!??0facet@locale@std@@IAE@I@Z",
     "msvcp140.dll!??1_Locinfo@std@@QAE@XZ",
-    "msvcp140.dll!??1_Lockit@std@@QAE@XZ",
     "msvcp140.dll!??1facet@locale@std@@MAE@XZ",
     "msvcp140.dll!??Bid@locale@std@@QAEIXZ",
     "msvcp140.dll!?_Decref@facet@locale@std@@UAEPAV_Facet_base@3@XZ",

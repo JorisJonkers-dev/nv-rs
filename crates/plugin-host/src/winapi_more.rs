@@ -33,7 +33,7 @@ fn fail(e: &mut Engine, code: u32, answer: u32) -> Result<u32, Stop> {
     Ok(answer)
 }
 
-fn who(e: &mut Engine) -> String {
+pub(crate) fn who(e: &mut Engine) -> String {
     let st = state(e);
     st.running
         .last()

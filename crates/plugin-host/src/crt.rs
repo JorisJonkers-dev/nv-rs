@@ -2,8 +2,8 @@
 //! The C runtime a plugin imports (UCRT's `api-ms-win-crt-*` and `vcruntime140`), as host
 //! functions over guest memory: allocation, the string and memory functions, `printf`, `FILE`
 //! streams over the mod-files seam, the start-up and exit tables. Written from the functions'
-//! documented behaviour. The C++ library (`msvcp140`) is not here: it is mapped from a DLL the
-//! user supplies (ADR-0018).
+//! documented behaviour. The C++ library (`msvcp140`) is not here: the names the host has are in
+//! `msvcp.rs`, the others are mapped from a DLL the user supplies (ADR-0018).
 
 use crate::printf;
 use crate::x86::Stop;
