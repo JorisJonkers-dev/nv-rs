@@ -2029,12 +2029,12 @@
     {
      "features": [],
      "kind": null,
-     "name": "fork-scene"
+     "name": "host"
     },
     {
      "features": [],
      "kind": null,
-     "name": "host"
+     "name": "nv-scene"
     },
     {
      "features": [],
@@ -2045,17 +2045,6 @@
    "features": [],
    "manifest_path": "/ws/crates/fork-scene-run/Cargo.toml",
    "name": "fork-scene-run"
-  },
-  {
-   "dependencies": [
-    {
-     "kind": null,
-     "name": "flate2"
-    }
-   ],
-   "features": [],
-   "manifest_path": "/ws/crates/fork-scene/Cargo.toml",
-   "name": "fork-scene"
   },
   {
    "dependencies": [],
@@ -2533,6 +2522,17 @@
    "features": [],
    "manifest_path": "/ws/crates/nv-launcher/Cargo.toml",
    "name": "nv-launcher"
+  },
+  {
+   "dependencies": [
+    {
+     "kind": null,
+     "name": "flate2"
+    }
+   ],
+   "features": [],
+   "manifest_path": "/ws/crates/nv-scene/Cargo.toml",
+   "name": "nv-scene"
   },
   {
    "dependencies": [],
