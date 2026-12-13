@@ -239,10 +239,6 @@ fn local_free(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
 fn heap_handle(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
     Ok(0x0100_0000)
 }
-fn private_profile_int(_: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
-    // GetPrivateProfileIntA(section, key, default, file): no file settings are read here.
-    Ok(a[2])
-}
 fn invalid_handle(e: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
     rt(e).last_error = ERROR_FILE_NOT_FOUND;
     Ok(INVALID_HANDLE)
@@ -973,7 +969,10 @@ pub const KERNEL32: &[(&str, HostFn, u32)] = &[
     ("WakeConditionVariable", zero, 1),
     ("UnhandledExceptionFilter", zero, 1),
     ("SetUnhandledExceptionFilter", zero, 1),
-    ("GetPrivateProfileIntA", private_profile_int, 4),
+    ("GetPrivateProfileIntA", crate::profile::int_a, 4),
+    ("GetPrivateProfileIntW", crate::profile::int_w, 4),
+    ("GetPrivateProfileStringA", crate::profile::string_a, 6),
+    ("GetPrivateProfileStringW", crate::profile::string_w, 6),
     ("MultiByteToWideChar", multi_byte_to_wide, 6),
     ("WideCharToMultiByte", wide_to_multi_byte, 8),
     ("TlsAlloc", tls_alloc, 0),

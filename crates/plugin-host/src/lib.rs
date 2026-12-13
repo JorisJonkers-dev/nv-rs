@@ -36,6 +36,7 @@ mod crt_more;
 mod cxx_eh;
 mod interfaces;
 mod printf;
+mod profile;
 mod seh;
 pub mod thread;
 mod winapi;

@@ -658,9 +658,10 @@ fn the_c_runtime_answers_cloud_upgrade_asked_for() {
 }
 
 /// A stand-in for the platform layer's mod-files seam with one folder of the game's,
-/// `Data\NVSE\Plugins\supNVSE` (names compared without case); files are never found, and no
-/// file is written (the other tests of this binary see no change: nothing they ask exists).
-mod seam {
+/// `Data\NVSE\Plugins\supNVSE` (names compared without case), and one file,
+/// `Data\NVSE\Plugins\profile_test.ini`; no other file is found and none is written (the other
+/// tests of this binary see no change: nothing they ask exists).
+pub(crate) mod seam {
     use engine_core::mod_files::{Listed, ModFileCalls};
     use engine_core::prelude::*;
 
@@ -686,8 +687,15 @@ mod seam {
         }
         k
     }
-    fn read(_: &Engine, _: &[u8]) -> Result<Vec<u8>, u32> {
-        Err(2)
+    /// The one file there is: an INI file for the private-profile tests (`profile_tests`).
+    const INI_NAME: &[u8] = b"data\\nvse\\plugins\\profile_test.ini";
+    const INI: &[u8] = b"; a comment\r\n[General]\r\n sName = \"Tale of Two\" \r\niCount=42\r\n;sComment=no\r\nsEmpty=\r\nbare\r\n\r\n[ Other ]\r\nsName=second\r\niNegative=-5\r\niMixed=12abc\r\n";
+    fn read(_: &Engine, name: &[u8]) -> Result<Vec<u8>, u32> {
+        if key(name) == INI_NAME {
+            Ok(INI.to_vec())
+        } else {
+            Err(2)
+        }
     }
     fn exists(_: &Engine, _: &[u8]) -> bool {
         false
@@ -721,7 +729,7 @@ mod seam {
             .map(|b| u16::from(b.to_ascii_uppercase()))
             .collect()
     }
-    pub(super) static CALLS: ModFileCalls = ModFileCalls {
+    pub(crate) static CALLS: ModFileCalls = ModFileCalls {
         read,
         exists,
         directory_exists,
