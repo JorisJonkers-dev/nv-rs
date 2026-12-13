@@ -84,9 +84,9 @@
     "features.declared": 19,
     "features.done": 19,
     "features.reference": 92,
-    "native.families": 58,
+    "native.families": 59,
     "native.stage2_families": 3,
-    "native.typed": 18405
+    "native.typed": 18442
   },
   "engine_port": {
     "game_functions": 69459,
@@ -99,7 +99,7 @@
     "library": 16
   },
   "native_64bit": {
-    "typed": 18405,
+    "typed": 18442,
     "translated_by_hand": 47733,
     "families": [
       "ai",
@@ -125,6 +125,7 @@
       "formarray",
       "formmap",
       "forms",
+      "game_sound",
       "game_update",
       "geometry",
       "havok",
