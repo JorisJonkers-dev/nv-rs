@@ -19,9 +19,14 @@ would build against the stock crate and not be the engine that is tested.
 ## Decision
 
 Publish `fork-scene` only. Its closure is itself (one external dependency, `flate2`), its name is free, and it holds no
-engine code. `fork-api` and `fork-play` stay consumed from the submodule; no crate is renamed. Every other crate of the
-workspace is `publish = false`, so that `cargo publish --workspace` and `task publish:consistency` mean exactly one
-package.
+engine code. `fork-api` and `fork-play` stay consumed from the submodule; no crate is renamed.
+
+The fork's own crates other than `fork-scene` are `publish = false`. Upstream's crate manifests are not changed: they
+are outside the overlay, so `verify-sync` would count a `publish = false` line in each as divergence, and every sync
+would have to replay it. They stay publishable by Cargo's rules, which is harmless because nothing runs
+`cargo publish --workspace`: the release and `task publish:dry-run` publish the packages named in `PACKAGES` one by one,
+and `task publish:consistency` fails when a package of `PACKAGES` is `publish = false`, or a crate of the fork's own
+(`.fork/overlay-paths`) is neither listed nor `publish = false`.
 
 If `fork-api` is published later without its `engine` feature (its four readers and `fork-tables`), `check` would first
 have to move out of `host`, and `esm` and `fos` would need other names.
@@ -49,7 +54,7 @@ only.
 (`fork-release-build.yml`, unchanged), which a failed runner cannot hold back. It publishes `PACKAGES`, skips a version that
 is already on crates.io, and authenticates by Trusted Publishing, with the secret `CARGO_REGISTRY_TOKEN` as fallback for
 the first version. A dispatch with `tag` runs it alone. `task publish:dry-run` (the lint job of `fork-ci.yml` and
-`task check`) runs `cargo publish --workspace --dry-run --locked` on every pull request.
+`task check`) runs `cargo publish --package fork-scene --dry-run --locked` on every pull request.
 
 ## Licence
 

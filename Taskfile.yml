@@ -15,7 +15,7 @@ tasks:
       - zizmor --offline --no-progress .github/workflows/fork-*.yml .github/workflows/release.yml
 
   publish:dry-run:
-    desc: What the release workflow publishes to crates.io (PACKAGES in release.yml: fork-scene), up to the upload; needs a clean tree
+    desc: What the release workflow publishes to crates.io (PACKAGES in release.yml, fork-scene), up to the upload; needs a clean tree
     cmds:
       - |
         for pkg in $(sed -n 's/^ *PACKAGES: *//p' .github/workflows/release.yml); do
@@ -38,8 +38,7 @@ tasks:
           *" $name "*)
             [ "$private" = false ] || { echo "$name is in PACKAGES but is publish = false" >&2; exit 1; } ;;
           *)
-            [ "$private" = true ] && continue
-            if printf '%s\n' "$overlay" | grep -qxF -e "$rel" -e "${rel%Cargo.toml}"; then
+            if [ "$private" = false ] && printf '%s\n' "$overlay" | grep -qxF -e "$rel" -e "${rel%Cargo.toml}"; then
               echo "$name is the fork's own crate and is neither in PACKAGES nor publish = false" >&2; exit 1
             fi ;;
         esac
