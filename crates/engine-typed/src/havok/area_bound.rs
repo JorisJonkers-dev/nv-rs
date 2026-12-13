@@ -3,9 +3,7 @@
 
 use super::{filter, keyframe, maths, FAMILY};
 use crate::multibound::GridCellArray;
-use crate::{
-    ai, cell_refs, collision, dispatch, extra_data, game_update, image, multibound, scene,
-};
+use crate::{cell_refs, collision, dispatch, extra_data, game_update, image, multibound, scene};
 use engine_core::ptr::Ptr;
 use engine_core::sse::{maxps, minps, mulps};
 use engine_core::typed::leaf;
@@ -463,11 +461,7 @@ fn keep_hits(e: &mut Engine, this: Ptr<LoadedAreaBound>, frame: u32) {
             leaf::array_element(e, gone, index)
         );
         let key = e.mem.u32(at);
-        typed_call!(
-            ai::FAMILY,
-            0x0040_5430,
-            ai::combat_threat_map::remove_at(e, Ptr::new(map), key)
-        );
+        e.call(0x0040_5430, &args![map, key]);
         index += 1;
     }
     e.call(SIMPLE_ARRAY_DESTRUCT, &args![gone]);

@@ -2279,7 +2279,9 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x009c_6160, projectile::fn_009c6160(Ptr<projectile::Projectile>, u32)),
         entry!(0x009c_6330, projectile::projectile_set_projectile_orientation(Ptr<projectile::Projectile>, u32)),
         entry!(0x009c_6440, projectile::fn_009c6440(Ptr, u32, u32) -> Ptr),
-        entry!(0x0040_5430, combat_threat_map::remove_at(Ptr, u32) -> bool),
+        // Fork: `NiTMapBase::RemoveAt` (`00405430`) is the `formmap` family's here (`forms::map`,
+        // nv-rs#951, which reads a moved form map), so slaterain/nv-rs#1507's version of it is not
+        // registered and its callers reach the address.
         entry!(
             0x009a_44e0,
             combat_threat_map::threat_construct(

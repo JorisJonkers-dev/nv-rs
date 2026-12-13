@@ -10,7 +10,6 @@
 //! by name (`typed_call!`); the `NiTMap`/`BSSimpleArray` callees outside this file stay by address.
 
 use super::FAMILY;
-use crate::ai;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::x87::x87_quiet_bits;
@@ -602,11 +601,7 @@ pub fn init_item(e: &mut Engine, this: Ptr) {
             );
             let info = e.mem.u32(element);
             let info_key = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, info));
-            typed_call!(
-                ai::FAMILY,
-                0x0040_5430,
-                ai::combat_threat_map::remove_at(e, info_map, info_key)
-            );
+            e.call(0x0040_5430, &args![info_map, info_key]);
             let element = typed_call!(
                 leaf::FAMILY,
                 0x0087_7a30,
@@ -657,11 +652,7 @@ pub fn remove_nav_mesh_info(e: &mut Engine, this: Ptr, key: u32) {
         if !map_get(e, info_map, key, info_slot.addr()) {
             return;
         }
-        typed_call!(
-            ai::FAMILY,
-            0x0040_5430,
-            ai::combat_threat_map::remove_at(e, Ptr::new(info_map), key)
-        );
+        e.call(0x0040_5430, &args![info_map, key]);
         let empty = e.call(MAP_IS_EMPTY, &args![this.addr() + 0x2c]).u8();
         if empty == 0 {
             let info = e.mem.u32(info_slot.addr());
@@ -703,11 +694,7 @@ pub fn delete_nav_mesh_info(e: &mut Engine, this: Ptr, key: u32) {
         if info != 0 {
             e.call(NAV_MESH_INFO_DELETE, &args![info, 1u32]);
         }
-        typed_call!(
-            ai::FAMILY,
-            0x0040_5430,
-            ai::combat_threat_map::remove_at(e, Ptr::new(info_map), key)
-        );
+        e.call(0x0040_5430, &args![info_map, key]);
         if master {
             e.vcall(this.addr(), SLOT_MAP_FINISH, &args![1u32]);
         }
@@ -795,11 +782,7 @@ pub fn remove_from_cell_key_map(e: &mut Engine, this: Ptr, info: u32) {
             return;
         }
         let inner = e.mem.u32(inner_slot);
-        typed_call!(
-            ai::FAMILY,
-            0x0040_5430,
-            ai::combat_threat_map::remove_at(e, Ptr::new(inner), key)
-        );
+        e.call(0x0040_5430, &args![inner, key]);
         let array = e.mem.u32(array_slot);
         if array != 0 {
             e.vcall(array, 0, &args![1u32]);
@@ -808,11 +791,7 @@ pub fn remove_from_cell_key_map(e: &mut Engine, this: Ptr, info: u32) {
         if e.call(MAP_IS_EMPTY, &args![inner]).u8() == 0 {
             return;
         }
-        typed_call!(
-            ai::FAMILY,
-            0x0040_5430,
-            ai::combat_threat_map::remove_at(e, Ptr::new(this.addr() + 0x2c), world)
-        );
+        e.call(0x0040_5430, &args![this.addr() + 0x2c, world]);
         let inner = e.mem.u32(inner_slot);
         if inner != 0 {
             e.vcall(inner, 0, &args![1u32]);
