@@ -34,7 +34,11 @@ use engine_typed::ai::{actor_melee, AI};
 /// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
 /// stacked here, and each types callees the others' cases double. The cases name their families
 /// without them, and the `typed_call!`s into them go by address.
-const FORK_STOOD_IN: &[u32] = &[0x0096_3eb0];
+const FORK_STOOD_IN: &[u32] = &[
+    0x0096_3eb0,
+    // In `ai` since slaterain/nv-rs#1509.
+    0x009a_9350,
+];
 
 /// Fork: [`AI`] without [`FORK_STOOD_IN`].
 static FORK_AI: engine_core::typed::Family = engine_core::typed::Family {

@@ -17,7 +17,14 @@ use engine_typed::ai::{run_009b7a20, AI};
 /// Fork: the family members this file's cases stand in. slaterain/nv-rs#1498, #1501 and #1517 are
 /// stacked here, and each types callees the others' cases double. The cases name their families
 /// without them, and the `typed_call!`s into them go by address.
-const FORK_STOOD_IN: &[u32] = &[0x0096_6980, 0x009b_bc70, 0x009b_c470, 0x009b_da10];
+const FORK_STOOD_IN: &[u32] = &[
+    0x0096_6980,
+    0x009b_bc70,
+    0x009b_c470,
+    0x009b_da10,
+    // In `ai` since slaterain/nv-rs#1509.
+    0x009a_7f80,
+];
 
 /// Fork: [`AI`] without [`FORK_STOOD_IN`].
 static FORK_AI: engine_core::typed::Family = engine_core::typed::Family {

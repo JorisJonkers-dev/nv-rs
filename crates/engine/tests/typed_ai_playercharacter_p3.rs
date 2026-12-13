@@ -27,6 +27,10 @@ const FORK_STOOD_IN: &[u32] = &[
     0x0093_1d30,
     0x0093_1e50,
     0x009c_3f50,
+    // In `ai` since slaterain/nv-rs#1509.
+    0x009a_6e90,
+    0x009a_7d50,
+    0x009a_8f00,
 ];
 
 /// Fork: [`AI`] without [`FORK_STOOD_IN`].
