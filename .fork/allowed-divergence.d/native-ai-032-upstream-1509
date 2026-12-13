@@ -1,0 +1,4 @@
+# slaterain/nv-rs#1509 (Simon Gies): ai-032, the combat utilities native; open upstream. Drop this entry when upstream merges it.
+crates/engine-fallout-ai/src/units/fallout_ai/combatutilities.rs  # slaterain/nv-rs#1509, ai-032
+crates/engine-typed/src/game_update/aim.rs  # slaterain/nv-rs#1509, ai-032
+crates/engine-typed/src/pathing/requests.rs  # slaterain/nv-rs#1509, ai-032

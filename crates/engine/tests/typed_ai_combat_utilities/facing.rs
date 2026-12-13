@@ -1,13 +1,13 @@
 //! Differential tests for `combat_utilities::facing` (`009a64d0`..`009a6d70`).
 
+use super::AI;
 use engine as _;
 use engine_core::entry;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::leaf;
 use engine_typed::ai::combat_utilities::facing;
-use engine_typed::ai::AI;
-use engine_typed::{cell_refs, draw_f, extra_data, game_update, magic, multibound};
+use engine_typed::{draw_f, extra_data, game_update, magic, multibound};
 
 const ROUNDING_BY_THREAD: [u16; 5] = [0x007f, 0x047f, 0x087f, 0x0c7f, 0x027f];
 
@@ -382,8 +382,9 @@ trait FacingDiffExt {
 impl FacingDiffExt for Diff {
     fn facing_families(self) -> Diff {
         self.family(&AI)
+            .goes_by_address(super::STOOD_IN_MEMBERS)
             .family(&leaf::LEAVES)
-            .family(&cell_refs::CELL_REFS)
+            .family(&super::CELL_REFS)
             .family(&draw_f::DRAW_F)
             .family(&extra_data::EXTRA_DATA)
             .family(&game_update::GAME_UPDATE)
