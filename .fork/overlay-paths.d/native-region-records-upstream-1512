@@ -1,0 +1,4 @@
+# slaterain/nv-rs#1512 (Simon Gies): env-012 and env-013, the TESRegion records native; open upstream. Drop this block
+# when upstream merges it (the replay then stops on them as conflicts otherwise).
+crates/engine-typed/src/forms/region.rs
+crates/engine/tests/typed_forms_region.rs
