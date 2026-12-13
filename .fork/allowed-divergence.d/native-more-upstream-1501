@@ -97,3 +97,13 @@ crates/engine-typed/src/interface/interface_cpp_p2.rs  # fork: the screen ratio 
 crates/engine/tests/typed_distant_terrain/terrain_chunk.rs  # fork: its cases that stand in slaterain/nv-rs#1501's new members name their families without them
 crates/engine/tests/typed_distant_terrain/terrain_node.rs  # fork: its cases that stand in slaterain/nv-rs#1501's new members name their families without them
 crates/engine/tests/typed_script_params.rs  # fork: its cases that stand in slaterain/nv-rs#1501's new members name their families without them
+crates/engine/tests/save_maps.rs  # fork: its cases that stand in slaterain/nv-rs#1501's new members name their families without them
+crates/engine/tests/typed_cell_refs/cell_file.rs  # fork: its cases that stand in slaterain/nv-rs#1501's new members name their families without them
+crates/engine/tests/typed_cell_refs/cell_walks.rs  # fork: its cases that stand in slaterain/nv-rs#1501's new members name their families without them
+crates/engine/tests/typed_cell_refs/load_3d.rs  # fork: its cases that stand in slaterain/nv-rs#1501's new members name their families without them
+crates/engine/tests/typed_cell_refs/refr_ownership.rs  # fork: its cases that stand in slaterain/nv-rs#1501's new members name their families without them
+crates/engine/tests/typed_trees/area_bound.rs  # fork: its cases that stand in slaterain/nv-rs#1501's new members name their families without them
+crates/engine/tests/typed_trees/contacts.rs  # fork: lists the locals of the calls slaterain/nv-rs#1501's translations now make by address
+crates/engine/tests/typed_trees/leaves.rs  # fork: lists the locals of the calls slaterain/nv-rs#1501's translations now make by address
+crates/engine/tests/typed_trees/manager.rs  # fork: its cases that stand in slaterain/nv-rs#1501's new members name their families without them
+crates/engine/tests/typed_trees/node.rs  # fork: its cases that stand in slaterain/nv-rs#1501's new members name their families without them
