@@ -1,0 +1,12 @@
+# slaterain/nv-rs#1500 (Simon Gies): unplaced-a-002, the first unplaced unit's getters, string map, C runtime wrappers, effect
+# settings, extra data and lock-free helpers native; open upstream. Drop this block when upstream merges it (the replay
+# then stops on them as conflicts otherwise).
+crates/engine-typed/src/crt/game_wrappers.rs
+crates/engine-typed/src/dispatch/form_words.rs
+crates/engine-typed/src/dispatch/string_map.rs
+crates/engine-typed/src/lockfree/library.rs
+crates/engine/tests/typed_cell_refs/unplaced_a.rs
+crates/engine/tests/typed_crt/game_wrappers.rs
+crates/engine/tests/typed_dispatch/form_words.rs
+crates/engine/tests/typed_magic/spell_items.rs
+crates/engine/tests/typed_magic/unplaced.rs
