@@ -14,4 +14,4 @@ cargo add nv-scene
 ```
 
 The place-file format and how to call the library from another program are in `docs/fork/SCENE.md` in the repository.
-GPL-3.0-or-later.
+GPL-3.0-only.

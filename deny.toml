@@ -26,8 +26,9 @@ yanked = "warn"
 [licenses]
 version = 2
 allow = [
-    # The project's own licence, on nv-scene, the one workspace crate that is published (the rest are publish = false,
-    # so "private" below).
+    # nv-scene's licence, the one workspace crate that is published (the rest are publish = false, so "private"
+    # below).
+    "GPL-3.0-only",
     "GPL-3.0-or-later",
     "MIT",
     "MIT-0",
