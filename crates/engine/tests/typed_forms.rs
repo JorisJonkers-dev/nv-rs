@@ -870,8 +870,21 @@ fn data(e: &mut Engine, size: u32) -> u32 {
 /// every thread).
 /// Fork: the region list's search (`004f2770`), which `globals_find_form` stands in and
 /// slaterain/nv-rs#1512 types in `forms`. A stand-in over a member would run on one side only, so
-/// these cases name [`FORMS`] without it and reach it by address, as the translation does.
-const FORK_STOOD_IN: &[u32] = &[0x004f_2770];
+/// these cases name [`FORMS`] without it and reach it by address, as the translation does. The
+/// same for the component functions the cases stand in that slaterain/nv-rs#1495 types in `forms`.
+const FORK_STOOD_IN: &[u32] = &[
+    0x004f_2770,
+    0x0047_c600,
+    0x0047_c670,
+    0x0048_2c50,
+    0x0048_7050,
+    0x0048_a3d0,
+    0x0048_cc50,
+    0x0048_e270,
+    0x0048_e2e0,
+    0x0048_e7a0,
+    0x0048_e7d0,
+];
 
 /// Fork: [`FORMS`] without [`FORK_STOOD_IN`].
 static FORK_FORMS: engine_core::typed::Family = engine_core::typed::Family {
@@ -14846,7 +14859,8 @@ fn caravan_chain(e: &mut Engine, items: &[u32]) -> u32 {
 #[test]
 fn caravan_deck_copy() {
     Diff::new(entry!(0x0059_bd50, caravan::deck_copy(Ptr, u32)))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .family(&leaf::LEAVES)
         .inputs(&[Input::Of(&[0])])
         .ignore_calls(&[0x0047_c050])
@@ -14879,7 +14893,8 @@ fn caravan_deck_copy() {
 #[test]
 fn caravan_deck_compare() {
     Diff::new(entry!(0x0059_be50, caravan::deck_differs(Ptr, u32) -> bool))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .family(&leaf::LEAVES)
         .inputs(&[
             Input::Flag,
@@ -16672,7 +16687,8 @@ fn media_ammo_effect_copy_and_compare() {
 #[test]
 fn media_ammo_effects_apply() {
     Diff::new(entry!(0x0059_a030, media::ammo_effects_apply(u32, u32, f32) -> f32))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .family(&leaf::LEAVES)
         .goes_by_address(&[0x0040_1000])
         .inputs(&[Input::Of(&[0, 1, 2]), Input::Flag, Input::Flag, Input::F32])
@@ -16736,7 +16752,8 @@ fn media_ammo_effects_apply() {
 #[test]
 fn ls_list_empty_and_object_word() {
     Diff::new(entry!(0x005a_7110, load_screen::list_empty(Ptr) -> u32))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .family(&leaf::LEAVES)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
@@ -16748,7 +16765,8 @@ fn ls_list_empty_and_object_word() {
         .run()
         .assert_same();
     Diff::new(entry!(0x005a_7130, load_screen::object_word(Ptr) -> u32))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
             let o = e.mem.alloc(0x40);
@@ -16766,7 +16784,8 @@ fn ls_list_empty_and_object_word() {
 #[test]
 fn ls_block_defaults_and_data() {
     Diff::new(entry!(0x005a_7220, load_screen::block_defaults(Ptr) -> Ptr))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0])])
         .setup(|e, _| {
             e.map(0x0102_3000, 0x1000);
@@ -16780,7 +16799,8 @@ fn ls_block_defaults_and_data() {
         .run()
         .assert_same();
     Diff::new(entry!(0x005a_71d0, load_screen::data_construct(Ptr) -> Ptr))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0])])
         .translation_calls_plainly(&[0x005a_7220])
         .setup(|e, _| {
@@ -16870,7 +16890,8 @@ fn ls_swap_and_save() {
 #[test]
 fn ls_copy_and_compare() {
     Diff::new(entry!(0x005a_7690, load_screen::load_screen_copy(Ptr, u32)))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag])
         .ignore_calls(&[0x0047_c050])
         .setup(|e, case| {
@@ -16891,7 +16912,8 @@ fn ls_copy_and_compare() {
         .run()
         .assert_same();
     Diff::new(entry!(0x005a_76f0, load_screen::load_screen_compare(Ptr, u32) -> bool))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .ignore_calls(&[0x0047_c050])
         .inputs(&[Input::Flag, Input::Flag, Input::Flag])
         .setup(|e, case| {
@@ -17104,7 +17126,8 @@ fn ls_category_load_save_copy_compare() {
         .assert_same();
 
     Diff::new(entry!(0x005a_7b00, load_screen::category_copy(Ptr, u32)))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Flag])
         .ignore_calls(&[0x0047_c050])
         .setup(|e, case| {
@@ -17126,7 +17149,8 @@ fn ls_category_load_save_copy_compare() {
         .assert_same();
 
     Diff::new(entry!(0x005a_7b60, load_screen::category_compare(Ptr, u32) -> bool))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .ignore_calls(&[0x0047_c050])
         .inputs(&[Input::Flag])
         .setup(|e, case| {
@@ -17152,7 +17176,8 @@ fn ls_category_load_save_copy_compare() {
 #[test]
 fn ls_entry_and_words() {
     Diff::new(entry!(0x005a_7be0, load_screen::recipe_entry_construct(Ptr) -> Ptr))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0])])
         .setup(|e, _| {
             e.register(0x0053_7e90, |_, _| Ret::default());
@@ -17161,7 +17186,8 @@ fn ls_entry_and_words() {
         .run()
         .assert_same();
     Diff::new(entry!(0x005a_7c00, load_screen::words_differ(Ptr, u32) -> bool))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .family(&leaf::LEAVES)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
@@ -17385,7 +17411,8 @@ fn av_weapon_type_badge() {
         0x0066_ea20,
         actorvalue::actor_value_get_item_weapon_type_badge(u32) -> u32
     ))
-    .family(&FORMS)
+    .family(&FORK_FORMS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[
         0x20,
         0x21,
@@ -17482,7 +17509,8 @@ fn av_actor_value_by_name() {
 fn av_actor_value_range_table() {
     // Every arm of the jump table (0x12 to 0x3d) and values outside it.
     Diff::new(entry!(0x0066_eba0, actorvalue::fn_0066eba0(u32) -> bool))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[
             0,
             0x11,
@@ -17511,7 +17539,8 @@ fn av_to_actor_value() {
         0x0066_ec10,
         actorvalue::actor_value_to_actor_value(u32, i8) -> i32
     ))
-    .family(&FORMS)
+    .family(&FORK_FORMS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 1, 2, 3, 4, 5, 6, 0xffff_ffff]),
         Input::Of(&[0, 1, 2, 0x7f, 0x80, 0xff]),
@@ -17526,7 +17555,8 @@ fn av_from_actor_value() {
         0x0066_ec80,
         actorvalue::fn_0066ec80(u32, u32) -> u8
     ))
-    .family(&FORMS)
+    .family(&FORK_FORMS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[
         Input::Of(&[0, 1, 2, 3, 4, 5, 6, 9]),
         Input::Of(&[0, 1, 5, 0xc, 0x20, 0x2e, 0x100, 0xffff_ffff]),
@@ -17541,7 +17571,8 @@ fn av_section_count() {
         0x0066_ecf0,
         actorvalue::actor_value_get_section_count(u32) -> u32
     ))
-    .family(&FORMS)
+    .family(&FORK_FORMS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 0xffff_ffff])])
     .run()
     .assert_same();
@@ -17937,7 +17968,8 @@ fn av_section_of() {
 #[test]
 fn av_is_actor_value_range_1() {
     Diff::new(entry!(0x0066_fd90, actorvalue::fn_0066fd90(u32) -> bool))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[
             0,
             0xb,
@@ -17954,7 +17986,8 @@ fn av_is_actor_value_range_1() {
 #[test]
 fn av_is_actor_value_range_2() {
     Diff::new(entry!(0x0066_fdc0, actorvalue::fn_0066fdc0(u32) -> bool))
-        .family(&FORMS)
+        .family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .inputs(&[Input::Of(&[0, 4, 5, 0x8000_0000, 0xffff_ffff])])
         .run()
         .assert_same();
@@ -18087,7 +18120,8 @@ fn av_info_load() {
         0x0067_01a0,
         actorvalue::actor_value_info_load(u32, u32) -> bool
     ))
-    .family(&FORMS)
+    .family(&FORK_FORMS)
+    .goes_by_address(FORK_STOOD_IN)
     .inputs(&[Input::Flag, Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         use std::cell::RefCell;

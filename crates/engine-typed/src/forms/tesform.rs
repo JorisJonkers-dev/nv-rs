@@ -31,8 +31,7 @@
 //! calls, and type 0x39's clear (`0048ce80`, [`super::component_parts`]) is this family's; a word the exe reads twice with nothing between that could change it is read once. The
 //! form type's name (`00440e30`) is the form-type table's name pointer, read in place too.
 
-use super::{component_collection, component_members};
-use super::{component_parts, FAMILY};
+use super::{component_collection, component_parts, FAMILY};
 use crate::{crt, dispatch, save, scene};
 use engine_core::typed::{form_array, form_map, leaf};
 use engine_core::x87::x87_quiet_bits;
@@ -2105,11 +2104,9 @@ pub fn map_base_construct(e: &mut Engine, this: u32, buckets: u32) -> u32 {
 pub fn form_map_destructor(e: &mut Engine, this: u32) {
     e.mem.set_u32(this, POINTER_MAP_VTABLE);
     e.call(MAP_CLEAR, &args![this]);
-    typed_call!(
-        FAMILY,
-        0x0048_6a60,
-        component_members::destruct_map_base(e, this)
-    );
+    // Fork: by address. `00486a60` stays on its translation, which frees a moved form map's table
+    // through `form_map::release_table` (`KEPT_ON_TRANSLATIONS`).
+    e.call(MAP_BASE_DESTROY, &args![this]);
 }
 
 // Typed from 00486c00
