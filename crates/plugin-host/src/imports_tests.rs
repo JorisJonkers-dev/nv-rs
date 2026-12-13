@@ -165,8 +165,6 @@ const NOT_BUILT: &[&str] = &[
     "msvcp140.dll!?_Incref@facet@locale@std@@UAEXXZ",
     "msvcp140.dll!?_Init@locale@std@@CAPAV_Locimp@12@_N@Z",
     "msvcp140.dll!?_Raise_handler@std@@3P6AXABVexception@stdext@@@ZA",
-    "msvcp140.dll!?_Xbad_alloc@std@@YAXXZ",
-    "msvcp140.dll!?_Xlength_error@std@@YAXPBD@Z",
     "msvcp140.dll!?c_str@?$_Yarn@D@std@@QBEPBDXZ",
     "msvcp140.dll!?id@?$numpunct@D@std@@2V0locale@2@A",
     "oleaut32.dll!#10",

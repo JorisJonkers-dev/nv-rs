@@ -253,3 +253,79 @@ fn a_runtime_file_the_user_supplies_answers_in_the_hosts_place() {
     assert_eq!(e.mem.u32(section + dll::G_EXTRA), 0);
     assert_eq!(owner_and_count(&e, section + dll::G_MTX), (u32::MAX, 0));
 }
+
+/// The helpers that throw: each ends the call with a line that names the helper, its message
+/// and the exception the C++ standard has there.
+#[test]
+fn each_helper_that_throws_ends_the_call_with_its_name_and_message() {
+    let mut e = engine();
+    let text = e.mem.alloc(32);
+    e.mem.write(text, b"vector too long\0");
+    for (name, args, want) in [
+        (
+            "?_Xlength_error@std@@YAXPBD@Z",
+            vec![text],
+            "std::_Xlength_error(\"vector too long\") would throw a std::length_error",
+        ),
+        (
+            "?_Xout_of_range@std@@YAXPBD@Z",
+            vec![text],
+            "std::_Xout_of_range(\"vector too long\") would throw a std::out_of_range",
+        ),
+        (
+            "?_Xinvalid_argument@std@@YAXPBD@Z",
+            vec![text],
+            "std::_Xinvalid_argument(\"vector too long\") would throw a std::invalid_argument",
+        ),
+        (
+            "?_Xbad_alloc@std@@YAXXZ",
+            vec![],
+            "std::_Xbad_alloc() would throw a std::bad_alloc",
+        ),
+        (
+            "?_Xbad_function_call@std@@YAXXZ",
+            vec![],
+            "std::_Xbad_function_call() would throw a std::bad_function_call",
+        ),
+    ] {
+        match f(name)(&mut e, &args) {
+            Err(stop @ Stop::Runtime(_)) => {
+                let line = stop.to_string();
+                assert!(line.starts_with(want), "{line}");
+                assert!(
+                    line.ends_with("does not throw into plugin code yet"),
+                    "{line}"
+                );
+            }
+            r => panic!("{name}: {r:?}"),
+        }
+    }
+    // A message at an unmapped address stops the call as any bad pointer does.
+    assert!(matches!(
+        f("?_Xlength_error@std@@YAXPBD@Z")(&mut e, &[0x7000_0000]),
+        Err(Stop::Fault { .. })
+    ));
+}
+
+/// A plugin whose code reaches such a helper is marked failed with that line.
+#[test]
+fn a_plugin_that_reaches_a_helper_that_throws_is_off_with_the_line() {
+    let mut e = engine();
+    e.map(0x0300_0000, 0x1000);
+    let (at, known) = bind_import(&mut e, "MSVCP140.dll", "?_Xbad_alloc@std@@YAXXZ");
+    assert!(known);
+    // mov eax, thunk; call eax; ret
+    let mut code = vec![0xb8];
+    code.extend(at.to_le_bytes());
+    code.extend([0xff, 0xd0, 0xc3]);
+    e.mem.write(0x0300_0000, &code);
+    assert_eq!(crate::guarded(&mut e, 0, "Execute", 0x0300_0000, &[]), None);
+    let lines = reports(&mut e);
+    assert_eq!(
+        lines,
+        [
+            "cxx.dll: Execute: std::_Xbad_alloc() would throw a std::bad_alloc, and the host's \
+          C++ library does not throw into plugin code yet"
+        ],
+    );
+}

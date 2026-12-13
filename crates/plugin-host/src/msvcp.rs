@@ -39,7 +39,7 @@
 //! The calls, as both DLLs make them: `_Mtx_lock(mtx)` and `_Mtx_unlock(mtx)` are `cdecl` with
 //! one word; a non-zero answer of `_Mtx_lock` makes the plugin call `_Throw_Cpp_error(5)`.
 
-use crate::crt::{rd, wr};
+use crate::crt::{cstr, rd, wr};
 use crate::threads::current_id;
 use crate::winapi_more::who;
 use crate::x86::{Cpu, Stop, ECX};
@@ -203,6 +203,39 @@ fn throw_cpp_error(_: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     )))
 }
 
+/// The helpers the plugins' inlined containers and strings call where the C++ standard says an
+/// exception is thrown (`void __cdecl std::_X...`, as their decorated names say; none returns):
+/// `std::length_error`, `std::out_of_range` and `std::invalid_argument` with the caller's
+/// message, `std::bad_alloc` and `std::bad_function_call` without one. The exception types live
+/// in the library that is not built, so the host cannot throw them into plugin code yet: the
+/// call ends there with the helper and its message named, and the plugin is marked failed with
+/// that line, as for any call that stops.
+fn x_with_message(e: &mut Engine, helper: &str, thrown: &str, text: u32) -> Result<u32, Stop> {
+    let message = String::from_utf8_lossy(&cstr(e, text)?).into_owned();
+    Err(Stop::Runtime(format!(
+        "std::{helper}(\"{message}\") would throw a {thrown}"
+    )))
+}
+fn x_length_error(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    x_with_message(e, "_Xlength_error", "std::length_error", a[0])
+}
+fn x_out_of_range(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    x_with_message(e, "_Xout_of_range", "std::out_of_range", a[0])
+}
+fn x_invalid_argument(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
+    x_with_message(e, "_Xinvalid_argument", "std::invalid_argument", a[0])
+}
+fn x_bad_alloc(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
+    Err(Stop::Runtime(
+        "std::_Xbad_alloc() would throw a std::bad_alloc".into(),
+    ))
+}
+fn x_bad_function_call(_: &mut Engine, _: &[u32]) -> Result<u32, Stop> {
+    Err(Stop::Runtime(
+        "std::_Xbad_function_call() would throw a std::bad_function_call".into(),
+    ))
+}
+
 /// How an import of the library is answered.
 #[derive(Clone, Copy)]
 pub(crate) enum Entry {
@@ -220,6 +253,11 @@ const CDECL: &[(&str, HostFn, u32)] = &[
     ("_Mtx_destroy_in_situ", mtx_destroy_in_situ, 1),
     ("_Mtx_current_owns", mtx_current_owns, 1),
     ("?_Throw_Cpp_error@std@@YAXH@Z", throw_cpp_error, 1),
+    ("?_Xlength_error@std@@YAXPBD@Z", x_length_error, 1),
+    ("?_Xout_of_range@std@@YAXPBD@Z", x_out_of_range, 1),
+    ("?_Xinvalid_argument@std@@YAXPBD@Z", x_invalid_argument, 1),
+    ("?_Xbad_alloc@std@@YAXXZ", x_bad_alloc, 0),
+    ("?_Xbad_function_call@std@@YAXXZ", x_bad_function_call, 0),
 ];
 
 const THISCALL: &[(&str, CpuFn, u32)] = &[
