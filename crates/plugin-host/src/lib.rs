@@ -755,6 +755,15 @@ fn current(e: &mut Engine) -> Result<usize, Stop> {
 
 fn nvse_set_opcode_base(e: &mut Engine, a: &[u32]) -> Result<u32, Stop> {
     let p = current(e)?;
+    // nv-rs#1375: a base a plugin in xNVSE's list holds (a built-in, or a DLL loaded before) is
+    // not given twice: the plugin's load stops here, before it writes a command over the
+    // holder's.
+    if let Some(held) = plugins::by_opcode_base(e, a[0]).filter(|_| a[0] != 0) {
+        return Err(Stop::Missing(format!(
+            "SetOpcodeBase({:#06x}): the base is held by {} ({})",
+            a[0], held.name, held.file
+        )));
+    }
     let plugin = &mut state(e).plugins[p];
     plugin.opcode_base = a[0];
     plugin.next_opcode = a[0];
@@ -1290,6 +1299,19 @@ fn load_one(e: &mut Engine, idx: usize) -> Result<(), LoadError> {
         let p = &state(e).plugins[idx];
         (p.file.clone(), p.load_at)
     };
+    // nv-rs#1375: a plugin registered under the name the DLL gave in its query (the engine's
+    // built-in, on in this run, or the same DLL under a second file name) keeps its place: the
+    // DLL's `NVSEPlugin_Load` is not called, so none of its commands or patches arrive.
+    let queried = state(e).plugins[idx].name.clone();
+    if let Some(held) = plugins::registered(e, &queried) {
+        let why = format!(
+            "a plugin named \"{}\" is registered already ({}): NVSEPlugin_Load not called",
+            held.name, held.file
+        );
+        state(e).plugins[idx].failed = Some(why.clone());
+        report(e, format!("{file}: not loaded: {why}"));
+        return Err(LoadError::Refused(why));
+    }
     let nvse = state(e).nvse;
     let ok = guarded(e, idx, "NVSEPlugin_Load", load_fn, &[nvse]);
     if ok.map(|v| v & 0xff) != Some(1) {
@@ -1319,10 +1341,10 @@ fn load_one(e: &mut Engine, idx: usize) -> Result<(), LoadError> {
     } else {
         (save, load, pre_load)
     };
-    plugins::register(
+    let registered = plugins::try_register(
         e,
         BuiltIn {
-            file: Box::leak(file.into_boxed_str()),
+            file: Box::leak(file.clone().into_boxed_str()),
             name: Box::leak(pname.into_boxed_str()),
             version,
             // A plugin with no commands has no opcode base: a base no opcode reaches.
@@ -1339,6 +1361,15 @@ fn load_one(e: &mut Engine, idx: usize) -> Result<(), LoadError> {
             new_game,
         },
     );
+    // The last net (nv-rs#1375): xNVSE's list refuses a second holder of a base or a name; the
+    // DLL is then not loaded, with a line, and the game goes on.
+    if let Err(why) = registered {
+        let p = &mut state(e).plugins[idx];
+        p.loaded = false;
+        p.failed = Some(why.clone());
+        report(e, format!("{file}: not loaded: {why}"));
+        return Err(LoadError::Refused(why));
+    }
     Ok(())
 }
 

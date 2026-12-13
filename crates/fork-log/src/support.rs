@@ -85,8 +85,8 @@ const ANSWERED: &[(&str, Answer, &str)] = &[
     ("ttw_nvse.dll", Answer::BuiltIn, "TTW NVSE is built in"),
     (
         "anhnvse.dll",
-        Answer::Partial,
-        "AnhNVSE: only GetQuestCompletedAlt and Sv_PadStart are built in",
+        Answer::BuiltIn,
+        "AnhNVSE is built in (its 46 commands)",
     ),
     (
         "mcm.dll",

@@ -1,0 +1,7 @@
+### A second registration in xNVSE's plugin list is refused, not a panic
+- Files: `crates/nvse/src/plugins.rs` (`register`, `try_register`, `registered`), `crates/plugin-host/src/lib.rs` (`nvse_set_opcode_base`, `load_one`), `crates/host/src/fork_plugins.rs` (`BUILT_IN_DLLS`)
+- Upstream approach: `nvse::plugins::register` asserts that no registered plugin holds the opcode base, so a second registration ends the process
+- Fork approach: `try_register` answers why a plugin is not put in the list (its opcode base is held, or a plugin is registered under its name) and leaves the list as it was; `register` writes that line to stderr. The plugin host refuses a DLL whose queried name is registered before it calls `NVSEPlugin_Load`, stops a DLL's load at `SetOpcodeBase` for a held base before a command is registered, and reports a refusal of the list as "not loaded". AnhNVSE's DLL is in the loader's table of built-ins (refused while the built-in is listed, which is every run the host starts)
+- Decision: keep
+- Reason: with `NV_PLUGIN_DLLS=1`, `AnhNVSE.dll` beside the built-in AnhNVSE ended the start with a panic (nv-rs#1375). A plugin DLL must not be able to end the process
+- Evidence: `plugins::tests::a_second_registration_is_refused_and_the_first_stays` in `crates/nvse`; `a_dll_under_a_registered_name_is_refused_with_a_line_before_its_load` and `a_dll_that_asks_for_a_held_opcode_base_is_refused_with_a_line` in `crates/plugin-host`; `anhnvse_dll_is_refused_while_the_built_in_is_installed` in `crates/host`

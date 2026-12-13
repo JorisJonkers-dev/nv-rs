@@ -1,0 +1,1 @@
+crates/nvse/src/plugins.rs  # a second registration of an opcode base or a name is refused with a line, not a panic (`try_register`, `registered`), and its tests (nv-rs#1375)
