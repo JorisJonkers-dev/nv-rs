@@ -74,8 +74,6 @@ mod typed_save_game;
 mod typed_save_manager;
 #[path = "typed_save_misc.rs"]
 mod typed_save_misc;
-#[path = "typed_save_misc2.rs"]
-mod typed_save_misc2;
 #[path = "typed_save_structs.rs"]
 mod typed_save_structs;
 #[path = "typed_scripts_commands.rs"]

@@ -7,7 +7,7 @@
 //! is exact.
 
 use super::FAMILY;
-use super::{defines, load_form_buffer, load_game_buffer, misc_small, refs, save_form_buffer};
+use super::{defines, load_form_buffer, load_game_buffer, refs, save_form_buffer};
 use crate::dispatch;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
@@ -733,10 +733,11 @@ pub fn fn_00865900(e: &mut Engine, _this: Ptr) -> u32 {
     if block == 0 {
         return 0;
     }
+    // Fork: the item's constructor is a member of slaterain/nv-rs#1517's `misc` family here.
     typed_call!(
-        FAMILY,
+        crate::misc::FAMILY,
         0x0086_5980,
-        misc_small::fn_00865980(e, Ptr::new(block))
+        crate::misc::runs::fn_00865980(e, Ptr::new(block))
     )
     .addr()
 }
