@@ -411,7 +411,10 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x0046_dd00, cell_frame::sky_instance() -> u32),
         entry!(0x0056_7050, cell_frame::reference_animation_step(u32)),
         entry!(0x0056_72c0, cell_frame::reference_end_sequence(u32, u32)),
-        entry!(0x0047_b220, cell_frame::manager_finish_sequence(u32, u32, f32)),
+        entry!(
+            0x0047_b220,
+            cell_frame::manager_finish_sequence(u32, u32, f32) -> u32
+        ),
         entry!(0x0047_aa40, cell_frame::manager_set_active(u32, u8)),
         entry!(0x0047_aa60, cell_frame::flags_set(u32, u8, u16)),
         entry!(0x0049_5d20, cell_frame::manager_sequence_at(u32, u32) -> u32),

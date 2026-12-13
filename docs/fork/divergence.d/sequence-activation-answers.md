@@ -1,7 +1,7 @@
 ### The sequence activation wrappers answer what they call
-- Files: `crates/engine-fallout-forms/src/units/fallout_shared/bgsopencloseform.rs` (`fn_0047aab0`, `fn_0047b220` and their `funcs` rows)
+- Files: `crates/engine-fallout-forms/src/units/fallout_shared/bgsopencloseform.rs` (`fn_0047aab0`, `fn_0047b220` and their `funcs` rows); `crates/engine-typed/src/game_update/cell_frame.rs` (`manager_finish_sequence`, typed from `0047b220`) with its entry in `game_update/mod.rs` and its differential case in `crates/engine/tests/typed_game_update.rs`
 - Upstream approach: the translations of `0047aab0` (`NiControllerManager::ActivateSequence` in kNVSE's headers) and `0047b220` (`DeactivateSequence`) return nothing, so a caller that reads the answer reads 0
-- Fork approach: both answer their callee's `eax` (`00a34f20`'s, and the slot `+0x8c`'s): the exe does nothing after the call but restore the frame and return, so `eax` still holds that answer
+- Fork approach: both answer their callee's `eax` (`00a34f20`'s, and the slot `+0x8c`'s): the exe does nothing after the call but restore the frame and return, so `eax` still holds that answer. The typed body of `0047b220` answers it too: the game update family is on by default, so its registered body is what the game runs, and it answered nothing (nv-rs#1365: `DeactivateAnim` 0 right after `ActivateAnim` 1)
 - Decision: keep; offer upstream (a translation fix)
 - Reason: kNVSE's `ActivateAnim` and `DeactivateAnim` answer the `bool` these return; in the game run (nv-rs#1329) both answered 0 on the player, also when the sequence played
-- Evidence: `bgsopencloseform::physics_work_ahead_tests::at_0047b220_answers_what_the_slot_answers`, `at_0047aab0_answers_what_the_sequence_activation_answers`
+- Evidence: `bgsopencloseform::physics_work_ahead_tests::at_0047b220_answers_what_the_slot_answers`, `at_0047aab0_answers_what_the_sequence_activation_answers`, `cell_frame::fork_tests::manager_finish_sequence_answers_what_the_slot_answers` (engine-typed)

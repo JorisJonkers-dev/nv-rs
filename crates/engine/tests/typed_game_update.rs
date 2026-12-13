@@ -7549,7 +7549,7 @@ fn game_update_animation_step() {
     .assert_same();
     Diff::new(entry!(
         0x0047_b220,
-        cell_frame::manager_finish_sequence(u32, u32, f32)
+        cell_frame::manager_finish_sequence(u32, u32, f32) -> u32
     ))
     .pass(cf_common)
     .inputs(&[Input::Of(&[0, 0x7f80_0001, 0xbf80_0000, 0xffc0_0000])])
