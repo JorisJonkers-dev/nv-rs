@@ -14,6 +14,27 @@ tasks:
       - shellcheck scripts/fork/*.sh scripts/fork/local/lib.sh scripts/fork/local/nv-rs-dev packaging/linux/*.sh packaging/linux/nv-rs-launch packaging/macos/*.sh
       - zizmor --offline --no-progress .github/workflows/fork-*.yml .github/workflows/release.yml
 
+  publish:dry-run:
+    desc: What the release workflow publishes to crates.io (fork-scene, the one crate that is not publish = false), up to the upload; needs a clean tree
+    cmds:
+      - cargo publish --workspace --dry-run --locked
+      - task: publish:consistency
+
+  publish:consistency:
+    desc: PACKAGES in release.yml is the set of packages cargo publishes, the package holds the licence text, and the suite files copied into fork-scene equal the ones in docs/fork/scenes
+    cmd: |
+      set -eu
+      published="$(cargo metadata --no-deps --format-version 1 | jq -r '[.packages[] | select(.publish != []) | .name] | sort | join(" ")')"
+      listed="$(sed -n 's/^ *PACKAGES: *//p' .github/workflows/release.yml | tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/ $//')"
+      if [ "$published" != "$listed" ]; then
+        echo "release.yml PACKAGES is '$listed' but the publishable packages are '$published'" >&2
+        exit 1
+      fi
+      cmp -s LICENSE crates/fork-scene/LICENSE || { echo "crates/fork-scene/LICENSE differs from the root LICENSE" >&2; exit 1; }
+      for f in crates/fork-scene/scenes/*.toml; do
+        cmp -s "$f" "docs/fork/scenes/$(basename "$f")" || { echo "$f differs from docs/fork/scenes/$(basename "$f")" >&2; exit 1; }
+      done
+
   deny:
     desc: Licences, bans, sources and advisories (deny.toml)
     cmd: cargo deny check
@@ -90,6 +111,7 @@ tasks:
     cmds:
       - task: lint:actions
       - task: deny
+      - task: publish:dry-run
       - task: scripts
       - task: component-census
       - task: secrets
