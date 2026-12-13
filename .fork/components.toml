@@ -356,7 +356,8 @@ name = "typed native code from the sync to 0b057a66, part 2"
 # upstream, stacked here), whose native code computes in plain f32 and f64 as well: 22 as the aggregate
 # fork_typed_native_3 (646 tests, about 6 s on an arm64 Mac), typed_nimain (modules of its own) as its binary. The 47 test
 # files slaterain/nv-rs#1501 adds (open upstream too) as the aggregate fork_typed_native_4.
-args = ["-p engine --test fork_typed_native_2 --test typed_gamebryo_animation --test typed_magic --test fork_typed_native_3 --test typed_nimain --test fork_typed_native_4"]
+# The test files of the upstream pull requests taken after it (slaterain/nv-rs#1507 on) as the aggregate fork_typed_native_5.
+args = ["-p engine --test fork_typed_native_2 --test typed_gamebryo_animation --test typed_magic --test fork_typed_native_3 --test typed_nimain --test fork_typed_native_4 --test fork_typed_native_5"]
 [[component.job]]
 name = "typed Havok and the engine's own tests"
 # At opt-level 0 throughout, as upstream runs it (about 13 minutes on windows-latest). The Havok family computes
