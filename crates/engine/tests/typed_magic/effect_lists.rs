@@ -17,7 +17,7 @@ use engine_core::extend::{jip_patches, Owner, SiteSlot};
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input};
 use engine_typed::magic::{self, effect_item_list as list};
-use engine_typed::{crt, scene};
+use engine_typed::scene;
 
 /// The test's own words: whether the allocator fails, the medicine and food answers of the list's
 /// vtable, whether `EffectItem::Load` succeeds, the form the lookup finds, the JIP seams' answers.

@@ -197,7 +197,8 @@ fn world(e: &mut Engine) {
         };
         ret(if ok { a[0] } else { 0 })
     });
-    for owner in [0x0056_73e0u32] {
+    {
+        let owner = 0x0056_73e0u32;
         e.register(owner, |e, _| {
             ret(if e.mem.u32(ANSWER_NO_OWNER) != 0 {
                 0

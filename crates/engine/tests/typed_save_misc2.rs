@@ -2489,7 +2489,7 @@ fn initial_0084f8e0_creates_the_reference() {
         e.mem.set_u32(bound_vtable + 0x100, slot_target);
         let data = e.mem.alloc(0x2d);
         e.mem.set_u32(data + 4, 0x1234);
-        e.mem.set_u32(data + 0, 0x99);
+        e.mem.set_u32(data, 0x99);
         e.mem.set_u8(data + 0x2c, 3);
         vec![0x7777, data, 0]
     })

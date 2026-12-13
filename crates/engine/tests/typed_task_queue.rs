@@ -177,7 +177,7 @@ fn world(e: &mut Engine) {
         log(e, 0x1270, a[1]);
         ret(e.mem.u32(ANSWER))
     });
-    e.register(0x0084_d030, |e, a| Ret {
+    e.register(0x0084_d030, |_e, _a| Ret {
         st0: f64::from_bits(0x4059_0000_0000_0000),
         ..Ret::default()
     });

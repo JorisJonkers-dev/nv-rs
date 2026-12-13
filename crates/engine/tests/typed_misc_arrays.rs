@@ -65,14 +65,14 @@ fn world(e: &mut Engine) {
     e.map(0x0120_2000, 0x1000);
     // Memory.
     e.register(0x0040_1000, |e, a| {
-        ret(e.mem.alloc(a[0].min(0x1_0000).max(4)))
+        ret(e.mem.alloc(a[0].clamp(4, 0x1_0000)))
     });
     e.register(0x0040_1030, |e, a| {
         log(e, 0x1030, a[0]);
         ret(0)
     });
     e.register(0x005e_0ba0, |e, a| {
-        ret(e.mem.alloc(a[0].min(0x1_0000).max(4)))
+        ret(e.mem.alloc(a[0].clamp(4, 0x1_0000)))
     });
     e.register(0x004b_0220, |e, a| {
         log(e, 0xb0220, a[0]);

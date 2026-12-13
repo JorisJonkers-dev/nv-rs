@@ -834,7 +834,7 @@ fn chaining_makes_a_segment_in_front() {
             );
             let item = e.mem.alloc(0x10);
             e.mem.set_u32(item + 0xc, 0x1d);
-            e.register_double(0x0081_3ea0, |e, a| ret(a[0]));
+            e.register_double(0x0081_3ea0, |_e, a| ret(a[0]));
             e.register(0x0081_2700, ok);
             e.register(0x0081_2b00, ok);
             e.register(PROJECTILE_EFFECT_ITEM, |_, _| ret(0x1d));

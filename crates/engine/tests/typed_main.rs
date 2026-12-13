@@ -2753,7 +2753,7 @@ fn idle_render_half() {
                 e.register(0x0072_6070, |e: &mut Engine, a: &[u32]| {
                     ret(e.mem.u32(a[0] + 4))
                 });
-                e.register(0x0068_15c0, |e: &mut Engine, a: &[u32]| ret(a[0]));
+                e.register(0x0068_15c0, |_e: &mut Engine, a: &[u32]| ret(a[0]));
                 e.register_double(0x00a2_4660, move |_: &mut Engine, _: &[u32]| ret(case));
                 e.register_double(0x00a2_4180, move |_: &mut Engine, _: &[u32]| ret(case));
                 e.register(0x0040_3df0, |_: &mut Engine, _: &[u32]| ret(CONFIG + 0x100));
@@ -3740,9 +3740,7 @@ fn main_p2_world_pass() {
     .setup(|e, _| {
         p2_world(e);
         let node = e.mem.alloc(0x40);
-        e.register_double(0x0095_0bb0, move |_: &mut Engine, a: &[u32]| {
-            ret(if a[1] == 0 { node } else { node })
-        });
+        e.register_double(0x0095_0bb0, move |_: &mut Engine, _: &[u32]| ret(node));
         e.register(0x0045_6610, |_: &mut Engine, _: &[u32]| ret(1));
         e.register(0x005b_b4d0, |_: &mut Engine, _: &[u32]| ret(1));
         vec![e.mem.alloc(0x100)]

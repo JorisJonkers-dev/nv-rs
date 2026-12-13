@@ -1561,6 +1561,7 @@ fn load_count_byte(e: &mut Engine, a: &[u32]) -> Ret {
     ret(0)
 }
 
+#[allow(dead_code)]
 fn load_name(e: &mut Engine, a: &[u32]) -> Ret {
     let which = e.mem.u32(ANSWER + 8);
     e.mem.set_u32(ANSWER + 8, which + 1);

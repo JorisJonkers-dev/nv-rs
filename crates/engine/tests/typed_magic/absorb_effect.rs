@@ -290,7 +290,7 @@ fn actor(e: &mut Engine, base: u32, has_3d: u32, dead: u32, value: u32) -> u32 {
 
 /// `Update`'s doubles: the base update, the dispel target's flag, the magnitude, the target
 /// and caster getters, the distance and reach, and the effect's vtable slots.
-fn update_doubles(e: &mut Engine, caster: u32, target: u32) {
+fn update_doubles(e: &mut Engine, _caster: u32, target: u32) {
     globals(e);
     pointers(e);
     e.register(0x0082_c660, ok);

@@ -1194,7 +1194,7 @@ fn fs_00532fd0_scales_into_the_answer() {
 fn fs_00532ff0_answers_the_object() {
     Diff::new(entry!(0x0053_2ff0, fallout_shared::modifier_default() -> u32))
         .cases()
-        .setup(|e, _| vec![])
+        .setup(|_e, _| vec![])
         .run()
         .assert_same();
 }
@@ -1577,7 +1577,7 @@ fn fs_0055a270_constructs_the_member() {
 fn fs_0055a2b0_destroys_the_member() {
     Diff::new(entry!(0x0055_a2b0, fallout_shared::destruct_member_8(u32)))
         .cases()
-        .setup(|e, case| {
+        .setup(|e, _case| {
             e.register(0x0062_08d0, |e, a| {
                 e.mem.set_u32(a[0], 0x4321);
                 Ret::default()
@@ -1612,6 +1612,7 @@ fn fs_0055a2d0_closes_the_handle() {
 // run_00564e00, run_00565090
 // ---------------------------------------------------------------------------
 
+#[allow(dead_code)]
 const EXTRA_TYPE: u32 = 0x92;
 const SET_FLAGS: u32 = 0x0040_3550;
 const FIND_EXTRA: u32 = 0x0052_7080;

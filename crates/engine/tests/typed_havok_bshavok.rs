@@ -538,6 +538,7 @@ mod point_collector {
     const EARLY_OUT: u32 = 0x0104_da48;
     const SLOPE_CONSTANT: u32 = 0x010c_b310;
     const SIGN_MASK: u32 = 0x010c_44d0;
+    #[allow(dead_code)]
     const ZERO: u32 = 0x0101_1d78;
     const THREE: u32 = 0x0101_7718;
     const HALF: u32 = 0x0101_6248;
@@ -738,7 +739,7 @@ mod point_collector {
             let objects = array(e, t + OBJECTS, 4, 2, 2);
             e.mem.set_u32(objects, 0x11);
             e.mem.set_u32(objects + 4, 0x22);
-            let points = array(e, t + POINTS, POINT_SIZE, 3, 1);
+            let _points = array(e, t + POINTS, POINT_SIZE, 3, 1);
             e.mem.set_u32(t + STATES + 8, 0x8000_0004);
             vec![t]
         })
@@ -885,12 +886,14 @@ mod capsule_shape {
     const CLONE_UNLOCK: u32 = 0x00c8_7700;
     const OPERATOR_NEW: u32 = 0x00aa_13e0;
     const MEMORY_ALLOCATE: u32 = 0x00aa_3e40;
+    #[allow(dead_code)]
     const MEMORY_MANAGER: u32 = 0x011f_6238;
     const MEMORY_ROUTER: u32 = 0x00c8_5750;
     const HAVOK_CAPSULE_CONSTRUCT: u32 = 0x00d2_2590;
     const DISPLAY_CAPSULE_CONSTRUCT: u32 = 0x00d2_2dc0;
     const REMOVE_REFERENCE: u32 = 0x00c9_05b0;
     const COPY_VECTOR: u32 = 0x004b_4db0;
+    #[allow(dead_code)]
     const ZERO_VECTOR: u32 = 0x0126_7e30;
     const CLOSEST_POINT_ON_SEGMENT: u32 = 0x00d2_30e0;
     const X87_SQRT: u32 = 0x00ec_6040;
@@ -898,8 +901,11 @@ mod capsule_shape {
     const STRING_ARRAY_SET_SIZE: u32 = 0x0096_ad30;
     const STRING_ARRAY_SET_AT: u32 = 0x0096_ae90;
 
+    #[allow(dead_code)]
     const BASE_VTABLE_A: u32 = 0x0103_0bf4;
+    #[allow(dead_code)]
     const BASE_VTABLE_B: u32 = 0x0103_0b0c;
+    #[allow(dead_code)]
     const BASE_VTABLE_C: u32 = 0x0103_0a24;
     const CAPSULE_SHAPE_VTABLE: u32 = 0x0106_6e2c;
     const BASE_COUNT_A: u32 = 0x0126_80f8;
@@ -912,6 +918,7 @@ mod capsule_shape {
     const ZERO: u32 = 0x0101_1d78;
     const THREE: u32 = 0x0101_7718;
     const HALF: u32 = 0x0101_6248;
+    #[allow(dead_code)]
     const DISPLAY_NAME: u32 = 0x010c_3f3c;
 
     /// The exe image's data range (constants and vtables) and the test's scratch range: the
@@ -926,6 +933,7 @@ mod capsule_shape {
         set_lanes(e, address, lanes);
     }
 
+    #[allow(dead_code)]
     fn load_vec(e: &Engine, address: u32) -> [f32; 4] {
         [0, 1, 2, 3].map(|lane| e.mem.f32(address + 4 * lane))
     }

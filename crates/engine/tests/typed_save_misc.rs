@@ -45,6 +45,7 @@ fn block(e: &mut Engine, size: u32, words: &[u32]) -> u32 {
     at
 }
 
+#[allow(dead_code)]
 fn calls(e: &Engine, address: u32) -> Vec<Vec<u32>> {
     e.call_log
         .as_ref()
@@ -1178,8 +1179,7 @@ fn save_file_00846b30() {
 const BUFFER_SIZE: u32 = 0x08;
 
 fn buffer_object(e: &mut Engine, bytes: u32, size: u32, position: u32) -> u32 {
-    let this = block(e, 0x14, &[0x0108_2324, bytes, size, position, 0]);
-    this
+    block(e, 0x14, &[0x0108_2324, bytes, size, position, 0])
 }
 
 fn buffer_world(e: &mut Engine) {
@@ -1384,8 +1384,7 @@ fn savegame_buffer_00865ee0() {
         let this = buffer_object(e, bytes, 0x10, 0);
         let rotation = e.mem.alloc(0x40);
         for i in 0..0x10 {
-            e.mem
-                .set_u32(rotation + 4 * i, c.word(0).wrapping_add(i as u32));
+            e.mem.set_u32(rotation + 4 * i, c.word(0).wrapping_add(i));
         }
         vec![this, rotation, 7, 9]
     })
@@ -1880,7 +1879,7 @@ fn global_data_0084c5a0() {
             e.register(0x0043_0830, |e, _| {
                 let at = e.mem.alloc(0xc);
                 for i in 0..3 {
-                    e.mem.set_u32(at + 4 * i, 0x11 * (i as u32 + 1));
+                    e.mem.set_u32(at + 4 * i, 0x11 * (i + 1));
                 }
                 ret(at)
             });

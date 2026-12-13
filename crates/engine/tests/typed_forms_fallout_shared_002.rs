@@ -515,6 +515,7 @@ const FORM_ADD_COMPILE_INDEX: u32 = 0x0048_5d50;
 const LOOKUP_FORM: u32 = 0x0048_39c0;
 const RT_DYNAMIC_CAST: u32 = 0x00ec_43fb;
 const PRINT_WARNING: u32 = 0x005b_5e40;
+#[allow(dead_code)]
 const TYPE_TES_FORM: u32 = 0x0118_3028;
 
 /// A form with the flag test and setter, file, cast and warning doubled; the sounds' fields are
@@ -1907,8 +1908,11 @@ const AC_CAUSE_LIST: u32 = 0x011d_6124;
 const AC_GAME_STATE: u32 = 0x011d_df38;
 const AC_ZERO_POINT: u32 = 0x011f_426c;
 const AC_FLOAT_MAX: u32 = 0x0106_73a0;
+#[allow(dead_code)]
 const AC_LIST_IS_EMPTY: u32 = 0x0082_56d0;
+#[allow(dead_code)]
 const AC_LIST_ITEM: u32 = 0x0068_15c0;
+#[allow(dead_code)]
 const AC_NODE_NEXT: u32 = 0x0072_6070;
 const AC_LIST_REMOVE_HEAD: u32 = 0x0063_f7b0;
 const AC_LIST_DELETE: u32 = 0x0047_02f0;

@@ -2091,7 +2091,7 @@ fn global_data_0084be40_load_global_data() {
         e.register(0x0043_0830, |e, _| {
             let at = e.mem.alloc(0xc);
             for i in 0..3 {
-                e.mem.set_u32(at + 4 * i, 0x11 * (i as u32 + 1));
+                e.mem.set_u32(at + 4 * i, 0x11 * (i + 1));
             }
             ret(at)
         });

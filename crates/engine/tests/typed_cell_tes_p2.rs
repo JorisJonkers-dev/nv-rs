@@ -33,6 +33,7 @@ fn zero(_: &mut Engine, _: &[u32]) -> Ret {
     Ret::default()
 }
 
+#[allow(dead_code)]
 fn one(_: &mut Engine, _: &[u32]) -> Ret {
     ret(1)
 }
@@ -114,6 +115,7 @@ fn answer_control_32(e: &mut Engine, _: &[u32]) -> Ret {
 }
 
 /// The word `CONTROL` holds, stored at the first argument.
+#[allow(dead_code)]
 fn write_control(e: &mut Engine, a: &[u32]) -> Ret {
     e.mem.set_u32(a[0], e.mem.u32(CONTROL));
     Ret::default()
@@ -1635,7 +1637,7 @@ fn fn_0045a330_adds_the_list_head_offset() {
     Diff::new(entry!(0x0045_a330, tes_p2::fn_0045a330(Ptr) -> u32))
         .family(&CELL_REFS)
         .inputs(&[Input::Word])
-        .setup(|e, case| vec![case.word(0)])
+        .setup(|_e, case| vec![case.word(0)])
         .run()
         .assert_same();
 }
@@ -1645,7 +1647,7 @@ fn fn_0045a730_adds_the_water_list_offset() {
     Diff::new(entry!(0x0045_a730, tes_p2::fn_0045a730(Ptr) -> u32))
         .family(&CELL_REFS)
         .inputs(&[Input::Word])
-        .setup(|e, case| vec![case.word(0)])
+        .setup(|_e, case| vec![case.word(0)])
         .run()
         .assert_same();
 }
@@ -1682,7 +1684,7 @@ fn fn_0045c4a0_clears_the_word_at_40() {
     Diff::new(entry!(0x0045_c4a0, tes_p2::fn_0045c4a0(Ptr)))
         .family(&CELL_REFS)
         .inputs(&[Input::Word])
-        .setup(|e, case| {
+        .setup(|e, _case| {
             let this = e.mem.alloc(0x60);
             e.mem.set_u32(this + 0x40, 0x1234_5678);
             vec![this]
@@ -1712,7 +1714,7 @@ fn fn_0045c650_adds_the_tracked_list_offset() {
     Diff::new(entry!(0x0045_c650, tes_p2::fn_0045c650(Ptr) -> Ptr))
         .family(&CELL_REFS)
         .inputs(&[Input::Word])
-        .setup(|e, case| vec![case.word(0)])
+        .setup(|_e, case| vec![case.word(0)])
         .run()
         .assert_same();
 }
@@ -1757,7 +1759,7 @@ fn ni_frustum_planes_constructs_the_planes() {
     ))
     .family(&CELL_REFS)
     .inputs(&[Input::Flag])
-    .setup(|e, case| {
+    .setup(|e, _case| {
         let this = e.mem.alloc(0x80);
         e.register(0x0040_1050, zero);
         vec![this]
@@ -1772,6 +1774,7 @@ fn read_8(e: &mut Engine, a: &[u32]) -> Ret {
 }
 
 /// Stores the second argument in the word at `+8` of the first (a link's set).
+#[allow(dead_code)]
 fn set_8(e: &mut Engine, a: &[u32]) -> Ret {
     e.mem.set_u32(a[0] + 8, a[1]);
     Ret::default()
@@ -1961,7 +1964,7 @@ fn fn_0045ab30_builds_the_cache_entry() {
     Diff::new(entry!(0x0045_ab30, tes_p2::fn_0045ab30(Ptr) -> Ptr))
         .family(&CELL_REFS)
         .inputs(&[Input::Word])
-        .setup(|e, case| {
+        .setup(|e, _case| {
             e.register(0x0063_3c90, store_second_in_first);
             e.register(0x0066_b0d0, store_second_in_first);
             let this = e.mem.alloc(0x10);
@@ -2577,7 +2580,6 @@ control_answers!(
     answer_control_36 => 9,
     answer_control_40 => 10,
     answer_control_44 => 11,
-    answer_control_48 => 12,
     answer_control_260 => 65,
     answer_control_264 => 66,
     answer_control_268 => 67,
@@ -2862,7 +2864,7 @@ fn tes_run_cell_test_walks_the_world_spaces() {
         if case.word(0) != 0 {
             e.set_global(0x011c_3f2c, handler);
             let node = e.mem.alloc(0x10);
-            e.mem.set_u32(node, if case.word(0) == 2 { 0 } else { 0 });
+            e.mem.set_u32(node, 0);
             e.mem.set_u32(node + 4, 0);
             e.mem.set_u32(CONTROL + 0x20, node);
             e.register(0x0046_0140, answer_control_32);

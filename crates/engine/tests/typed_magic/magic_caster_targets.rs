@@ -91,6 +91,7 @@ const FTOL: u32 = 0x00ec_62c0;
 const GET_TARGET_AS_ACTOR: u32 = 0x0082_2b40;
 const DISTANCE_TO_POINT: u32 = 0x0057_2380;
 const ACTOR_EXCLUDED: u32 = 0x008a_ce90;
+#[allow(dead_code)]
 const GET_ASSOCIATED_SKILL: u32 = 0x0040_65e0;
 const GET_SCALE: u32 = 0x0056_7400;
 const ACTOR_REACHES: u32 = 0x009a_6ae0;
@@ -98,6 +99,7 @@ const DISTANCE_BETWEEN_FACING_ACTORS: u32 = 0x009a_64d0;
 const HIGH_ACTORS: u32 = 0x0071_7e50;
 const ACTOR_COUNT: u32 = 0x005b_e5c0;
 const ACTOR_AT: u32 = 0x0096_8670;
+#[allow(dead_code)]
 const PROCESS_LISTS: u32 = 0x011e_0e80;
 const LIST_ADD: u32 = 0x005a_e3d0;
 const SPELL_HAS_FLAG: u32 = 0x0040_e210;
@@ -178,7 +180,7 @@ fn find_targets_in_area_walks_the_reference_list() {
         e.register_double(0x0300_0018, move |_, _| {
             ret(if w & 0x10 != 0 { 5 } else { 0 })
         });
-        let actor_object = object(e, &[(0x480, 0x0300_0480)]);
+        let _actor_object = object(e, &[(0x480, 0x0300_0480)]);
         e.register_double(0x0300_0480, ok);
         // The list: one node with a reference, then an empty node.
         let node = e.mem.alloc(8);

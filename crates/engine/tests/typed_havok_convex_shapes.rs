@@ -890,7 +890,7 @@ mod cylinder_shape {
             allocator_doubles(e);
             e.register(HKP_CYLINDER_CONSTRUCT, |_, a| answer(a[0] + 0x100));
             let this = object_with_slot(e, 0x20, 0x8c, 0x0900_008c);
-            e.mem.set_u32(this + 0, e.mem.u32(this));
+            e.mem.set_u32(this, e.mem.u32(this));
             e.register(0x0900_008c, nothing);
             e.register(REMOVE_REFERENCE, nothing);
             e.map(PADDING_RADIUS_CONSTANT, 4);

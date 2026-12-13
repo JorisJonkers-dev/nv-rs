@@ -497,15 +497,7 @@ fn scripts_stop_magic_effect() {
         world(e);
         let scenario = case.word(0);
         // The form's model component: a string of 5 bytes when the case says so.
-        answer(
-            e,
-            0,
-            if matches!(scenario, 2 | 3 | 4 | 5) {
-                5
-            } else {
-                0
-            },
-        );
+        answer(e, 0, if matches!(scenario, 2..=5) { 5 } else { 0 });
         e.register(0x0048_cee0, |e, _| ret(answered(e, 0)));
         let path = handler(e, 0, |_, _| ret(0x0050_0000));
         let form = e.mem.alloc(0x40);
@@ -521,7 +513,7 @@ fn scripts_stop_magic_effect() {
         let form_param = if scenario == 0 { 0 } else { form };
         let tls = e.tls();
         e.mem
-            .set_u8(tls + 0x268, u8::from(matches!(scenario, 3 | 4 | 5)));
+            .set_u8(tls + 0x268, u8::from(matches!(scenario, 3..=5)));
         parse(e, scenario != 6, &[form_param, (-1.0f32).to_bits()]);
         script_words(this, 0)
     })

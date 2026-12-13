@@ -4167,7 +4167,7 @@ fn process_lists_p3_crime_save_and_load() {
     ))
     .common()
     .inputs(&[Input::Of(&SEEDS[..8])])
-    .setup(|e, case| {
+    .setup(|e, _case| {
         save_callees(e);
         let lists = bare_lists(e);
         let counts = [1, 2, 0, 1, 3];
@@ -4211,7 +4211,7 @@ fn process_lists_p3_crime_save_and_load() {
     ))
     .common()
     .inputs(&[Input::Of(&SEEDS[..8])])
-    .setup(|e, case| {
+    .setup(|e, _case| {
         save_callees(e);
         let lists = bare_lists(e);
         crime_lists(e, lists, &[1, 0, 2, 1, 0]);

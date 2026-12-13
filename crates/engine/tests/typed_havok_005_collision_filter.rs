@@ -25,6 +25,7 @@ mod collision_filter {
     use super::*;
     use engine_typed::havok::collision_filter as cf;
 
+    #[allow(dead_code)]
     const IS_COLLISION_ENABLED: u32 = 0x00c8_4740;
     const FORMAT: u32 = 0x0040_6d00;
     const VIEWER_STRING_OF_TEXT: u32 = 0x00a7_d5e0;
@@ -34,12 +35,14 @@ mod collision_filter {
     const STRING_ARRAY_SET_AT: u32 = 0x0096_ae90;
     const LAYER_NAMES: u32 = 0x011b_0810;
     const PART_NAMES: u32 = 0x011b_08c0;
+    #[allow(dead_code)]
     const DEFAULT_DEBUG_COLOR: u32 = 0x011a_9b7c;
     const MEMSET: u32 = 0x00ec_61c0;
     const SHIFT_LEFT_64: u32 = 0x00ec_7810;
     const LAYER_FLAGS: u32 = 0x0126_7f20;
     const PART_FLAGS: u32 = 0x0126_8078;
     const LAYER_GROUPS: u32 = 0x0126_7e70;
+    #[allow(dead_code)]
     const FILTER_HAS_BIPED_PARTS: u32 = 0x0062_4070;
 
     /// `__allshl(1, shift)` for the layer bit.

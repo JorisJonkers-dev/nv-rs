@@ -117,6 +117,7 @@ const MEMORY_ALLOCATE: u32 = 0x0040_1000;
 const MEMORY_FREE: u32 = 0x0040_1030;
 /// `NiTNewInterface<NiPointer<NiAVObject>>::Allocate` (engine map,
 /// `005e0ba0`, `cdecl`, one word: the count; the `NiPointer` arrays share it).
+#[allow(dead_code)]
 const POINTER_ARRAY_ALLOCATE: u32 = 0x005e_0ba0;
 /// `NiPointer<BSTempEffect>::_vector_deleting_destructor_` (engine map,
 /// `004b0220`, `cdecl`, one word: the array).
@@ -350,6 +351,7 @@ fn construct_array(
 }
 
 /// `005e0ba0` by address.
+#[allow(dead_code)]
 fn allocate_pointer_array(e: &mut Engine, count: u32) -> u32 {
     e.call(POINTER_ARRAY_ALLOCATE, &args![count]).u32()
 }

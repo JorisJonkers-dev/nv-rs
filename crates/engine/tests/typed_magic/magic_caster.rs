@@ -65,7 +65,7 @@ fn the_default_cast_time_is_one() {
         magic_caster::fn_008153a0(Ptr, u32, u32) -> f64
     ))
     .inputs(&[Input::Word, Input::Word, Input::Word])
-    .setup(|e, case| vec![case.word(0), case.word(1), case.word(2)])
+    .setup(|_e, case| vec![case.word(0), case.word(1), case.word(2)])
     .run()
     .assert_same();
 }
