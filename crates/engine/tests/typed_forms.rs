@@ -852,8 +852,29 @@ fn data(e: &mut Engine, size: u32) -> u32 {
 /// `00844700`) are doubles over the test's stand-in maps, so those families are not named: their
 /// typed calls go by address to the doubles on both sides (both families, like this one, run on
 /// every thread).
+/// Fork: the region list's search (`004f2770`), which `globals_find_form` stands in and
+/// slaterain/nv-rs#1512 types in `forms`. A stand-in over a member would run on one side only, so
+/// these cases name [`FORMS`] without it and reach it by address, as the translation does.
+const FORK_STOOD_IN: &[u32] = &[0x004f_2770];
+
+/// Fork: [`FORMS`] without [`FORK_STOOD_IN`].
+static FORK_FORMS: engine_core::typed::Family = engine_core::typed::Family {
+    name: "forms",
+    id: engine_typed::forms::FAMILY,
+    past_gate: FORMS.past_gate,
+    threads: FORMS.threads,
+    stage2: FORMS.stage2,
+    funcs: || {
+        (FORMS.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 fn forms_cases(d: Diff) -> Diff {
-    d.family(&FORMS)
+    d.family(&FORK_FORMS)
+        .goes_by_address(FORK_STOOD_IN)
         .family(&leaf::LEAVES)
         .family(&CRT)
         .goes_by_address(&[0x0085_3130, 0x0084_4700, 0x0040_5430])
