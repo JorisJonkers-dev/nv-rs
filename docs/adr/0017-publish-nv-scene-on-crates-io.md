@@ -58,6 +58,7 @@ the first version. A dispatch with `tag` runs it alone. `task publish:dry-run` (
 
 ## Licence
 
-The workspace declares `GPL-3.0-or-later`; the source files of `nv-scene` carry `SPDX-License-Identifier:
-GPL-3.0-only`. The package metadata follows the manifest. Which of the two is meant is the owner's to settle before the
-first publish.
+`nv-scene` is `GPL-3.0-only`: its manifest says so itself, as every one of its source files does
+(`SPDX-License-Identifier: GPL-3.0-only`). It does not inherit the workspace's `GPL-3.0-or-later`, which is upstream's
+licence for the engine. Version 0.1.0 was published with `GPL-3.0-or-later` in its metadata by mistake; 0.1.1 corrects
+it.
