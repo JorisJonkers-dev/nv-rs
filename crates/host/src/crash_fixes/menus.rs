@@ -780,6 +780,10 @@ mod tests {
     const RESTORE_ACTOR_VALUE: u32 = 0x0088_b740;
     const GET_BARK_TOPIC_BY_TYPE: u32 = 0x008d_5910;
     const AUDIO_INSTANCE: u32 = 0x0045_3a70;
+    /// The click's native version (slaterain/nv-rs#1501) reads the audio object in place of that
+    /// call, so its first call after the use is `BSAudio::GetSoundHandleByName`.
+    const AUDIO_OBJECT: u32 = 0x011f_6d98;
+    const GET_SOUND_HANDLE_BY_NAME: u32 = 0x00ad_7550;
     /// The doubles 0.0 and 1.0 and the restore's `float` the use reads.
     const ZERO_DOUBLE: u32 = 0x0101_2060;
     const ONE_DOUBLE: u32 = 0x0101_2070;
@@ -800,7 +804,7 @@ mod tests {
         d.e.mem.set_u32(menu + WHEEL_MENU_COMPANION, companion);
         let entry = d.e.mem.alloc(0x10);
         d.e.mem.set_u32(entry + 8, potion);
-        for page in [ZERO_DOUBLE, RESTORE_AMOUNT] {
+        for page in [ZERO_DOUBLE, RESTORE_AMOUNT, AUDIO_OBJECT] {
             d.e.map(page & !0xfff, 0x1000);
         }
         d.e.set_global(ZERO_DOUBLE, 0.0f64);
@@ -818,11 +822,13 @@ mod tests {
             d.e.register_double(callee, |_, _| Ret::default());
         }
         let highlight = Rc::new(Cell::new(false));
-        let reached = highlight.clone();
-        d.e.register_double(AUDIO_INSTANCE, move |_, _| {
-            reached.set(true);
-            panic!("the button's highlight");
-        });
+        for callee in [AUDIO_INSTANCE, GET_SOUND_HANDLE_BY_NAME] {
+            let reached = highlight.clone();
+            d.e.register_double(callee, move |_, _| {
+                reached.set(true);
+                panic!("the button's highlight");
+            });
+        }
         let stopped = stop(|| answered(d.e.call(WHEEL_DO_CLICK, &args![menu, 1u32, 0u32])));
         assert!(stopped.is_some() && highlight.get(), "{stopped:?}");
         assert_eq!(WHEEL_COMPANION.with(Cell::get), 0);

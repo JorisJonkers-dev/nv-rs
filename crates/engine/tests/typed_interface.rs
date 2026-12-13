@@ -5692,7 +5692,6 @@ const KNOWN_TO_GO_BY_ADDRESS: &[(&str, u32)] = &[
     // interface-003: a built-in (JIP LN NVSE, the crash and leak fixes) registers over them, so
     // the family goes by address while one runs.
     ("interface", 0x0073_04b0),
-    ("interface", 0x0073_08e0),
     ("scripts", 0x005a_5e70),
     ("havok", 0x00c6_5a80),
     ("havok", 0x00d5_3a80),
@@ -16414,11 +16413,20 @@ fn barter_menu_list_box_constructor_diff() {
 
 #[test]
 fn barter_menu_list_box_destructor_diff() {
+    // Fork: the destructor is kept on its translation (`engine_typed::kept`), so the stand-in the
+    // other cases give it would stand in the translation under test here.
+    let callees: &'static [u32] = Vec::leak(
+        CALLEES
+            .iter()
+            .copied()
+            .filter(|&callee| callee != 0x0073_08e0)
+            .collect(),
+    );
     Diff::new(engine_core::entry!(
         0x0073_08e0,
         interface::barter_menu::fn_007308e0(Ptr<interface::barter_menu::ListBox>)
     ))
-    .in_arena(&[Arg::Object], CALLEES, &[])
+    .in_arena(&[Arg::Object], callees, &[])
     .run()
     .assert_same();
 }
