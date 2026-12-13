@@ -133,7 +133,9 @@ jobs:
       # run that measured exactly that commit; else the lcov of the newest nightly on an ancestor when no commit between
       # it and the merge base reaches the component (components.py's selection, as the build skips such a component);
       # else nothing: the component's delta is left out. The label ci:coverage-base measures the merge base in that case,
-      # and with no nightly run at all the merge base is measured too (the gate then only informs).
+      # and with no nightly run at all the merge base is measured too (the gate then only informs). A base that exists
+      # and cannot be fetched (the run list, the selection or a download failed) is "base failed:", with the reason,
+      # and fails this step: it is never reported as a change of the component.
       - name: Baseline
         if: ${{ github.event_name == 'pull_request' }}
         env:
@@ -144,29 +146,48 @@ jobs:
         run: |
           set -euo pipefail
           mb="$(git merge-base "$BASE" "$PR_HEAD" || echo "$BASE")"
-          gh run list -R "$REPO" --workflow fork-coverage.yml --branch fork --status success --limit 100 \
-            --json databaseId,headSha,event,conclusion >runs.json || echo '[]' >runs.json
+          failed=""
+          if ! gh run list -R "$REPO" --workflow fork-coverage.yml --branch fork --status success --limit 100 \
+            --json databaseId,headSha,event,conclusion >runs.json; then
+            echo '[]' >runs.json
+            failed="the list of the nightly runs could not be read"
+          fi
+          fetch() {
+            rm -rf baseline
+            gh run download "$1" -R "$REPO" -n "cov-$COMPONENT" -D baseline && [ -f baseline/lcov.info ]
+          }
           exact="$(python3 -I scripts/fork/coverage_report.py pick-run --runs runs.json --merge-base "$mb")"
           last="$(jq -r '[.[] | select(.event != "pull_request")][0] | "\(.databaseId // "") \(.headSha // "")"' runs.json)"
-          if [ -n "$exact" ] && gh run download "$exact" -R "$REPO" -n "cov-$COMPONENT" -D baseline 2>/dev/null && [ -f baseline/lcov.info ]; then
-            cp baseline/lcov.info out/base.info
-            echo "the last nightly run, run $exact, on the merge base ${mb:0:10}" >out/baseline.txt
-            exit 0
+          if [ -n "$exact" ]; then
+            if fetch "$exact"; then
+              cp baseline/lcov.info out/base.info
+              echo "the last nightly run, run $exact, on the merge base ${mb:0:10}" >out/baseline.txt
+              exit 0
+            fi
+            failed="the download of cov-$COMPONENT from the nightly run $exact on the merge base ${mb:0:10} failed"
           fi
           git worktree add --detach ../base "$mb"
-          # This commit's script, run in the merge base's checkout so the selection is the merge base's own (its
-          # components.py, component map and crate graph). A failed selection carries nothing.
-          carried="$(cd ../base && python3 -I "$GITHUB_WORKSPACE/scripts/fork/coverage_report.py" carry --runs "$GITHUB_WORKSPACE/runs.json" \
-            --merge-base "$mb" --component "$COMPONENT")" || carried=""
-          if [ -n "$carried" ] && gh run download "${carried%% *}" -R "$REPO" -n "cov-$COMPONENT" -D baseline 2>/dev/null && [ -f baseline/lcov.info ]; then
-            cp baseline/lcov.info out/base.info
-            sha="${carried##* }"
-            echo "the nightly run ${carried%% *} on ${sha:0:10}, $COMPONENT unchanged up to the merge base ${mb:0:10}" >out/baseline.txt
-          elif [ -n "${last%% *}" ] && [ -z "$MEASURE_BASE" ]; then
-            sha="${last##* }"
-            echo "not measured: $COMPONENT changed between the last nightly (run ${last%% *} on ${sha:0:10}) and the merge base ${mb:0:10}; the label ci:coverage-base measures it" >out/baseline.txt
-            cat out/baseline.txt
-          else
+          kind="none" run="" sha=""
+          if [ -n "${last%% *}" ]; then
+            # This commit's script, run in the merge base's checkout so the selection is the merge base's own (its
+            # components.py, component map and crate graph).
+            if verdict="$(cd ../base && python3 -I "$GITHUB_WORKSPACE/scripts/fork/coverage_report.py" carry --runs "$GITHUB_WORKSPACE/runs.json" \
+              --merge-base "$mb" --component "$COMPONENT")"; then
+              read -r kind run sha <<<"$verdict"
+            else
+              kind="error"
+              failed="${failed:-the selection of what changed since the last nightly failed (coverage_report.py carry)}"
+            fi
+          fi
+          if [ "$kind" = carried ]; then
+            if fetch "$run"; then
+              cp baseline/lcov.info out/base.info
+              echo "the nightly run $run on ${sha:0:10}, $COMPONENT unchanged up to the merge base ${mb:0:10}" >out/baseline.txt
+              exit 0
+            fi
+            failed="the download of cov-$COMPONENT from the nightly run $run on ${sha:0:10} failed"
+          fi
+          if [ -n "$MEASURE_BASE" ] || { [ -z "${last%% *}" ] && [ -z "$failed" ]; }; then
             echo "measuring the merge base ${mb:0:10}"
             # shellcheck disable=SC2086
             (cd ../base && cargo llvm-cov --locked --no-fail-fast --lcov --output-path "$GITHUB_WORKSPACE/out/base.info" --ignore-filename-regex "$IGNORE" $ARGS 2>&1 | tail -n 5) || true
@@ -175,6 +196,16 @@ jobs:
             else
               echo "the merge base ${mb:0:10}, measured in this run (the last nightly, run ${last%% *}, was on ${last##* })" >out/baseline.txt
             fi
+          elif [ -n "$failed" ]; then
+            echo "base failed: $failed" >out/baseline.txt
+            echo "::error title=Coverage base of $COMPONENT::$failed"
+            exit 1
+          elif [ "$kind" = changed ]; then
+            echo "not measured: $COMPONENT changed between the last nightly (run $run on ${sha:0:10}) and the merge base ${mb:0:10}; the label ci:coverage-base measures it" >out/baseline.txt
+            cat out/baseline.txt
+          else
+            echo "not measured: no nightly run on an ancestor of the merge base ${mb:0:10} (the last nightly, run ${last%% *}, is on ${last##* }); the label ci:coverage-base measures it" >out/baseline.txt
+            cat out/baseline.txt
           fi
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
