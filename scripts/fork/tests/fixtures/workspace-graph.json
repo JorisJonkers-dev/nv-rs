@@ -2029,7 +2029,7 @@
     {
      "features": [],
      "kind": null,
-     "name": "nv-scene"
+     "name": "fork-scene"
     },
     {
      "features": [],
@@ -2054,8 +2054,8 @@
     }
    ],
    "features": [],
-   "manifest_path": "/ws/crates/nv-scene/Cargo.toml",
-   "name": "nv-scene"
+   "manifest_path": "/ws/crates/fork-scene/Cargo.toml",
+   "name": "fork-scene"
   },
   {
    "dependencies": [],
