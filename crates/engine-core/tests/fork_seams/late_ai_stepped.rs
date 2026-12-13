@@ -78,10 +78,28 @@ fn stop_text(payload: Box<dyn std::any::Any + Send>) -> String {
         .expect("the stand-in's stop text")
 }
 
+/// How often the function registered with `late_ai::set_after_join` ran.
+static AFTER_JOIN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn after_join(_e: &mut Engine) {
+    assert!(!late_ai::posted(), "the job was still in flight");
+    assert!(
+        !engine_core::real_threads::on_havok_helper(),
+        "the registered function ran on the helper"
+    );
+    assert_eq!(
+        CALLS.lock().unwrap().len(),
+        1,
+        "the registered function ran before the body"
+    );
+    AFTER_JOIN.fetch_add(1, Ordering::Relaxed);
+}
+
 #[test]
 fn the_job_keeps_the_call_order_words_clock_bytes_and_stop_of_the_inline_body() {
     in_own_process!();
     let mut e = Engine::new();
+    late_ai::set_after_join(&mut e, after_join);
     e.repeatable = true;
     e.map(VALUE, 0x2000);
     // Not the default 0x027f: the helper must take this word from the poster.
@@ -94,7 +112,15 @@ fn the_job_keeps_the_call_order_words_clock_bytes_and_stop_of_the_inline_body() 
     assert!(threaded[0].on_helper, "the job did not run on the helper");
     assert_eq!(threaded[0].control_word, word, "the x87 word drifted");
 
+    // The poster runs the registered function once, after the join, on its own thread.
+    assert_eq!(AFTER_JOIN.load(Ordering::Relaxed), 1);
+
     let (inline, inline_clock, inline_bytes) = run(&mut e, false);
+    assert_eq!(
+        AFTER_JOIN.load(Ordering::Relaxed),
+        1,
+        "an inline body handed nothing over: nothing to run after it"
+    );
     assert!(!inline[0].on_helper, "the inline body ran on the helper");
     assert_eq!(inline[0].control_word, word);
     assert_eq!(threaded[0].addr, inline[0].addr);
@@ -119,6 +145,7 @@ fn the_job_keeps_the_call_order_words_clock_bytes_and_stop_of_the_inline_body() 
         "the post was not attempted and refused"
     );
     assert!(logged, "the refused body was not recorded on the poster");
+    assert_eq!(AFTER_JOIN.load(Ordering::Relaxed), 1, "a refused post");
     let calls = CALLS.lock().unwrap();
     assert_eq!(calls.len(), 1);
     assert!(

@@ -8,7 +8,9 @@
 //! message raised on another thread is handed over, queued in a store every thread's engine
 //! shares, and delivered on the main thread at the next safe point (the main loop's tick, before
 //! `MainGameLoop`), in the order raised, its data copied with it. Raised on the main thread, it
-//! goes out at once, as in xNVSE.
+//! goes out at once, as in xNVSE. A late AI job (`NV_LATE_AI`, `engine_core::late_ai`) runs main's
+//! own frame tail on a helper while main waits: main delivers right after that join, so the
+//! job's messages go out in the frame they were raised in, before the tail's next call.
 //!
 //! What the hand-over changes: a listener hears a loading thread's message later than xNVSE's
 //! would (at most one frame), on the main thread, and the object it names may have changed or
@@ -62,9 +64,12 @@ impl HandOver {
     }
 }
 
-/// Makes the store (before the threads start, so every thread's engine shares it).
+/// Makes the store (before the threads start, so every thread's engine shares it), and has the
+/// late AI job's poster deliver right after its join ([`deliver`]): what the job raised on its
+/// helper goes out in the same frame, where the body's inline run would have raised it.
 pub fn install(e: &mut Engine) {
     e.ext_free::<HandOver>();
+    engine_core::late_ai::set_after_join(e, deliver);
 }
 
 /// Whether this is the game's main thread, the one plugin code runs on: not another game thread
