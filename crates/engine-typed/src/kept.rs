@@ -130,6 +130,7 @@ pub const KEPT_ON_TRANSLATIONS: &[u32] = &[
     0x009b_f5a0, // Projectile::AddImpact: the beam's hits counted with the ammunition row
     0x009c_39e0, // mines asleep with detection off (ToggleDetectCommandAffectsMines)
     0x009c_52f0, // a disarmed mine's light after a load (MINE_DISARMED_LIGHT_LOADING)
+    0x00ae_c530, // BSWin32GameSound::Prepare: a sound effect with no buffer passed over (NULL_AUDIO, Tweaks' S0155)
     0x00c6_d7e0, // the stair bit of the touched part (STAIR_MATERIAL)
     0x00c6_e980, // the same
     0x00c6_eb00, // the same

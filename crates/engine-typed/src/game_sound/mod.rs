@@ -21,7 +21,8 @@ use engine_core::AbiFn;
 pub mod sound;
 
 /// This family's bit: what each `typed_call!` of it names.
-pub const FAMILY: FamilyId = FamilyId::new(58);
+// Fork: 68 here; slaterain/nv-rs#1511 uses 58, which slaterain/nv-rs#1517's `sky` holds on the fork.
+pub const FAMILY: FamilyId = FamilyId::new(68);
 
 /// `NV_TYPED=game_sound:off` turns it off. On by default, proved by its differential tests
 /// (`crates/engine/tests/typed_game_sound.rs`).
@@ -36,5 +37,6 @@ pub static GAME_SOUND: Family = Family {
 
 /// The family's functions, by exe address.
 fn funcs() -> Vec<(u32, AbiFn)> {
-    sound::funcs()
+    // Fork: without the functions kept on the fork's translations.
+    crate::kept::registered(sound::funcs())
 }
