@@ -119,8 +119,8 @@ package "$tmp/crlf" crlf
 # A release package made where the game is not (--game-check-later, as the package workflow makes
 # it), by this checkout's script on another checkout (--source): a clone whose origin is a local
 # copy with this commit as its main, so the script's "HEAD is on origin's main" holds without the
-# network. It is named and filled as a release package (crash-reports.txt in it, package-check
-# asked to compare it with the repository's) and BUILD.txt says the game check comes later.
+# network. It is named and filled as a release package (fork: no crash-reports.txt in it and
+# package-check not asked for one, nv-rs#880) and BUILD.txt says the game check comes later.
 git clone -q --bare -- "$here" "$tmp/origin.git"
 git -C "$tmp/origin.git" update-ref refs/heads/main "$(git -C "$here" rev-parse HEAD)"
 git -C "$tmp/origin.git" symbolic-ref HEAD refs/heads/main
@@ -139,15 +139,14 @@ check "release: the archive has the release name" [ -s "$archive" ]
 check "release: its checksum file is there" [ -s "$archive.sha256" ]
 if [ -s "$archive" ]; then
     tar -tzf "$archive" >"$tmp/entries"
-    check "release: the archive holds crash-reports.txt" grep -qxF -e "$name/crash-reports.txt" "$tmp/entries"
-    tar -xzf "$archive" -C "$tmp" "$name/BUILD.txt" "$name/crash-reports.txt"
-    check "release: its crash-reports.txt is the repository's" cmp -s "$tmp/rel/distribution/crash-reports.txt" "$tmp/$name/crash-reports.txt"
+    check "release: the archive holds no crash-reports.txt (fork)" sh -c '! grep -qxF -e "$1" "$2"' x "$name/crash-reports.txt" "$tmp/entries"
+    tar -xzf "$archive" -C "$tmp" "$name/BUILD.txt"
     check "release: BUILD.txt names the source commit" grep -qxF -e "Source commit: $(git -C "$here" rev-parse HEAD)" "$tmp/$name/BUILD.txt"
     check "release: BUILD.txt says the game check was not made where it was built" grep -q '^Checked against the game: not where it was built' "$tmp/$name/BUILD.txt"
     check "release: BUILD.txt says it is published only with its CHECKED.txt" grep -qF 'A release package: it is published only with that CHECKED.txt' "$tmp/$name/BUILD.txt"
 fi
 if [ -f "$recorded" ]; then
-    check "release: package-check was asked to compare the crash service file" grep -qxF -e --crash-reports "$recorded"
+    check "release: package-check was not asked for a crash service file (fork)" sh -c '! grep -qxF -e --crash-reports "$1"' x "$recorded"
     check "release: package-check was not given a game" sh -c '! grep -qxF -e --game "$1"' x "$recorded"
 else
     check "release: package-check was run" false

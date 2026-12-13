@@ -1,0 +1,3 @@
+scripts/package-playtest.sh  # no package holds distribution/crash-reports.txt: a build of the fork never sends a crash report to upstream's service (nv-rs#880)
+scripts/package-playtest.ps1  # no package holds distribution/crash-reports.txt, and package-check is not asked for it (nv-rs#880)
+scripts/test-package-playtest.sh  # the release package's checks expect no crash-reports.txt and no --crash-reports (nv-rs#880)
