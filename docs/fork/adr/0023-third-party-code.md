@@ -114,6 +114,13 @@ Relevant parts of that documentation may be included in the repository (in a spe
 - the excerpt names its source (title, address, date saved) and its authors as the licence asks;
 - it carries the licence statement, for example "CC BY-SA 2.5, from UESP" or "MIT, ModdingLinked";
 - excerpts under a share-alike licence (CC BY-SA) stay in documentation files, not in code;
+- excerpts under a non-commercial licence (the GECK Wiki's "limited license to copy anything from
+  this site for non-commercial purposes only") are allowed in documentation files under
+  `docs/fork/clean-room/` that are marked as such: the file starts with the excerpt's source and the
+  line "Excerpts in this file: non-commercial use only, under the source's own terms; not covered by
+  the project's GPL-3.0". Such text never goes into code, comments, test data, build inputs
+  (`include_str!`, generated files) or release packages. The code stays GPL-3.0-only: the GPL allows
+  no further restriction, so a non-commercial term can only cover a separate documentation file;
 - text whose licence is not stated, or is "all rights reserved" (most mod pages), is not copied: the
   spec says the same thing in its own words and cites the page.
 

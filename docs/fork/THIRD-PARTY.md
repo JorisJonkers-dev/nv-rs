@@ -48,7 +48,7 @@ are kept outside this repository.
 | Source | Licence of the text | Include excerpts? |
 |---|---|---|
 | UESP wiki (en.uesp.net, geck.uesp.net) | CC BY-SA 2.5 (stated on its pages) | yes, in documentation files, with attribution and the licence |
-| GECK Wiki (geckwiki.com) | "a limited license to copy anything from this site for non-commercial purposes only" (GECK:General disclaimer, last edited 1 April 2017; read 2026-12-14). Not compatible with GPL-3.0, which allows commercial use | no: paraphrase and cite. A command's syntax line, parameter types and return type are interface facts and may be stated in the spec's own format |
+| GECK Wiki (geckwiki.com) | "a limited license to copy anything from this site for non-commercial purposes only" (GECK:General disclaimer, last edited 1 April 2017; read 2026-12-14). Not compatible with GPL-3.0 code | yes, in marked documentation files only (ADR-0023 section 8: non-commercial notice, never in code, test data, build inputs or release packages). A command's syntax, parameter types and return type are interface facts and may be stated anywhere |
 | ModdingLinked INI packs (ModdingLinked/Stewie-Tweaks-INIs) | MIT | yes, with the MIT notice |
 | Nexus Mods pages (descriptions, docs tabs, changelogs, forums) | the site's "all rights reserved"; a mod's own permissions tab may say more | no, paraphrase and cite |
 | Viva New Vegas and The Best of Times guides (ModdingLinked) | not stated on the saved pages | not until the licence is known |
