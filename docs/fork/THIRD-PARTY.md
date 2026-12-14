@@ -41,6 +41,9 @@ with fnv_decomp. Translating it is the project's method (ADR-0003, ADR-0009).
 
 ## Documentation sources
 
+The sources for each clean-room rebuild, with the addresses and saved copies, are indexed in
+[clean-room/](clean-room/README.md).
+
 Public documentation is an allowed source for clean-room work (ADR-0023 section 3). Whether its text
 may be included in the repository depends on its own licence (section 8). Saved copies of these pages
 are kept outside this repository.
