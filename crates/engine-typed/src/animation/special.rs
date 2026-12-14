@@ -10,7 +10,7 @@ use super::helpers::{
     group_kind, held_at_8, idle_in, idle_state, low_16, object_name, pointer_get, with_scope_guard,
     word_at_14, word_at_2c, AnimIdle, Animation,
 };
-use super::idle::{anim_idle_constructor, idle_begin, idle_detach};
+use super::idle::{anim_idle_constructor, idle_begin};
 use super::FAMILY;
 use crate::ai;
 use engine_core::ptr::Ptr;
@@ -534,7 +534,7 @@ pub fn special_idle_done_playing(e: &mut Engine, this: Ptr<Animation>) -> bool {
 /// With no entry the idle's sequence is kept in a local `NiPointer`. When the idle's sequence is
 /// current in the idle's section, clears that section (`ClearGroup(section, 0)`). Unless the
 /// animation is shut down, removes the sequence from the controller manager (and forgets it as
-/// the last movement sequence). Then releases the idle ([`idle_detach`]), empties `idle_ref`,
+/// the last movement sequence). Then releases the idle ([`idle_detach`](super::idle::idle_detach)), empties `idle_ref`,
 /// and removes the map entry (deleting the entry through virtual slot 0), or the map key when
 /// there is neither an entry nor a held sequence. The compiler's exception frame is not
 /// translated.
@@ -642,7 +642,9 @@ pub fn anim_idle_free(e: &mut Engine, this: Ptr<Animation>, idle_ref: Ptr) {
             }
         }
         let idle = pointer_get(e, idle_ref.addr());
-        typed_call!(FAMILY, 0x0049_6a50, idle_detach(e, Ptr::new(idle)));
+        // Fork: by address. `00496a50` stays on its translation, which carries Tweaks' S0181
+        // (`KEPT_ON_TRANSLATIONS`).
+        e.call(0x0049_6a50, &args![idle]);
         typed_call!(
             crate::scene::FAMILY,
             0x0066_b0d0,

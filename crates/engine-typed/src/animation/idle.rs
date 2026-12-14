@@ -236,7 +236,9 @@ fn anim_idle_attach_add_ons(e: &mut Engine, this: Ptr<AnimIdle>, actor: Ptr) {
 pub fn anim_idle_destruct(e: &mut Engine, this: Ptr<AnimIdle>) {
     let a = this.addr();
     e.mem.set_u32(a, VTABLE_ANIM_IDLE);
-    typed_call!(FAMILY, 0x0049_6a50, idle_detach(e, this));
+    // Fork: by address. `00496a50` stays on its translation, which carries Tweaks' S0181 (an
+    // add-on object that is gone passed over; `KEPT_ON_TRANSLATIONS`).
+    e.call(0x0049_6a50, &args![a]);
     typed_call!(
         crate::crt::FAMILY,
         0x00ec_5fce,
