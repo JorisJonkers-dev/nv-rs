@@ -188,6 +188,73 @@ pub const INTERLOCKED_DECREMENT: u32 = 0x00fd_f1c4;
 /// The zero vector the accumulators reset to (the executable's `011f426c`).
 pub const ZERO_VECTOR: u32 = 0x011f_426c;
 
+/// Fork: the members of the fork's families this suite's setups stand in (the earlier imports'
+/// `animation`, `ai`, `cell_refs`, `forms` and `save` functions). Each test names those families
+/// without them, so they go by address, to the stand-in, on both sides.
+const FORK_STOOD_IN: &[u32] = &[
+    0x0045_a5e0,
+    0x0048_f7f0,
+    0x0048_fef0,
+    0x0049_0500,
+    0x0049_0e40,
+    0x0049_4740,
+    0x0049_49a0,
+    0x0049_5520,
+    0x0049_55c0,
+    0x0049_6080,
+    0x0049_6280,
+    0x004e_eb00,
+    0x004e_ecb0,
+    0x004e_edd0,
+    0x004e_ee00,
+    0x004e_fa50,
+    0x004e_faa0,
+    0x004e_fb10,
+    0x004e_fb20,
+    0x004e_fbc0,
+    0x004e_fc90,
+    0x004e_fe80,
+    0x004f_5d90,
+    0x0053_7bd0,
+    0x0086_48a0,
+    0x0086_48e0,
+    0x0086_4980,
+    0x0086_4a60,
+    0x0086_5570,
+    0x0086_5e50,
+    0x0086_5f20,
+    0x0086_5ff0,
+    0x008a_16d0,
+    0x008a_73e0,
+    0x008b_28c0,
+];
+
+/// Fork: a family without [`FORK_STOOD_IN`].
+macro_rules! fork_without_stood_in {
+    ($name:ident, $family:path) => {
+        #[doc = concat!("Fork: [`", stringify!($family), "`] without [`FORK_STOOD_IN`].")]
+        pub static $name: engine_core::typed::Family = engine_core::typed::Family {
+            name: $family.name,
+            id: $family.id,
+            past_gate: $family.past_gate,
+            threads: $family.threads,
+            stage2: $family.stage2,
+            funcs: || {
+                ($family.funcs)()
+                    .into_iter()
+                    .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+                    .collect()
+            },
+        };
+    };
+}
+
+fork_without_stood_in!(FORK_ANIMATION, animation::ANIMATION);
+fork_without_stood_in!(FORK_AI, AI);
+fork_without_stood_in!(FORK_CELL_REFS, cell_refs::CELL_REFS);
+fork_without_stood_in!(FORK_FORMS, FORMS);
+fork_without_stood_in!(FORK_SAVE, engine_typed::save::SAVE);
+
 /// What every test adds: the families the idle functions reach and the stand-ins' addresses.
 pub trait Common {
     fn common(self) -> Diff;
@@ -195,7 +262,7 @@ pub trait Common {
 
 impl Common for Diff {
     fn common(self) -> Diff {
-        self.family(&animation::ANIMATION)
+        self.family(&FORK_ANIMATION)
             .family(&crt::CRT)
             .family(&dispatch::DISPATCH)
             .family(&draw_f::DRAW_F)
@@ -215,13 +282,13 @@ pub trait Runtime {
 impl Runtime for Diff {
     fn runtime(self) -> Diff {
         self.common()
-            .family(&AI)
+            .family(&FORK_AI)
             .family(&AI_QUERIES)
-            .family(&cell_refs::CELL_REFS)
+            .family(&FORK_CELL_REFS)
             .family(&distant_terrain::DISTANT_TERRAIN)
             .family(&DRAW)
             .family(&EXTRA_DATA)
-            .family(&FORMS)
+            .family(&FORK_FORMS)
             .family(&GAME_UPDATE)
             .family(&MULTIBOUND)
             .family(&SCENE)

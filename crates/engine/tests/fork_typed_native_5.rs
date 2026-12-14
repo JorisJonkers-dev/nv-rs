@@ -7,6 +7,10 @@
 mod typed_ai_combat_threat_map;
 #[path = "typed_ai_combat_utilities.rs"]
 mod typed_ai_combat_utilities;
+#[path = "typed_animation_idles.rs"]
+// Its world names five addresses no case of this binary reads.
+#[allow(dead_code)]
+mod typed_animation_idles;
 #[path = "typed_forms_region.rs"]
 mod typed_forms_region;
 #[path = "typed_forms_shared_a.rs"]

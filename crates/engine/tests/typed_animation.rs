@@ -30,6 +30,34 @@ use engine_typed::animation::{self, bhk_blend, bip, blend, blend_float, controll
 use engine_typed::{anim_keys, dispatch, pathing};
 use std::cell::Cell;
 
+/// Fork: the `animation` members slaterain/nv-rs#1506 types that this suite's setups stand in (the
+/// idle's free `00498670`, the special idle's free `00498910`, its working test `00498ea0`, the
+/// sequence map's new `0049c050`, the list's remove `0049c0b0` and the map's get `0049c390`). The
+/// cases name the family without them, so they go by address, to the stand-in, on both sides.
+const FORK_STOOD_IN: &[u32] = &[
+    0x0049_8670,
+    0x0049_8910,
+    0x0049_8ea0,
+    0x0049_c050,
+    0x0049_c0b0,
+    0x0049_c390,
+];
+
+/// Fork: [`animation::ANIMATION`] without [`FORK_STOOD_IN`].
+static FORK_ANIMATION: engine_core::typed::Family = engine_core::typed::Family {
+    name: "animation",
+    id: animation::FAMILY,
+    past_gate: animation::ANIMATION.past_gate,
+    threads: animation::ANIMATION.threads,
+    stage2: animation::ANIMATION.stage2,
+    funcs: || {
+        (animation::ANIMATION.funcs)()
+            .into_iter()
+            .filter(|(addr, _)| !FORK_STOOD_IN.contains(addr))
+            .collect()
+    },
+};
+
 const VT_FN: u32 = 0x00ff_2000;
 const VT_SLOTS: u32 = 0x100;
 const LOG: u32 = 0x0300_0000;
@@ -430,7 +458,7 @@ trait Common {
 impl Common for Diff {
     fn common(self, function: u32) -> Diff {
         let plain: Vec<u32> = PLAIN.into_iter().filter(|c| *c != function).collect();
-        self.family(&animation::ANIMATION)
+        self.family(&FORK_ANIMATION)
             .family(&dispatch::DISPATCH)
             .family(&pathing::PATHING)
             .family(&leaf::LEAVES)
@@ -930,7 +958,7 @@ trait Fresh {
 
 impl Fresh for Diff {
     fn fresh(self) -> Diff {
-        self.family(&animation::ANIMATION)
+        self.family(&FORK_ANIMATION)
             .goes_by_address(&[SQRT])
             .ignore_calls(&[QUATERNION_NEGATE])
             .allow_nan_payloads()
@@ -1487,7 +1515,7 @@ trait Ctl {
 
 impl Ctl for Diff {
     fn ctl(self) -> Diff {
-        self.family(&animation::ANIMATION)
+        self.family(&FORK_ANIMATION)
             .family(&dispatch::DISPATCH)
             .family(&pathing::PATHING)
             .family(&leaf::LEAVES)
@@ -2335,7 +2363,7 @@ fn animation_sequence_held() {
         0x0048_ef90,
         anim_object::single_sequence(Ptr<_>, u32) -> Ptr<_>
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Word])
     .setup(|e, case| vec![block(e, 8, &[0x1111, case.word(0)]), 0x2222])
     .run()
@@ -2344,7 +2372,7 @@ fn animation_sequence_held() {
         0x0048_efb0,
         anim_object::single_sequence_index(Ptr<_>, u32) -> u8
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Word])
     .setup(|_e, case| vec![case.word(0), 0x2222])
     .run()
@@ -2357,7 +2385,7 @@ fn animation_sequence_base_construct() {
         0x0048_f1b0,
         anim_object::base_construct(Ptr<_>) -> Ptr<_>
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Word])
     .setup(|e, case| vec![block(e, 8, &[0x1111, case.word(0)])])
     .run()
@@ -2370,7 +2398,7 @@ fn animation_sequence_group() {
         0x0048_f7f0,
         anim_object::sequence_group(Ptr<_>) -> Ptr<_>
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Word])
     .setup(|e, case| {
@@ -2388,7 +2416,7 @@ fn animation_sequence_list_construct_and_delete() {
         0x0048_f200,
         anim_object::list_construct(Ptr<_>) -> Ptr<_>
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         sequence_stand_ins(e);
@@ -2400,7 +2428,7 @@ fn animation_sequence_list_construct_and_delete() {
         0x0048_f370,
         anim_object::list_deleting_destructor(Ptr<_>, u32) -> Ptr<_>
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         sequence_stand_ins(e);
@@ -2416,7 +2444,7 @@ fn animation_sequence_single_set() {
         0x0048_f010,
         anim_object::single_set_sequence(Ptr<_>, Ptr<_>, u8)
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .translation_calls_plainly(&[0x0048_eff0])
     .inputs(&[Input::Word, Input::Word, Input::Flag])
     .setup(|e, case| {
@@ -2440,7 +2468,7 @@ fn animation_sequence_single_remove() {
         0x0048_f080,
         anim_object::single_remove_sequence(Ptr<_>, Ptr<_>, u8) -> bool
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Word, Input::Flag])
     .setup(|e, case| {
         sequence_stand_ins(e);
@@ -2487,7 +2515,7 @@ fn animation_object_flag_bits() {
         0x0048_fb20,
         anim_object::set_flag_bits(Ptr<_>, u8, u8, u8)
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[
         Input::Of(&[0, 1, 0x7f, 0xff, 0x55]),
         Input::Of(&[0, 1, 0x0f, 0xf0, 0xff]),
@@ -2505,7 +2533,7 @@ fn animation_object_flag_bits() {
         0x0049_3990,
         anim_object::flag_test(Ptr<_>, u8) -> bool
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 0x80, 0xff])])
     .setup(|e, case| {
         let this = block(e, 0x13c, &[]);
@@ -2522,7 +2550,7 @@ fn animation_object_pending_bits() {
         0x0049_3970,
         anim_object::scene_graph_pending(Ptr<_>) -> bool
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .translation_calls_plainly(&[0x0049_3990])
     .inputs(&[Input::Word])
     .setup(|e, _case| {
@@ -2537,7 +2565,7 @@ fn animation_object_pending_bits() {
         0x0049_3b90,
         anim_object::movement_updated(Ptr<_>) -> bool
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .translation_calls_plainly(&[0x0049_3990])
     .inputs(&[Input::Word])
     .setup(|e, _case| {
@@ -2552,7 +2580,7 @@ fn animation_object_pending_bits() {
         0x0049_3860,
         anim_object::set_movement_updated(Ptr<_>, u8)
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Flag])
     .setup(|e, case| {
         let this = block(e, 0x13c, &[]);
@@ -2569,7 +2597,7 @@ fn animation_object_sequence_fields() {
         0x0049_0e40,
         anim_object::idle_sequence(Ptr<_>) -> Ptr<_>
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Word])
     .setup(|e, case| {
@@ -2584,7 +2612,7 @@ fn animation_object_sequence_fields() {
         0x0049_0f80,
         anim_object::player_pointer_at_69c(Ptr<_>) -> Ptr<_>
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Word])
     .setup(|e, case| {
@@ -2599,7 +2627,7 @@ fn animation_object_sequence_fields() {
         0x0049_1040,
         anim_object::current_sequence_of_group(Ptr<_>, u32) -> Ptr<_>
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Of(&[0x14, 0x15, 0, 1, 7, 8])])
     .setup(|e, case| {
         let this = block(e, 0x13c, &[]);
@@ -2618,7 +2646,7 @@ fn animation_object_sequence_length() {
         0x0049_1090,
         anim_object::sequence_length(Ptr<_>) -> f32
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         e.register(0x0075_9450, begin_time);
@@ -2635,7 +2663,7 @@ fn animation_object_small_words() {
         0x0049_54e0,
         anim_object::max_blend_byte_a(Ptr<_>) -> u8
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Of(&[0x0001_0203, 0x0302_0100, 0x00ff_ff00])])
     .setup(|e, case| {
         let word = case.word(0);
@@ -2652,7 +2680,7 @@ fn animation_object_small_words() {
         0x0049_5520,
         anim_object::max_blend_byte_b(Ptr<_>) -> u8
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Of(&[0x0001_0203, 0x0302_0100, 0x00ff_ff00])])
     .setup(|e, case| {
         let word = case.word(0);
@@ -2669,7 +2697,7 @@ fn animation_object_small_words() {
         0x0049_5560,
         anim_object::process_array_word(Ptr<_>, i32) -> u32
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Of(&[0, 1, 3, 0xffff_ffff])])
     .setup(|e, case| {
         let this = block(e, 0x300, &[]);
@@ -2682,7 +2710,7 @@ fn animation_object_small_words() {
     .assert_same();
 
     Diff::new(entry!(0x0049_55a0, anim_object::ragdoll_byte(Ptr<_>) -> u8))
-        .family(&animation::ANIMATION)
+        .family(&FORK_ANIMATION)
         .inputs(&[Input::Word])
         .setup(|e, case| {
             let this = block(e, 0x230, &[]);
@@ -2696,7 +2724,7 @@ fn animation_object_small_words() {
         0x0049_5f30,
         anim_object::text_key_entries(Ptr<_>, Ptr<_>) -> u32
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Word, Input::Word])
     .setup(|e, case| {
         let this = block(e, 0x20, &[]);
@@ -2709,7 +2737,7 @@ fn animation_object_small_words() {
     .assert_same();
 
     Diff::new(entry!(0x0049_5580, anim_object::setting_byte() -> u8))
-        .family(&animation::ANIMATION)
+        .family(&FORK_ANIMATION)
         .inputs(&[Input::Word])
         .setup(|e, _case| {
             e.register(0x0040_8d60, |_e: &mut Engine, _a: &[u32]| ret(0x0500_0000));
@@ -2727,7 +2755,7 @@ fn animation_object_weight_and_time() {
         0x0049_5480,
         anim_object::set_sequence_weight(Ptr<_>, f32)
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::F32])
     .setup(|e, case| {
         animation_object_pages(e);
@@ -2742,7 +2770,7 @@ fn animation_object_weight_and_time() {
         0x0049_54c0,
         anim_object::reset_last_scaled_time(Ptr<_>)
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Word])
     .setup(|e, _case| {
         animation_object_pages(e);
@@ -2760,7 +2788,7 @@ fn animation_object_vector_scale_inverse() {
         0x0049_41c0,
         anim_object::vector_scale_inverse(Ptr<_>, f32) -> Ptr<_>
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Word, Input::F32])
     .setup(|e, case| {
         let this = block(e, 12, &[]);
@@ -2781,7 +2809,7 @@ fn animation_object_transform_parts() {
         0x0049_6440,
         anim_object::invalidate_translate(Ptr<_>, u8)
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Of(&[0, 1, 2, 0xff])])
     .setup(|e, case| {
         animation_object_pages(e);
@@ -2795,7 +2823,7 @@ fn animation_object_transform_parts() {
         0x0049_63b0,
         anim_object::set_transform_translate(Ptr<_>, Ptr<_>)
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .translation_calls_plainly(&[0x0049_6440])
     .inputs(&[Input::Word])
     .setup(|e, case| {
@@ -2811,7 +2839,7 @@ fn animation_object_transform_parts() {
         0x0049_63e0,
         anim_object::set_transform_rotate(Ptr<_>, Ptr<_>)
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         animation_object_pages(e);
@@ -2830,7 +2858,7 @@ fn animation_object_transform_parts() {
         0x0049_6420,
         anim_object::set_transform_scale(Ptr<_>, f32)
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::F32])
     .setup(|e, case| {
         animation_object_pages(e);
@@ -2847,7 +2875,7 @@ fn animation_object_single_construct() {
         0x0049_0e10,
         anim_object::single_construct(Ptr<_>) -> Ptr<_>
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .translation_calls_plainly(&[0x0048_f1b0])
     .inputs(&[Input::Word])
     .setup(|e, case| {
@@ -2864,7 +2892,7 @@ fn animation_object_interpolator_target() {
         0x0049_4210,
         anim_object::interpolator_target(Ptr<_>, u32) -> u32
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Of(&[0, 1, 2, 5])])
     .setup(|e, case| {
@@ -2894,7 +2922,7 @@ fn animation_object_group_speed_as_int() {
         0x0049_4300,
         anim_object::group_speed_as_int(Ptr<_>, u16) -> i32
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .family(&leaf::LEAVES)
     .translation_calls_plainly(&[0x0048_f7f0])
     .inputs(&[Input::Of(&[1, 2, 4, 6, 8])])
@@ -2980,7 +3008,7 @@ fn animation_object_manager_accum_root() {
         0x0049_0d90,
         anim_object::manager_accum_root(Ptr<_>) -> Ptr<_>
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Of(&[0, 1, 0x101, 2, 0x102])])
     .setup(|e, case| {
@@ -3016,7 +3044,7 @@ fn animation_group_loaded() {
         0x0049_4710,
         anim_object::group_loaded(Ptr<_>, u16) -> bool
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 0x103])])
     .setup(|e, case| {
         let this = block(e, 0x13c, &[]);
@@ -3041,7 +3069,7 @@ fn animation_clear_group() {
         0x0049_6080,
         anim_object::clear_group(Ptr<_>, i32, f32)
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .family(&leaf::LEAVES)
     .inputs(&[
         Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 0x14, 0x15]),
@@ -3112,7 +3140,7 @@ fn animation_idle_and_skin_helpers() {
         0x0048_fef0,
         anim_object::deactivate_all(Ptr<_>, f32)
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::F32])
     .setup(|e, case| {
@@ -3131,7 +3159,7 @@ fn animation_idle_and_skin_helpers() {
         0x0048_ff50,
         anim_object::shutdown_all_anim_idles(Ptr<_>)
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Word])
     .setup(|e, case| {
@@ -3157,7 +3185,7 @@ fn animation_idle_and_skin_helpers() {
         0x0049_10d0,
         anim_object::find_skinned_node(Ptr<_>) -> bool
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         let this = block(e, 0x40, &[]);
@@ -3201,7 +3229,7 @@ fn animation_model_queue() {
         0x0049_0fa0,
         anim_object::queue_kf_model(Ptr<_>, u32)
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Word])
     .setup(|e, case| {
@@ -3217,7 +3245,7 @@ fn animation_model_queue() {
         0x0049_0e60,
         anim_object::should_queue_sequence_cloning(Ptr<_>) -> bool
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         animation_world(e);
@@ -3247,7 +3275,7 @@ fn animation_movement_early_returns() {
         0x0049_39d0,
         anim_object::update_movement_no_world_update(Ptr<_>, Ptr<_>)
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .family(&leaf::LEAVES)
     .translation_calls_plainly(&[0x0049_3b90, 0x0049_3990])
     .inputs(&[Input::Of(&[0, 1, 2, 7])])
@@ -3268,7 +3296,7 @@ fn animation_movement_early_returns() {
         0x0049_3900,
         anim_object::update_movement(Ptr<_>, Ptr<_>)
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .family(&leaf::LEAVES)
     .translation_calls_plainly(&[0x0049_39d0, 0x0049_3b90, 0x0049_3990, 0x0049_3bd0])
     .inputs(&[Input::Word])
@@ -3288,7 +3316,7 @@ fn animation_text_keys() {
         0x0049_5e40,
         anim_object::text_key_after_a(Ptr<_>, Ptr<_>) -> u8
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .translation_calls_plainly(&[0x0049_5f30])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
@@ -3308,7 +3336,7 @@ fn animation_text_keys() {
         0x0049_5f50,
         anim_object::text_key_after(Ptr<_>, i32, Ptr<_>, Ptr<_>) -> u8
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .translation_calls_plainly(&[0x0049_5f30])
     .inputs(&[Input::Of(&[0, 1, 4]), Input::Word])
     .setup(|e, case| {
@@ -3345,7 +3373,7 @@ fn animation_group_starts() {
         0x0049_49a0,
         anim_object::start_group_ov2(Ptr<_>, Ptr<_>, u16, i32) -> Ptr<_>
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Of(&[0x1000, 0x1003, 0x8000])])
     .setup(|e, case| {
         animation_world(e);
@@ -3361,7 +3389,7 @@ fn animation_group_starts() {
         0x0049_48c0,
         anim_object::start_group(Ptr<_>, u16, i32) -> Ptr<_>
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Word, Input::Word])
     .setup(|e, _case| {
         animation_world(e);
@@ -3376,7 +3404,7 @@ fn animation_group_starts() {
         0x0049_4740,
         anim_object::play_group(Ptr<_>, u16, i32, i32, i32) -> u32
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Word, Input::Word, Input::Word])
     .setup(|e, case| {
         animation_world(e);
@@ -3387,7 +3415,7 @@ fn animation_group_starts() {
     .assert_same();
 
     Diff::new(entry!(0x0049_46a0, anim_object::add_group(Ptr<_>, Ptr<_>)))
-        .family(&animation::ANIMATION)
+        .family(&FORK_ANIMATION)
         .inputs(&[Input::Word])
         .setup(|e, _case| {
             animation_world(e);
@@ -3401,7 +3429,7 @@ fn animation_group_starts() {
         0x0049_3d50,
         anim_object::init_group_speed(Ptr<_>, Ptr<_>)
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .family(&leaf::LEAVES)
     .ignore_calls(&[0x005f_2440])
     .inputs(&[Input::Word])
@@ -3422,7 +3450,7 @@ fn animation_force_section_and_sync() {
         0x0049_55c0,
         anim_object::force_section(Ptr<_>, i32, u16, i32, f32, u8)
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Word])
     .setup(|e, case| {
@@ -3438,7 +3466,7 @@ fn animation_force_section_and_sync() {
         0x0049_5be0,
         anim_object::should_be_moving(Ptr<_>) -> bool
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Word])
     .setup(|e, case| {
@@ -3454,7 +3482,7 @@ fn animation_force_section_and_sync() {
         0x0049_5da0,
         anim_object::sync_sequences(Ptr<_>, Ptr<_>, u16) -> Ptr<_>
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Word])
     .setup(|e, case| {
@@ -3487,7 +3515,7 @@ fn animation_transform_reset() {
         0x0049_6340,
         anim_object::reset_interpolator_transform(Ptr<_>)
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .translation_calls_plainly(&[0x0049_63b0, 0x0049_63e0, 0x0049_6420, 0x0049_6440])
     .inputs(&[Input::Word])
     .setup(|e, case| {
@@ -3503,7 +3531,7 @@ fn animation_transform_reset() {
     .assert_same();
 
     Diff::new(entry!(0x0049_6280, anim_object::reset_accum_root(Ptr<_>)))
-        .family(&animation::ANIMATION)
+        .family(&FORK_ANIMATION)
         .translation_calls_plainly(&[
             0x0049_6340,
             0x0049_63b0,
@@ -3533,7 +3561,7 @@ fn animation_list_loaders_null() {
         0x0049_0330,
         anim_object::add_special_animations(Ptr<_>, Ptr<_>, u32)
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         animation_world(e);
@@ -3547,7 +3575,7 @@ fn animation_list_loaders_null() {
         0x0049_0400,
         anim_object::add_animations_from_list(Ptr<_>, Ptr<_>)
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Word])
     .setup(|e, _case| {
         animation_world(e);
@@ -3564,7 +3592,7 @@ fn animation_movement_of_frame() {
         0x0049_4390,
         anim_object::movement(Ptr<_>, Ptr<_>, Ptr<_>, u8, u8) -> bool
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Of(&[0]), Input::Flag, Input::Flag])
     .setup(|e, case| {
@@ -3608,7 +3636,7 @@ fn animation_pick_best() {
         0x0049_5740,
         anim_object::pick_best_animation(Ptr<_>, u16, u8) -> u16
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Flag])
     .setup(|e, case| {
         animation_world(e);
@@ -3648,7 +3676,7 @@ fn next_of_second(e: &mut Engine, a: &[u32]) -> Ret {
 #[test]
 fn animation_sequence_single_destructor() {
     Diff::new(entry!(0x0048_ee70, anim_object::single_destructor(Ptr<_>)))
-        .family(&animation::ANIMATION)
+        .family(&FORK_ANIMATION)
         .family(&leaf::LEAVES)
         .translation_calls_plainly(&[0x0048_eff0])
         .inputs(&[Input::Of(&[0, 0x0700_0000])])
@@ -3671,7 +3699,7 @@ fn animation_sequence_base_delete() {
         0x0048_ef60,
         anim_object::base_deleting_destructor(Ptr<_>, u32) -> Ptr<_>
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Flag])
     .setup(|e, case| {
         e.register(0x0048_ef40, no_op);
@@ -3685,7 +3713,7 @@ fn animation_sequence_base_delete() {
         0x0048_efc0,
         anim_object::single_deleting_destructor(Ptr<_>, u32) -> Ptr<_>
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .family(&leaf::LEAVES)
     .translation_calls_plainly(&[0x0048_ee70])
     .inputs(&[Input::Flag])
@@ -3701,7 +3729,7 @@ fn animation_sequence_base_delete() {
         0x0048_f1d0,
         anim_object::multiple_deleting_destructor(Ptr<_>, u32) -> Ptr<_>
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .family(&leaf::LEAVES)
     .translation_calls_plainly(&[0x0048_f220])
     .inputs(&[Input::Flag])
@@ -3717,7 +3745,7 @@ fn animation_sequence_base_delete() {
 #[test]
 fn animation_sequence_unload_model() {
     Diff::new(entry!(0x0048_eff0, anim_object::unload_model(u32, u32)))
-        .family(&animation::ANIMATION)
+        .family(&FORK_ANIMATION)
         .inputs(&[Input::Word, Input::Word])
         .setup(|e, case| {
             e.register(0x0044_5370, no_op);
@@ -3733,7 +3761,7 @@ fn animation_sequence_multiple_from_other() {
         0x0048_f0c0,
         anim_object::multiple_from_other(Ptr<_>, Ptr<_>) -> Ptr<_>
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .translation_calls_plainly(&[0x0048_f1b0, 0x0048_f200, 0x0048_f3a0])
     .inputs(&[Input::Word])
     .setup(|e, case| {
@@ -3767,7 +3795,7 @@ fn animation_sequence_multiple_destructor() {
         0x0048_f220,
         anim_object::multiple_destructor(Ptr<_>)
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .family(&leaf::LEAVES)
     .translation_calls_plainly(&[0x0048_eff0, 0x0048_f370])
     .inputs(&[Input::Word])
@@ -3798,7 +3826,7 @@ fn animation_sequence_multiple_set_and_remove() {
         0x0048_f3a0,
         anim_object::multiple_set_sequence(Ptr<_>, Ptr<_>, u32)
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         e.register(0x0040_f6e0, no_op);
@@ -3813,7 +3841,7 @@ fn animation_sequence_multiple_set_and_remove() {
         0x0048_f3d0,
         anim_object::multiple_remove_sequence(Ptr<_>, Ptr<_>, u32) -> bool
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .translation_calls_plainly(&[0x0048_f370])
     .inputs(&[Input::Word])
     .setup(|e, case| {
@@ -3844,7 +3872,7 @@ fn animation_sequence_multiple_to_play() {
         0x0048_f450,
         anim_object::multiple_sequence_to_play(Ptr<_>, i8) -> Ptr<_>
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Word])
     .setup(|e, case| {
@@ -3865,7 +3893,7 @@ fn animation_sequence_multiple_corresponding() {
         0x0048_f500,
         anim_object::multiple_corresponding_sequence(Ptr<_>, Ptr<_>, i32) -> Ptr<_>
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Of(&[0, 5, 6])])
     .setup(|e, case| {
@@ -3902,7 +3930,7 @@ fn animation_sequence_multiple_index_and_get() {
         0x0048_f720,
         anim_object::multiple_sequence_index(Ptr<_>, Ptr<_>) -> u8
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Of(&[0x0700_0000, 0x0700_0010, 0xdead])])
     .setup(|e, case| {
@@ -3918,7 +3946,7 @@ fn animation_sequence_multiple_index_and_get() {
         0x0048_f790,
         anim_object::multiple_get_sequence(Ptr<_>, Ptr<_>) -> Ptr<_>
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .family(&leaf::LEAVES)
     .translation_calls_plainly(&[0x0048_f7f0])
     .inputs(&[Input::Of(&[0x0100, 0x0101, 0xdead])])
@@ -3939,7 +3967,7 @@ fn animation_sequence_multiple_index_and_get() {
 #[test]
 fn animation_small_node_accessors() {
     Diff::new(entry!(0x0049_02f0, anim_object::node_set_flag(Ptr<_>, u8)))
-        .family(&animation::ANIMATION)
+        .family(&FORK_ANIMATION)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             e.register(0x0043_b370, no_op);
@@ -3952,7 +3980,7 @@ fn animation_small_node_accessors() {
         0x0049_0310,
         anim_object::find_object(Ptr<_>, Ptr<_>, u32) -> u32
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         e.register(0x00c4_b310, |_e: &mut Engine, a: &[u32]| ret(a[2]));
@@ -3965,7 +3993,7 @@ fn animation_small_node_accessors() {
         0x0049_3750,
         anim_object::interpolator_priority(Ptr<_>) -> i32
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         let this = block(e, 0x20, &[]);
@@ -3984,7 +4012,7 @@ fn animation_object_construct() {
         0x0048_f810,
         anim_object::animation_construct(Ptr<_>) -> Ptr<_>
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .family(&leaf::LEAVES)
     .translation_calls_plainly(&[0x0048_fb20])
     .inputs(&[Input::Word])
@@ -4008,7 +4036,7 @@ fn animation_object_construct() {
 #[test]
 fn animation_object_destruct() {
     Diff::new(entry!(0x0048_fb50, anim_object::animation_destruct(Ptr<_>)))
-        .family(&animation::ANIMATION)
+        .family(&FORK_ANIMATION)
         .family(&leaf::LEAVES)
         .translation_calls_plainly(&[0x0048_fef0, 0x0048_ff50])
         .inputs(&[Input::Of(&[0, 1, 2])])
@@ -4036,7 +4064,7 @@ fn animation_object_setup_null() {
         0x0048_ffd0,
         anim_object::animation_setup(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, bool) -> bool
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         animation_object_pages(e);
@@ -4055,7 +4083,7 @@ fn animation_add_animation_null_group() {
         0x0049_0500,
         anim_object::add_animation(Ptr<_>, u32, bool) -> bool
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .family(&leaf::LEAVES)
     .family(&dispatch::DISPATCH)
     .inputs(&[Input::Word, Input::Flag])
@@ -4075,7 +4103,7 @@ fn animation_update_queued_reload_only() {
         0x0049_1180,
         anim_object::update(Ptr<_>, Ptr<_>, f32, f32)
     ))
-    .family(&animation::ANIMATION)
+    .family(&FORK_ANIMATION)
     .family(&leaf::LEAVES)
     .translation_calls_plainly(&[
         0x0049_0500,

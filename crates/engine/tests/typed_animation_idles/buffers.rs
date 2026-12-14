@@ -232,7 +232,7 @@ fn save_to_buffer_of_an_animation_with_a_slot_and_an_idle() {
         buffers::fn_0049ab40(Ptr<Animation>, Ptr)
     ))
     .runtime()
-    .family(&engine_typed::save::SAVE)
+    .family(&super::FORK_SAVE)
     .inputs(&[Input::Of(&[0])])
     .setup(|e, _case| {
         world_for(e);
