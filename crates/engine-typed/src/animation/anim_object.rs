@@ -946,19 +946,30 @@ pub fn set_transform_translate(e: &mut Engine, this: Ptr, translate: Ptr) {
 // Typed from 004963e0
 /// Copies the four-float quaternion at `rotate` into the rotation (+0xc) of the
 /// `NiQuatTransform` at `this` and marks it valid (the validity store is `00496470`, which writes
-/// only for 0).
+/// only for 0; a member of this family since slaterain/nv-rs#1506, so called as the exe does).
 pub fn set_transform_rotate(e: &mut Engine, this: Ptr, rotate: Ptr) {
     for i in 0..4u32 {
         let word = e.mem.u32(rotate.addr() + 4 * i);
         e.mem.set_u32(this.addr() + 0xc + 4 * i, word);
     }
+    typed_call!(
+        FAMILY,
+        0x0049_6470,
+        super::helpers::rotation_invalidate(e, this, 1)
+    );
 }
 
 // Typed from 00496420
 /// Stores `scale` in the scale (+0x1c) of the `NiQuatTransform` at `this` and marks it valid (the
-/// validity store is `004964a0`, which writes only for 0).
+/// validity store is `004964a0`, which writes only for 0; a member of this family since
+/// slaterain/nv-rs#1506, so called as the exe does).
 pub fn set_transform_scale(e: &mut Engine, this: Ptr, scale: f32) {
     e.mem.set_f32(this.addr() + 0x1c, scale);
+    typed_call!(
+        FAMILY,
+        0x0049_64a0,
+        super::helpers::scale_invalidate(e, this, 1)
+    );
 }
 
 // ---- Groups: AddGroup, GroupLoaded, PlayGroup, StartGroup ---------------------------------
@@ -2109,7 +2120,7 @@ pub fn reset_interpolator_transform(e: &mut Engine, this: Ptr) {
 
 // Typed from 00496280
 /// Resets the accumulation root of the animation: when `pAccumRoot` is set, zeroes
-/// `AccumRootTranslate` (`004964d0`, outside this batch, done here), gives the root the matrix at
+/// `AccumRootTranslate` (`004964d0`, a member since slaterain/nv-rs#1506, called as the exe does), gives the root the matrix at
 /// `ACCUM_ROOT_SETUP_ARGUMENT` and a zero translation, then goes through the root's controllers
 /// and, for each one that casts to the controller kind whose target casts to the target kind,
 /// runs [`reset_interpolator_transform`] on that target.
@@ -2118,11 +2129,11 @@ pub fn reset_accum_root(e: &mut Engine, this: Ptr) {
     if root == 0 {
         return;
     }
-    let target = this.addr() + Animation::accum_x.off;
-    for i in 0..3u32 {
-        let word = e.mem.u32(ZERO_VECTOR + 4 * i);
-        e.mem.set_u32(target + 4 * i, word);
-    }
+    typed_call!(
+        FAMILY,
+        0x0049_64d0,
+        super::helpers::reset_accum_root_translate(e, Ptr::new(this.addr()))
+    );
     e.call(ACCUM_ROOT_SETUP, &args![root, ACCUM_ROOT_SETUP_ARGUMENT]);
     typed_call!(
         FAMILY,
