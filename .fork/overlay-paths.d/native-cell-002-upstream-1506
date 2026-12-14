@@ -1,0 +1,22 @@
+# slaterain/nv-rs#1506 (Simon Gies): cell-002, the animation family's idles, idle saves, special idles, clears, save game and
+# buffers, BS group and sequence map native; open upstream. Drop this block when upstream merges it (the replay then
+# stops on them as conflicts otherwise).
+crates/engine-typed/src/animation/bs_group.rs
+crates/engine-typed/src/animation/buffers.rs
+crates/engine-typed/src/animation/clear.rs
+crates/engine-typed/src/animation/helpers.rs
+crates/engine-typed/src/animation/idle.rs
+crates/engine-typed/src/animation/idle_save.rs
+crates/engine-typed/src/animation/save_game.rs
+crates/engine-typed/src/animation/sequence_map.rs
+crates/engine-typed/src/animation/special.rs
+crates/engine/tests/typed_animation_idles.rs
+crates/engine/tests/typed_animation_idles/bs_group.rs
+crates/engine/tests/typed_animation_idles/buffers.rs
+crates/engine/tests/typed_animation_idles/clear.rs
+crates/engine/tests/typed_animation_idles/helpers.rs
+crates/engine/tests/typed_animation_idles/idle.rs
+crates/engine/tests/typed_animation_idles/idle_save.rs
+crates/engine/tests/typed_animation_idles/save_game.rs
+crates/engine/tests/typed_animation_idles/sequence_map.rs
+crates/engine/tests/typed_animation_idles/special.rs

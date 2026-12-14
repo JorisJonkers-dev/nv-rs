@@ -17,6 +17,7 @@ pub const KEPT_ON_TRANSLATIONS: &[u32] = &[
     0x0047_0200, // a string map's insert through the moved form map's table and count
     0x0048_6a60, // a map base's table freed through form_map::release_table
     0x0048_6dc0, // a string map's table freed through form_map::release_table
+    0x0049_6a50, // AnimIdle's detach: an add-on object that is gone passed over (NULL_ANIM_REMOVE_RECURSE, Tweaks' S0181)
     0x004b_9ba0, // NiTMap bucket heads through form_map::bucket
     0x004e_ef00, // a footstep sound once per key (DOUBLE_SOUND)
     0x004f_2640, // the player's regions with no cell at the player's place (NULL_PLAYER_CELL_IMPOSTER_CHECK, Tweaks' S0078)
