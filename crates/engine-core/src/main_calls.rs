@@ -35,14 +35,26 @@
 //! game function calls back. What it runs is main's: the game functions it calls run on the main
 //! thread, with main's thread id, thread-local storage and held locks, not the asking thread's.
 //!
+//! - Main's platform calls (#1406): every call main makes into the platform layer under the
+//!   kernel or the device lock (a file read through the host's file layer, a file's attributes,
+//!   memory from the system, a texture made, the loading screen's own calls), at its entry and
+//!   only as an outermost call (no platform lock held yet, so no platform function is part way
+//!   through). A long load is a stretch of game code with no wait in it but many platform calls:
+//!   before this a call handed during it waited until the load's end or its limit. The check
+//!   costs one load of a process-wide count ([`ANY_WAITING`]) when no call waits.
+//!
 //! **Never a hang** (real threads). The asking thread waits [`MainCalls::limit`] for main to
 //! take the call up ([`WAIT_LIMIT`] unless set). When main does not (no frame is running: the
 //! start-up before the first frame, the shut-down after the last; or main is blocked on something
-//! the asking thread holds), the call is withdrawn and refused ([`Refused::NotServed`]), and
-//! later calls are refused at once ([`Refused::NobodyServes`]) until main serves again. A call
-//! main has taken up is waited for without a limit: main is running it. What is not covered: a
-//! call main runs that needs a lock the asking thread holds waits for ever, as two threads that
-//! take two locks in opposite orders do.
+//! the asking thread holds), the call is withdrawn and refused ([`Refused::NotServed`]). Until
+//! main serves again, later calls wait [`AFTER_WITHDRAWAL`] at most (not the whole limit, not
+//! nothing): a refused call answers 0 to the game, which changes what the game does, so one
+//! that main would take up soon is not refused for an earlier one's sake (#1406: refused at once,
+//! 15 calls that waited out the limit became 53 refused ones), and a main that stays away costs each of them that
+//! short wait only. A call main has taken up is waited for without a limit: main is running it.
+//! What is not covered: a call main runs that needs a lock the asking thread holds waits for
+//! ever, as two threads that take two locks in opposite orders do. `NV_HANG_DUMP` (or
+//! `NV_REAL_DUMP`) prints every thread's state and calls at a withdrawal: where main was.
 
 use crate::{Engine, Ret};
 use std::collections::VecDeque;
@@ -57,13 +69,22 @@ pub type Body = fn(&mut Engine, u32, &[u32]) -> Ret;
 /// How long a call waits for the main thread to take it up before it is refused.
 pub const WAIT_LIMIT: Duration = Duration::from_secs(10);
 
+/// How long a call waits after an earlier one was withdrawn, until main serves again (at most
+/// [`MainCalls::limit`]).
+pub const AFTER_WITHDRAWAL: Duration = Duration::from_millis(100);
+
+/// Calls posted and not yet taken off a queue, in the whole process: the cheap check of the
+/// places main passes often ([`serve_at_platform_call`]). One game runs in a process; tests that
+/// run side by side only make each other's checks take the full path, which answers for its own
+/// engine.
+static ANY_WAITING: AtomicUsize = AtomicUsize::new(0);
+
 /// Why a call was not run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refused {
     /// The main thread did not take the call up within the limit.
     NotServed(Duration),
-    /// The main thread serves no calls: an earlier call ran into the limit and main has not
-    /// served since, or the store was never made ([`install`]).
+    /// The main thread serves no calls: the store was never made ([`install`]).
     NobodyServes,
     /// The main thread stopped while it ran the call.
     MainStopped,
@@ -101,6 +122,9 @@ pub(crate) enum WaitSite {
     Sleep,
     /// The main loop's tick ([`serve`]).
     FrameTick,
+    /// The entry of a platform call main makes under the kernel or the device lock
+    /// ([`serve_at_platform_call`]).
+    PlatformCall,
 }
 
 impl WaitSite {
@@ -111,6 +135,7 @@ impl WaitSite {
             WaitSite::Section => "a wait for a critical section",
             WaitSite::Sleep => "a sleep",
             WaitSite::FrameTick => "the frame's tick",
+            WaitSite::PlatformCall => "a platform call",
         }
     }
 }
@@ -236,7 +261,8 @@ pub struct MainCalls {
     main: Mutex<Option<std::thread::Thread>>,
     /// [`MainCalls::main`] is set.
     main_known: AtomicBool,
-    /// A call ran into the limit and main has not served since.
+    /// A call ran into the limit and main has not served since: later calls wait
+    /// [`AFTER_WITHDRAWAL`] at most.
     deaf: AtomicBool,
     limit_ms: AtomicU64,
     served: AtomicU64,
@@ -278,6 +304,7 @@ impl MainCalls {
         let mut q = guard(&self.queue);
         q.push_back(Arc::clone(call));
         self.waiting.store(q.len(), Ordering::Release);
+        ANY_WAITING.fetch_add(1, Ordering::SeqCst);
         drop(q);
         if let Some(main) = guard(&self.main).as_ref() {
             main.unpark();
@@ -291,12 +318,19 @@ impl MainCalls {
         let mut q = guard(&self.queue);
         let call = q.pop_front();
         self.waiting.store(q.len(), Ordering::Release);
+        if call.is_some() {
+            ANY_WAITING.fetch_sub(1, Ordering::SeqCst);
+        }
         call
     }
 
     /// The asking thread's wait: for main to take the call up until the limit, then for its end.
     fn wait(&self, call: &Call) -> Result<Ret, Refused> {
-        let limit = self.limit();
+        let limit = if self.deaf.load(Ordering::Acquire) {
+            self.limit().min(AFTER_WITHDRAWAL)
+        } else {
+            self.limit()
+        };
         let until = Instant::now() + limit;
         let mut p = guard(&call.phase);
         loop {
@@ -374,10 +408,6 @@ pub fn run_on_main(e: &mut Engine, body: Body, addr: u32, args: &[u32]) -> Resul
     let Some(store) = store(e) else {
         return Err(Refused::NobodyServes);
     };
-    if store.deaf.load(Ordering::Acquire) {
-        store.refused.fetch_add(1, Ordering::Relaxed);
-        return Err(Refused::NobodyServes);
-    }
     store.post(&call);
     // Not running game code while it waits: a barrier does not wait for it, and the shared
     // extension slots it holds go back (main may need them for the call). The kernel lock goes
@@ -388,6 +418,14 @@ pub fn run_on_main(e: &mut Engine, body: Body, addr: u32, args: &[u32]) -> Resul
     });
     if let Err(why) = &answer {
         store.refused.fetch_add(1, Ordering::Relaxed);
+        if matches!(why, Refused::NotServed(_)) {
+            crate::real_threads::dump_threads_of(e, || {
+                format!(
+                    "main calls: game thread {}'s call into {:08x} withdrawn: {why}",
+                    call.thread, call.addr
+                )
+            });
+        }
         if log_on() {
             eprintln!(
                 "main calls: game thread {} handed {:08x} to main; not served: {why}",
@@ -456,6 +494,28 @@ pub(crate) fn serve_in_wait(e: &mut Engine, site: WaitSite) {
     }
     let Some(store) = store(e) else { return };
     crate::real_threads::without_kernel_lock_mut(e, |e| serve_waiting(e, &store, site));
+}
+
+/// The entry of a platform call (real threads' kernel-locked and device-locked calls, before
+/// either lock is taken): main serves the calls that wait when this is an outermost platform call
+/// (#1406: a load runs no wait for a long time, but many file reads and other platform calls).
+/// One load of [`ANY_WAITING`] when none waits; nothing on any other thread, nor inside another
+/// platform call (it may be part way through a change of the platform's state).
+#[inline]
+pub(crate) fn serve_at_platform_call(e: &mut Engine) {
+    if ANY_WAITING.load(Ordering::Relaxed) == 0 {
+        return;
+    }
+    serve_at_platform_call_slow(e);
+}
+
+#[cold]
+#[inline(never)]
+fn serve_at_platform_call_slow(e: &mut Engine) {
+    if crate::real_threads::platform_lock_held(e) {
+        return;
+    }
+    serve_in_wait(e, WaitSite::PlatformCall);
 }
 
 /// Whether this is the main game thread itself: its engine, and not a helper that runs a job

@@ -167,6 +167,63 @@ fn main_serves_a_handed_call_where_it_sleeps() {
     assert_eq!(ran(K), vec![std::thread::current().id()], "on main, once");
 }
 
+/// #1406's shape: main runs a long stretch of game code with no wait, no sleep and no frame in it
+/// (a load into a cell), only platform calls (its file reads; here `GetCurrentDirectoryA`, under the
+/// kernel lock as they are), while a game thread hands it call after call. Every call is served at
+/// main's next platform call, none is refused, and none waits anywhere near its limit.
+#[test]
+fn main_serves_handed_calls_at_its_platform_calls_in_a_long_stretch_without_waits() {
+    const CALLS: u32 = 40;
+    fn helper(e: &mut Engine, a: &[u32]) -> Ret {
+        let p = a[0];
+        let mut slowest = 0u32;
+        for i in 0..CALLS {
+            let asked = std::time::Instant::now();
+            ask(e, p);
+            slowest = slowest.max(asked.elapsed().as_millis() as u32);
+            let answer = e.mem.u32(p + ANSWER);
+            if answer == SUM {
+                e.mem.set_u32(p + FIRST, i + 1);
+            }
+        }
+        e.mem.set_u32(p + SECOND, slowest);
+        e.mem.set_u32(p + READY, 1);
+        Ret::default()
+    }
+    const K: u32 = 0x2000_1406;
+    let (mut e, slot, p) = engine(K, 5_000);
+    // In a frame, as the game's load runs: main's platform calls are outermost ones (the
+    // start-up's hold of the kernel lock given back, as the first frame does).
+    end_start_hold_for_tests(&e);
+    e.register(THREAD, helper);
+    e.call(
+        slot("CreateThread"),
+        &args![0u32, 0u32, THREAD, p, 0u32, 0u32],
+    );
+    let read = slot("GetCurrentDirectoryA");
+    let started = std::time::Instant::now();
+    while e.mem.u32(p + READY) == 0 {
+        assert!(started.elapsed() < Duration::from_secs(60), "a hang");
+        e.call(read, &args![0u32, 0u32]);
+    }
+    assert_eq!(e.mem.u32(p + FIRST), CALLS, "every call served");
+    assert_eq!(
+        main_calls::counts(&e),
+        (u64::from(CALLS), 0),
+        "none refused"
+    );
+    assert_eq!(ran(K).len(), CALLS as usize);
+    assert!(
+        ran(K).iter().all(|t| *t == std::thread::current().id()),
+        "on main's OS thread"
+    );
+    let slowest = e.mem.u32(p + SECOND);
+    assert!(
+        slowest < 1_000,
+        "a call waited {slowest} ms for main's next platform call"
+    );
+}
+
 /// A blocked main thread (#1386's other half): main is held in a wait that serves nothing (the
 /// host's own, outside the game's waits) for longer than the limit. The asking thread's wait
 /// ends at the limit on the wall clock, not on a clock main drives: its call is refused, and it
@@ -179,13 +236,14 @@ fn with_main_blocked_outside_the_games_waits_the_call_is_withdrawn_at_the_limit(
         e.mem.set_u32(p + FIRST, e.mem.u32(p + ANSWER));
         e.mem.set_u32(p + READY, 1);
         // A second call, once main waits again: served. Until main is in that wait, a call is
-        // refused at once (main has not served since the withdrawal).
+        // refused after the short wait (main has not served since the withdrawal).
         e.mem.set_u32(p + KEY, e.mem.u32(p + KEY) + 1);
         let started = std::time::Instant::now();
         let second = loop {
             ask(e, p);
             let answer = e.mem.u32(p + ANSWER);
-            if answer != REFUSED + 1 || started.elapsed() > Duration::from_secs(20) {
+            let refused = answer == REFUSED || answer == REFUSED + 1;
+            if !refused || started.elapsed() > Duration::from_secs(20) {
                 break answer;
             }
             std::thread::yield_now();
@@ -459,4 +517,43 @@ fn the_wait_site_check_names_an_unserved_wait() {
         gone.len() == 1 && gone[0].contains("does not park"),
         "{gone:?}"
     );
+}
+
+/// The platform-call entries main's calls pass through: a function of the real threads' modules
+/// that starts the hitch recorder's platform call (`fork_hitch::enter_call`, every kernel-locked and
+/// device-locked call's entry). Each serves before it, so a long stretch of game code that makes
+/// platform calls (a load: #1406) serves the calls handed to main.
+fn platform_entries_unserved(sources: &[(&str, &str)]) -> (usize, Vec<String>) {
+    let mut entries = 0;
+    let mut wrong = Vec::new();
+    for (file, text) in sources {
+        for (name, body) in functions(text) {
+            let Some(enter) = body.find("fork_hitch::enter_call(") else {
+                continue;
+            };
+            entries += 1;
+            match body.find("main_calls::serve_at_platform_call(") {
+                Some(at) if at < enter => {}
+                _ => wrong.push(format!(
+                    "{file}: `{name}` is a platform call's entry and does not serve before it \
+                     (`main_calls::serve_at_platform_call`)"
+                )),
+            }
+        }
+    }
+    (entries, wrong)
+}
+
+#[test]
+fn platform_call_entries_serve() {
+    let (entries, wrong) = platform_entries_unserved(&sources());
+    assert!(
+        entries >= 2,
+        "the kernel lock's and the device lock's entries: {entries}"
+    );
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    let bare =
+        "fn locked_call(e: &mut Engine) {\n    let _call = fork_hitch::enter_call(1, &[]);\n}\n";
+    let (n, wrong) = platform_entries_unserved(&[("real_threads.rs", bare)]);
+    assert!(n == 1 && wrong.len() == 1, "{wrong:?}");
 }

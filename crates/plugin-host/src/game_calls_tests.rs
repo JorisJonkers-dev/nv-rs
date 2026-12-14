@@ -335,3 +335,49 @@ fn a_game_function_that_stops_in_a_plugins_call_fails_the_plugin_and_not_the_gam
     );
     assert_eq!(e.call(0x005b_4be0, &[1, 2, 3, 4, 5, 6, 7, cell]).eax, 0x55);
 }
+
+/// `AddItem`'s opcode: its record in the host's command table.
+const ADD_ITEM: u32 = 0x1002;
+
+/// nv-rs#1405: lStewieAl's Tweaks reaches `AddItem`'s record through xNVSE's command table
+/// (`GetByOpcode`): the host's table, the copy of the game's records the game reads (built-ins'
+/// data, not the executable's image). When the plugin fails, the handler word it wrote there must
+/// hold the game's handler again, or every later `AddItem` reaches the failed plugin, which
+/// answers 0 without running anything: the command did nothing for the rest of the start.
+#[test]
+fn a_failed_plugins_hook_in_the_command_table_gives_the_command_its_handler_back() {
+    let mut e = game_engine();
+    e.register(0x005a_ccb0, |e, a| Ret {
+        eax: e.mem.u32(a[0]),
+        ..Ret::default()
+    });
+    e.register(0x005b_4be0, |e, a| {
+        e.with_stack(0x10, |e, _| e.call(0x005a_ccb0, &[a[7]]))
+    });
+    let record = nvse::table::record_of(&e, ADD_ITEM);
+    assert!(record != 0, "AddItem has a record");
+    let slot = record + 0x18;
+    assert!(
+        !crate::patches::in_image(slot, 4),
+        "the table the game reads is the host's copy"
+    );
+    let i = command_hook_dll(&mut e, slot);
+    let handler = e.mem.u32(slot);
+    let cell = e.mem.alloc(4);
+    e.mem.set_u32(cell, 0x55);
+    assert_eq!(e.call(handler, &[1, 2, 3, 4, 5, 6, 7, cell]).eax, 0x55);
+    // The game's handler stops in the plugin's call: the plugin fails.
+    assert_eq!(e.call(handler, &[1, 2, 3, 4, 5, 6, 7, 0]).eax, 0);
+    assert!(crate::plugins_loaded(&mut e)[i].failed.is_some());
+    assert_eq!(
+        e.mem.u32(slot),
+        0x005b_4be0,
+        "the record's handler is the game's again"
+    );
+    let now = e.mem.u32(slot);
+    assert_eq!(
+        e.call(now, &[1, 2, 3, 4, 5, 6, 7, cell]).eax,
+        0x55,
+        "the command runs the game's handler"
+    );
+}

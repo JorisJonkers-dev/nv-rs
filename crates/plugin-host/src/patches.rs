@@ -83,10 +83,10 @@ impl Shadow {
     }
 
     /// The running plugin wrote the word `new` over `old` at `addr` in guest memory. Kept when
-    /// it is a hook: a word of the game's image now pointing into a plugin image. A second write
-    /// to the same word keeps the first old value (the game's).
+    /// it is a hook: a word of the game's tables ([`in_game_tables`]) now pointing into a plugin
+    /// image. A second write to the same word keeps the first old value (the game's).
     pub fn note_word(&mut self, addr: u32, old: u32, new: u32) {
-        if !in_image(addr, 4) || !self.in_plugin(new) {
+        if !in_game_tables(addr, 4) || !self.in_plugin(new) {
             return;
         }
         let who = self.who;
@@ -108,7 +108,7 @@ impl Shadow {
     /// Whether a 4-byte write of `value` to `addr` may be a hook ([`Shadow::note_word`]): the
     /// cheap test made before the old word is read.
     pub fn may_hook(&self, addr: u32, value: u32) -> bool {
-        in_image(addr, 4) && self.in_plugin(value)
+        in_game_tables(addr, 4) && self.in_plugin(value)
     }
 
     /// The game's word a plugin replaced with `new` (the function that was in the slot the game
@@ -150,6 +150,20 @@ impl Shadow {
 /// Whether `addr..addr + len` lies in the executable's image.
 pub fn in_image(addr: u32, len: u32) -> bool {
     GAME_IMAGE.contains(&addr) && GAME_IMAGE.contains(&addr.saturating_add(len.max(1) - 1))
+}
+
+/// The script command records the game reads: the host's copy of the executable's table, grown
+/// with the extenders' commands (`nvse::table`, as xNVSE's `CommandTable` moves it), not in the
+/// image. A plugin reaches a record through xNVSE's `GetByOpcode` and writes its own handler over
+/// `+0x18` (#1405: lStewieAl's Tweaks over `AddItem`'s).
+pub const COMMAND_RECORDS: std::ops::Range<u32> =
+    nvse::table::TABLE_AT..nvse::table::TABLE_AT + nvse::table::TABLE_ROOM;
+
+/// Whether `len` bytes at `addr` lie in the game's tables a plugin hooks by writing a word: the
+/// executable's image ([`in_image`]) or the script command records ([`COMMAND_RECORDS`]).
+pub fn in_game_tables(addr: u32, len: u32) -> bool {
+    let last = addr.saturating_add(len.max(1) - 1);
+    in_image(addr, len) || (COMMAND_RECORDS.contains(&addr) && COMMAND_RECORDS.contains(&last))
 }
 
 /// One patch site of a plugin, for the table.

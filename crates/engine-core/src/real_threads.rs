@@ -1637,6 +1637,8 @@ fn locked_call(e: &mut Engine, args: &[u32]) -> Ret {
         .as_ref()
         .expect("a locked platform call on a real thread's engine")
         .world;
+    // Main serves the calls handed to it at its outermost platform calls (#1406).
+    crate::main_calls::serve_at_platform_call(e);
     // The hitch recorder: the main thread's platform time (the lock wait included) and the call
     // the sampler sees it in.
     let _call = fork_hitch::enter_call(addr, &e.call_stack);
@@ -1711,6 +1713,8 @@ fn device_call(e: &mut Engine, args: &[u32]) -> Ret {
         .as_ref()
         .expect("a device platform call on a real thread's engine")
         .world;
+    // As at a kernel-locked call (#1406): Direct3D calls of a load (textures, buffers) serve too.
+    crate::main_calls::serve_at_platform_call(e);
     let _call = fork_hitch::enter_call(addr, &e.call_stack);
     let _held = device_call_lock(e, world);
     if world.late_count.load(Ordering::Acquire) != e.real.as_ref().map_or(0, |r| r.late_seen) {
@@ -2044,6 +2048,14 @@ pub fn kernel_guard(e: &Engine) -> Option<KernelGuard> {
 /// are no real threads. For tests and debug assertions.
 pub fn kernel_lock_held(e: &Engine) -> bool {
     e.real.as_ref().map_or(true, |r| r.world.kernel.held_here())
+}
+
+/// Whether this thread holds the kernel lock or the device lock (inside a platform function):
+/// `false` without real threads.
+pub(crate) fn platform_lock_held(e: &Engine) -> bool {
+    e.real
+        .as_ref()
+        .is_some_and(|r| r.world.kernel.held_here() || r.world.device.held_here())
 }
 
 /// Whether this thread may reach the device's state: it holds the device lock, or there are no
@@ -3167,6 +3179,16 @@ fn stale_tls(e: &Engine, index: u32, value: u32) {
         r.id,
         at.join(" < ")
     );
+}
+
+/// [`dump_threads`] of `e`'s run, when a dump is on (`NV_REAL_DUMP`, `NV_HANG_DUMP`); `why` is made
+/// only then.
+pub(crate) fn dump_threads_of(e: &Engine, why: impl FnOnce() -> String) {
+    if let Some(r) = &e.real {
+        if r.world.dump.is_some() {
+            dump_threads(r.world, &why());
+        }
+    }
 }
 
 /// `NV_REAL_DUMP`: prints every game thread's record (the function it is in, its call stack's
