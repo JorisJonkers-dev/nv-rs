@@ -1,5 +1,67 @@
 # Changelog
 
+## [0.32.0](https://github.com/JorisJonkers-dev/nv-rs/compare/v0.31.0...v0.32.0) (2026-12-13)
+
+
+### Features
+
+* **engine-typed:** ai-031, CombatThreat and CombatThreatMap native (36 functions) ([6a58740](https://github.com/JorisJonkers-dev/nv-rs/commit/6a587409ac33f116ad0d0f651066bc5718f8daaa))
+* **engine-typed:** ai-032, CombatUtilities native (55 functions) ([52d7bae](https://github.com/JorisJonkers-dev/nv-rs/commit/52d7bae6592da1622194f09ed24eb057dc55e6c0))
+* **engine-typed:** env-012 and env-013, region blending, loading and geometry native (18 functions) ([8a18c42](https://github.com/JorisJonkers-dev/nv-rs/commit/8a18c42b6533827f88625f457c07891690d0f9a6))
+* **engine-typed:** env-012 and env-013, region copying, lookup and point geometry native (15 functions) ([fcb5550](https://github.com/JorisJonkers-dev/nv-rs/commit/fcb555005be390af4a9eac50e885bf1b9268da21))
+* **engine-typed:** env-012 and env-013, region data and grass lists native (20 functions) ([83bebe5](https://github.com/JorisJonkers-dev/nv-rs/commit/83bebe5ea8a8a63a0de535d2fb74359e9319c339))
+* **engine-typed:** env-012 and env-013, region initialization, imposters and record IO native (15 functions) ([1ee6d27](https://github.com/JorisJonkers-dev/nv-rs/commit/1ee6d276078beb3ec81991da416b16cbe544686a))
+* **engine-typed:** env-012 and env-013, region lists, queries and save operations native (15 functions) ([915007d](https://github.com/JorisJonkers-dev/nv-rs/commit/915007d53de7799a09d77033532753676d3f8f74))
+* **engine-typed:** env-012 and env-013, region points and base data native (26 functions) ([f0d45e0](https://github.com/JorisJonkers-dev/nv-rs/commit/f0d45e0f91987bea455a6345e7a2cc3ec219e12d))
+* **engine-typed:** env-012 and env-013, region record lifecycles native (24 functions) ([ceb28ad](https://github.com/JorisJonkers-dev/nv-rs/commit/ceb28ad9c8e7e868d98080c7be8304cf793fb863))
+* **engine-typed:** env-012 and env-013, region texture, sound and copy operations native (24 functions) ([7936650](https://github.com/JorisJonkers-dev/nv-rs/commit/7936650f922cc4e38abc2c6df89e2123479d2294))
+* **engine-typed:** forms-019, the leveled list, form components and their members native (97 functions) ([2ec985e](https://github.com/JorisJonkers-dev/nv-rs/commit/2ec985e8aac03795db261fce260696df3068e514))
+* **engine-typed:** the run's batch conversions of slaterain/nv-rs[#1501](https://github.com/JorisJonkers-dev/nv-rs/issues/1501) ([9ca041b](https://github.com/JorisJonkers-dev/nv-rs/commit/9ca041be7797f86c64f2ff33c96e0327dfef6ca9))
+* **engine-typed:** unplaced-b-011, Copy ([cff5e93](https://github.com/JorisJonkers-dev/nv-rs/commit/cff5e9393f147b2867a982ff3654c6133d7734c4))
+* **engine-typed:** unplaced-b-011, Open (the WinMM wave read) ([1dd47b0](https://github.com/JorisJonkers-dev/nv-rs/commit/1dd47b073d24a2425c410936ec59d826dc271884))
+* **engine-typed:** unplaced-b-011, Play and SetVolume ([8bd91d9](https://github.com/JorisJonkers-dev/nv-rs/commit/8bd91d953997c2b7e35223b971bf6d53c4730495))
+* **engine-typed:** unplaced-b-011, Prepare ([e7cd797](https://github.com/JorisJonkers-dev/nv-rs/commit/e7cd7975b4e656119f09d30cb627b4ba3d103378))
+* **engine-typed:** unplaced-b-011, SetEmitterPosition and UpdateEmitterPosition ([a2c6aa5](https://github.com/JorisJonkers-dev/nv-rs/commit/a2c6aa5f54f78814778b1f2ad929c14780009852))
+* **engine-typed:** unplaced-b-011, SetMinMax, the attenuation curve, the frequency and Seek ([eb5ed2c](https://github.com/JorisJonkers-dev/nv-rs/commit/eb5ed2c18fd4d07c27a24df0ec6f36baecb93a82))
+* **engine-typed:** unplaced-b-011, the destructors, the Ogg reader's small functions and the file callbacks ([2d7f97e](https://github.com/JorisJonkers-dev/nv-rs/commit/2d7f97e1901f597189e9f89bdf4b061a566f0660))
+* **engine-typed:** unplaced-b-011, the file close callback ([e4cbb8a](https://github.com/JorisJonkers-dev/nv-rs/commit/e4cbb8a042ea8626d8b9f8afdb71bae676cc3921))
+* **engine-typed:** unplaced-b-011, the game_sound family and its first seven functions ([8cb4ba6](https://github.com/JorisJonkers-dev/nv-rs/commit/8cb4ba67b425a4e7cf2fc7461bfd9aeaff249efd))
+* **engine-typed:** unplaced-b-011, the Ogg reader's open ([b8b97e8](https://github.com/JorisJonkers-dev/nv-rs/commit/b8b97e89a6813f643e94aa3b1e9dbd26f139471e))
+* **engine-typed:** unplaced-b-011, the reverb second buffer ([1264b46](https://github.com/JorisJonkers-dev/nv-rs/commit/1264b465e97a04e2918ea7b351e1001fdf30f099))
+* **engine-typed:** unplaced-b-011, the sound's Ogg Vorbis open ([49a7f0a](https://github.com/JorisJonkers-dev/nv-rs/commit/49a7f0a1df46e7536977635cd45ba9eef8824b3e))
+* **engine-typed:** unplaced-b-011, the two constructors ([e660d2e](https://github.com/JorisJonkers-dev/nv-rs/commit/e660d2e30e23d8c9ed72775296f4ade4fff14b35))
+* **engine-typed:** unplaced-b-011, the WinMM I/O procedure ([e068610](https://github.com/JorisJonkers-dev/nv-rs/commit/e0686101e57e83b02fba2e723bdc805f7223d3ba))
+* **engine-typed:** unplaced-b-011, Update (streaming feed and resynchronisation) ([0235b8e](https://github.com/JorisJonkers-dev/nv-rs/commit/0235b8e27b6f8a78241050c75fa0bcc94d0530db))
+* **fork:** game-call rows are derived for every translated function, a game call that stops fails only the plugin, the expression evaluator table and three runtime names ([#1403](https://github.com/JorisJonkers-dev/nv-rs/issues/1403)) ([0fe71c5](https://github.com/JorisJonkers-dev/nv-rs/commit/0fe71c59f2cf90ba9f660e525f7b17114d17edfa)), closes [#1400](https://github.com/JorisJonkers-dev/nv-rs/issues/1400)
+* **fork:** the plugin host's own C++ runtime begins, plugin threads run on main, four game-call rows ([#1395](https://github.com/JorisJonkers-dev/nv-rs/issues/1395)) ([b6a7a6e](https://github.com/JorisJonkers-dev/nv-rs/commit/b6a7a6ef121c78e2705b132c1b201d00b98c118b))
+
+
+### Bug Fixes
+
+* **engine-typed:** ai-031, the review's findings, the key and id reload order and 009a4c70's return value ([03a4a10](https://github.com/JorisJonkers-dev/nv-rs/commit/03a4a10483cacc18dbd2d22f4a8e66d4d81cd71d))
+* **engine-typed:** ai-032, the review's findings: the control word's store32, the line of sight order, copy_point and tests ([a66de57](https://github.com/JorisJonkers-dev/nv-rs/commit/a66de57187bfb789728d3b1f42bd4cb700eedce2))
+* **engine-typed:** ai-032, the second review's findings: X87Ext in 009a7dd0, 009a6e90's read order and the shared 004b1550 stand-in ([d6e2624](https://github.com/JorisJonkers-dev/nv-rs/commit/d6e2624fd5417b38d87b43aa56ef09374e2f3a39))
+* **engine-typed:** slaterain/nv-rs[#1501](https://github.com/JorisJonkers-dev/nv-rs/issues/1501) builds on the fork with [#1498](https://github.com/JorisJonkers-dev/nv-rs/issues/1498) and [#1517](https://github.com/JorisJonkers-dev/nv-rs/issues/1517) ([633b5ce](https://github.com/JorisJonkers-dev/nv-rs/commit/633b5ce49ec3dac7616329e02dcd640df078fd4c))
+* **engine-typed:** slaterain/nv-rs[#1501](https://github.com/JorisJonkers-dev/nv-rs/issues/1501) keeps the fdiv install and [#1517](https://github.com/JorisJonkers-dev/nv-rs/issues/1517)'s active effect members ([cb03643](https://github.com/JorisJonkers-dev/nv-rs/commit/cb0364371c446315a1fbd345abd904e43d4af7e6))
+* **engine-typed:** slaterain/nv-rs[#1501](https://github.com/JorisJonkers-dev/nv-rs/issues/1501) resolved onto upstream main ([47bbeeb](https://github.com/JorisJonkers-dev/nv-rs/commit/47bbeeb5f1a69afa1395d0b62eddc8c4f761e5d1))
+* **engine-typed:** slaterain/nv-rs[#1501](https://github.com/JorisJonkers-dev/nv-rs/issues/1501)'s audio, main, env and garbage families take ids 64 to 67 ([e774023](https://github.com/JorisJonkers-dev/nv-rs/commit/e7740236488d11763581a893690aecc3ceb586db))
+* **engine-typed:** slaterain/nv-rs[#1501](https://github.com/JorisJonkers-dev/nv-rs/issues/1501)'s code passes clippy on the fork ([c494961](https://github.com/JorisJonkers-dev/nv-rs/commit/c4949615df807ac209376c29e49a72ab892df651))
+* **engine-typed:** slaterain/nv-rs[#1501](https://github.com/JorisJonkers-dev/nv-rs/issues/1501)'s Havok field reads and writes go through the bhk seam ([4052b7b](https://github.com/JorisJonkers-dev/nv-rs/commit/4052b7bcef214d3ff791dec2c91cc85a152596b6))
+* **engine-typed:** slaterain/nv-rs[#1501](https://github.com/JorisJonkers-dev/nv-rs/issues/1501)'s members with fork changes in their translations stay on them ([3608ea0](https://github.com/JorisJonkers-dev/nv-rs/commit/3608ea0fe00b235b3032b19173b3292c47c20a3d))
+* **engine-typed:** the ai list keeps slaterain/nv-rs[#1507](https://github.com/JorisJonkers-dev/nv-rs/issues/1507)'s RemoveAt line and the family leaves it out ([b101d7a](https://github.com/JorisJonkers-dev/nv-rs/commit/b101d7a86d571ae3acd7c9b31d43ff4d32ecb4dc))
+* **engine-typed:** the form map's RemoveAt stays the formmap family's, and the threat map reaches the kept map walk by address ([391e17c](https://github.com/JorisJonkers-dev/nv-rs/commit/391e17c2ec431ccc5adfcdc328c2b560901c0e8d))
+* **engine-typed:** the game_sound family takes id 68 and leaves Prepare on the fork's translation ([fed8cc5](https://github.com/JorisJonkers-dev/nv-rs/commit/fed8cc5c142b65442cdb659033e4af4c1f5cf973))
+* **engine-typed:** the item list's destructor stays on its translation, where the host's repair target fix registers ([56233d1](https://github.com/JorisJonkers-dev/nv-rs/commit/56233d1af435ab40bbade871ee3e8fb84422ee84))
+* **engine-typed:** the map base destructor stays on the fork's translation, and the forms suites stand in each other's members by address ([72b13ea](https://github.com/JorisJonkers-dev/nv-rs/commit/72b13eac3e6b6815fd1434fb17d4e0ebe2f010ef))
+* **engine-typed:** the player's imposter check stays on the fork's translation, and the region suite stands in earlier members by address ([b2c8771](https://github.com/JorisJonkers-dev/nv-rs/commit/b2c8771a7202c932ca289e44a67eac2727a8d943))
+* **engine-typed:** the save family drops slaterain/nv-rs[#1501](https://github.com/JorisJonkers-dev/nv-rs/issues/1501)'s second conversion of misc-015 ([02da08a](https://github.com/JorisJonkers-dev/nv-rs/commit/02da08a12982b34f2c46114cb287da5c1638e165))
+* **engine-typed:** unplaced-b-011, clippy and hygiene ([9b9508b](https://github.com/JorisJonkers-dev/nv-rs/commit/9b9508b35e1607e44f852da0f219dc14ca6473b9))
+* **fork:** a game thread's call into plugin code runs on the main thread, and plugin DLLs read their INI files ([#1383](https://github.com/JorisJonkers-dev/nv-rs/issues/1383)) ([9543322](https://github.com/JorisJonkers-dev/nv-rs/commit/95433224faf70f89f30aa6e2278fc0134f3d3c39)), closes [#1376](https://github.com/JorisJonkers-dev/nv-rs/issues/1376)
+* **fork:** extender DLLs that stopped the start are refused with a line, and kNVSE's animation paths are in one case ([#1380](https://github.com/JorisJonkers-dev/nv-rs/issues/1380)) ([ac71ed5](https://github.com/JorisJonkers-dev/nv-rs/commit/ac71ed5dfb89704d27e09d961a7321685aa5e2de)), closes [#1375](https://github.com/JorisJonkers-dev/nv-rs/issues/1375)
+* **fork:** slaterain/nv-rs[#1501](https://github.com/JorisJonkers-dev/nv-rs/issues/1501)'s import passes the hygiene test ([51e719d](https://github.com/JorisJonkers-dev/nv-rs/commit/51e719df5b5cf459bb9b8ac868d4b02def6cb047))
+* **fork:** the plugin host's two hangs of in-game pass 5, the refusal line and the ttw verdict ([#1390](https://github.com/JorisJonkers-dev/nv-rs/issues/1390)) ([7fab8ed](https://github.com/JorisJonkers-dev/nv-rs/commit/7fab8eda633b7c130102b03030294cdbccf668f4)), closes [#1388](https://github.com/JorisJonkers-dev/nv-rs/issues/1388) [#1387](https://github.com/JorisJonkers-dev/nv-rs/issues/1387)
+* **nv-scene:** publish under GPL-3.0-only, as 0.1.1 ([#1384](https://github.com/JorisJonkers-dev/nv-rs/issues/1384)) ([16f3ea0](https://github.com/JorisJonkers-dev/nv-rs/commit/16f3ea0ffe5b9c5d117124894745a78e64b203f3))
+
 ## [0.31.0](https://github.com/JorisJonkers-dev/nv-rs/compare/v0.30.0...v0.31.0) (2026-12-13)
 
 
