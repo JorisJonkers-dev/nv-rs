@@ -58,16 +58,20 @@ fn asks(e: &mut Engine, a: &[u32]) -> Ret {
     Ret::default()
 }
 
-/// [`asks`], then a second call (after the first was refused: refused at once).
+/// [`asks`], then a second call (after the first was refused: it waits [`AFTER_WITHDRAWAL`] at
+/// most), its time in ms at `+16`.
 fn asks_twice(e: &mut Engine, a: &[u32]) -> Ret {
     asks(e, a);
     let block = a[0];
     let key = e.mem.u32(block + 12);
+    let asked = Instant::now();
     let mark = match run_on_main(e, body, key, &[1]) {
-        Err(Refused::NobodyServes) => 3,
+        Err(Refused::NotServed(_)) => 3,
         Err(_) => 2,
         Ok(_) => 1,
     };
+    e.mem
+        .set_u32(block + 16, asked.elapsed().as_millis() as u32);
     e.mem.set_u32(block + SECOND, mark);
     Ret::default()
 }
@@ -176,13 +180,14 @@ fn a_real_threads_call_is_served_while_main_waits_for_that_thread() {
 }
 
 /// Real threads: a call that arrives while main serves nothing (no frame is running: main is
-/// neither in a wait nor at its safe point) is refused within the limit, and the next at once;
-/// nothing hangs. Once main serves again, calls run again.
+/// neither in a wait nor at its safe point) is refused within the limit, and the next within
+/// [`AFTER_WITHDRAWAL`] (not at once: #1406); nothing hangs. Once main serves again, calls run
+/// again.
 #[test]
 fn a_call_main_does_not_take_up_is_refused_within_the_limit() {
     const KEY: u32 = 0x2000_0003;
     let mut e = real_engine();
-    set_wait_limit(&mut e, Duration::from_millis(50));
+    set_wait_limit(&mut e, Duration::from_millis(400));
     e.register(THREAD, asks_twice);
     let block = block_of(&mut e, KEY);
     let started = Instant::now();
@@ -193,7 +198,13 @@ fn a_call_main_does_not_take_up_is_refused_within_the_limit() {
         std::thread::yield_now();
     }
     assert_eq!(e.mem.u32(block + PAST), 2, "the first call was refused");
-    assert_eq!(e.mem.u32(block + SECOND), 3, "the second at once");
+    assert_eq!(e.mem.u32(block + SECOND), 3, "the second was refused too");
+    let second = e.mem.u32(block + 16);
+    assert!(
+        (90..400).contains(&second),
+        "the second waited the short wait, not the limit: {second} ms"
+    );
+    assert!(started.elapsed() >= Duration::from_millis(400));
     assert!(seen(KEY).is_empty(), "nothing ran");
     assert_eq!(counts(&e), (0, 2));
     // The withdrawn call is not run later, and a thread that asks while main serves is answered.
