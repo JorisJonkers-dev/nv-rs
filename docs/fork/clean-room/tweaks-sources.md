@@ -24,9 +24,15 @@ marked "upstream: yes".
 | Portmod package page | https://portmod.gitlab.io/fallout-nv/base/stewie-tweaks/ | `portmod-docs/fallout-nv_base_stewie-tweaks.md` | not stated | package metadata only (small) | yes |
 | Dependent mods' own files | the player's installed mods | | the mods' | the settings and checks they use | yes |
 
-## Still needed (ask the owner)
+## Saved on 2026-12-14
 
-Listed in the archive's `docs/sources/TO-FETCH.md` (nv-linux), rows 10 to 12.
+From the archive's `docs/sources/TO-FETCH.md` (nv-linux), rows 10 to 12; all are now saved. Licence of each:
+not stated (Nexus), so paraphrase and cite. upstream: yes for YUP and Unofficial Patch NVSE Plus (third
+parties' descriptions of the game's bugs, nv-rs#1413); no for lStewieAl's Engine Optimizations (Tweaks'
+own author).
 
-- Unofficial Patch NVSE (UPNVSE) and YUP (https://www.nexusmods.com/newvegas/mods/51664): descriptions
-  and changelogs, for third-party descriptions of the game's bugs (nv-rs#1413).
+- YUP: `nexusmods-com/YUP.md`, `YUP_DOCS.md`, `YUP_LOGS.md`.
+- Unofficial Patch NVSE Plus (mod 71239, which replaces Unofficial Patch NVSE and Unofficial Patch Plus):
+  `nexusmods-com/Unofficial_Patch_NVSE_Plus.md`, `Unofficial_Patch_NVSE_Plus_LOGS.md`.
+- lStewieAl's Engine Optimizations: `nexusmods-com/lStewieAl_Engine_Optimizations.md`,
+  `lStewieAl_Engine_Optimizations_LOGS.md`.

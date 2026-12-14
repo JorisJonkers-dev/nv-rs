@@ -9,11 +9,14 @@ Own versions under ADR-0023 section 4. Issue: nv-rs#1417. Rules: [README.md](REA
 | Radio song lengths (`NV_RADIO_LENGTHS`) | Psycho (acidpointer) | design notes in its repository: `docs/radio_music_transition_contract.md`, `docs/radio_scan_hitch_evidence.md` | none stated (prose only; never the code) | read on GitHub |
 | Thread races, the editor-marker pass (`NV_THREAD_RACES`) | Psycho | `docs/model_postprocess_serialization_engine_fix.md` in its repository | none stated (prose only) | read on GitHub |
 
-## Still needed (ask the owner)
+## Saved on 2026-12-14
 
-Listed in the archive's `docs/sources/TO-FETCH.md` (nv-linux), rows 4 to 7.
+From the archive's `docs/sources/TO-FETCH.md` (nv-linux), rows 4 to 7; all are now saved. Licence of each:
+not stated (Nexus), so paraphrase and cite.
 
-- https://www.nexusmods.com/newvegas/mods/84823 (VATS Lag Fix): description, posts, changelog.
-- https://www.nexusmods.com/newvegas/mods/80666 (ActorCause Save Bloat Fix): description, posts, changelog.
-- https://www.nexusmods.com/fallout4/mods/91565 (the Fallout 4 ActorCause fix): description.
-- https://www.nexusmods.com/newvegas/mods/80833 (ActorCause Save Debloater): description.
+- VATS Lag Fix: `nexusmods-com/VATS_Lag_Fix.md`, `VATS_Lag_Fix_LOGS.md`, `VATS_Lag_Fix_POSTS.md`.
+- ActorCause Save Bloat Fix: `nexusmods-com/ActorCause_Save_Bloat_Fix.md`, `ActorCause_Save_Bloat_Fix_LOGS.md`,
+  `ActorCause_Save_Bloat_Fix_POSTS.md`.
+- The Fallout 4 port: `nexusmods-com/ActorCause_Save_Bloat_Fix_Fallout_4.md`. Mod 91565 is now the
+  "Mentats - F4SE" collection; its description has an ActorCause Save Bloat Fix section.
+- ActorCause Save Debloater: `nexusmods-com/ActorCause_Save_Debloater.md`, `ActorCause_Save_Debloater_POSTS.md`.

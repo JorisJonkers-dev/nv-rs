@@ -22,8 +22,13 @@ SetAnimWeight, SetGlobalAnimTime, SetWeaponAnimationPath.
 | Repository README | https://github.com/korri123/kNVSE/blob/master/README.md | `github/korri123_kNVSE_blob_master_README.md.md` | none stated | overview (prose only; never the code) |
 | Animation mods that use it | the player's installed mods | | the mods' | the folders, files and commands they rely on |
 
-## Still needed (ask the owner)
+## Saved on 2026-12-14
 
-Listed in the archive's `docs/sources/TO-FETCH.md` (nv-linux), rows 8 and 9.
+From the archive's `docs/sources/TO-FETCH.md` (nv-linux), rows 8 and 9; all are now saved.
 
-- The Nexus documentation and articles tabs, if any: https://www.nexusmods.com/newvegas/mods/71336?tab=docs.
+- `nexusmods-com/kNVSE_DOCS.md`: the Nexus docs tab, with the animation folder rules (`AnimGroupOverride`,
+  per actor, per weapon). It links no articles. Licence: not stated (Nexus), so paraphrase and cite.
+- `geckwiki/Category_Functions_(kNVSE).md`: the GECK Wiki's kNVSE function category, where the "KNVSE"
+  redirects land. GECK Wiki licence: non-commercial.
+- `geckwiki/Engine_Bugs_(Fallout_New_Vegas).md` (its "In kNVSE" section) and
+  `geckwiki/Packing_Assets_in_BSA_Tutorial.md` (the KF packing rule), both saved again.

@@ -22,9 +22,12 @@ commands; 1.5 added the other seven.
 | Portmod package page | https://portmod.gitlab.io/fallout-nv/ui/mcm/ | `portmod-docs/fallout-nv_ui_mcm.md` | not stated | package metadata only (small) |
 | MCM's own `.esp` scripts and menu XML | the player's installed mod | not saved | the mod's | how MCM itself calls the commands |
 
-## Still needed (ask the owner)
+## Saved on 2026-12-14
 
-Listed in the archive's `docs/sources/TO-FETCH.md` (nv-linux), rows 1 to 3.
+From the archive's `docs/sources/TO-FETCH.md` (nv-linux), rows 1 to 3; all are now saved. Licence of each:
+not stated (Nexus), so paraphrase and cite.
 
-- "MCM Guide v6", the modder guide on the Nexus Files tab (Miscellaneous): the menu XML and tile traits.
-- The Nexus forum tutorial https://forums.nexusmods.com/topic/8504413-making-your-own-menu-with-mcm.
+- `nexusmods-com/MCM_Guide_v6.txt.md`: the text of "MCM Guide v6", the modder guide from the Files tab:
+  the menu XML, tile traits and the `MCM_List` and other options.
+- `nexusmods-com/Nexus_forums_Making_your_own_menu_with_MCM.md`: the forum tutorial, first page.
+- `nexusmods-com/MCM.md`: the mod page, saved again with its address. The mod has no docs tab.
