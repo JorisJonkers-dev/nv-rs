@@ -21,9 +21,12 @@ marked "upstream: yes".
 | Stewie Essentials INI | https://www.nexusmods.com/newvegas/mods/76522 | `nexusmods-com/Stewie_Essentials_INI.md`, `_LOGS.md` | all rights reserved | a third-party choice of settings | yes |
 | GECK Wiki, "Engine Bugs (Fallout New Vegas)" | https://geckwiki.com/index.php?title=Engine_Bugs_(Fallout_New_Vegas) | `geckwiki/Engine_Bugs_(Fallout_New_Vegas).md` | non-commercial | the game's own engine bugs and their causes | yes |
 | NVAC, NVTF on Nexus | https://www.nexusmods.com/newvegas/mods/53635, https://www.nexusmods.com/newvegas/mods/66537 | `nexusmods-com/NVAC.md`, `NVTF.md` and `_LOGS.md` | all rights reserved | crashes and timing bugs other fixes address | yes |
+| Portmod package page | https://portmod.gitlab.io/fallout-nv/base/stewie-tweaks/ | `portmod-docs/fallout-nv_base_stewie-tweaks.md` | not stated | package metadata only (small) | yes |
 | Dependent mods' own files | the player's installed mods | | the mods' | the settings and checks they use | yes |
 
 ## Still needed (ask the owner)
+
+Listed in the archive's `docs/sources/TO-FETCH.md` (nv-linux), rows 10 to 12.
 
 - Unofficial Patch NVSE (UPNVSE) and YUP (https://www.nexusmods.com/newvegas/mods/51664): descriptions
   and changelogs, for third-party descriptions of the game's bugs (nv-rs#1413).

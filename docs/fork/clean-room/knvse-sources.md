@@ -24,4 +24,6 @@ SetAnimWeight, SetGlobalAnimTime, SetWeaponAnimationPath.
 
 ## Still needed (ask the owner)
 
+Listed in the archive's `docs/sources/TO-FETCH.md` (nv-linux), rows 8 and 9.
+
 - The Nexus documentation and articles tabs, if any: https://www.nexusmods.com/newvegas/mods/71336?tab=docs.

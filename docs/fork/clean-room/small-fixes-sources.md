@@ -11,6 +11,8 @@ Own versions under ADR-0023 section 4. Issue: nv-rs#1417. Rules: [README.md](REA
 
 ## Still needed (ask the owner)
 
+Listed in the archive's `docs/sources/TO-FETCH.md` (nv-linux), rows 4 to 7.
+
 - https://www.nexusmods.com/newvegas/mods/84823 (VATS Lag Fix): description, posts, changelog.
 - https://www.nexusmods.com/newvegas/mods/80666 (ActorCause Save Bloat Fix): description, posts, changelog.
 - https://www.nexusmods.com/fallout4/mods/91565 (the Fallout 4 ActorCause fix): description.
