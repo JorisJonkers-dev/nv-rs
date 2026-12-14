@@ -38,3 +38,19 @@ Paths (ADR-0023):
 
 Not listed: FalloutNV.exe 1.4.0.525 and what is linked into it (the Havok SDK, the MSVC runtime), read
 with fnv_decomp. Translating it is the project's method (ADR-0003, ADR-0009).
+
+## Documentation sources
+
+Public documentation is an allowed source for clean-room work (ADR-0023 section 3). Whether its text
+may be included in the repository depends on its own licence (section 8). Saved copies of these pages
+are kept outside this repository.
+
+| Source | Licence of the text | Include excerpts? |
+|---|---|---|
+| UESP wiki (en.uesp.net, geck.uesp.net) | CC BY-SA 2.5 (stated on its pages) | yes, in documentation files, with attribution and the licence |
+| GECK Wiki (geckwiki.com) | not stated on the saved pages; check the site's copyright page | not until the licence is known |
+| ModdingLinked INI packs (ModdingLinked/Stewie-Tweaks-INIs) | MIT | yes, with the MIT notice |
+| Nexus Mods pages (descriptions, docs tabs, changelogs, forums) | the site's "all rights reserved"; a mod's own permissions tab may say more | no, paraphrase and cite |
+| Viva New Vegas and The Best of Times guides (ModdingLinked) | not stated on the saved pages | not until the licence is known |
+| Projects' own READMEs and docs on GitHub | the repository's licence; none stated for xNVSE, kNVSE, ShowOff and Psycho | only when the repository has a licence that allows it |
+

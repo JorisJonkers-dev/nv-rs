@@ -59,9 +59,13 @@ When the source states no licence, is not published, or is under a licence that 
 translation into this project, the fork writes its own version clean-room:
 
 - **Two roles.** A spec writer writes what the code must do. A builder writes the code from the spec.
-- **Allowed sources for a spec:** the mods that depend on the third party (their compiled scripts,
-  script text, INI, XML, JSON, readmes), public documentation pages that describe behaviour,
-  observation of the original game with the third party installed, and the exe with fnv_decomp.
+- **Allowed sources for a spec:** all publicly available documentation, including the third party's
+  own: its mod page description, readme, documentation tab and changelog, the GECK Wiki and other
+  wikis, modding guides and forum write-ups. Also the mods that depend on the third party (their
+  compiled scripts, script text, INI, XML, JSON, readmes), observation of the original game with the
+  third party installed, and the exe with fnv_decomp. Building from public documentation counts as
+  clean-room (the owner, 2026-12-14). Upstream's Tweaks rule (slaterain/nv-rs#1085) is stricter and
+  excludes Tweaks' own readme; a rebuild meant for upstream follows that rule as well.
 - **Interface facts are not code:** plugin name, version, DLL file name, opcodes, command names,
   parameter lists, return types, co-save ids, INI and setting keys. They may come from the dependent
   mods' compiled scripts and files.
@@ -102,6 +106,18 @@ A statement that an author gave permission (for example "every mod author gave i
 2026-11-03, or ADR-0016's "with the authors' permission") is recorded in THIRD-PARTY.md but is not
 treated as a licence by this record. Until the owner decides otherwise for a named third party, its
 code counts as unlicensed (section 3).
+
+### 8. Documentation in the repository
+
+Relevant parts of that documentation may be included in the repository (in a spec under
+`docs/fork/clean-room/`, or beside the code that implements it) when its licence allows it:
+- the excerpt names its source (title, address, date saved) and its authors as the licence asks;
+- it carries the licence statement, for example "CC BY-SA 2.5, from UESP" or "MIT, ModdingLinked";
+- excerpts under a share-alike licence (CC BY-SA) stay in documentation files, not in code;
+- text whose licence is not stated, or is "all rights reserved" (most mod pages), is not copied: the
+  spec says the same thing in its own words and cites the page.
+
+The licence of each documentation source is listed in THIRD-PARTY.md.
 
 ## Consequences
 
