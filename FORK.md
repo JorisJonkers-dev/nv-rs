@@ -39,3 +39,4 @@ differs from upstream, apart from the notice at the top of the README
 - [docs/fork/CONTRIBUTING-UPSTREAM.md](docs/fork/CONTRIBUTING-UPSTREAM.md): how an improvement gets back to upstream.
 - [docs/fork/RELEASE-FILES.md](docs/fork/RELEASE-FILES.md): the capabilities and release manifest files a release carries, and what play-patch is.
 - [docs/fork/PRACTICES.md](docs/fork/PRACTICES.md): the checks, the release flow and the hooks the fork adds.
+- [docs/fork/THIRD-PARTY.md](docs/fork/THIRD-PARTY.md): the third parties the fork's code was made from, their licences, and when code is translated or rebuilt clean-room ([ADR-0023](docs/fork/adr/0023-third-party-code.md)).
