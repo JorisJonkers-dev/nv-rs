@@ -1,0 +1,6 @@
+# slaterain/nv-rs#1506 (Simon Gies): cell-002, 80 animation functions native; open upstream. Drop this entry when upstream merges it.
+NATIVE-BATCHES.md  # slaterain/nv-rs#1506, cell-002
+crates/engine-typed/src/cell_refs/refr_lifecycle.rs  # slaterain/nv-rs#1506, cell-002
+crates/engine-typed/src/game_update/player.rs  # slaterain/nv-rs#1506, cell-002
+crates/engine-typed/src/process/bones.rs  # slaterain/nv-rs#1506, cell-002
+crates/engine/tests/typed_cell_refs/refr_lifecycle.rs  # slaterain/nv-rs#1506, cell-002
